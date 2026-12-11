@@ -68,3 +68,9 @@ As operações desta execução foram limitadas ao checkout e a diretórios temp
 - As fontes consultadas não documentam ABI/SDK geral, criação de janela própria, acesso à seleção de projeto/mapa/evento nem callbacks de save/reload. Assim, a compatibilidade de um plugin AI Studio continua sem prova; o exemplo confirma apenas uma extensão específica de comandos.
 - Nenhum patch ou binário foi baixado/executado, e a instalação Steam permaneceu intacta. R02 permanece **BLOCKED** até haver ABI/interface aplicável documentada e condições autorizadas para uma prova em cópia isolada.
 - Referências: [changelog oficial Maniacs](https://bingshan1024.github.io/steam2003_maniacs/), [lista comunitária de plugins](https://wikiwiki.jp/viprpg-dev/2003/%E6%8B%A1%E5%BC%B5%E3%83%91%E3%83%83%E3%83%81/%E3%83%97%E3%83%A9%E3%82%B0%E3%82%A4%E3%83%B3), [guia de instalação](https://drifter-games.com/2024/Maniacs/).
+
+## 2026-12-11 — Smoke read-only do projeto starter local
+
+- `sgd-maker inspect <projeto> --json` leu o projeto starter salvo localmente: `status=ok`, runtime `1.1.2.1`, liblcf `0.8.1`, um mapa jogável, 14 atores padrão, zero eventos e zero diagnósticos. O título e o caminho local foram omitidos; nenhum dado do projeto foi adicionado ao repositório.
+- SHA-256 dos cinco arquivos de entrada (runtime, INI, LDB, LMT e mapa) foi comparado antes/depois e permaneceu igual. Nenhum diretório temporário `sgd-maker-inspect-*` restou.
+- Isso confirma leitura do starter, mas ele ainda não é a fixture R01: faltam NPCs, páginas/comandos de evento, conferência no editor e Test Play. O editor e os arquivos do projeto não foram alterados nesta verificação.
