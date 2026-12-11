@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::env;
 use std::ffi::OsString;
 use std::fs;
@@ -1017,8 +1017,16 @@ fn parse_document<'a>(
     path: &Path,
     report: &mut InspectReport,
 ) -> Option<roxmltree::Document<'a>> {
-    roxmltree::Document::parse(contents)
-        .map_err(|error_message| {
+    match roxmltree::Document::parse(contents) {
+        Ok(document) => {
+            validate_semantic_values(
+                &document,
+                &path.file_name().unwrap_or_default().to_string_lossy(),
+                report,
+            );
+            Some(document)
+        }
+        Err(error_message) => {
             error(
                 report,
                 "xml_invalid",
@@ -1027,8 +1035,140 @@ fn parse_document<'a>(
                     path.file_name().unwrap_or_default().to_string_lossy()
                 ),
             );
-        })
-        .ok()
+            None
+        }
+    }
+}
+
+fn validate_semantic_values(
+    document: &roxmltree::Document<'_>,
+    source: &str,
+    report: &mut InspectReport,
+) {
+    const SIGNED_INTEGER_FIELDS: &[&str] = &[
+        "type",
+        "character_index",
+        "face_index",
+        "initial_level",
+        "final_level",
+        "maxhp",
+        "maxsp",
+        "attack",
+        "defense",
+        "spirit",
+        "agility",
+        "weapon_id",
+        "shield_id",
+        "armor_id",
+        "helmet_id",
+        "accessory_id",
+        "level",
+        "x",
+        "y",
+        "variable_value",
+        "compare_operator",
+        "timer_sec",
+        "timer2_sec",
+        "character_pattern",
+        "move_type",
+        "move_frequency",
+        "move_speed",
+        "trigger",
+        "layer",
+        "animation_type",
+        "command_id",
+        "parameter_a",
+        "parameter_b",
+        "parameter_c",
+    ];
+    const UNSIGNED_INTEGER_FIELDS: &[&str] = &[
+        "parent_map",
+        "class_id",
+        "skill_id",
+        "switch_a_id",
+        "switch_b_id",
+        "variable_id",
+        "item_id",
+        "actor_id",
+        "code",
+        "indent",
+    ];
+    const INTEGER_LIST_FIELDS: &[&str] =
+        &["maxhp", "maxsp", "attack", "defense", "spirit", "agility"];
+    const BOOLEAN_FIELDS: &[&str] = &[
+        "switch_a",
+        "switch_b",
+        "variable",
+        "item",
+        "actor",
+        "timer",
+        "timer2",
+        "translucent",
+        "overlap_forbidden",
+        "repeat",
+        "skippable",
+    ];
+
+    let mut reported = HashSet::new();
+    for node in document.descendants().filter(|node| node.is_element()) {
+        if node
+            .ancestors()
+            .any(|ancestor| ancestor.has_tag_name("Terms"))
+        {
+            continue;
+        }
+        let field = node.tag_name().name();
+        if (SIGNED_INTEGER_FIELDS.contains(&field) || UNSIGNED_INTEGER_FIELDS.contains(&field))
+            && let Some(value) = node.text().map(str::trim).filter(|value| !value.is_empty())
+        {
+            let valid = if INTEGER_LIST_FIELDS.contains(&field) {
+                value
+                    .split_whitespace()
+                    .all(|part| part.parse::<i32>().is_ok())
+            } else if UNSIGNED_INTEGER_FIELDS.contains(&field) {
+                value.parse::<u32>().is_ok()
+            } else {
+                value.parse::<i32>().is_ok()
+            };
+            if !valid && reported.insert(format!("integer:{field}")) {
+                warning(
+                    report,
+                    "semantic_integer_invalid",
+                    &format!(
+                        "{source} contém um valor inválido no campo numérico <{field}>; o campo não foi interpretado."
+                    ),
+                );
+            }
+        }
+
+        if BOOLEAN_FIELDS.contains(&field)
+            && let Some(value) = node.text().map(str::trim).filter(|value| !value.is_empty())
+            && !matches!(value, "T" | "F" | "true" | "false" | "1" | "0")
+            && reported.insert(format!("boolean:{field}"))
+        {
+            warning(
+                report,
+                "semantic_boolean_invalid",
+                &format!(
+                    "{source} contém um valor inválido no campo booleano <{field}>; o campo não foi interpretado."
+                ),
+            );
+        }
+
+        if let Some(id) = node.attribute("id")
+            && parse_id(id).is_none()
+            && reported.insert(format!("id:{}", node.tag_name().name()))
+        {
+            warning(
+                report,
+                "semantic_id_invalid",
+                &format!(
+                    "{source} contém um ID inválido em <{}>; o registro foi ignorado pelo modelo semântico.",
+                    node.tag_name().name()
+                ),
+            );
+        }
+    }
 }
 
 fn child_text(node: roxmltree::Node<'_, '_>, name: &str) -> Option<String> {
@@ -1302,6 +1442,57 @@ mod tests {
         assert_eq!(report.maps[2].id, 7);
         assert_eq!(report.maps[2].name, "Floresta São João");
         assert_eq!(report.maps[2].parent_id, Some(2));
+    }
+
+    #[test]
+    fn preserves_unknown_enum_codes_and_warns_on_invalid_present_values() {
+        let xml = r#"<Root><LDB><Terms><level>Nível</level><attack>Ataque</attack></Terms>
+            <Actor id="1"><weapon_id>-1</weapon_id></Actor></LDB>
+            <LMU><MapInfo id="1"><type>77</type></MapInfo>
+            <Event><EventPage id="2"><move_type>88</move_type><trigger>not-a-number</trigger>
+                <repeat>maybe</repeat></EventPage></Event>
+            <EventPage id="bad-id"><layer></layer></EventPage></LMU></Root>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let mut report = InspectReport::default();
+
+        validate_semantic_values(&document, "fixture.emu", &mut report);
+
+        assert_eq!(map_node_type(Some(77)), MapNodeType::Unknown);
+        let unknown_move_type = coded_value(
+            Some(88),
+            0,
+            &[
+                "stationary",
+                "random",
+                "vertical",
+                "horizontal",
+                "toward",
+                "away",
+                "custom",
+            ],
+        )
+        .unwrap();
+        assert_eq!(unknown_move_type.code, 88);
+        assert_eq!(unknown_move_type.name, None);
+        assert_eq!(report.diagnostics.len(), 3);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|item| item.code == "semantic_integer_invalid")
+        );
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|item| item.code == "semantic_boolean_invalid")
+        );
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|item| item.code == "semantic_id_invalid")
+        );
     }
 
     #[test]

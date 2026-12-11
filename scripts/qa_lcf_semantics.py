@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Compare `inspect --json` with liblcf's XML for one saved RM2K3 project."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+
+def child_text(node: ET.Element, name: str) -> str | None:
+    value = node.findtext(name)
+    return value.strip() if value and value.strip() else None
+
+
+def child_int(node: ET.Element, name: str) -> int | None:
+    value = child_text(node, name)
+    try:
+        return int(value) if value is not None else None
+    except ValueError:
+        return None
+
+
+def child_ints(node: ET.Element, name: str) -> list[int] | None:
+    value = child_text(node, name)
+    try:
+        return [int(part) for part in value.split()] if value is not None else None
+    except ValueError:
+        return None
+
+
+def child_bool(node: ET.Element, name: str) -> bool | None:
+    return {"T": True, "F": False, "true": True, "false": False, "1": True, "0": False}.get(
+        child_text(node, name)
+    )
+
+
+def xml_actor(node: ET.Element) -> dict:
+    parameters = next(iter(node.iter("Parameters")), None)
+    equipment = next(iter(node.iter("Equipment")), None)
+    return {
+        "id": int(node.attrib["id"]),
+        "name": child_text(node, "name") or "",
+        "title": child_text(node, "title"),
+        "character": child_text(node, "character_name"),
+        "character_index": child_int(node, "character_index"),
+        "face": child_text(node, "face_name"),
+        "face_index": child_int(node, "face_index"),
+        "class_id": child_int(node, "class_id"),
+        "initial_level": child_int(node, "initial_level"),
+        "final_level": child_int(node, "final_level"),
+        "parameters": (
+            {
+                "max_hp": child_ints(parameters, "maxhp"),
+                "max_sp": child_ints(parameters, "maxsp"),
+                "attack": child_ints(parameters, "attack"),
+                "defense": child_ints(parameters, "defense"),
+                "spirit": child_ints(parameters, "spirit"),
+                "agility": child_ints(parameters, "agility"),
+            }
+            if parameters is not None
+            else None
+        ),
+        "initial_equipment": (
+            {
+                "weapon_id": child_int(equipment, "weapon_id"),
+                "shield_id": child_int(equipment, "shield_id"),
+                "armor_id": child_int(equipment, "armor_id"),
+                "helmet_id": child_int(equipment, "helmet_id"),
+                "accessory_id": child_int(equipment, "accessory_id"),
+            }
+            if equipment is not None
+            else None
+        ),
+        "skills": [
+            {
+                "id": int(skill.attrib["id"]) if skill.attrib.get("id", "").isdigit() else None,
+                "level": child_int(skill, "level"),
+                "skill_id": child_int(skill, "skill_id"),
+            }
+            for skill in node.iter("Learning")
+        ],
+    }
+
+
+def xml_page(node: ET.Element) -> dict:
+    condition = next(iter(node.iter("EventPageCondition")), None)
+    flags = next(iter(node.iter("EventPageCondition_Flags")), None)
+
+    def active(name: str) -> bool:
+        return flags is not None and child_bool(flags, name) is True
+
+    parsed_condition = None
+    if condition is not None:
+        parsed_condition = {
+            "switch_a_id": child_int(condition, "switch_a_id") if active("switch_a") else None,
+            "switch_b_id": child_int(condition, "switch_b_id") if active("switch_b") else None,
+            "variable_id": child_int(condition, "variable_id") if active("variable") else None,
+            "variable_value": child_int(condition, "variable_value") if active("variable") else None,
+            "variable_comparison": child_int(condition, "compare_operator") if active("variable") else None,
+            "item_id": child_int(condition, "item_id") if active("item") else None,
+            "actor_id": child_int(condition, "actor_id") if active("actor") else None,
+            "timer_sec": child_int(condition, "timer_sec") if active("timer") else None,
+            "timer2_sec": child_int(condition, "timer2_sec") if active("timer2") else None,
+        }
+
+    route = next(iter(node.iter("MoveRoute")), None)
+    parsed_route = None
+    if route is not None:
+        parsed_route = {
+            "repeat": child_bool(route, "repeat"),
+            "skippable": child_bool(route, "skippable"),
+            "commands": [
+                {
+                    "code": child_int(command, "command_id"),
+                    "parameter_string": child_text(command, "parameter_string"),
+                    "parameter_a": child_int(command, "parameter_a"),
+                    "parameter_b": child_int(command, "parameter_b"),
+                    "parameter_c": child_int(command, "parameter_c"),
+                }
+                for command in route.iter("MoveCommand")
+            ],
+        }
+
+    return {
+        "id": int(node.attrib["id"]) if node.attrib.get("id", "").isdigit() else None,
+        "condition": parsed_condition,
+        "graphic": {
+            "character_name": child_text(node, "character_name"),
+            "character_index": child_int(node, "character_index"),
+            "character_direction": child_int(node, "character_direction"),
+            "character_pattern": child_int(node, "character_pattern"),
+            "translucent": child_bool(node, "translucent"),
+        },
+        "movement": {
+            "move_type": child_int(node, "move_type"),
+            "move_frequency": child_int(node, "move_frequency"),
+            "move_speed": child_int(node, "move_speed"),
+            "route": parsed_route,
+        },
+        "trigger": child_int(node, "trigger"),
+        "layer": child_int(node, "layer"),
+        "overlap_forbidden": child_bool(node, "overlap_forbidden"),
+        "animation_type": child_int(node, "animation_type"),
+        "commands": [
+            {
+                "code": child_int(command, "code"),
+                "indent": child_int(command, "indent"),
+                "text": command.findtext("string"),
+                "parameters": command.findtext("parameters"),
+            }
+            for command in node.iter("EventCommand")
+        ],
+    }
+
+
+def canonical_page(page: dict) -> dict:
+    page = json.loads(json.dumps(page))
+    for key in ("trigger", "layer", "animation_type"):
+        value = page[key]
+        page[key] = value.get("code") if isinstance(value, dict) else None
+    for group, keys in (("graphic", ("character_direction",)), ("movement", ("move_type", "move_speed"))):
+        for key in keys:
+            value = page[group][key]
+            page[group][key] = value.get("code") if isinstance(value, dict) else None
+    condition = page.get("condition")
+    if condition is not None and condition.get("variable_comparison") is not None:
+        value = condition["variable_comparison"]
+        condition["variable_comparison"] = value.get("code") if isinstance(value, dict) else None
+    return page
+
+
+def file_hashes(root: pathlib.Path) -> dict[str, str]:
+    files = [root / name for name in ("RPG_RT.ini", "RPG_RT.ldb", "RPG_RT.lmt", "RPG_RT.exe")]
+    files += sorted(root.glob("Map*.lmu"))
+    return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files if path.is_file()}
+
+
+def run(project: pathlib.Path) -> int:
+    project = project.resolve(strict=True)
+    if not project.is_dir():
+        raise SystemExit("project path must be a directory")
+    for name in ("RPG_RT.ldb", "RPG_RT.lmt"):
+        if not (project / name).is_file():
+            raise SystemExit(f"required project file missing: {name}")
+
+    home = pathlib.Path.home()
+    env = os.environ.copy()
+    env["PATH"] = str(home / ".cargo/bin") + os.pathsep + str(home / ".local/bin") + os.pathsep + env.get("PATH", "")
+    env["LD_LIBRARY_PATH"] = str(home / ".local/lib") + (os.pathsep + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
+    cargo = shutil.which("cargo", path=env["PATH"])
+    lcf2xml = shutil.which("lcf2xml", path=env["PATH"])
+    if cargo is None or lcf2xml is None:
+        raise SystemExit("cargo and lcf2xml must be available")
+
+    before = file_hashes(project)
+    inspect = subprocess.run(
+        [cargo, "run", "--quiet", "-p", "sgd-maker", "--", "inspect", str(project), "--json"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    if inspect.returncode != 0:
+        raise SystemExit(f"sgd-maker inspect failed with exit {inspect.returncode}")
+    report = json.loads(inspect.stdout)
+
+    with tempfile.TemporaryDirectory(prefix="sgd-maker-lcf-qa-") as temp_name:
+        temp = pathlib.Path(temp_name)
+        lcf_names = ["RPG_RT.ldb", "RPG_RT.lmt", *[path.name for path in sorted(project.glob("Map*.lmu"))]]
+        for name in lcf_names:
+            shutil.copyfile(project / name, temp / name)
+        convert = subprocess.run(
+            [lcf2xml, "--2k3", *lcf_names], cwd=temp, capture_output=True, text=True, env=env, check=False
+        )
+        if convert.returncode != 0:
+            raise SystemExit(f"lcf2xml failed with exit {convert.returncode}")
+
+        mismatches: dict[str, int] = {}
+        compared = 0
+
+        def check(category: str, expected, actual) -> None:
+            nonlocal compared
+            compared += 1
+            if expected != actual:
+                mismatches[category] = mismatches.get(category, 0) + 1
+
+        lmt = ET.parse(temp / "RPG_RT.emt").getroot()
+        expected_maps = []
+        for node in lmt.iter("MapInfo"):
+            if node.attrib.get("id", "").isdigit():
+                expected_maps.append(
+                    {
+                        "id": int(node.attrib["id"]),
+                        "name": child_text(node, "name") or "",
+                        "parent_id": child_int(node, "parent_map"),
+                        "source_type": child_int(node, "type"),
+                    }
+                )
+        actual_maps = report.get("maps", [])
+        check("maps.count", len(expected_maps), len(actual_maps))
+        for expected, actual in zip(sorted(expected_maps, key=lambda item: item["id"]), sorted(actual_maps, key=lambda item: item["id"])):
+            for field in ("id", "name", "parent_id", "source_type"):
+                check(f"maps.{field}", expected[field], actual.get(field))
+
+        database = ET.parse(temp / "RPG_RT.edb").getroot()
+        expected_actors = [xml_actor(actor) for actor in database.iter("Actor") if actor.attrib.get("id", "").isdigit()]
+        actual_actors = report.get("actors", [])
+        check("actors.count", len(expected_actors), len(actual_actors))
+        actual_actor_by_id = {actor["id"]: actor for actor in actual_actors}
+        for expected in expected_actors:
+            actual = actual_actor_by_id.get(expected["id"], {})
+            for field in expected:
+                if field != "id":
+                    check(f"actors.{field}", expected[field], actual.get(field))
+
+        for tag, report_key in (("Switch", "switches"), ("Variable", "variables")):
+            expected_items = [
+                {"id": int(item.attrib["id"]), "name": child_text(item, "name")}
+                for item in database.iter(tag)
+                if item.attrib.get("id", "").isdigit()
+            ]
+            actual_items = report.get(report_key, [])
+            check(f"{report_key}.count", len(expected_items), len(actual_items))
+            actual_by_id = {item["id"]: item for item in actual_items}
+            for expected in expected_items:
+                actual = actual_by_id.get(expected["id"], {})
+                check(f"{report_key}.name", expected["name"], actual.get("name"))
+
+        expected_events = {}
+        for map_file in sorted(project.glob("Map*.lmu")):
+            map_id = int(map_file.stem[3:])
+            xml_map = ET.parse(temp / f"{map_file.stem}.emu").getroot()
+            for event in xml_map.iter("Event"):
+                if event.attrib.get("id", "").isdigit():
+                    expected_events[(map_id, int(event.attrib["id"]))] = {
+                        "name": child_text(event, "name") or "",
+                        "pages": [xml_page(page) for page in event.iter("EventPage")],
+                    }
+        actual_events = {(event["map_id"], event["id"]): event for event in report.get("events", [])}
+        check("events.count", len(expected_events), len(actual_events))
+        for key, expected in expected_events.items():
+            actual = actual_events.get(key, {})
+            check("events.name", expected["name"], actual.get("name"))
+            actual_pages = actual.get("page_details", [])
+            check("events.pages", len(expected["pages"]), len(actual_pages))
+            for expected_page, actual_page in zip(expected["pages"], actual_pages):
+                for field, value in expected_page.items():
+                    if field != "commands":
+                        check(f"pages.{field}", value, canonical_page(actual_page).get(field))
+                        continue
+                    actual_commands = actual_page.get("commands", [])
+                    check("pages.commands.count", len(value), len(actual_commands))
+                    for expected_command, actual_command in zip(value, actual_commands):
+                        for command_field, command_value in expected_command.items():
+                            actual_value = actual_command.get(command_field)
+                            if command_field == "text":
+                                command_value = command_value if command_value and command_value.strip() else None
+                                actual_value = actual_value if actual_value and actual_value.strip() else None
+                            elif command_field == "parameters":
+                                command_value = tuple(command_value.split()) if command_value and command_value.strip() else None
+                                actual_value = tuple(actual_value.split()) if actual_value and actual_value.strip() else None
+                            check(
+                                f"pages.commands.{command_field}",
+                                command_value,
+                                actual_value,
+                            )
+
+    after = file_hashes(project)
+    result = {
+        "status": "pass" if not mismatches and before == after else "fail",
+        "liblcf_xml_conversion_exit": convert.returncode,
+        "inspected_maps": len(report.get("maps", [])),
+        "inspected_actors": len(report.get("actors", [])),
+        "inspected_switches": len(report.get("switches", [])),
+        "inspected_variables": len(report.get("variables", [])),
+        "inspected_events": len(report.get("events", [])),
+        "compared_values": compared,
+        "mismatch_counts": mismatches,
+        "diagnostic_codes": [item.get("code") for item in report.get("diagnostics", [])],
+        "source_files_hashed": len(before),
+        "source_hashes_unchanged": before == after,
+    }
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    return 0 if result["status"] == "pass" else 1
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: python3 scripts/qa_lcf_semantics.py PROJECT_DIR")
+    raise SystemExit(run(pathlib.Path(sys.argv[1])))
