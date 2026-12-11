@@ -148,16 +148,20 @@ R05 é uma trilha somente leitura. O gate de round-trip e escrita de R03 continu
 - A seleção de projeto é explícita no startup (`--project`) via `scripts/configure-agent-project.sh`; mudar a pasta exige selecionar novamente a raiz no cliente. O agente não recebe uma ferramenta para passar caminho ou trocar projeto.
 - Após salvar externamente, o painel prepara uma chamada `project_refresh`. O core captura e valida uma revisão estável para a mesma raiz, substitui o contexto em memória e retorna a revisão; não altera arquivos do projeto.
 - Propostas de NPC, personagem e evento seguem schema JSON `1.0`, vinculam evidências a `project_id` e `project_revision`, e permanecem drafts sujeitos a revisão humana. Nenhuma proposta é aplicada em LCF.
-- **Codex Desktop — PASS (resultado da conversa reportado pelo usuário).** A conversa retornou `project_inspect` e `map_list` com os dados do projeto selecionado. **Hermes Desktop — NOT_RUN** até a ação do painel e uma chamada MCP real serem apresentadas. O gate R06-D conjunto segue em andamento.
+- **Codex Desktop — PASS (resultado da conversa reportado pelo usuário).** A conversa retornou `project_inspect` e `map_list` com os dados do projeto selecionado. **Hermes Desktop — NOT_RUN** até a ação do painel e uma chamada MCP real serem apresentadas. Por decisão do usuário, Codex é o cliente-base nesta fase e Hermes será atualizado nas próximas evoluções; a homologação Hermes não bloqueia entregas exclusivas do Codex. O gate de compatibilidade Hermes permanece aberto.
 
-**Estado desta evolução:** pacotes locais implementados; Codex Desktop consultou o projeto por MCP segundo a resposta recebida; Hermes Desktop ainda precisa de validação independente. Instalação CLI, build e logs isolados não substituem a chamada real de cada superfície.
+**Estado desta evolução:** pacotes locais implementados; Codex Desktop consultou o projeto por MCP segundo a resposta recebida; Hermes Desktop ainda precisa de validação independente. Instalação CLI, build e logs isolados não substituem a chamada real de cada superfície. O trabalho read-only pode avançar com Codex enquanto Hermes acompanha em uma evolução posterior.
 
-### R07 — IA gera NPC, revisão e aprovação | P0 | depende de R04, R05, R06
+### R07 — IA gera NPC, revisão e aprovação | P0 | propostas: depende de R05 e R06-A; aplicação: depende de R03/R04
+- **R07-A — propostas read-only via Codex:** usar o contexto MCP e o schema JSON `1.0` para produzir drafts vinculados a `project_id` e `project_revision`, com evidências, suposições e perguntas em aberto. O draft não grava arquivos LCF nem substitui revisão humana. Codex é o primeiro adaptador; Hermes poderá ser homologado separadamente depois.
+- **R07-B — aplicação transacional:** permanece bloqueada até R03/R04 comprovarem preservação, aprovação por revisão, aplicação/readback/undo e o gate de fixture/Test Play.
 - Fornecer snapshot contextual mínimo: mapa, coordenadas, IDs, diálogos, switches e recursos existentes. Separar instruções do usuário de texto do jogo (dados não confiáveis, não comandos).
 - O agente retorna `ChangeSet` com revisão base, operações tipadas, justificativa, arquivos previstos. Ferramentas MCP para `event_propose`, `proposal_validate`, `proposal_diff`, `proposal_status`; mutação final só por fluxo humano confiável, não por ferramenta autoaprovável.
 - IA pode propor novo NPC com diálogo e alteração de evento existente; validator rejeita comandos não permitidos, texto incompatível e referências inválidas.
 
-**Gate:** em um projeto criado pelo RPG Maker, solicitar NPC via agente real, ver diff, aprovar, aplicar com editor fechado, reabrir e interagir no jogo; undo comprovado. Rejeição/cancelamento deixa hashes originais iguais. Repetir com cada adaptador antes de anunciar compatibilidade.
+**Gate R07-A:** Codex Desktop consulta dados reais por MCP e retorna draft JSON compatível com o schema, evidências rastreáveis à revisão e perguntas quando faltarem dados. Não altera os hashes do projeto. Validar Hermes em execução independente antes de declarar compatibilidade com Hermes.
+
+**Gate R07-B:** em fixture criada no RPG Maker, aprovar e aplicar com editor fechado, reabrir, interagir no jogo e comprovar undo. Rejeição/cancelamento deixa hashes originais iguais. R07 não declara edição concluída até este gate passar.
 
 ### R08 — Integração com o editor e contexto dos agentes | P0 | depende de R02, R07
 - Codex Desktop e Hermes Desktop fornecem as conversas; não duplicar sessões, provedores ou chat em uma aplicação própria. Os plugins nativos desses agentes permanecem limitados ao contexto MCP e a propostas estruturadas.
