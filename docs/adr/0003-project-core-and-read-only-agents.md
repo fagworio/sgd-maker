@@ -12,11 +12,11 @@ O CLI já continha o leitor semântico `inspect` e o auditor estrutural `audit-l
 
 - Extrair inspect, auditor LCF e parser PE para `sgd-maker-project-core`; o CLI conserva `doctor`, `inspect` e `audit-lcf`.
 - Usar contratos JSON versionados (`1.0`). Cada sessão fixa uma única pasta explicitamente informada no startup. O ID de projeto não expõe o caminho; a revisão é SHA-256 ordenado dos arquivos LDB/LMT/LMU, INI e runtime encontrados na raiz.
-- Recalcular a revisão antes/depois da inspeção e em cada leitura subsequente. Se os bytes mudarem, rejeitar publicação e exigir nova sessão. Symlinks de arquivos fonte, paths absolutos, traversal e arquivos fora da lista LCF autorizada são rejeitados.
-- MCP usa stdio e publica somente as onze ferramentas de leitura verificadas. Hints read-only são informativos; a ausência de qualquer rota de mutação e a validação de argumentos são a proteção efetiva. Listas aceitam páginas de 1–100 e cada resposta fica limitada a 256 KiB.
+- Recalcular a revisão antes/depois da inspeção e em cada leitura subsequente. Se os bytes mudarem, rejeitar publicação; `project_refresh` recaptura uma revisão estável da mesma raiz e substitui apenas o snapshot em memória. Symlinks de arquivos fonte, paths absolutos, traversal e arquivos fora da lista LCF autorizada são rejeitados.
+- MCP usa stdio e publica onze ferramentas de consulta e uma ferramenta de atualização de contexto. Hints read-only são informativos; a ausência de qualquer rota de escrita no projeto e a validação de argumentos são a proteção efetiva. `project_refresh` não aceita argumentos, não escolhe outra raiz e é marcado como stateful, não read-only. Listas aceitam páginas de 1–100 e cada resposta fica limitada a 256 KiB.
 - O conversor LCF é invocado diretamente como um executável confiável conhecido, com argv fixo, sem shell; recebe apenas cópias temporárias privadas e tem timeout. O conteúdo dos projetos é dado não confiável e nunca vira comando.
 - Bridge HTTP oferece apenas GET, exige bearer token de 256 bits em variável de ambiente, usa comparação de digest em tempo constante e só vincula endereços loopback. O token não entra em argumentos ou logs.
-- MCP/bridge não escrevem em projetos, não executam shell, não acessam assets arbitrários e não tornam o plugin R02 nem a escrita R03 aprovados.
+- MCP/bridge não escrevem em arquivos do projeto, não executam shell, não acessam assets arbitrários e não tornam o plugin R02 nem a escrita R03 aprovados. A bridge continua GET-only; somente MCP tem a operação local de refresh do snapshot.
 
 ## Consequências
 

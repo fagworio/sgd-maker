@@ -124,3 +124,11 @@ Referências R02: [site Maniacs](https://bingshan1024.github.io/steam2003_maniac
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_*.py'` — 3 testes passaram.
 - `git diff --check` — passou.
 - Os comandos de QA acima foram executados sem gravar nos arquivos do Sample. A integração Codex e Hermes ficou em configuração do usuário, fora do repositório.
+
+## 2026-12-11 — Refresh seguro da sessão MCP
+
+- `ProjectSession::open` compara duas manifestações consecutivas antes de fixar a revisão. `ProjectSession::refresh` reabre somente a raiz canônica autorizada e rejeita uma identidade diferente.
+- O MCP adiciona `project_refresh`, stateful e sem hint read-only: valida argumentos vazios, recaptura uma revisão estável, reexecuta a inspeção e substitui a sessão em memória somente se a resposta for consistente. O retorno informa a revisão anterior e se houve mudança. Nenhum arquivo é escrito.
+- Leituras concorrentes que ainda usem o snapshot antigo continuam falhando com `snapshot_inconsistent`; a nova revisão só fica disponível após a troca atômica da referência da sessão. A ferramenta não aceita path nem troca o projeto autorizado.
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo build --workspace` e `cargo test --workspace` passaram. Foram aprovados 33 testes Rust (25 Project Core, 5 MCP e 3 bridge) e 3 testes Python.
+- Gate R03 segue bloqueado para escrita; refresh apenas substitui contexto derivado na memória. A próxima evolução registra os pacotes desktop e a evidência do projeto SegaMegaDriveMaker.

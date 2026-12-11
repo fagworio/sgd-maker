@@ -70,7 +70,14 @@ impl ProjectSession {
                 "O caminho autorizado não é uma pasta de projeto.",
             ));
         }
+        let first_snapshot = source_manifest(&root)?;
         let sources = source_manifest(&root)?;
+        if revision_hash(&first_snapshot) != revision_hash(&sources) {
+            return Err(CoreError::new(
+                "snapshot_inconsistent",
+                "O projeto mudou enquanto a revisão era identificada; tente abrir a sessão novamente.",
+            ));
+        }
         let revision = revision_hash(&sources);
         let project_id = format!("sha256:{}", sha256(root.to_string_lossy().as_bytes()));
         Ok(Self {
@@ -88,6 +95,19 @@ impl ProjectSession {
 
     pub fn project_revision(&self) -> &str {
         &self.revision
+    }
+
+    /// Reopens the same canonical project directory and captures a stable revision.
+    /// This refreshes in-memory context only; it never writes project files or changes roots.
+    pub fn refresh(&self) -> Result<Self, CoreError> {
+        let refreshed = Self::open(&self.root)?;
+        if refreshed.project_id != self.project_id {
+            return Err(CoreError::new(
+                "project_identity_changed",
+                "A identidade do projeto autorizado mudou; a sessão não foi atualizada.",
+            ));
+        }
+        Ok(refreshed)
     }
 
     pub fn project_inspect(&self) -> Result<Value, CoreError> {
@@ -639,6 +659,25 @@ mod tests {
             "snapshot_inconsistent"
         );
         assert_ne!(revision, revision_hash(&source_manifest(&temp.0).unwrap()));
+    }
+
+    #[test]
+    fn refresh_keeps_the_authorized_project_and_captures_the_saved_revision() {
+        let temp = fixture();
+        let session = ProjectSession::open(&temp.0).unwrap();
+        let project_id = session.project_id().to_string();
+        let previous_revision = session.project_revision().to_string();
+        fs::write(temp.0.join("Map0001.lmu"), b"saved map").unwrap();
+
+        let refreshed = session.refresh().unwrap();
+
+        assert_eq!(refreshed.project_id(), project_id);
+        assert_ne!(refreshed.project_revision(), previous_revision);
+        assert!(refreshed.project_inspect().is_ok());
+        assert_eq!(
+            session.ensure_unchanged().unwrap_err().code,
+            "snapshot_inconsistent"
+        );
     }
 
     #[test]
