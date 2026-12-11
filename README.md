@@ -147,7 +147,7 @@ install -m 0644 integrations/hermes-desktop/plugin.js \
   "${HERMES_HOME:-$HOME/.hermes}/desktop-plugins/sgd-maker-ai-studio/plugin.js"
 ```
 
-O SDK observa essa pasta e recarrega o módulo; se o painel não aparecer, use `Reload desktop plugins` na paleta de comandos e confira Settings → Plugins.
+O SDK observa essa pasta e recarrega o módulo; se o painel não aparecer, use `Reload desktop plugins` na paleta de comandos e confira Settings → Plugins. Ao atualizar o binário MCP, reinicie o host Hermes ou a sessão que mantém a conexão stdio: uma conexão já aberta continua usando o processo antigo. `hermes mcp test` cria uma conexão nova e não atualiza sessões ativas.
 
 Os botões de NPC, personagem e evento preparam JSON `draft` vinculado a `project_id`/`project_revision`, evidências consultadas e aprovação humana obrigatória. Os prompts acompanham o contrato e o validador MCP do Codex, mas a instalação ou um smoke CLI não homologam Hermes Desktop. O contrato prepara propostas; não libera escrita LCF.
 
