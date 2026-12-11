@@ -147,7 +147,7 @@ install -m 0644 integrations/hermes-desktop/plugin.js \
   "${HERMES_HOME:-$HOME/.hermes}/desktop-plugins/sgd-maker-ai-studio/plugin.js"
 ```
 
-O SDK observa essa pasta e recarrega o módulo; se o painel não aparecer, use `Reload desktop plugins` na paleta de comandos e confira Settings → Plugins. Ao atualizar o binário MCP, reinicie o host Hermes ou a sessão que mantém a conexão stdio: uma conexão já aberta continua usando o processo antigo. `hermes mcp test` cria uma conexão nova e não atualiza sessões ativas.
+O SDK observa essa pasta e recarrega o módulo; se o painel não aparecer, use `Reload desktop plugins` na paleta de comandos e confira Settings → Plugins. Se o perfil Hermes continuar usando um processo MCP anterior ao binário instalado, desative e reative somente essa conexão (`hermes mcp disable sgd-maker` e `hermes mcp enable sgd-maker`); o gateway reconcilia o servidor. A sessão Desktop ainda pode precisar atualizar sua lista de ferramentas. `hermes mcp test` cria uma conexão nova e não atualiza sessões ativas.
 
 Os botões de NPC, personagem e evento preparam JSON `draft` vinculado a `project_id`/`project_revision`, evidências consultadas e aprovação humana obrigatória. Os prompts acompanham o contrato e o validador MCP do Codex, mas a instalação ou um smoke CLI não homologam Hermes Desktop. O contrato prepara propostas; não libera escrita LCF.
 
@@ -161,7 +161,7 @@ hermes mcp test sgd-maker
 hermes chat --oneshot --toolsets mcp-sgd-maker --query "Analise o projeto com as ferramentas MCP autorizadas."
 ```
 
-A homologação MCP é independente da do Codex. A verificação histórica descobriu 11 ferramentas e usou `project_inspect`, `map_read` e `event_read` no Sample da Steam. O teste do projeto selecionado e a interação na interface desktop têm evidências próprias; uma chamada CLI não comprova a superfície visual. Consulte [ADR 0004](docs/adr/0004-native-desktop-integrations.md) para escopo e estado dos gates.
+A homologação MCP é independente da do Codex. No perfil local atual, `hermes mcp test sgd-maker` descobriu 13 ferramentas. Uma consulta real via `hermes chat --cli` chamou `project_inspect` e `map_read` no `SegaMegaDriveMaker` e retornou a revisão esperada, `snapshot_consistent=true` e `MAP0001` com 100×100 tiles. Isso comprova o cliente Hermes CLI e o MCP atuais, não a descoberta do painel nem a chamada pela interface Hermes Desktop; consulte [ADR 0004](docs/adr/0004-native-desktop-integrations.md) para o estado separado desses gates.
 
 ## OpenAI Responses API — R06-C pendente
 
