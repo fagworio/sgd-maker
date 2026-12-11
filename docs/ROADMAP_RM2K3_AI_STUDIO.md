@@ -1,0 +1,250 @@
+# SGD Maker — RM2K3 AI Studio
+
+**Roadmap técnico proposto — 2026-12-11**
+
+**Repositório:** https://github.com/fagworio/sgd-maker
+
+**Baseline verificada:** `main@0a949d057feb1e60c1bbb1febc97b05271b255cf` (`chore: bootstrap project setup`).
+
+## 1. Objetivo e baseline
+
+Construir uma extensão de autoria assistida por IA para o RPG Maker 2003 original da Steam, executado no Ubuntu via ambiente de compatibilidade Windows. O usuário continua a editar, salvar e testar no RPG Maker; a extensão acrescenta assistência contextual, propostas de alterações, geração de recursos e validação. O segundo produto, RM2K3 MD Compiler, consumirá o mesmo projeto salvo e o modelo semântico comum para gerar ROMs Mega Drive. O exportador não é requisito para liberar o primeiro plugin.
+
+### Estado inicial
+
+- Confirmado no GitHub: `main` aponta para o commit inicial citado; contém somente `README.md`, `.gitignore`, `rust-toolchain.toml`. Não há workspace Cargo nem implementação de plugin, backend, compilador ou testes.
+- Confirmado no repositório: toolchain `stable` (perfil `minimal`, componentes `rustfmt` e `clippy`); README documenta liblcf 0.8.1 instalada no prefixo local do usuário com `LIBLCF_WITH_INI=OFF`, dependências C++17, ICU e Expat.
+- Informado pelo usuário, ainda sem reexecução independente: RPG Maker 2003 Steam instalado; Rust 1.100.1, rustfmt, Clippy, liblcf 0.8.1, `lcf2xml`, `lcfstrings` disponíveis no Ubuntu. Checkout local informado: `/home/joaofagner/workfolder/sgd-maker`.
+- SGDK, Docker, EasyRPG Player, rpgsync e ferramentas de arte não fazem parte do bootstrap documentado. Instalar somente quando uma evolução exigir.
+- O commit já está publicado. Metadados do conector GitHub indicam `push: true`, mas nenhum teste de escrita foi executado. O checkout local não foi acessado neste trabalho.
+
+Referências: [commit](https://github.com/fagworio/sgd-maker/commit/0a949d057feb1e60c1bbb1febc97b05271b255cf), [README](https://github.com/fagworio/sgd-maker/blob/0a949d057feb1e60c1bbb1febc97b05271b255cf/README.md), [toolchain](https://github.com/fagworio/sgd-maker/blob/0a949d057feb1e60c1bbb1febc97b05271b255cf/rust-toolchain.toml).
+
+## 2. Princípios obrigatórios
+
+1. RPG Maker 2003 é o editor principal e o formato LCF é a fonte de verdade do conteúdo (`RPG_RT.ldb`, `RPG_RT.lmt`, `MapXXXX.lmu`, `RPG_RT.ini` e recursos). JSON, XML, índices e memória são derivados ou auxiliares; nunca substituem o projeto original.
+2. O core Rust roda nativamente no Ubuntu. Uma extensão Windows mínima comunica-se com o core, por IPC local autenticado; ela não contém credenciais, parser duplicado nem regras de domínio. ABI, arquitetura e mecanismo de extensão serão determinados por evidência.
+3. Nenhuma escrita livre em binários, execução arbitrária de shell, acesso a arquivos fora do projeto ou comando com privilégios pela IA. Ferramentas tipadas geram propostas, não alterações diretas. O próprio agente não aprova a proposta que gerou.
+4. Preservar IDs, referências, páginas e comandos de eventos, codificação de texto, dados desconhecidos e recursos não alterados. Não prometer preservação de campos desconhecidos pela liblcf sem teste; se não houver garantia de round-trip para a versão ou recurso, bloquear escrita e informar motivo.
+5. Antes de gravar: validar proposta, revisão base e escopo; apresentar diff; obter aprovação humana vinculada ao hash da proposta; assegurar edição externa exclusiva; gravar em staging; validar releitura; manter backup e journal de recuperação; publicar com recuperação de falhas. Renomear um arquivo pode ser atômico; um conjunto de arquivos exige protocolo de recuperação, não mera alegação de atomicidade global.
+6. Enquanto o editor mantém dados em memória, leitura usa snapshot salvo (rotulado como tal); escrita externa somente com editor fechado e verificado, até existir um contrato comprovado de save/reload/lock. Um simples lock do backend não impede o editor original de salvar.
+7. Não distribuir executáveis proprietários, patch de terceiros sem autorização, RTP oficial ou assets sem licença. Resolver RTP instalado localmente; registrar licença/proveniência; usar fixtures e assets próprios/autorizados. Não assumir que a licença do RTP permite ROMs em outra engine.
+8. Não acoplar IA à execução do jogo; jogos continuam funcionando sem agente, internet ou plugin. Não tornar o compilador Mega Drive dependente de OpenAI, Codex ou Hermes.
+9. Compatibilidade deve ser explícita por versão, formato, recurso e teste: `SUPPORTED`, `ADAPTED`, `UNSUPPORTED`, `UNKNOWN`. Não silenciar incompatibilidades.
+10. Repositório público: nunca versionar `.env`, tokens, cookies, chaves, dados do usuário, snapshots privados, ROMs/recursos proprietários nem executáveis do RPG Maker.
+
+## 3. Arquitetura pretendida
+
+```text
+RPG Maker 2003 original (Steam / Proton ou Wine)
+  |  extensão de editor verificada (Maniacs como candidato)
+  |  janela de AI Studio; ações explícitas e contexto salvo
+  v
+Bridge local Rust (Linux, loopback ou socket; autenticado)
+  |-- AI Studio companion (UI inicial; reutilizada pelo plugin se viável)
+  |-- sessões e adaptadores de provedores (OpenAI / Codex / Hermes)
+  |-- MCP (cliente agente externo -> ferramentas de domínio)
+  |-- comandos tipados, diff, validação, transações, histórico
+  |-- lcf-bridge (liblcf em host Linux)
+  |-- RTP resolver / assets / modelo semântico comum
+  v
+Projeto LCF original (somente modificações aprovadas)
+  |-- teste no RPG Maker / EasyRPG quando homologado
+  `-- exportador independente (futuro): Rust -> SGDK/C -> ROM .bin
+```
+
+### Estrutura inicial mínima (evolutiva, não criar todos os módulos vazios)
+
+```text
+sgd-maker/
+  Cargo.toml
+  Cargo.lock
+  rust-toolchain.toml
+  crates/
+    cli/                 # sgd-maker doctor, inspect e validate
+    project-core/        # tipos de domínio, regras, revisão e comandos
+    lcf-bridge/          # adaptador de leitura/escrita
+  fixtures/              # projetos de teste próprios e versionáveis
+  docs/
+    ROADMAP_RM2K3_AI_STUDIO.md
+    DEVLOG.md
+    compatibility/
+  scripts/               # apenas automações comprovadas
+  AGENTS.md
+```
+
+Adicionar `bridge`, `mcp-server`, `ai-providers`, `asset-pipeline`, `apps/companion`, `apps/editor-plugin` e `runtime/megadrive` quando as respectivas evoluções forem iniciadas. Preferir biblioteca e API de domínio únicas; não replicar lógica na UI, no plugin e no MCP. Proposta de implementação: Rust + Serde; Axum/Tokio quando a API se tornar necessária; UI Tauri/React/TypeScript após decisão da prova de integração; plugin Win32 em Rust ou C++ conforme ABI real. SQLite apenas se necessário para histórico/sessões, não para substituir LCF.
+
+## 4. Fase A — Fundação e integração do editor
+
+### R00 — Verificar ambiente e baseline | P0 | próxima etapa
+**Dependências:** nenhuma. **Estado:** bootstrap informado e commit confirmado; homologação pendente.
+
+- Verificar `git status --short`, `git rev-parse HEAD`, `git ls-remote origin refs/heads/main`; não fazer reset, force push ou sobrescrever trabalho local.
+- Registrar saída de `rustc -Vv`, `cargo -V`, `rustfmt --version`, `cargo clippy --version`, `command -v lcf2xml lcfstrings`, `lcf2xml --help`, `lcfstrings --help`, `pkg-config --modversion liblcf` (se o nome/instalação permitir; registrar diagnóstico de prefixo), sistema, versão e arquitetura dos executáveis Windows e Proton/Wine selecionado.
+- Abrir RPG Maker original; criar, salvar, reabrir e executar um projeto de teste. Preservar instalação original e registrar versões/hashes dos executáveis e localização de projeto/prefixo sem caminhos sensíveis em logs públicos.
+- Criar `AGENTS.md`, `docs/DEVLOG.md`, este roadmap, `.gitignore` para credenciais, outputs e projetos privados. Workspace Cargo mínimo com `cli`, lockfile e comando `doctor` que relata dependências reais, sem declarar instalação ausente se apenas PATH estiver errado. Registrar versão observada; decidir pin da toolchain por ADR em vez de alterar `stable` silenciosamente.
+- CI Linux mínima para `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, após o workspace existir.
+
+**Gate:** projeto original abre, salva, reabre e executa; CLI compila e `doctor` retorna diagnóstico verdadeiro; comandos e resultados registrados. Se editor ainda não funcionar, separar tarefas bloqueadas das que podem avançar.
+
+### R01 — Fixture de referência e leitura LCF | P0 | depende de R00 (ambiente de leitura)
+- Criar no editor um projeto descartável com dois mapas pequenos, dois NPCs, diálogo com acentos, switch, variável, duas páginas, teletransporte, um ator, inimigo, habilidade e batalha lateral simples. Usar recursos originais próprios/licenciados; documentar o comportamento esperado e hash dos arquivos.
+- Extrair LDB/LMT/LMU usando `lcf2xml` conforme CLI observada, sem escrever no original. Inspecionar também `RPG_RT.ini` e as referências a recursos. Tratar XML e codificação corretamente; capturar erros e códigos de saída.
+- CLI `sgd-maker inspect <project> --json` retorna versão detectada, mapas, atores, eventos, referências e diagnósticos com IDs. Paths com espaço, UTF-8 e case-insensitive lookup quando exigido pelo RPG Maker.
+
+**Gate:** contagens/IDs/textos conferidos no editor; hashes do projeto permanecem iguais; arquivos ausentes, corrompidos e encoding inválido têm diagnóstico explícito; fixture de teste reproduzível.
+
+### R02 — Spike real do plugin de editor | P0 | pode avançar em paralelo a R01
+- Investigar Maniacs Patch e suas condições. Changelog de 28/10/2024 confirma mecanismo de plugins do editor, não comprova ABI, inserção de menus ou refresh. Registrar versões e bitness de `rpg2003.exe` separadamente de `RPG_RT.exe`; não inferir bitness do editor pela mudança do runtime para 64 bits.
+- Em cópia isolada da instalação/prefixo, avaliar documentação, exemplos, pontos de entrada, carregamento/descarregamento, seleção de projeto/mapa/evento, callbacks de save/reload e regras de distribuição. Não iniciar engenharia reversa profunda sem necessidade e autorização compatível com a licença.
+- Compilar extensão mínima para ABI verificada (MinGW ou Rust target adequado somente se exigido); executar sob Proton/Wine; abrir uma janela ou comando real e obter projeto selecionado se possível. Registrar logs, screenshots, falhas e comportamento ao fechar/reabrir.
+- ADR: **A** extensão suportada que abre painel/janela do AI Studio; **B** launcher/companion externo que usa projeto selecionado explicitamente se A não estiver disponível. Caso B, manter a integração interna como `BLOCKED`, não chamá-la de plugin integrado concluído. Não modificar executável original por padrão.
+
+**Gate:** prova executada do carregamento e ação mínima com versão/ABI documentadas; ou bloqueio reproduzível e fallback aprovado. Um mockup não vale como integração.
+
+### R03 — Adaptador LCF de produção e round-trip | P0 | depende de R01
+- Comparar abordagem CLI/XML e liblcf via wrapper C de ABI estável sobre C++17; implementar a mínima necessária. Não expor STL, exceções C++ ou ponteiros sem ownership definido ao Rust. Verificar erros, alocação e liblcf 0.8.1.
+- Modelo tipado com IDs, mapa, eventos/páginas/condições, comandos, banco de dados e referências; manter representação fiel da origem e tratar campos não reconhecidos.
+- Round-trip em cópia: ler, escrever sem mudança e comparar semântica, todos os campos preserváveis, encoding, referências, comandos/bytes desconhecidos onde aplicável. Comparar bytes quando viável; diferença de serialização não é necessariamente perda. Manter original intacto; bloquear caminhos não homologados.
+
+**Gate:** fixture reabre no RPG Maker sem perda e executa comportamento esperado. Fixtures negativas incluem arquivo truncado, versão não suportada, comando/field desconhecido e texto não representável. Nenhuma exceção cruza ABI.
+
+### R04 — Edição transacional de eventos | P0 | depende de R03
+- Comandos mínimos: criar evento e página de diálogo, editar texto, posição e referência a CharSet já existente. Identificar evento por ID estável; alocar IDs sem colisão. Validar posição, mapa, referências e condições.
+- Pipeline `snapshot -> propose -> validate -> diff -> approve -> apply -> readback -> undo`. Aprovação humana vinculada à revisão/hash, idempotência, cópia staging, backup e journal. Projetos fechados na escrita até integração de lifecycle comprovada. Hashes antes/depois; rejeitar mudanças concorrentes ou paths externos/symlinks escapando da raiz.
+- CLI de prova sem IA: `sgd-maker plan`, `diff`, `apply`, `undo` (nomes propostos).
+
+**Gate:** criar NPC e diálogo, abrir no editor e executar; desfazer e recuperar original. Negativos: aprovação ausente, hash antigo, ID duplicado, mapa inexistente, projeto aberto/estado não verificável, falha de escrita/queda simulada, repetição de apply e tentativa fora da raiz. Nenhum arquivo não afetado é alterado.
+
+## 5. Fase B — IA e produto integrado
+
+### R05 — Bridge local e MCP somente leitura | P0 | depende de R03
+- Expor `project_inspect`, `map_list`, `map_read`, `event_read`, `database_read`, `asset_list`, `project_validate` via serviço local e MCP stdio; contratos JSON versionados, paginação/limites, IDs de projeto, escopo explícito.
+- IPC para plugin Windows sob Proton/Wine: preferir localhost autenticado se compatível, sem bind público; validar origem/autorização, canonicalização de paths, timeouts. Não transportar segredos em argumentos ou logs.
+- Criar fake provider/test client determinístico. Testar isolamento entre dois projetos, serviço indisponível, dados malformados e chamada não autorizada.
+
+**Gate:** cliente MCP lê o projeto real e retorna os mesmos dados da CLI; solicitações de escrita são indisponíveis; tentativas de acessar outro projeto são rejeitadas.
+
+### R06 — Adaptadores OpenAI/ChatGPT, Codex e Hermes | P0 | depende de R05
+- Interface comum de capacidades: texto, saída estruturada, streaming, sessão, ferramentas, cancelamento, imagens quando realmente suportadas; estado de autenticação e erros. Não forçar todos os provedores ao mesmo protocolo.
+- OpenAI: API oficial de Responses/structured outputs e geração de imagens se habilitada; chave e cobrança separadas da assinatura ChatGPT. Integração opcional com ChatGPT via MCP remoto em fase posterior, com autorização, autenticação e sem expor serviço local por padrão.
+- Codex: primeiro `codex exec` para tarefa delimitada; evoluir para App Server (sessões/streaming/aprovação/cancelamento) quando o painel precisar. Usar login oficial e sandbox; permitir acesso somente à cópia de trabalho/serviços controlados, não ao projeto original por filesystem.
+- Hermes: identificar a instância e versão efetivamente usadas; adaptar API HTTP compatível OpenAI ou protocolo ACP/JSON-RPC do Hermes Agent quando disponível. Não assumir que endpoint privado tem as mesmas capacidades do upstream. Configurar MCP client quando suportado.
+- Não reutilizar autenticação de sessão do navegador, extrair cookies ou enviar credenciais ao modelo. Registrar provedor/modelo, latência, status e custo quando informado, sem dados privados por padrão. Sem fallback que aplique alteração silenciosamente.
+
+**Gate:** pelo menos um provedor real homologado inicialmente, com requisição e resposta estruturada; depois validar cada um dos três separadamente para liberar suporte a ele. Testar timeout, credencial inválida, rate limit, cancelamento, resposta incompleta e schema incorreto. Não declarar suporte com mock.
+
+### R07 — IA gera NPC, revisão e aprovação | P0 | depende de R04, R05, R06
+- Fornecer snapshot contextual mínimo: mapa, coordenadas, IDs, diálogos, switches e recursos existentes. Separar instruções do usuário de texto do jogo (dados não confiáveis, não comandos).
+- O agente retorna `ChangeSet` com revisão base, operações tipadas, justificativa, arquivos previstos. Ferramentas MCP para `event_propose`, `proposal_validate`, `proposal_diff`, `proposal_status`; mutação final só por fluxo humano confiável, não por ferramenta autoaprovável.
+- IA pode propor novo NPC com diálogo e alteração de evento existente; validator rejeita comandos não permitidos, texto incompatível e referências inválidas.
+
+**Gate:** em um projeto criado pelo RPG Maker, solicitar NPC via agente real, ver diff, aprovar, aplicar com editor fechado, reabrir e interagir no jogo; undo comprovado. Rejeição/cancelamento deixa hashes originais iguais. Repetir com cada adaptador antes de anunciar compatibilidade.
+
+### R08 — AI Studio companion e plugin integrado | P0 | depende de R02, R07
+- Companion: sessão de chat, seletor de projeto/provedor, contexto explícito (último save), streaming, cancelamento, status de ferramentas, lista de alterações, preview, aprovação e desfazer. Reusar backend e componentes; sem editor de mapas próprio.
+- Plugin: adaptar apenas a ABI verificada, comando `AI Studio` se houver mecanismo; abrir/ativar a janela correspondente. Seleção de mapa/evento só automática se API real permitir; caso contrário escolher manualmente e exibir limitação. Painel dockado é opcional, não requisito sem evidência. Se editor original não oferece save/reload seguros, solicitar salvar/fechar/reabrir; não tentar refresh por manipulação de memória não validada.
+- Teste real em Ubuntu, editor original + plugin sob Proton/Wine e bridge Linux. Instalação reversível, fallback quando bridge está indisponível e ausência de bloqueio/crash do editor.
+
+**Gate MVP (v0.1):** executar da interface real do RPG Maker uma solicitação de IA que crie NPC funcional com aprovação; preservar formato, recursos e Test Play. Se somente companion estiver operacional, publicar como companion alpha e manter gate plugin pendente. Nenhuma promessa de suporte nativo a Windows fora do ambiente testado.
+
+### R09 — Memória narrativa e contexto por projeto | P1 | depende de R07
+- Índice derivado de mapas, personagens, lore e missões; busca seletiva; memória de decisões e fatos aprovados por projeto, vinculada a IDs e revisão. Invalidar índices ao detectar alteração externa.
+- Armazenar histórico local, permitir exclusão/exportação, limitar contexto e distinguir fatos do jogo de sugestões. Não misturar projetos, não enviar recursos inteiros sem autorização.
+
+**Gate:** duas sessões reconhecem o mesmo fato aprovado; mudança/reversão do projeto invalida contexto antigo; teste de isolamento e remoção de memória.
+
+### R10 — Personagens e banco de dados | P1 | depende de R08
+- Propor atores, classes, atributos, equipamentos, itens, habilidades, inimigos e grupos. Preservar IDs e referências cruzadas, limites reais da versão, fórmulas, animações e recursos existentes.
+- UI com comparação de atributos e seleção de recursos; aplicar em LDB pelo adaptador validado; sem exigir formatos novos no RPG Maker.
+
+**Gate:** criar um ator e habilidade no editor com referências válidas e comprovar uso em Test Play; alterações múltiplas recuperáveis; negativas para referências quebradas e IDs concorrentes.
+
+### R11 — RTP Resolver e gerador gráfico | P1 | depende de R03, R08
+- Resolver recursos na pasta do jogo, RTP local configurado e pacotes autorizados conforme regras comprovadas da versão; tratar nomes/localização/case e imagens PNG/XYZ suportadas. Não copiar RTP para o repositório.
+- Primeiro reutilizar assets existentes ou montar sprites deterministicamente a partir de peças próprias; depois integrar gerador de imagens quando provedor oferecer. Extrair/validar grades e transparência: CharSet, FaceSet, BattleCharSet, BattleWeapon, ChipSet e efeitos conforme especificação verificada. Preservar originais e registrar origem/licença, hashes e parâmetros de geração.
+- Para consistência: identidade, direções, frames, pivô/alinhamento, paleta e animações; preview de folha e sequência real. Geração textual não equivale à geração de sprite. Falhas exigem revisão ou nova geração.
+
+**Gate:** importar personagem com caminhada e retrato corretos no RPG Maker original, selecionar recursos no banco e executar; negativos para grade, alpha/cor transparente, recurso ausente, nome duplicado e licença desconhecida. BattleCharSet e efeitos passam testes específicos antes de anunciar suporte.
+
+### R12 — Mapas, quests, diálogos e cutscenes | P1 | depende de R10, R11
+- Gerar mapas a partir de ChipSets existentes, usando tiles/autotiles válidos, camadas, passabilidade, prioridades, eventos e destinos; preview e diff por célula. Não usar imagem gerada como mapa lógico automaticamente.
+- Missões: switches, variáveis, páginas, objetivos, recompensas, NPCs, lojas, condições e transições; validar comandos nativos por matriz de suporte. Tradução preserva códigos de controle, encoding e largura de texto.
+
+**Gate:** cidade/floresta navegáveis no editor, NPC com missão e recompensa funciona, mudanças de estado e teletransporte testados; detectar rota impossível e referência quebrada sem modificar dados não solicitados.
+
+### R13 — Batalha, animação e balanceamento no RPG Maker | P1 | depende de R10, R11
+- Assistência para atores, inimigos, tropas, habilidades, armas, fórmulas/atributos, estados, animações e ATB no formato original; não substituir runtime PC.
+- Preview de alterações, reutilização das animações existentes e recursos importados; simulação é aproximação até comparação com runtime original.
+
+**Gate:** batalha lateral de referência com habilidade animada, dano, estado e vitória/derrota funciona no RPG Maker; comparar resultados e registrar diferenças. HUD aprimorado para Mega Drive fica no exportador, não exige alteração do runtime original.
+
+### R14 — Homologação e distribuição v1.0 | P1 | depende de R08–R13
+- Instalador/desinstalador reversível, configurações locais, documentação e matriz editor/patch/Proton/versão; nenhum binário ou RTP proprietário distribuído sem permissão. Validar update, downgrade e recuperação de falhas.
+- QA real: criação, edição, rejeição, undo, reconexão de IA, uso offline do editor, corrupção, falha de disco, colisão de IDs, concorrência, isolamento, vazamento de credenciais, prompt injection em conteúdo do projeto e regressão de jogos existentes.
+- Testar Codex, Hermes e OpenAI em versões/transportes efetivamente homologados. Opcional: plugin ChatGPT externo via MCP remoto com auth e controle de aprovação somente se requerido; não expor daemon do PC diretamente à internet.
+
+**Gate:** release reproduzível, suíte executada com logs e fixtures, operação integrada demonstrada, versões suportadas e incompatibilidades declaradas. Sem declarar release se a integração interna continuar bloqueada; distribuir apenas o componente honestamente homologado.
+
+## 6. Fase C — Exportação Mega Drive (produto separado, reutiliza core)
+
+Iniciar prova de toolchain após o core de leitura ficar estável, sem desviar do MVP AI Studio. SGDK, emuladores e tooling necessários serão instalados nesta fase. Não criar outro editor.
+
+| Evolução | Entrega | Gate |
+| --- | --- | --- |
+| MD00 | Toolchain SGDK reproduzível, GCC m68k e emulador | ROM mínima real roda; registrar versão/hash e log. |
+| MD01 | Modelo intermediário de exportação, inventário de features e RTP | LCF original somente leitura; referências resolvidas; comandos desconhecidos bloqueiam com localização. |
+| MD02 | Compilador de gráficos em Rust | Tiles 16x16 -> 8x8, paletas VDP, deduplicação, sprites compostos, preview e limites. |
+| MD03 | Map runtime SGDK | Mapa importado, scrolling, colisão, prioridade, movimentação e troca de mapa. |
+| MD04 | Compilador de eventos e VM | NPC, diálogos, switches, variáveis, condições, escolhas, teletransporte e waits; comparação com fixture PC. |
+| MD05 | Banco de dados e battle runtime | Combate side-view, turnos/ATB, dano, HP/MP, estados e progressão; perfil Classic fiel e Enhanced opcional. |
+| MD06 | Animações, armas, magias e HUD | Quadros/pivôs/durações importados; efeitos adaptados com diagnóstico; barras HP/MP/ATB e números de dano. |
+| MD07 | Áudio, inventário, menus, saves | Conversão musical FM/PSG e efeitos; SRAM conforme cartucho/mapeamento; carregar progresso. |
+| MD08 | Otimização e hardware QA | Medir CPU, RAM, VRAM, DMA, sprites por linha, ROM e tempo por frame; NTSC/PAL em emulador e console real quando disponível. |
+| MD09 | Exportador integrado ao AI Studio | Validate/Build/Play gera `.bin` a partir do projeto salvo; cache e relatório reproduzíveis, sem exigir agente. |
+| MD10 | Spike Rust nativo no 68000 | Comparar C/SGDK com `no_std`/FFI em rotinas isoladas. Só adotar se ABI, ISA 68000, linker, startup e ganhos mensuráveis forem comprovados. |
+
+Perfil inicial proposto: 320x224 H40, quatro paletas de 16 entradas (incluindo transparência conforme uso), 64 KiB RAM/64 KiB VRAM, tiles 8x8, orçamento de sprites e DMA por cena, ROM convencional até 4 MiB sem mapper especial. Estes são limites/assunções de projeto a confirmar nas versões de SGDK e hardware; não resultados de benchmark. Priorizar fidelidade sem prometer compatibilidade integral com qualquer jogo. O compilador Rust roda no host e gera dados/código para runtime C+SGDK inicialmente. A IA pode validar propostas para o alvo Mega Drive, mas não altera os assets originais durante o build.
+
+## 7. Marcos e dependências
+
+- **M0 — leitura e viabilidade:** R00–R03 (R02 em paralelo). Projeto real lido; round-trip validado; integração de editor comprovada ou bloqueio explícito.
+- **M1 — edição confiável:** R04–R05. Mudanças reversíveis por CLI; MCP somente leitura.
+- **M2 — v0.1 AI Studio:** R06–R08. NPC criado por agente real, revisão/aprovação e Test Play pelo fluxo integrado. Companion isolado não satisfaz o gate de plugin.
+- **M3 — v0.5 autoria ampliada:** R09–R13. Contexto, personagens, assets, mapas, missões e batalhas. Cada recurso liberado após homologação.
+- **M4 — v1.0:** R14. Instalação reversível, provedores homologados e regressões testadas.
+- **M5 — Mega Drive MVP:** MD00–MD06. ROM do projeto de referência com mapa, NPC, combate lateral e animações; demais funcionalidades em evoluções posteriores.
+
+## 8. Critérios transversais de conclusão
+
+Cada evolução deve registrar: commit base, escopo e arquivos alterados, versão de dependências, comandos executados e seus resultados, evidência funcional real, testes negativos, diff/impacto, riscos e pendências. Estados `PLANNED`, `IN_PROGRESS`, `PASS`, `BLOCKED`, `FAIL`, `NOT_RUN`; bootstrap pode ser confirmado documentalmente sem equivaler a homologação. Não marcar PASS apenas por build, screenshot mock, resposta de IA ou ausência de erro. Para tarefas de plugin, exigir execução real no editor; para LCF, releitura e Test Play; para ROM, execução no emulador e homologação de hardware separada.
+
+Usar um commit por evolução coerente, evitando criar módulos vazios de roadmap. Manter `docs/DEVLOG.md`, matriz de compatibilidade e roadmap atualizados. Trabalhar em branch de implementação e revisão antes de integrar; não fazer push para `main` sem autorização. Preservar arquivos não relacionados. Ferramentas de IA podem implementar/testar tarefas, mas evidências e logs são a fonte da conclusão. Não enviar conteúdo privado a serviços externos sem consentimento e nunca salvar credenciais.
+
+## 9. Primeira ordem de execução (R00–R02)
+
+1. Sincronizar/verificar o checkout local sem destruir alterações. Confirmar ambiente e executar a fixture no editor original. Não reinstalar ferramentas já presentes.
+2. Criar os documentos de trabalho e o workspace mínimo. Implementar `doctor` e executar as verificações Rust.
+3. Criar a fixture real, capturar hashes e comportamento esperado, implementar leitura e `inspect` (R01).
+4. Em paralelo após inventário do editor, investigar o Maniacs em instalação isolada (R02). Obter primeira janela/comando real ou registrar bloqueio objetivo.
+5. Reportar resultados, commits, testes e pendências. Não iniciar geração por IA nem escrita em projetos originais antes do round-trip e do protocolo transacional (R03/R04).
+
+## 10. Referências e decisões pendentes
+
+- [liblcf](https://github.com/EasyRPG/liblcf), [EasyRPG Player](https://github.com/EasyRPG/Player), [TestGame](https://github.com/EasyRPG/TestGame): leitura e comportamento de referência, respeitando licenças.
+- [Maniacs Patch](https://bingshan1024.github.io/steam2003_maniacs/): changelog confirma introdução de plugins do editor; ABI/menus/callbacks/licença específica ainda precisam de validação. Não aplicar patch à instalação principal nesta etapa.
+- [Codex como plataforma](https://developers.openai.com/blog/codex-as-a-platform): `exec`, SDK e App Server; escolher após prova local.
+- [OpenAI — MCP](https://developers.openai.com/api/docs/mcp) e [plugins](https://developers.openai.com/plugins): integração externa opcional e autenticada; ChatGPT web não acessa automaticamente um servidor localhost no Ubuntu.
+- [Hermes Agent — Programmatic Integration](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/developer-guide/programmatic-integration.md): ACP, gateway JSON-RPC e API HTTP; confirmar a instância efetiva do usuário.
+- [SGDK](https://github.com/Stephane-D/SGDK): runtime Mega Drive futuro. [EasyRPG RTP](https://github.com/EasyRPG/RTP): candidato a recursos alternativos, verificar cobertura e licença por recurso.
+
+Pendências críticas: execução real do editor sob Proton/Wine; ABI de extensão e contrato de sincronização; round-trip sem perda em liblcf 0.8.1; integração real com a instância Hermes e demais provedores; autorização para uso/distribuição do RTP proprietário fora do runtime original; validação de SGDK e Rust nativo no 68000.
+
+## Registro da execução inicial — 2026-12-11
+
+- **R00 — IN_PROGRESS.** Workspace Cargo, CLI `doctor`, CI e instruções do repositório foram adicionados. O diagnóstico local reconhece Rust em `~/.cargo/bin`, liblcf 0.8.1, ferramentas LCF, editor PE32 e Proton `11.0-100`. O usuário informa que o editor funciona; a execução não abriu nem alterou o editor, então salvar/reabrir/Test Play continuam sem verificação independente.
+- **R01 — IN_PROGRESS.** `sgd-maker inspect <projeto> --json` informa o modo de leitura `--2k3`, deixa `engine_version` como `null` (a versão do editor que criou o projeto ainda não é detectada), informa a versão da liblcf e lê LDB/LMT/LMU através de cópias temporárias, sem escrever na pasta de origem. A leitura foi exercitada no Sample `ArcheiaPictureTutorial` que acompanha a instalação Steam. Esse exemplo não substitui a fixture de autoria própria criada no editor; comparação visual, hashes de uma fixture dedicada e Test Play ainda estão pendentes.
+- **R02 — BLOCKED.** A página oficial do Maniacs informa que a versão `241028` introduziu plugin no editor e registra versões de editor/runtime `240822`/`241028`; a página não comprova ABI, menus, callbacks ou reload. Nenhum patch foi baixado ou aplicado. A prova deve ocorrer em cópia isolada e sob condições de licença verificadas.
+
+Detalhes de comandos, resultados e limitações estão em [DEVLOG.md](DEVLOG.md). O commit desta execução registra somente código, documentação e workflow; não contém arquivos do RPG Maker, RTP, fixtures proprietárias ou executáveis.

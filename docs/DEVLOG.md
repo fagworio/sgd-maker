@@ -1,0 +1,41 @@
+# Diário de desenvolvimento
+
+## 2026-12-11 — Bootstrap R00 e leitor inicial R01
+
+**Base:** `main@0a949d057feb1e60c1bbb1febc97b05271b255cf` (`chore: bootstrap project setup`).
+
+**Escopo:** workspace Rust e CLI mínima; diagnóstico de dependências; leitura LCF sem escrita; CI e documentação. Nenhum módulo de etapas futuras foi criado.
+
+### Ambiente observado
+
+- Ubuntu `x86_64`, kernel `7.0.0-48-generic`.
+- Rust `1.100.1`, Cargo `1.100.1`, rustfmt `1.11.0-stable`, Clippy `0.1.100`; toolchain do repositório segue `stable` com perfil mínimo.
+- liblcf `0.8.1`; `lcf2xml` e `lcfstrings` em `~/.local/bin`. Os dois dependem de `liblcf.so.0` no prefixo local, então o CLI passa `~/.local/lib` em `LD_LIBRARY_PATH` ao executá-los. `lcf2xml` sem argumentos imprime uso e termina com código 1; `lcfstrings --help` imprime uso e termina com código 2.
+- O arquivo `rpg2003.exe` da instalação Steam foi identificado por `file` como PE32, Intel i386; SHA-256 `29d5b064e8d7453a092cba7c724348bc5a3e3f1b4218f3c53e9a32b3246e8d5c`. O `RPG_RT.exe` do Sample Steam também é PE32, Intel i386; SHA-256 `418e710fd0b5e6affe6cabe2e34871399c5060a162cfbd4943a3376aa6e4994b`. A versão de produto desses executáveis não foi extraída nesta etapa.
+- Prefixo Steam AppID `362870`: Proton `11.0-100`. O usuário informa que o editor funciona no ambiente local; não foi iniciado nesta execução.
+
+### Entregas
+
+- Workspace Cargo com o binário `sgd-maker`, lockfile e dependências diretas `roxmltree 0.21.2`, `serde 1.0.230` e `serde_json 1.0.157`.
+- `doctor` verifica Rust, Clippy, ferramentas LCF (incluindo carregamento da biblioteca), liblcf, executável do editor e versão do prefixo Proton. Não inicia o editor nem altera projetos ou a instalação Steam.
+- `inspect <projeto> [--json]` lê cópias temporárias privadas (modo `0700` no Linux) de `RPG_RT.ldb`, `RPG_RT.lmt`, `RPG_RT.ini` e `Map*.lmu`; executa `lcf2xml` somente na cópia e remove a pasta temporária ao encerrar. O relatório distingue o alvo `--2k3`, a versão da liblcf e `engine_version` (ainda `null`). INI não UTF-8 gera diagnóstico sem substituir bytes inválidos.
+- Workflow Linux executa formatação, Clippy e testes. `AGENTS.md`, este diário e o roadmap registram limites e gates pendentes.
+
+### Verificações executadas
+
+- `cargo fmt --all -- --check` — passou.
+- `cargo clippy --workspace --all-targets -- -D warnings` — passou.
+- `cargo test --workspace` — 4 testes passaram.
+- `cargo run --quiet -p sgd-maker -- doctor` — terminou com sucesso; todas as dependências obrigatórias foram reconhecidas.
+- `cargo run --quiet -p sgd-maker -- inspect "/home/joaofagner/.local/share/Steam/steamapps/common/RPG Maker 2003/Sample/ArcheiaPictureTutorial" --json` — `status=ok`, título `Picture Tutorial`, 4 mapas, 1 ator, 35 eventos, 234 referências e 0 diagnósticos. SHA-256 de `RPG_RT.ini`, LDB, LMT e três LMUs conferido antes/depois; os seis arquivos permaneceram iguais.
+- A conversão de LCF gerou XML apenas na pasta temporária. Não foram adicionados ao repositório arquivos do jogo, RTP, assets, executáveis ou dados do Sample.
+
+### Estado dos gates
+
+- **R00 — IN_PROGRESS.** Workspace, `doctor`, CI e registro do ambiente estão prontos. Falta evidência independente de abrir, salvar, reabrir e executar uma fixture pelo editor; a informação de que ele funciona vem do usuário.
+- **R01 — IN_PROGRESS.** Leitura somente leitura foi exercitada no Sample incluído na instalação. Ainda falta criar no editor a fixture própria/licenciada, conferir IDs/textos no editor e fazer Test Play. O CLI não detecta a versão que criou o projeto (`engine_version: null`); preservação de campos desconhecidos e round-trip não foram testados.
+- **R02 — BLOCKED.** A [página oficial do Maniacs Patch](https://bingshan1024.github.io/steam2003_maniacs/) documenta a introdução de plugins no editor, mas não prova ABI, menus, callbacks ou reload. Nenhum patch foi baixado/aplicado; investigação em cópia isolada e sob condições de licença permanece pendente.
+
+### Impacto e segurança
+
+As operações desta execução foram limitadas ao checkout e a diretórios temporários. Não houve alteração na instalação Steam, no Sample original ou em projetos privados. As mudanças de código permanecem somente leitura em relação aos projetos LCF; escrita e round-trip ficam bloqueados até gates posteriores.

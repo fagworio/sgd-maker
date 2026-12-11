@@ -1,6 +1,6 @@
 # sgd-maker
 
-Base para desenvolver ferramentas que trabalhem com projetos do RPG Maker 2003 e investiguem a geração de jogos para Mega Drive. A arquitetura e a ordem de desenvolvimento serão definidas antes de começarmos as funcionalidades.
+Base para desenvolver ferramentas que trabalhem com projetos do RPG Maker 2003 e investiguem a geração de jogos para Mega Drive. A arquitetura inicial e a ordem de desenvolvimento estão em [roadmap](docs/ROADMAP_RM2K3_AI_STUDIO.md); o estado e as evidências da implementação ficam no [DEVLOG](docs/DEVLOG.md).
 
 ## Ambiente inicial
 
@@ -48,3 +48,20 @@ export LD_LIBRARY_PATH="$HOME/.local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ```
 
 Confirme as versões com `rustc --version` e `cargo --version`; confirme as ferramentas com `command -v lcf2xml lcfstrings` e `lcfstrings --help`.
+
+## CLI inicial
+
+Carregue o ambiente Rust e execute o diagnóstico:
+
+```sh
+. "$HOME/.cargo/env"
+cargo run -p sgd-maker -- doctor
+```
+
+Para ler um projeto sem alterá-lo:
+
+```sh
+cargo run -p sgd-maker -- inspect "/caminho/do/projeto RPG Maker" --json
+```
+
+`inspect` copia somente `RPG_RT.ldb`, `RPG_RT.lmt`, `RPG_RT.ini` e arquivos `Map*.lmu` para uma pasta temporária privada, converte as cópias com `lcf2xml` e remove a pasta temporária ao terminar. Não grava XML nem altera arquivos no projeto informado. O JSON identifica o modo de leitura (`--2k3`), deixa `engine_version` como `null` enquanto a versão do projeto não puder ser detectada e informa a versão local da liblcf. Se o INI não estiver em UTF-8, o título não é decodificado e um diagnóstico é emitido. A preservação de dados não reconhecidos e a integração do Maniacs Patch ainda dependem de homologação.

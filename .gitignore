@@ -1,6 +1,14 @@
 /target/
 /build/
 /out/
+/projects/
+/fixtures/local/
+/.env
+/.env.*
+!.env.example
+*.log
+*.tmp
+*.swp
 *.o
 *.a
 *.so

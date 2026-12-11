@@ -1,0 +1,15 @@
+[package]
+name = "sgd-maker"
+version = "0.1.0"
+edition = "2024"
+description = "CLI de diagnóstico e leitura para projetos RPG Maker 2003"
+license = "MIT"
+
+[[bin]]
+name = "sgd-maker"
+path = "src/main.rs"
+
+[dependencies]
+roxmltree = "0.21.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
