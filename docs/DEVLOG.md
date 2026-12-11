@@ -25,9 +25,9 @@
 
 - `cargo fmt --all -- --check` — passou.
 - `cargo clippy --workspace --all-targets -- -D warnings` — passou.
-- `cargo test --workspace` — 4 testes passaram.
+- `cargo test --workspace` — 4 testes passaram nesta etapa inicial.
 - `cargo run --quiet -p sgd-maker -- doctor` — terminou com sucesso; todas as dependências obrigatórias foram reconhecidas.
-- `cargo run --quiet -p sgd-maker -- inspect "/home/joaofagner/.local/share/Steam/steamapps/common/RPG Maker 2003/Sample/ArcheiaPictureTutorial" --json` — `status=ok`, título `Picture Tutorial`, 4 mapas, 1 ator, 35 eventos, 234 referências e 0 diagnósticos. SHA-256 de `RPG_RT.ini`, LDB, LMT e três LMUs conferido antes/depois; os seis arquivos permaneceram iguais.
+- `cargo run --quiet -p sgd-maker -- inspect "$RPG_MAKER_SAMPLE_PROJECT" --json` (caminho local redigido) — `status=ok`, título `Picture Tutorial`, 4 mapas, 1 ator, 35 eventos, 234 referências e 0 diagnósticos. SHA-256 de `RPG_RT.ini`, LDB, LMT e três LMUs conferido antes/depois; os seis arquivos permaneceram iguais.
 - A conversão de LCF gerou XML apenas na pasta temporária. Não foram adicionados ao repositório arquivos do jogo, RTP, assets, executáveis ou dados do Sample.
 
 ### Estado dos gates
@@ -39,3 +39,15 @@
 ### Impacto e segurança
 
 As operações desta execução foram limitadas ao checkout e a diretórios temporários. Não houve alteração na instalação Steam, no Sample original ou em projetos privados. As mudanças de código permanecem somente leitura em relação aos projetos LCF; escrita e round-trip ficam bloqueados até gates posteriores.
+
+## 2026-12-11 — Cobertura negativa de R01
+
+**Base:** `main@8775ca97c1a80e270746d0e70d701541dd029186` (`feat: bootstrap read-only RM2K3 tooling`).
+
+- `inspect` ganhou inventário de páginas e comandos de evento (código, indentação, texto e parâmetros em texto), sem reinterpretar códigos desconhecidos. Testes de fluxo com conversor substituto restrito ao código de teste verificam caminho/título UTF-8 com espaços e acentos, IDs/mapas/atores/eventos, bytes de entrada intactos, projeto/arquivos obrigatórios ausentes, falha do conversor, XML inválido e INI com encoding não suportado.
+- Teste Unix verifica que a pasta temporária não tem permissões para grupo/outros. A conversão real continua coberta pelo smoke test local do Sample, fora da suíte e sem copiar dados proprietários para o repositório.
+- A VERSIONINFO PE foi extraída em temporário: `rpg2003.exe` (editor) e `RPG_RT.exe` do Sample (runtime) reportam `1.1.2.1`, ambos PE32/i386. Os SHA-256 individuais estão registrados acima. Isso confirma metadados dos arquivos, não uma execução do editor.
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace` passaram; 9 testes passaram.
+- O smoke test real repetiu: Sample `ArcheiaPictureTutorial`, 4 mapas, 1 ator, 35 eventos, 37 páginas, 241 comandos (145 com texto), 234 referências e 0 diagnósticos; hashes dos seis arquivos fonte iguais antes/depois; nenhuma pasta temporária de inspeção ficou em `/tmp`.
+- Entrada LCF truncada criada em pasta descartável e executada contra o `lcf2xml` instalado: a CLI terminou com código 2, `status=error` e diagnóstico `lcf_conversion_failed`; arquivos XML ausentes também foram apontados. A pasta temporária de inspeção foi removida.
+- **R01 permanece IN_PROGRESS.** Os casos determinísticos não equivalem à fixture criada e conferida no editor; Test Play, versão do projeto, round-trip e preservação de dados desconhecidos continuam pendentes. Nenhuma mudança foi feita na instalação Steam ou no Sample original.

@@ -48,6 +48,21 @@ struct EventInfo {
     y: Option<i32>,
     pages: usize,
     commands: usize,
+    page_details: Vec<EventPageInfo>,
+}
+
+#[derive(Serialize)]
+struct EventPageInfo {
+    id: Option<u32>,
+    commands: Vec<EventCommandInfo>,
+}
+
+#[derive(Serialize)]
+struct EventCommandInfo {
+    code: Option<u32>,
+    indent: Option<u32>,
+    text: Option<String>,
+    parameters: Option<String>,
 }
 
 #[derive(Ord, PartialOrd, Eq, PartialEq, Serialize)]
@@ -116,6 +131,13 @@ pub fn run(project: &str, json: bool) -> ExitCode {
 }
 
 fn inspect_project(project: &Path) -> InspectReport {
+    inspect_project_with_converter(project, None)
+}
+
+fn inspect_project_with_converter(
+    project: &Path,
+    converter_override: Option<&Path>,
+) -> InspectReport {
     let mut report = InspectReport {
         engine: "RPG Maker 2003 (modo --2k3)".to_string(),
         engine_version: None,
@@ -260,7 +282,10 @@ fn inspect_project(project: &Path) -> InspectReport {
 
     let mut input_names = vec!["RPG_RT.ldb".to_string(), "RPG_RT.lmt".to_string()];
     input_names.extend(map_files.iter().map(|map| format!("Map{:04}.lmu", map.id)));
-    let Some(converter) = find_program("lcf2xml") else {
+    let converter = converter_override
+        .map(Path::to_path_buf)
+        .or_else(|| find_program("lcf2xml"));
+    let Some(converter) = converter else {
         error(
             &mut report,
             "lcf2xml_missing",
@@ -515,10 +540,24 @@ fn parse_map_events_document(
             );
             continue;
         };
-        let pages = node
+        let page_details = node
             .descendants()
             .filter(|child| child.has_tag_name("EventPage"))
-            .count();
+            .map(|page| EventPageInfo {
+                id: page.attribute("id").and_then(parse_id),
+                commands: page
+                    .descendants()
+                    .filter(|child| child.has_tag_name("EventCommand"))
+                    .map(|command| EventCommandInfo {
+                        code: child_text(command, "code").and_then(|value| parse_id(&value)),
+                        indent: child_text(command, "indent").and_then(|value| parse_id(&value)),
+                        text: raw_child_text(command, "string"),
+                        parameters: raw_child_text(command, "parameters"),
+                    })
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        let pages = page_details.len();
         let commands = node
             .descendants()
             .filter(|child| child.has_tag_name("EventCommand"))
@@ -531,6 +570,7 @@ fn parse_map_events_document(
             y: child_text(node, "y").and_then(|value| value.parse().ok()),
             pages,
             commands,
+            page_details,
         });
     }
 }
@@ -617,6 +657,13 @@ fn child_text(node: roxmltree::Node<'_, '_>, name: &str) -> Option<String> {
         .and_then(|child| child.text())
         .map(str::trim)
         .filter(|text| !text.is_empty())
+        .map(str::to_string)
+}
+
+fn raw_child_text(node: roxmltree::Node<'_, '_>, name: &str) -> Option<String> {
+    node.children()
+        .find(|child| child.is_element() && child.tag_name().name() == name)
+        .and_then(|child| child.text())
         .map(str::to_string)
 }
 
@@ -829,7 +876,7 @@ mod tests {
     fn parses_event_pages_commands_positions_and_accented_text() {
         let xml = r#"<LMU><Map><events><Event id="0012">
             <name>Guardiã</name><x>8</x><y>4</y><pages>
-                <EventPage id="0001"><event_commands><EventCommand/><EventCommand/></event_commands></EventPage>
+                <EventPage id="0001"><event_commands><EventCommand><code>101</code><indent>0</indent><string>Olá, Guardiã!</string><parameters>1 2</parameters></EventCommand><EventCommand/></event_commands></EventPage>
                 <EventPage id="0002"><event_commands><EventCommand/></event_commands></EventPage>
             </pages>
         </Event></events></Map></LMU>"#;
@@ -845,6 +892,18 @@ mod tests {
         assert_eq!((report.events[0].x, report.events[0].y), (Some(8), Some(4)));
         assert_eq!(report.events[0].pages, 2);
         assert_eq!(report.events[0].commands, 3);
+        assert_eq!(report.events[0].page_details[0].id, Some(1));
+        assert_eq!(report.events[0].page_details[0].commands[0].code, Some(101));
+        assert_eq!(
+            report.events[0].page_details[0].commands[0].text.as_deref(),
+            Some("Olá, Guardiã!")
+        );
+        assert_eq!(
+            report.events[0].page_details[0].commands[0]
+                .parameters
+                .as_deref(),
+            Some("1 2")
+        );
     }
 
     #[test]
@@ -854,5 +913,143 @@ mod tests {
             Some("São João".to_string())
         );
         assert!(read_ini_title(b"GameTitle=invalid-\xff").is_err());
+    }
+
+    #[test]
+    fn reports_missing_project_and_required_lcf_files() {
+        let temp = create_temporary_directory().unwrap();
+        let missing = inspect_project(&temp.0.join("missing project"));
+        assert!(
+            missing
+                .diagnostics
+                .iter()
+                .any(|item| { item.code == "project_not_found" && item.severity == "error" })
+        );
+
+        let project = temp.0.join("project");
+        fs::create_dir(&project).unwrap();
+        fs::write(project.join("RPG_RT.ldb"), b"database").unwrap();
+        let missing_map_tree = inspect_project(&project);
+        assert!(
+            missing_map_tree
+                .diagnostics
+                .iter()
+                .any(|item| { item.code == "map_tree_missing" && item.severity == "error" })
+        );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod converter_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn fixture_project(ini: &[u8]) -> (TemporaryDirectory, PathBuf) {
+        let temp = create_temporary_directory().unwrap();
+        let project = temp.0.join("project RPG Maker São João");
+        fs::create_dir(&project).unwrap();
+        fs::write(project.join("RPG_RT.ini"), ini).unwrap();
+        fs::write(project.join("RPG_RT.ldb"), b"LCF database source").unwrap();
+        fs::write(project.join("RPG_RT.lmt"), b"LCF map tree source").unwrap();
+        fs::write(project.join("Map0001.lmu"), b"LCF map source").unwrap();
+        (temp, project)
+    }
+
+    fn fake_converter(directory: &Path, mode: &str) -> PathBuf {
+        let path = directory.join("fake lcf2xml");
+        let script = match mode {
+            "valid" => {
+                r#"#!/bin/sh
+printf '%s' '<LMT><TreeMap><maps><MapInfo id="0000"><name>Fixture</name></MapInfo><MapInfo id="0001"><name>Mapa de teste</name></MapInfo></maps></TreeMap></LMT>' > RPG_RT.emt
+printf '%s' '<LDB><Database><actors><Actor id="0001"><name>Protagonista</name><character_name>Hero1</character_name></Actor></actors></Database></LDB>' > RPG_RT.edb
+printf '%s' '<LMU><Map><events><Event id="0001"><name>NPC São João</name><x>3</x><y>4</y><pages><EventPage id="0001"><event_commands><EventCommand><code>101</code><indent>0</indent><string>Olá, mundo!</string><parameters>0 0</parameters></EventCommand></event_commands></EventPage></pages></Event></events></Map></LMU>' > Map0001.emu
+"#
+            }
+            "invalid_xml" => {
+                r#"#!/bin/sh
+printf '%s' '<LMT>' > RPG_RT.emt
+printf '%s' '<LDB>' > RPG_RT.edb
+printf '%s' '<LMU>' > Map0001.emu
+"#
+            }
+            "failure" => "#!/bin/sh\nprintf '%s\\n' 'fixture conversion failure' >&2\nexit 7\n",
+            _ => panic!("unknown fake converter mode"),
+        };
+        fs::write(&path, script).unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_mode(0o700);
+        fs::set_permissions(&path, permissions).unwrap();
+        path
+    }
+
+    fn has_error(report: &InspectReport, code: &str) -> bool {
+        report
+            .diagnostics
+            .iter()
+            .any(|item| item.code == code && item.severity == "error")
+    }
+
+    #[test]
+    fn inspects_fixture_through_private_copy_with_utf8_path_and_title() {
+        let (temp, project) = fixture_project("GameTitle=Fixture São João\n".as_bytes());
+        let input_names = ["RPG_RT.ini", "RPG_RT.ldb", "RPG_RT.lmt", "Map0001.lmu"];
+        let inputs_before = input_names
+            .iter()
+            .map(|name| fs::read(project.join(name)).unwrap())
+            .collect::<Vec<_>>();
+        let converter = fake_converter(&temp.0, "valid");
+
+        let report = inspect_project_with_converter(&project, Some(&converter));
+
+        assert!(report.diagnostics.is_empty());
+        assert_eq!(report.project_name.as_deref(), Some("Fixture São João"));
+        assert_eq!(report.maps.len(), 2);
+        assert_eq!(report.actors.len(), 1);
+        assert_eq!(report.actors[0].id, 1);
+        assert_eq!(report.events.len(), 1);
+        assert_eq!(report.events[0].name, "NPC São João");
+        assert_eq!(
+            report.events[0].page_details[0].commands[0].text.as_deref(),
+            Some("Olá, mundo!")
+        );
+        for (name, original) in input_names.iter().zip(inputs_before) {
+            assert_eq!(fs::read(project.join(name)).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn reports_converter_failure_and_malformed_xml() {
+        let (temp, project) = fixture_project(b"GameTitle=Fixture\n");
+        let failed_converter = fake_converter(&temp.0, "failure");
+        let failed = inspect_project_with_converter(&project, Some(&failed_converter));
+        assert!(has_error(&failed, "lcf_conversion_failed"));
+
+        let invalid_converter = fake_converter(&temp.0, "invalid_xml");
+        let invalid_xml = inspect_project_with_converter(&project, Some(&invalid_converter));
+        assert!(has_error(&invalid_xml, "xml_invalid"));
+    }
+
+    #[test]
+    fn reports_unsupported_ini_encoding_without_losing_lcf_inventory() {
+        let (temp, project) = fixture_project(b"GameTitle=Fixture-\xff\n");
+        let converter = fake_converter(&temp.0, "valid");
+
+        let report = inspect_project_with_converter(&project, Some(&converter));
+
+        assert_eq!(report.maps.len(), 2);
+        assert_eq!(report.events.len(), 1);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|item| item.code == "ini_encoding_unsupported" && item.severity == "warning")
+        );
+    }
+
+    #[test]
+    fn creates_private_temporary_directories() {
+        let temp = create_temporary_directory().unwrap();
+        let permissions = fs::metadata(&temp.0).unwrap().permissions();
+        assert_eq!(permissions.mode() & 0o077, 0);
     }
 }
