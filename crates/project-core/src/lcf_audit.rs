@@ -14,6 +14,7 @@ const MAX_NESTING_DEPTH: usize = 128;
 
 #[derive(Default, Serialize)]
 struct AuditReport {
+    schema_version: String,
     status: String,
     format: Option<String>,
     schema_reference: String,
@@ -105,6 +106,7 @@ impl<'a> Parser<'a> {
             cursor: 0,
             schema: parse_schema(),
             report: AuditReport {
+                schema_version: "1.0".to_string(),
                 status: "ok".to_string(),
                 schema_reference: SCHEMA_VERSION.to_string(),
                 file_bytes: bytes.len(),
@@ -370,43 +372,7 @@ impl<'a> Parser<'a> {
 
 pub fn run(path: &str, json: bool) -> ExitCode {
     let file = Path::new(path);
-    let metadata = match fs::metadata(file) {
-        Ok(metadata) if metadata.len() <= MAX_FILE_BYTES => metadata,
-        Ok(_) => {
-            let report = failed_report(
-                0,
-                "file_too_large",
-                "The LCF file exceeds the 256 MiB audit limit.",
-            );
-            print_report(&report, json);
-            return ExitCode::from(1);
-        }
-        Err(_) => {
-            let report =
-                failed_report(0, "file_unreadable", "The LCF file could not be inspected.");
-            print_report(&report, json);
-            return ExitCode::from(1);
-        }
-    };
-    let bytes = match fs::read(file) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            let report = failed_report(0, "file_unreadable", "The LCF file could not be read.");
-            print_report(&report, json);
-            return ExitCode::from(1);
-        }
-    };
-    if bytes.len() as u64 != metadata.len() {
-        let report = failed_report(
-            bytes.len(),
-            "file_changed_during_read",
-            "The file size changed while the audit was reading it.",
-        );
-        print_report(&report, json);
-        return ExitCode::from(1);
-    }
-
-    let report = audit_bytes(&bytes);
+    let report = audit_path(file);
     let success = report.status == "ok";
     print_report(&report, json);
     if success {
@@ -414,6 +380,52 @@ pub fn run(path: &str, json: bool) -> ExitCode {
     } else {
         ExitCode::from(1)
     }
+}
+
+pub fn audit_value(file: &Path) -> serde_json::Value {
+    serde_json::to_value(audit_path(file)).unwrap_or_else(|_| {
+        serde_json::json!({
+            "schema_version": "1.0",
+            "status": "error",
+            "diagnostics": [{
+                "severity": "error",
+                "code": "json_serialization_failed",
+                "offset": 0,
+                "message": "Não foi possível serializar a auditoria LCF."
+            }]
+        })
+    })
+}
+
+fn audit_path(file: &Path) -> AuditReport {
+    let metadata = match fs::metadata(file) {
+        Ok(metadata) if metadata.len() <= MAX_FILE_BYTES => metadata,
+        Ok(_) => {
+            return failed_report(
+                0,
+                "file_too_large",
+                "The LCF file exceeds the 256 MiB audit limit.",
+            );
+        }
+        Err(_) => {
+            return failed_report(0, "file_unreadable", "The LCF file could not be inspected.");
+        }
+    };
+    let bytes = match fs::read(file) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return failed_report(0, "file_unreadable", "The LCF file could not be read.");
+        }
+    };
+    if bytes.len() as u64 != metadata.len() {
+        return failed_report(
+            bytes.len(),
+            "file_changed_during_read",
+            "The file size changed while the audit was reading it.",
+        );
+    }
+
+    audit_bytes(&bytes)
 }
 
 fn audit_bytes(bytes: &[u8]) -> AuditReport {
@@ -558,6 +570,7 @@ fn parse_schema() -> HashMap<String, HashMap<u32, FieldDefinition>> {
 
 fn failed_report(file_bytes: usize, code: &'static str, message: &str) -> AuditReport {
     AuditReport {
+        schema_version: "1.0".to_string(),
         status: "error".to_string(),
         schema_reference: SCHEMA_VERSION.to_string(),
         file_bytes,

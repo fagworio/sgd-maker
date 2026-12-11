@@ -182,6 +182,19 @@ def file_hashes(root: pathlib.Path) -> dict[str, str]:
     return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files if path.is_file()}
 
 
+def approval_failures(report: dict, mismatches: dict, before: dict, after: dict) -> list[str]:
+    failures = []
+    if report.get("status") != "ok":
+        failures.append("semantic_status_not_ok")
+    if report.get("diagnostics"):
+        failures.append("semantic_diagnostics_present")
+    if mismatches:
+        failures.append("semantic_mismatches_present")
+    if before != after:
+        failures.append("source_hashes_changed")
+    return failures
+
+
 def run(project: pathlib.Path) -> int:
     project = project.resolve(strict=True)
     if not project.is_dir():
@@ -313,8 +326,9 @@ def run(project: pathlib.Path) -> int:
                             )
 
     after = file_hashes(project)
+    approval = approval_failures(report, mismatches, before, after)
     result = {
-        "status": "pass" if not mismatches and before == after else "fail",
+        "status": "pass" if not approval else "fail",
         "liblcf_xml_conversion_exit": convert.returncode,
         "inspected_maps": len(report.get("maps", [])),
         "inspected_actors": len(report.get("actors", [])),
@@ -324,6 +338,7 @@ def run(project: pathlib.Path) -> int:
         "compared_values": compared,
         "mismatch_counts": mismatches,
         "diagnostic_codes": [item.get("code") for item in report.get("diagnostics", [])],
+        "approval_failures": approval,
         "source_files_hashed": len(before),
         "source_hashes_unchanged": before == after,
     }

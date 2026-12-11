@@ -288,7 +288,7 @@ fn editor_detail(path: &Path, search_path: &OsString) -> String {
         .ok()
         .filter(|metadata| metadata.len() <= MAX_PE_METADATA_BYTES)
         .and_then(|_| fs::read(path).ok())
-        .and_then(|bytes| crate::pe_version::file_version(&bytes))
+        .and_then(|bytes| sgd_maker_project_core::pe_version::file_version(&bytes))
         .unwrap_or_else(|| "indisponível".to_string());
     format!("{} — {} — FileVersion {}", path.display(), file, version)
 }

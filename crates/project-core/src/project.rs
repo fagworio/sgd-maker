@@ -1,0 +1,690 @@
+use crate::{inspect, lcf_audit};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{BufReader, Read};
+use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
+
+pub const CONTRACT_VERSION: &str = "1.0";
+const MAX_SOURCE_FILE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_SOURCE_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_SOURCE_FILES: usize = 4096;
+const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+const DEFAULT_PAGE_SIZE: usize = 50;
+const MAX_PAGE_SIZE: usize = 100;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl CoreError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for CoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for CoreError {}
+
+#[derive(Debug, Clone)]
+struct SourceFile {
+    relative_path: String,
+    size: u64,
+    sha256: String,
+}
+
+#[derive(Debug)]
+pub struct ProjectSession {
+    root: PathBuf,
+    project_id: String,
+    revision: String,
+    sources: Vec<SourceFile>,
+    inspection: OnceLock<Value>,
+}
+
+impl ProjectSession {
+    /// Authorizes one canonical project directory for the lifetime of this session.
+    /// Tool arguments never select another project or accept an arbitrary filesystem path.
+    pub fn open(project: impl AsRef<Path>) -> Result<Self, CoreError> {
+        let root = fs::canonicalize(project.as_ref()).map_err(|_| {
+            CoreError::new(
+                "project_unavailable",
+                "O projeto autorizado não está acessível.",
+            )
+        })?;
+        if !root.is_dir() {
+            return Err(CoreError::new(
+                "project_not_directory",
+                "O caminho autorizado não é uma pasta de projeto.",
+            ));
+        }
+        let sources = source_manifest(&root)?;
+        let revision = revision_hash(&sources);
+        let project_id = format!("sha256:{}", sha256(root.to_string_lossy().as_bytes()));
+        Ok(Self {
+            root,
+            project_id,
+            revision,
+            sources,
+            inspection: OnceLock::new(),
+        })
+    }
+
+    pub fn project_id(&self) -> &str {
+        &self.project_id
+    }
+
+    pub fn project_revision(&self) -> &str {
+        &self.revision
+    }
+
+    pub fn project_inspect(&self) -> Result<Value, CoreError> {
+        let report = self.inspection_report()?;
+        let arrays = [
+            "maps",
+            "actors",
+            "switches",
+            "variables",
+            "events",
+            "references",
+        ];
+        let mut counts = serde_json::Map::new();
+        for field in arrays {
+            counts.insert(
+                field.to_string(),
+                json!(
+                    report
+                        .get(field)
+                        .and_then(Value::as_array)
+                        .map_or(0, Vec::len)
+                ),
+            );
+        }
+        self.bounded_envelope(json!({
+            "status": report.get("status").cloned().unwrap_or(Value::Null),
+            "engine": report.get("engine").cloned().unwrap_or(Value::Null),
+            "engine_version": report.get("engine_version").cloned().unwrap_or(Value::Null),
+            "liblcf_version": report.get("liblcf_version").cloned().unwrap_or(Value::Null),
+            "project_name": report.get("project_name").cloned().unwrap_or(Value::Null),
+            "counts": Value::Object(counts),
+            "diagnostics": report.get("diagnostics").cloned().unwrap_or_else(|| json!([])),
+        }))
+    }
+
+    pub fn map_list(&self, offset: usize, limit: Option<usize>) -> Result<Value, CoreError> {
+        self.list_field("maps", offset, limit)
+    }
+
+    pub fn map_read(&self, id: u32) -> Result<Value, CoreError> {
+        let report = self.inspection_report()?;
+        let map = find_by_id(report, "maps", id)?;
+        let events = report
+            .get("events")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|event| event.get("map_id").and_then(Value::as_u64) == Some(u64::from(id)))
+            .map(|event| {
+                json!({
+                    "id": event.get("id"),
+                    "name": event.get("name"),
+                    "x": event.get("x"),
+                    "y": event.get("y"),
+                    "pages": event.get("pages"),
+                    "commands": event.get("commands"),
+                })
+            })
+            .collect::<Vec<_>>();
+        self.bounded_envelope(json!({ "map": map, "events": events }))
+    }
+
+    pub fn event_read(&self, map_id: u32, event_id: u32) -> Result<Value, CoreError> {
+        let report = self.inspection_report()?;
+        let event = report
+            .get("events")
+            .and_then(Value::as_array)
+            .and_then(|events| {
+                events.iter().find(|event| {
+                    event.get("map_id").and_then(Value::as_u64) == Some(u64::from(map_id))
+                        && event.get("id").and_then(Value::as_u64) == Some(u64::from(event_id))
+                })
+            })
+            .cloned()
+            .ok_or_else(|| CoreError::new("event_not_found", "O evento solicitado não existe."))?;
+        self.bounded_envelope(json!({ "event": event }))
+    }
+
+    pub fn actor_list(&self, offset: usize, limit: Option<usize>) -> Result<Value, CoreError> {
+        self.list_field("actors", offset, limit)
+    }
+
+    pub fn actor_read(&self, id: u32) -> Result<Value, CoreError> {
+        let report = self.inspection_report()?;
+        self.bounded_envelope(json!({ "actor": find_by_id(report, "actors", id)? }))
+    }
+
+    pub fn switch_list(&self, offset: usize, limit: Option<usize>) -> Result<Value, CoreError> {
+        self.list_field("switches", offset, limit)
+    }
+
+    pub fn variable_list(&self, offset: usize, limit: Option<usize>) -> Result<Value, CoreError> {
+        self.list_field("variables", offset, limit)
+    }
+
+    pub fn asset_list(&self, offset: usize, limit: Option<usize>) -> Result<Value, CoreError> {
+        self.list_field("references", offset, limit)
+    }
+
+    pub fn lcf_audit(&self, relative_path: &str) -> Result<Value, CoreError> {
+        self.ensure_unchanged()?;
+        let path = self.authorized_lcf_path(relative_path)?;
+        let report = lcf_audit::audit_value(&path);
+        self.ensure_unchanged()?;
+        let summary = json!({
+            "status": report.get("status"),
+            "format": report.get("format"),
+            "schema_reference": report.get("schema_reference"),
+            "file_bytes": report.get("file_bytes"),
+            "chunk_count": report.get("chunks").and_then(Value::as_array).map_or(0, Vec::len),
+            "unknown_chunks": report.get("unknown_chunks"),
+            "opaque_payloads": report.get("opaque_payloads"),
+            "termination": report.get("termination"),
+            "diagnostics": report.get("diagnostics"),
+            "chunks": report.get("chunks").and_then(Value::as_array).map(|chunks| {
+                let selected = chunks.iter().take(100).cloned().collect::<Vec<_>>();
+                json!({ "items": selected, "truncated": chunks.len() > 100 })
+            }),
+        });
+        self.bounded_envelope(json!({ "path": relative_path, "audit": summary }))
+    }
+
+    pub fn project_validate(&self) -> Result<Value, CoreError> {
+        let report = self.inspection_report()?;
+        let diagnostics = report
+            .get("diagnostics")
+            .cloned()
+            .unwrap_or_else(|| json!([]));
+        let mut lcf_files = self
+            .sources
+            .iter()
+            .filter(|source| {
+                let extension = Path::new(&source.relative_path)
+                    .extension()
+                    .and_then(|extension| extension.to_str());
+                extension.is_some_and(|extension| {
+                    matches!(
+                        extension.to_ascii_lowercase().as_str(),
+                        "ldb" | "lmt" | "lmu"
+                    )
+                })
+            })
+            .map(|source| source.relative_path.as_str())
+            .collect::<Vec<_>>();
+        lcf_files.sort_unstable();
+        let mut audits = Vec::with_capacity(lcf_files.len());
+        for relative_path in lcf_files {
+            let path = self.authorized_lcf_path(relative_path)?;
+            let audit = lcf_audit::audit_value(&path);
+            audits.push(json!({
+                "path": relative_path,
+                "status": audit.get("status"),
+                "unknown_chunks": audit.get("unknown_chunks"),
+                "diagnostics": audit.get("diagnostics"),
+            }));
+        }
+        self.ensure_unchanged()?;
+        let semantic_ok = report.get("status").and_then(Value::as_str) == Some("ok")
+            && diagnostics.as_array().is_some_and(Vec::is_empty);
+        let audits_ok = audits.iter().all(|audit| {
+            audit.get("status").and_then(Value::as_str) == Some("ok")
+                && audit.get("unknown_chunks").and_then(Value::as_u64) == Some(0)
+                && audit
+                    .get("diagnostics")
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty)
+        });
+        self.bounded_envelope(json!({
+            "status": if semantic_ok && audits_ok { "ok" } else { "review_required" },
+            "semantic_status": report.get("status"),
+            "diagnostics": diagnostics,
+            "lcf_audits": audits,
+            "write_capability": "unavailable",
+        }))
+    }
+
+    fn list_field(
+        &self,
+        field: &str,
+        offset: usize,
+        requested_limit: Option<usize>,
+    ) -> Result<Value, CoreError> {
+        let limit = requested_limit.unwrap_or(DEFAULT_PAGE_SIZE);
+        if limit == 0 || limit > MAX_PAGE_SIZE {
+            return Err(CoreError::new(
+                "invalid_page_size",
+                "O limite deve estar entre 1 e 100 itens.",
+            ));
+        }
+        let report = self.inspection_report()?;
+        let items = report.get(field).and_then(Value::as_array).ok_or_else(|| {
+            CoreError::new("inspection_unavailable", "A lista não está disponível.")
+        })?;
+        let page = items
+            .iter()
+            .skip(offset)
+            .take(limit)
+            .cloned()
+            .collect::<Vec<_>>();
+        self.bounded_envelope(json!({
+            "items": page,
+            "pagination": {
+                "offset": offset,
+                "limit": limit,
+                "total": items.len(),
+                "has_more": offset.saturating_add(limit) < items.len(),
+            }
+        }))
+    }
+
+    fn inspection_report(&self) -> Result<&Value, CoreError> {
+        self.ensure_unchanged()?;
+        if self.inspection.get().is_none() {
+            let before = source_manifest(&self.root)?;
+            if revision_hash(&before) != self.revision {
+                return Err(CoreError::new(
+                    "snapshot_inconsistent",
+                    "Os arquivos do projeto mudaram desde a autorização da sessão; reinicie a sessão MCP.",
+                ));
+            }
+            let report = inspect::inspect_value(&self.root);
+            let after = source_manifest(&self.root)?;
+            if revision_hash(&after) != self.revision {
+                return Err(CoreError::new(
+                    "snapshot_inconsistent",
+                    "O projeto mudou durante a inspeção; os dados não foram publicados.",
+                ));
+            }
+            let _ = self.inspection.set(report);
+        }
+        self.inspection.get().ok_or_else(|| {
+            CoreError::new(
+                "inspection_unavailable",
+                "A inspeção do projeto não está disponível.",
+            )
+        })
+    }
+
+    fn ensure_unchanged(&self) -> Result<(), CoreError> {
+        let current = source_manifest(&self.root)?;
+        if revision_hash(&current) == self.revision {
+            Ok(())
+        } else {
+            Err(CoreError::new(
+                "snapshot_inconsistent",
+                "Os arquivos do projeto mudaram; reinicie a sessão para autorizar a nova revisão.",
+            ))
+        }
+    }
+
+    fn authorized_lcf_path(&self, relative: &str) -> Result<PathBuf, CoreError> {
+        let input = Path::new(relative);
+        if input.as_os_str().is_empty()
+            || input
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+            || input.components().count() != 1
+        {
+            return Err(CoreError::new(
+                "path_outside_project",
+                "Informe somente um nome de arquivo LCF da raiz do projeto.",
+            ));
+        }
+        let Some(source) = self.sources.iter().find(|source| {
+            source.relative_path == relative
+                && Path::new(&source.relative_path)
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    .is_some_and(|extension| {
+                        matches!(
+                            extension.to_ascii_lowercase().as_str(),
+                            "ldb" | "lmt" | "lmu"
+                        )
+                    })
+        }) else {
+            return Err(CoreError::new(
+                "file_not_authorized",
+                "O arquivo não pertence à lista LCF autorizada para esta sessão.",
+            ));
+        };
+        let _ = source;
+        let path = self.root.join(relative);
+        let canonical = fs::canonicalize(&path).map_err(|_| {
+            CoreError::new(
+                "file_unavailable",
+                "O arquivo LCF autorizado não está acessível.",
+            )
+        })?;
+        if !canonical.starts_with(&self.root) || canonical != path {
+            return Err(CoreError::new(
+                "path_outside_project",
+                "O arquivo LCF não é um arquivo regular dentro do projeto autorizado.",
+            ));
+        }
+        Ok(canonical)
+    }
+
+    fn envelope(&self, data: Value) -> Value {
+        json!({
+            "contract_version": CONTRACT_VERSION,
+            "project_id": self.project_id,
+            "project_revision": self.revision,
+            "revision_scope": "lcf_ini_runtime_inputs",
+            "snapshot_consistent": true,
+            "data": data,
+        })
+    }
+
+    fn bounded_envelope(&self, data: Value) -> Result<Value, CoreError> {
+        let value = self.envelope(data);
+        let size = serde_json::to_vec(&value).map_or(usize::MAX, |encoded| encoded.len());
+        if size <= MAX_RESPONSE_BYTES {
+            return Ok(value);
+        }
+        Err(CoreError::new(
+            "response_too_large",
+            "A resposta excede 256 KiB; use uma lista paginada ou consulte um item menor.",
+        ))
+    }
+}
+
+fn find_by_id<'a>(report: &'a Value, field: &str, id: u32) -> Result<&'a Value, CoreError> {
+    report
+        .get(field)
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| item.get("id").and_then(Value::as_u64) == Some(u64::from(id)))
+        })
+        .ok_or_else(|| CoreError::new("item_not_found", "O registro solicitado não existe."))
+}
+
+fn source_manifest(root: &Path) -> Result<Vec<SourceFile>, CoreError> {
+    let entries = fs::read_dir(root).map_err(|_| {
+        CoreError::new(
+            "project_unreadable",
+            "Não foi possível listar o projeto autorizado.",
+        )
+    })?;
+    let mut selected = BTreeMap::<String, PathBuf>::new();
+    for entry in entries {
+        let entry = entry.map_err(|_| {
+            CoreError::new(
+                "project_unreadable",
+                "Uma entrada do projeto não pôde ser lida.",
+            )
+        })?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        let lower = name.to_ascii_lowercase();
+        let is_input = matches!(
+            lower.as_str(),
+            "rpg_rt.ldb" | "rpg_rt.lmt" | "rpg_rt.ini" | "rpg_rt.exe"
+        ) || (lower.starts_with("map") && lower.ends_with(".lmu"));
+        if !is_input {
+            continue;
+        }
+        let file_type = entry.file_type().map_err(|_| {
+            CoreError::new(
+                "project_unreadable",
+                "Um arquivo de entrada não pôde ser inspecionado.",
+            )
+        })?;
+        if file_type.is_symlink() {
+            return Err(CoreError::new(
+                "symlink_not_allowed",
+                "Arquivos de entrada LCF não podem ser links simbólicos.",
+            ));
+        }
+        if !file_type.is_file() {
+            continue;
+        }
+        if selected.insert(lower, entry.path()).is_some() {
+            return Err(CoreError::new(
+                "ambiguous_project_file",
+                "Há nomes de arquivos de entrada duplicados sem distinção entre maiúsculas e minúsculas.",
+            ));
+        }
+    }
+    if !selected.contains_key("rpg_rt.ldb") || !selected.contains_key("rpg_rt.lmt") {
+        return Err(CoreError::new(
+            "project_files_missing",
+            "O projeto autorizado precisa conter RPG_RT.ldb e RPG_RT.lmt.",
+        ));
+    }
+    if selected.len() > MAX_SOURCE_FILES {
+        return Err(CoreError::new(
+            "project_too_large",
+            "O projeto contém arquivos LCF demais para uma sessão de leitura.",
+        ));
+    }
+
+    let mut total = 0_u64;
+    let mut sources = Vec::with_capacity(selected.len());
+    for (lower, path) in selected {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let canonical = fs::canonicalize(&path).map_err(|_| {
+            CoreError::new(
+                "source_unavailable",
+                "Um arquivo de entrada do projeto está indisponível.",
+            )
+        })?;
+        if canonical.parent() != Some(root) || canonical != path {
+            return Err(CoreError::new(
+                "path_outside_project",
+                "Um arquivo de entrada resolve para fora da pasta autorizada.",
+            ));
+        }
+        let before = fs::metadata(&canonical).map_err(|_| {
+            CoreError::new(
+                "source_unavailable",
+                "Um arquivo de entrada do projeto está indisponível.",
+            )
+        })?;
+        if before.len() > MAX_SOURCE_FILE_BYTES {
+            return Err(CoreError::new(
+                "source_too_large",
+                "Um arquivo de entrada excede o limite de 256 MiB.",
+            ));
+        }
+        total = total.saturating_add(before.len());
+        if total > MAX_SOURCE_TOTAL_BYTES {
+            return Err(CoreError::new(
+                "project_too_large",
+                "Os arquivos de entrada excedem o limite agregado de 1 GiB.",
+            ));
+        }
+        let mut reader = BufReader::new(File::open(&canonical).map_err(|_| {
+            CoreError::new(
+                "source_unavailable",
+                "Um arquivo de entrada do projeto não pôde ser aberto.",
+            )
+        })?);
+        let mut hasher = Sha256::new();
+        let mut buffer = [0_u8; 64 * 1024];
+        let mut read_bytes = 0_u64;
+        loop {
+            let count = reader.read(&mut buffer).map_err(|_| {
+                CoreError::new(
+                    "source_unavailable",
+                    "Um arquivo de entrada não pôde ser lido.",
+                )
+            })?;
+            if count == 0 {
+                break;
+            }
+            hasher.update(&buffer[..count]);
+            read_bytes = read_bytes.saturating_add(count as u64);
+        }
+        let after = fs::metadata(&canonical).map_err(|_| {
+            CoreError::new(
+                "snapshot_inconsistent",
+                "Um arquivo mudou enquanto era identificado.",
+            )
+        })?;
+        if read_bytes != before.len()
+            || after.len() != before.len()
+            || after.modified().ok() != before.modified().ok()
+        {
+            return Err(CoreError::new(
+                "snapshot_inconsistent",
+                "Um arquivo mudou durante a identificação da revisão do projeto.",
+            ));
+        }
+        sources.push(SourceFile {
+            relative_path: name,
+            size: before.len(),
+            sha256: hex(&hasher.finalize()),
+        });
+        let _ = lower;
+    }
+    sources.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+    Ok(sources)
+}
+
+fn revision_hash(files: &[SourceFile]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"sgd-maker-project-revision-v1\0");
+    for file in files {
+        hasher.update(file.relative_path.as_bytes());
+        hasher.update([0]);
+        hasher.update(file.size.to_le_bytes());
+        hasher.update([0]);
+        hasher.update(file.sha256.as_bytes());
+        hasher.update([0]);
+    }
+    format!("sha256:{}", hex(&hasher.finalize()))
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(output, "{byte:02x}");
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let unique = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("time")
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!("sgd-maker-core-{unique}"));
+            fs::create_dir(&path).expect("create temp dir");
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn fixture() -> TempDir {
+        let temp = TempDir::new();
+        fs::write(temp.0.join("RPG_RT.ldb"), b"db").unwrap();
+        fs::write(temp.0.join("RPG_RT.lmt"), b"lmt").unwrap();
+        fs::write(temp.0.join("RPG_RT.ini"), b"[RPG_RT]\nGameTitle=Test\n").unwrap();
+        fs::write(temp.0.join("Map0001.lmu"), b"map").unwrap();
+        temp
+    }
+
+    #[test]
+    fn project_revision_detects_same_size_content_changes() {
+        let temp = fixture();
+        let session = ProjectSession::open(&temp.0).unwrap();
+        let revision = session.project_revision().to_string();
+        fs::write(temp.0.join("Map0001.lmu"), b"new").unwrap();
+        assert_eq!(
+            session.ensure_unchanged().unwrap_err().code,
+            "snapshot_inconsistent"
+        );
+        assert_ne!(revision, revision_hash(&source_manifest(&temp.0).unwrap()));
+    }
+
+    #[test]
+    fn inspection_refuses_to_publish_after_an_authorized_snapshot_changes() {
+        let temp = fixture();
+        let session = ProjectSession::open(&temp.0).unwrap();
+        fs::write(temp.0.join("Map0001.lmu"), b"new").unwrap();
+
+        let error = session.inspection_report().unwrap_err();
+
+        assert_eq!(error.code, "snapshot_inconsistent");
+    }
+
+    #[test]
+    fn project_session_rejects_path_traversal_and_unauthorized_files() {
+        let temp = fixture();
+        let session = ProjectSession::open(&temp.0).unwrap();
+        for path in ["../secret.lcf", "/etc/passwd", "Map9999.lmu", "RPG_RT.ini"] {
+            assert!(session.authorized_lcf_path(path).is_err(), "{path}");
+        }
+        assert!(session.authorized_lcf_path("Map0001.lmu").is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_session_rejects_symlinked_source_files() {
+        use std::os::unix::fs::symlink;
+        let temp = fixture();
+        let outside = TempDir::new();
+        fs::write(outside.0.join("secret.lmu"), b"secret").unwrap();
+        fs::remove_file(temp.0.join("Map0001.lmu")).unwrap();
+        symlink(outside.0.join("secret.lmu"), temp.0.join("Map0001.lmu")).unwrap();
+        assert_eq!(
+            ProjectSession::open(&temp.0).unwrap_err().code,
+            "symlink_not_allowed"
+        );
+    }
+
+    #[test]
+    fn project_ids_do_not_include_the_canonical_path_in_plain_text() {
+        let temp = fixture();
+        let session = ProjectSession::open(&temp.0).unwrap();
+        assert!(
+            !session
+                .project_id()
+                .contains(temp.0.to_string_lossy().as_ref())
+        );
+    }
+}

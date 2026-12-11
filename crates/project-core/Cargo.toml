@@ -1,0 +1,11 @@
+[package]
+name = "sgd-maker-project-core"
+version = "0.1.0"
+edition = "2024"
+description = "Core Rust somente leitura para projetos RPG Maker 2003"
+
+[dependencies]
+roxmltree = "0.21.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"

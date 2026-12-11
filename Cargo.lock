@@ -148,6 +148,13 @@ dependencies = [
 name = "sgd-maker"
 version = "0.1.0"
 dependencies = [
+ "sgd-maker-project-core",
+]
+
+[[package]]
+name = "sgd-maker-project-core"
+version = "0.1.0"
+dependencies = [
  "roxmltree",
  "serde",
  "serde_json",

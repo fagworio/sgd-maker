@@ -3,14 +3,19 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::env;
 use std::ffi::OsString;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_INPUT_FILE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_CONVERTER_STDERR_BYTES: usize = 16 * 1024;
+const CONVERTER_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Default, Serialize)]
 struct InspectReport {
+    schema_version: String,
     status: String,
     engine: String,
     engine_version: Option<String>,
@@ -213,23 +218,7 @@ impl Drop for TemporaryDirectory {
 }
 
 pub fn run(project: &str, json: bool) -> ExitCode {
-    let mut report = inspect_project(Path::new(project));
-    let has_errors = report
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.severity == "error");
-    report.status = if has_errors {
-        "error".to_string()
-    } else if report
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.severity == "warning")
-    {
-        "partial".to_string()
-    } else {
-        "ok".to_string()
-    };
-
+    let report = finalized_report(inspect_project(Path::new(project)));
     if json {
         match serde_json::to_string_pretty(&report) {
             Ok(output) => println!("{output}"),
@@ -242,11 +231,46 @@ pub fn run(project: &str, json: bool) -> ExitCode {
         print_summary(&report);
     }
 
-    if has_errors {
+    if report.status == "error" {
         ExitCode::from(2)
     } else {
         ExitCode::SUCCESS
     }
+}
+
+pub fn inspect_value(project: &Path) -> serde_json::Value {
+    serde_json::to_value(finalized_report(inspect_project(project))).unwrap_or_else(|_| {
+        serde_json::json!({
+            "schema_version": "1.0",
+            "status": "error",
+            "diagnostics": [{
+                "severity": "error",
+                "code": "json_serialization_failed",
+                "message": "Não foi possível serializar a inspeção do projeto."
+            }]
+        })
+    })
+}
+
+fn finalized_report(mut report: InspectReport) -> InspectReport {
+    let has_errors = report
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == "error");
+    report.schema_version = "1.0".to_string();
+    report.status = if has_errors {
+        "error".to_string()
+    } else if report
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == "warning")
+    {
+        "partial".to_string()
+    } else {
+        "ok".to_string()
+    };
+
+    report
 }
 
 fn inspect_project(project: &Path) -> InspectReport {
@@ -415,13 +439,14 @@ fn inspect_project_with_converter(
         );
         return report;
     };
-    let output = Command::new(converter)
+    let mut command = Command::new(converter);
+    command
         .current_dir(&temp.0)
         .env("PATH", expanded_path())
         .env("LD_LIBRARY_PATH", expanded_library_path())
         .arg("--2k3")
-        .args(&input_names)
-        .output();
+        .args(&input_names);
+    let output = run_converter(&mut command, CONVERTER_TIMEOUT);
 
     match output {
         Ok(output) if !output.status.success() => {
@@ -436,7 +461,12 @@ fn inspect_project_with_converter(
                 ),
             );
         }
-        Err(error_message) => error(
+        Err(ConverterFailure::Timeout) => error(
+            &mut report,
+            "lcf_conversion_timeout",
+            "lcf2xml excedeu o limite de 30 segundos; o processo foi encerrado.",
+        ),
+        Err(ConverterFailure::Start(error_message)) => error(
             &mut report,
             "lcf_conversion_failed",
             &format!("Não foi possível iniciar lcf2xml: {error_message}"),
@@ -492,6 +522,70 @@ fn inspect_project_with_converter(
     report.references.sort();
     report.references.dedup();
     report
+}
+
+struct ConverterOutput {
+    status: ExitStatus,
+    stderr: Vec<u8>,
+}
+
+enum ConverterFailure {
+    Start(std::io::Error),
+    Timeout,
+}
+
+fn run_converter(
+    command: &mut Command,
+    timeout: Duration,
+) -> Result<ConverterOutput, ConverterFailure> {
+    let mut child = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(ConverterFailure::Start)?;
+    let stderr = child.stderr.take().expect("stderr was piped");
+    let stderr_reader = thread::spawn(move || read_limited(stderr, MAX_CONVERTER_STDERR_BYTES));
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < timeout => thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                terminate_child(&mut child);
+                let _ = stderr_reader.join();
+                return Err(ConverterFailure::Timeout);
+            }
+            Err(_) => {
+                terminate_child(&mut child);
+                let _ = stderr_reader.join();
+                return Err(ConverterFailure::Start(std::io::Error::other(
+                    "não foi possível obter o estado do processo",
+                )));
+            }
+        }
+    };
+    let stderr = stderr_reader.join().unwrap_or_default();
+    Ok(ConverterOutput { status, stderr })
+}
+
+fn terminate_child(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn read_limited(mut input: impl Read, limit: usize) -> Vec<u8> {
+    let mut captured = Vec::with_capacity(limit.min(1024));
+    let mut buffer = [0_u8; 4096];
+    loop {
+        match input.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => {
+                let remaining = limit.saturating_sub(captured.len());
+                captured.extend_from_slice(&buffer[..count.min(remaining)]);
+            }
+        }
+    }
+    captured
 }
 
 fn find_map_files(root: &Path, report: &mut InspectReport) -> Vec<MapFile> {
@@ -1108,8 +1202,10 @@ fn validate_semantic_values(
         "repeat",
         "skippable",
     ];
+    const REQUIRED_RECORD_IDS: &[&str] = &["MapInfo", "Actor", "Switch", "Variable", "Event"];
 
     let mut reported = HashSet::new();
+    let mut record_ids = BTreeMap::<String, HashSet<u32>>::new();
     for node in document.descendants().filter(|node| node.is_element()) {
         if node
             .ancestors()
@@ -1118,6 +1214,42 @@ fn validate_semantic_values(
             continue;
         }
         let field = node.tag_name().name();
+        if REQUIRED_RECORD_IDS.contains(&field) {
+            let key = format!("record_id_missing:{field}");
+            match node.attribute("id").and_then(parse_id) {
+                None if reported.insert(key) => error(
+                    report,
+                    "semantic_record_id_missing",
+                    &format!(
+                        "{source} contém um registro <{field}> sem ID numérico válido; o registro não pode ser identificado com segurança."
+                    ),
+                ),
+                None => {}
+                Some(id)
+                    if !record_ids.entry(field.to_string()).or_default().insert(id)
+                        && reported.insert(format!("record_id_duplicate:{field}:{id}")) =>
+                {
+                    error(
+                        report,
+                        "semantic_record_id_duplicate",
+                        &format!("{source} contém IDs duplicados em registros <{field}>."),
+                    );
+                }
+                Some(_) => {}
+            }
+        } else if let Some(id) = node.attribute("id")
+            && parse_id(id).is_none()
+            && reported.insert(format!("id:{}", node.tag_name().name()))
+        {
+            warning(
+                report,
+                "semantic_id_invalid",
+                &format!(
+                    "{source} contém um ID inválido em <{}>; o registro foi ignorado pelo modelo semântico.",
+                    node.tag_name().name()
+                ),
+            );
+        }
         if (SIGNED_INTEGER_FIELDS.contains(&field) || UNSIGNED_INTEGER_FIELDS.contains(&field))
             && let Some(value) = node.text().map(str::trim).filter(|value| !value.is_empty())
         {
@@ -1151,20 +1283,6 @@ fn validate_semantic_values(
                 "semantic_boolean_invalid",
                 &format!(
                     "{source} contém um valor inválido no campo booleano <{field}>; o campo não foi interpretado."
-                ),
-            );
-        }
-
-        if let Some(id) = node.attribute("id")
-            && parse_id(id).is_none()
-            && reported.insert(format!("id:{}", node.tag_name().name()))
-        {
-            warning(
-                report,
-                "semantic_id_invalid",
-                &format!(
-                    "{source} contém um ID inválido em <{}>; o registro foi ignorado pelo modelo semântico.",
-                    node.tag_name().name()
                 ),
             );
         }
@@ -1474,7 +1592,7 @@ mod tests {
         .unwrap();
         assert_eq!(unknown_move_type.code, 88);
         assert_eq!(unknown_move_type.name, None);
-        assert_eq!(report.diagnostics.len(), 3);
+        assert_eq!(report.diagnostics.len(), 4);
         assert!(
             report
                 .diagnostics
@@ -1492,6 +1610,34 @@ mod tests {
                 .diagnostics
                 .iter()
                 .any(|item| item.code == "semantic_id_invalid")
+        );
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|item| item.code == "semantic_record_id_missing" && item.severity == "error")
+        );
+    }
+
+    #[test]
+    fn diagnoses_missing_and_duplicate_domain_record_ids() {
+        let xml = r#"<LDB><Database><actors>
+            <Actor id="7"><name>Um</name></Actor>
+            <Actor id="7"><name>Dois</name></Actor>
+            <Actor><name>Sem ID</name></Actor>
+        </actors></Database></LDB>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let mut report = InspectReport::default();
+
+        validate_semantic_values(&document, "RPG_RT.edb", &mut report);
+
+        assert!(report.diagnostics.iter().any(|item| {
+            item.code == "semantic_record_id_duplicate" && item.severity == "error"
+        }));
+        assert!(
+            report.diagnostics.iter().any(|item| {
+                item.code == "semantic_record_id_missing" && item.severity == "error"
+            })
         );
     }
 
@@ -1743,6 +1889,18 @@ printf '%s' '<LMU>' > Map0001.emu
         let invalid_converter = fake_converter(&temp.0, "invalid_xml");
         let invalid_xml = inspect_project_with_converter(&project, Some(&invalid_converter));
         assert!(has_error(&invalid_xml, "xml_invalid"));
+    }
+
+    #[test]
+    fn terminates_a_converter_that_exceeds_its_timeout() {
+        let mut command = Command::new("/bin/sleep");
+        command.arg("2");
+        let started = Instant::now();
+
+        let result = run_converter(&mut command, Duration::from_millis(50));
+
+        assert!(matches!(result, Err(ConverterFailure::Timeout)));
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

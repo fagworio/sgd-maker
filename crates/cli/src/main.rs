@@ -1,8 +1,6 @@
 mod doctor;
-mod inspect;
-mod lcf_audit;
-mod pe_version;
 
+use sgd_maker_project_core::{inspect, lcf_audit};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
