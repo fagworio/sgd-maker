@@ -154,6 +154,7 @@ R05 é uma trilha somente leitura. O gate de round-trip e escrita de R03 continu
 
 ### R07 — IA gera NPC, revisão e aprovação | P0 | propostas: depende de R05 e R06-A; aplicação: depende de R03/R04
 - **R07-A — propostas read-only via Codex:** usar o contexto MCP e o schema JSON `1.0` para produzir drafts vinculados a `project_id` e `project_revision`, com evidências, suposições e perguntas em aberto. O draft não grava arquivos LCF nem substitui revisão humana. Codex é o primeiro adaptador; Hermes poderá ser homologado separadamente depois.
+- O MCP publica `proposal_validate`, que aplica o schema canônico Draft 2020-12, confere `project_id` e `project_revision` da sessão autorizada e limita cada draft a 64 KiB. A checagem é estrutural/contextual; ela não aplica alterações nem declara válidas referências de domínio sem consulta MCP.
 - **R07-B — aplicação transacional:** permanece bloqueada até R03/R04 comprovarem preservação, aprovação por revisão, aplicação/readback/undo e o gate de fixture/Test Play.
 - Fornecer snapshot contextual mínimo: mapa, coordenadas, IDs, diálogos, switches e recursos existentes. Separar instruções do usuário de texto do jogo (dados não confiáveis, não comandos).
 - O agente retorna `ChangeSet` com revisão base, operações tipadas, justificativa, arquivos previstos. Ferramentas MCP para `event_propose`, `proposal_validate`, `proposal_diff`, `proposal_status`; mutação final só por fluxo humano confiável, não por ferramenta autoaprovável.
@@ -161,7 +162,7 @@ R05 é uma trilha somente leitura. O gate de round-trip e escrita de R03 continu
 
 **Gate R07-A:** Codex Desktop consulta dados reais por MCP e retorna draft JSON compatível com o schema, evidências rastreáveis à revisão e perguntas quando faltarem dados. Não altera os hashes do projeto. Validar Hermes em execução independente antes de declarar compatibilidade com Hermes.
 
-**Evidência atual:** smoke de proposta via Codex CLI passou pelo schema v1.0 usando a sessão real do projeto SegaMegaDriveMaker. Esse resultado não homologa o botão de proposta no Codex Desktop; execute a ação do painel depois de atualizar/recarregar o plugin. Hermes Desktop continua pendente e segue como validação independente.
+**Evidência atual:** smoke de proposta via Codex CLI passou pelo schema v1.0 usando a sessão real do projeto SegaMegaDriveMaker. A ferramenta MCP `proposal_validate` agora valida drafts contra o schema e a revisão autorizada. Esse resultado não homologa o botão de proposta no Codex Desktop; execute a ação do painel depois de atualizar/recarregar o plugin. Hermes Desktop continua pendente e segue como validação independente.
 
 **Gate R07-B:** em fixture criada no RPG Maker, aprovar e aplicar com editor fechado, reabrir, interagir no jogo e comprovar undo. Rejeição/cancelamento deixa hashes originais iguais. R07 não declara edição concluída até este gate passar.
 

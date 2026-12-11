@@ -84,9 +84,9 @@ O servidor MCP usa stdio e publica somente as ferramentas implementadas:
 
 - `project_inspect`, `map_list`, `map_read`, `event_read`
 - `actor_list`, `actor_read`, `switch_list`, `variable_list`, `asset_list`
-- `lcf_audit`, `project_validate`, `project_refresh`
+- `lcf_audit`, `project_validate`, `proposal_validate`, `project_refresh`
 
-Contratos MCP estão na versão `1.0`. Listas aceitam páginas de 1 a 100 registros; cada resposta tem limite de 256 KiB e as chamadas têm timeout. `asset_list` expõe referências sem abrir os bytes dos recursos. Onze ferramentas consultam dados; `project_refresh` atualiza somente o contexto em memória da pasta autorizada após um salvamento externo. Não há ferramenta para escrever, executar shell, explorar o filesystem ou escolher outra raiz durante uma sessão.
+Contratos MCP estão na versão `1.0`. Listas aceitam páginas de 1 a 100 registros; cada resposta tem limite de 256 KiB e as chamadas têm timeout. `asset_list` expõe referências sem abrir os bytes dos recursos. `proposal_validate` verifica drafts de até 64 KiB contra o mesmo schema JSON Draft 2020-12 distribuído no plugin, além de conferir identidade e revisão atuais; a validação é estrutural e não aplica nem prova a existência semântica de cada referência. Doze ferramentas são read-only; `project_refresh` atualiza somente o contexto em memória da pasta autorizada após um salvamento externo. Não há ferramenta para escrever, executar shell, explorar o filesystem ou escolher outra raiz durante uma sessão.
 
 `actor_list` retorna resumos compactos (identidade, nível, classe e referências visuais/equipamento); use `actor_read` para consultar a progressão completa de atributos e habilidades de um ator.
 
