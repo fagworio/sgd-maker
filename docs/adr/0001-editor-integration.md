@@ -17,6 +17,16 @@ O RPG Maker 2003 da Steam funciona no ambiente local, conforme informado pelo us
 - Um [guia de instalação](https://drifter-games.com/2024/Maniacs/) mostra carregamento por diretório `Plugin` e configuração no editor.
 - O editor Steam local foi identificado anteriormente como PE32. Isso descreve o executável observado, não documenta uma ABI de extensão.
 
+**Prova de transporte isolada — 2026-12-11:**
+
+- Um cliente Windows PE32/i386 independente, compilado temporariamente com [Zig](https://github.com/ziglang/zig-pypi), rodou sob Wine 10 em prefixo temporário e completou envio e resposta TCP com um servidor Rust nativo limitado a `127.0.0.1`.
+- A prova não usou nem iniciou o RPG Maker. Ela não demonstra loader Maniacs, API, ABI de plugin, contexto de seleção ou callbacks do editor.
+- A instalação via Steam não foi modificada. O SHA-256 atual de `rpg2003.exe` corresponde ao valor registrado na inspeção inicial; o editor foi identificado como PE32/i386.
+
+**SDK legado pesquisado:**
+
+- O [repositório DynRPG](https://github.com/CherryDT/DynRPG) publica headers, documentação, loader e código do patch. Seu próprio guia usa projeto RPG_RT v1.08, requer modificar um runtime e descreve MinGW GCC 5.3.0. Essa base não foi aplicada à instalação Steam nem tratada como ABI compatível com o editor Steam observado.
+
 **Não comprovado pelas fontes consultadas:**
 
 - SDK ou ABI geral para plugins próprios, convenção de carregamento, exports ou callbacks suportados.
@@ -40,3 +50,4 @@ Manter o modelo de domínio e o core no Rust nativo. Não instalar patch, não a
 - **R02 continua BLOCKED** para a integração de plugin.
 - Nenhum patch ou binário de terceiros foi instalado nesta investigação.
 - Para reabrir o gate: documentar versões e ABI, carregar uma extensão mínima em ambiente isolado, abrir uma ação/janela real, verificar o contexto obtido e testar fechar/reabrir sem interferir na instalação Steam.
+- O transporte PE32↔Rust em loopback pode ser reaproveitado como base de teste para um companion. Ele não altera o estado **BLOCKED** do plugin; a escolha do companion como fallback de produto continua pendente de decisão explícita.

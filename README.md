@@ -67,3 +67,11 @@ cargo run -p sgd-maker -- inspect "/caminho/do/projeto RPG Maker" --json
 ```
 
 `inspect` copia somente `RPG_RT.ldb`, `RPG_RT.lmt`, `RPG_RT.ini` e arquivos `Map*.lmu` para uma pasta temporária privada, converte as cópias com `lcf2xml` e remove a pasta temporária ao terminar. Não grava XML nem altera arquivos no projeto informado. `RPG_RT.exe` é lido diretamente só para extrair sua versão PE; ele não é copiado nem enviado ao conversor. O JSON identifica o modo de leitura (`--2k3`), obtém `engine_version` do `FileVersion` em `RPG_RT.exe` quando disponível e informa a versão local da liblcf. Sem executável ou recurso de versão, o campo fica `null`; um executável presente sem versão reconhecida gera diagnóstico. Esse campo descreve o runtime do projeto, não a versão do editor que o criou. A inspeção expõe tipos de nó (raiz, mapa e área), atributos e equipamento de atores, switches e variáveis, além de condições, gráficos, movimento e gatilhos de páginas de evento. Comandos de evento mantêm código, indentação, texto e parâmetros brutos; códigos desconhecidos não são reinterpretados. Se o INI não estiver em UTF-8, o título não é decodificado e um diagnóstico é emitido. A conversão atual não comprova preservação de chunks LCF desconhecidos; escrita e round-trip de produção continuam desativados até homologação. A investigação do Maniacs Patch também não comprovou uma ABI geral para plugin; veja as [decisões de integração](docs/adr/0001-editor-integration.md) e de [fronteira LCF](docs/adr/0002-lcf-read-write-boundary.md).
+
+Para inspecionar a estrutura binária LCF sem escrever nela:
+
+```sh
+cargo run -p sgd-maker -- audit-lcf "/caminho/do/projeto/RPG_RT.ldb" --json
+```
+
+`audit-lcf` informa chunks encontrados, IDs, offsets, tamanhos, hashes de payload e campos que o schema estrutural reconhece. Payloads opacos não são percorridos recursivamente; um relatório sem chunks desconhecidos não libera escrita nem comprova round-trip. Consulte o [ADR da fronteira LCF](docs/adr/0002-lcf-read-write-boundary.md).

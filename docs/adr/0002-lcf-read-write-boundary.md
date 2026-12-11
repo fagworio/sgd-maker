@@ -24,9 +24,18 @@ Essa prova cobre a representação que a liblcf modela nesse conjunto. Ela não 
 
 Na implementação local 0.8.1, o reader estrutural descarta chunks cujo ID não reconhece. Campos conhecidos pela liblcf que não têm interpretação de domínio podem aparecer como `unknownXX` e são distintos de chunks desconhecidos descartados. Portanto, igualdade XML canônica nesse sample não demonstra round-trip integral de dados desconhecidos. Até cobrir uma fixture real com revisão no editor e teste de comportamento, qualquer escrita LCF deve permanecer desativada.
 
+## Auditor estrutural somente leitura
+
+O CLI `audit-lcf` percorre apenas containers e registros descritos pela tabela estrutural gerada do liblcf 0.8.1. Para cada chunk encontrado, informa caminho lógico, ID, offset do cabeçalho e payload, tamanho, SHA-256 do payload, reconhecimento e formato opaco/estrutural. LDB, LMT e LMU têm tratamentos próprios; o parser não tenta encontrar padrões em bytes arbitrários. Limites de entrada, registros, arrays e profundidade produzem erros explícitos.
+
+Payloads crus como comandos de evento, parâmetros, equipamentos e outros campos de representação opaca não são reinterpretados pelo auditor. Portanto, `unknown_chunks=0` significa apenas que nenhum ID desconhecido foi visto nos containers percorridos. Isso não garante ausência de dados desconhecidos dentro de payloads opacos.
+
+Uma fixture LDB programática com chunks desconhecidos no banco e dentro de Actor foi aceita pelo liblcf e pelo auditor. A sequência XML→LCF→XML preservou a árvore XML canônica, enquanto a segunda auditoria encontrou zero chunks desconhecidos. Essa perda confirma que a conversão normal não preserva chunks que o liblcf ignora. O script mantém fixture e conversões em diretório temporário e não representa uma fixture criada ou aprovada no RPG Maker.
+
 ## Decisão e consequências
 
 - Continuar `inspect` como caminho somente leitura e modelar campos verificados pelo XML/header da liblcf.
 - Preservar IDs e códigos numéricos de enums; para comandos de evento, conservar código e payload textual bruto, sem inferir semântica de códigos desconhecidos.
 - Não usar a prova atual para liberar `Save`, transações ou edição dos projetos do usuário.
+- Usar `audit-lcf` como evidência forense complementar, nunca como prova de round-trip ou como autorização de escrita.
 - Gate de escrita: fixture própria, comparação dos campos preserváveis, encoding, dados não reconhecidos, reabertura no RPG Maker e comportamento executado; manter original intacto e validar staging/readback.
