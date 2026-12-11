@@ -51,3 +51,7 @@ Manter o modelo de domínio e o core no Rust nativo. Não instalar patch, não a
 - Nenhum patch ou binário de terceiros foi instalado nesta investigação.
 - Para reabrir o gate: documentar versões e ABI, carregar uma extensão mínima em ambiente isolado, abrir uma ação/janela real, verificar o contexto obtido e testar fechar/reabrir sem interferir na instalação Steam.
 - O transporte PE32↔Rust em loopback pode ser reaproveitado como base de teste para um companion. Ele não altera o estado **BLOCKED** do plugin; a escolha do companion como fallback de produto continua pendente de decisão explícita.
+
+## Evolução read-only R05/R06 — 2026-12-11
+
+O MCP e a bridge local podem atender ferramentas de leitura a partir de um caminho de projeto autorizado, sem carregar código no editor ou depender da seleção atual de mapa/evento. Essa leitura externa não muda a decisão acima: **R02 continua BLOCKED** para plugin integrado, callbacks e contexto do editor. O loopback autenticado da bridge é uma API de companion e não deve ser descrito como integração do editor.

@@ -119,21 +119,29 @@ Adicionar `bridge`, `mcp-server`, `ai-providers`, `asset-pipeline`, `apps/compan
 
 ## 5. Fase B — IA e produto integrado
 
-### R05 — Bridge local e MCP somente leitura | P0 | depende de R03
-- Expor `project_inspect`, `map_list`, `map_read`, `event_read`, `database_read`, `asset_list`, `project_validate` via serviço local e MCP stdio; contratos JSON versionados, paginação/limites, IDs de projeto, escopo explícito.
-- IPC para plugin Windows sob Proton/Wine: preferir localhost autenticado se compatível, sem bind público; validar origem/autorização, canonicalização de paths, timeouts. Não transportar segredos em argumentos ou logs.
-- Criar fake provider/test client determinístico. Testar isolamento entre dois projetos, serviço indisponível, dados malformados e chamada não autorizada.
+### R05 — Project Core, MCP e Bridge somente leitura | P0 | depende de R01; independente de R02 e da escrita R03
 
-**Gate:** cliente MCP lê o projeto real e retorna os mesmos dados da CLI; solicitações de escrita são indisponíveis; tentativas de acessar outro projeto são rejeitadas.
+R05 é uma trilha somente leitura. O gate de round-trip e escrita de R03 continua obrigatório para qualquer mutação LCF, mas não bloqueia as ferramentas de leitura. A integração interna com o editor continua sujeita ao gate R02; MCP/Bridge não a substituem.
 
-### R06 — Adaptadores OpenAI/ChatGPT, Codex e Hermes | P0 | depende de R05
-- Interface comum de capacidades: texto, saída estruturada, streaming, sessão, ferramentas, cancelamento, imagens quando realmente suportadas; estado de autenticação e erros. Não forçar todos os provedores ao mesmo protocolo.
-- OpenAI: API oficial de Responses/structured outputs e geração de imagens se habilitada; chave e cobrança separadas da assinatura ChatGPT. Integração opcional com ChatGPT via MCP remoto em fase posterior, com autorização, autenticação e sem expor serviço local por padrão.
-- Codex: primeiro `codex exec` para tarefa delimitada; evoluir para App Server (sessões/streaming/aprovação/cancelamento) quando o painel precisar. Usar login oficial e sandbox; permitir acesso somente à cópia de trabalho/serviços controlados, não ao projeto original por filesystem.
-- Hermes: identificar a instância e versão efetivamente usadas; adaptar API HTTP compatível OpenAI ou protocolo ACP/JSON-RPC do Hermes Agent quando disponível. Não assumir que endpoint privado tem as mesmas capacidades do upstream. Configurar MCP client quando suportado.
-- Não reutilizar autenticação de sessão do navegador, extrair cookies ou enviar credenciais ao modelo. Registrar provedor/modelo, latência, status e custo quando informado, sem dados privados por padrão. Sem fallback que aplique alteração silenciosamente.
+- **R05-A — Project Core:** extrair inspect/auditoria para uma biblioteca Rust reutilizável; preservar os três comandos CLI; versionar contratos JSON; gerar ID/revisão por hashes dos arquivos LCF/INI/runtime e rejeitar snapshots que mudem durante a leitura. Manter um parser semântico e as regras de domínio compartilhados. Diagnósticos de IDs ausentes/duplicados são erros; o QA semântico só aprova status `ok`, sem diagnósticos, divergências ou mudança de hash.
+- **R05-B — MCP stdio:** publicar somente `project_inspect`, `map_list`, `map_read`, `event_read`, `actor_list`, `actor_read`, `switch_list`, `variable_list`, `asset_list`, `lcf_audit` e `project_validate`. Contratos `1.0`, paginação de 1–100 itens, resposta máxima de 256 KiB, timeout por ferramenta e diagnósticos estruturados. A raiz é informada explicitamente ao iniciar uma sessão; argumentos não podem trocar de projeto nem fornecer caminhos arbitrários. Não há ferramenta de escrita, shell, rede ou exploração de diretórios.
+- **R05-C — Bridge local:** expor a mesma Project Core por API HTTP read-only, com bearer token de 256 bits recebido somente por variável de ambiente e comparação em tempo constante. Vincular apenas a IPv4/IPv6 loopback; rejeitar endereços públicos; nunca registrar o token. A API não é um plugin do editor nem prova seu ciclo save/reload.
+- Usar os arquivos originais como somente leitura. O core executa apenas o conversor `lcf2xml` identificado pelo próprio programa, com argumentos fixos, cópias temporárias privadas e timeout; nenhum texto do projeto vira comando.
+- Testar projeto fora do escopo, symlinks, paths relativos inválidos, escrita/ferramentas desconhecidas, alteração de mesmo tamanho durante a sessão, arquivo excessivo, resposta grande, token ausente/incorreto, timeout e bind não-loopback.
 
-**Gate:** pelo menos um provedor real homologado inicialmente, com requisição e resposta estruturada; depois validar cada um dos três separadamente para liberar suporte a ele. Testar timeout, credencial inválida, rate limit, cancelamento, resposta incompleta e schema incorreto. Não declarar suporte com mock.
+**Gate:** um cliente MCP consulta dados reais e confere com o CLI; API local recusa chamadas sem token e aceita somente loopback; hashes do projeto permanecem iguais. Esse gate comprova leitura, não edição ou integração interna com o editor.
+
+### R06-A — Codex via MCP | P0 | depende de R05-B
+- Verificar CLI/host Codex, versão e login local. Configurar o MCP stdio pela interface oficial e executar uma análise contextual real, em sandbox read-only.
+- Conferir chamadas MCP e respostas estruturadas; usar os dados retornados como evidência da análise e não inferir conteúdo não consultado.
+
+### R06-B — Hermes | P0 | depende de R06-A e R05-B
+- Identificar binário, versão, perfil ativo, protocolo MCP disponível e credencial realmente utilizável. Integrar de modo independente e fazer uma consulta real antes de declarar homologação.
+
+### R06-C — OpenAI API | P0 | depende de R06-A e R05-B
+- Verificar disponibilidade da credencial da API sem ler, imprimir ou armazenar seu valor. Implementar adaptador independente apenas para protocolo/capacidades disponíveis; executar consulta real. Assinatura ChatGPT/Codex não é evidência de chave da API.
+
+**Gate R06:** registrar cada cliente como `PASS`, `BLOCKED` ou `NOT_RUN` por evidência independente. Não apresentar integração simulada como funcional. Nenhum adaptador solicita escrita ao core.
 
 ### R07 — IA gera NPC, revisão e aprovação | P0 | depende de R04, R05, R06
 - Fornecer snapshot contextual mínimo: mapa, coordenadas, IDs, diálogos, switches e recursos existentes. Separar instruções do usuário de texto do jogo (dados não confiáveis, não comandos).
@@ -209,9 +217,10 @@ Perfil inicial proposto: 320x224 H40, quatro paletas de 16 entradas (incluindo t
 
 ## 7. Marcos e dependências
 
-- **M0 — leitura e viabilidade:** R00–R03 (R02 em paralelo). Projeto real lido; round-trip validado; integração de editor comprovada ou bloqueio explícito.
-- **M1 — edição confiável:** R04–R05. Mudanças reversíveis por CLI; MCP somente leitura.
-- **M2 — v0.1 AI Studio:** R06–R08. NPC criado por agente real, revisão/aprovação e Test Play pelo fluxo integrado. Companion isolado não satisfaz o gate de plugin.
+- **M0 — leitura e viabilidade:** R00–R01; R02 em paralelo. R03 continua sendo gate separado para escrita.
+- **Trilha de leitura com IA:** R05-A/B/C e R06-A podem avançar após R01, sem depender de R02 ou de R03 escrita. R06-B/C dependem de teste real independente após R06-A.
+- **M1 — edição confiável:** R03–R04. Mudanças reversíveis por CLI somente após round-trip aprovado; MCP read-only não libera mutação.
+- **M2 — v0.1 AI Studio:** R06–R08 e os gates R02–R04. NPC criado por agente real, revisão/aprovação e Test Play pelo fluxo integrado. Companion isolado não satisfaz o gate de plugin.
 - **M3 — v0.5 autoria ampliada:** R09–R13. Contexto, personagens, assets, mapas, missões e batalhas. Cada recurso liberado após homologação.
 - **M4 — v1.0:** R14. Instalação reversível, provedores homologados e regressões testadas.
 - **M5 — Mega Drive MVP:** MD00–MD06. ROM do projeto de referência com mapa, NPC, combate lateral e animações; demais funcionalidades em evoluções posteriores.
@@ -239,7 +248,7 @@ Usar um commit por evolução coerente, evitando criar módulos vazios de roadma
 - [Hermes Agent — Programmatic Integration](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/developer-guide/programmatic-integration.md): ACP, gateway JSON-RPC e API HTTP; confirmar a instância efetiva do usuário.
 - [SGDK](https://github.com/Stephane-D/SGDK): runtime Mega Drive futuro. [EasyRPG RTP](https://github.com/EasyRPG/RTP): candidato a recursos alternativos, verificar cobertura e licença por recurso.
 
-Pendências críticas: execução real do editor sob Proton/Wine; ABI de extensão e contrato de sincronização; round-trip sem perda em liblcf 0.8.1; integração real com a instância Hermes e demais provedores; autorização para uso/distribuição do RTP proprietário fora do runtime original; validação de SGDK e Rust nativo no 68000.
+Pendências críticas: execução real do editor sob Proton/Wine; ABI de extensão e contrato de sincronização; round-trip sem perda em liblcf 0.8.1; homologação OpenAI Responses API pelo Secure MCP Tunnel com credenciais disponíveis; autorização para uso/distribuição do RTP proprietário fora do runtime original; validação de SGDK e Rust nativo no 68000.
 
 ## Registro da execução inicial — 2026-12-11
 
@@ -274,3 +283,13 @@ O usuário já confirmou que o editor funciona no ambiente local. Esta lista é 
 - **R03 — leitura read-only em prova; escrita BLOCKED.** Uma fixture LDB técnica, gerada por código e isolada em diretório temporário, continha dois chunks desconhecidos. `lcf2xml` fez LCF→XML→LCF→XML com árvore XML canônica igual; `audit-lcf` contou dois chunks desconhecidos antes e nenhum depois. A mudança de tamanho da fixture (75→1.171 bytes) também confirma que igualdade semântica XML não significa round-trip binário integral. O procedimento está em `scripts/verify_lcf_unknown_roundtrip.py`; a fixture não foi criada no editor.
 
 Comandos de verificação, contagens agregadas e referências estão em [DEVLOG.md](DEVLOG.md); decisões e limites em [ADR 0001](adr/0001-editor-integration.md) e [ADR 0002](adr/0002-lcf-read-write-boundary.md). O compilador PE32 Zig foi temporário; Cargo não recebeu dependência de plugin nem de IPC.
+
+## Evidências R05/R06 — 2026-12-11
+
+- **R05-A/B/C — implementados em modo somente leitura.** `sgd-maker-project-core` centraliza o leitor semântico e auditor LCF. MCP stdio e bridge loopback autenticada usam o mesmo core. R05-A/B/C dependem de R01; não esperam a homologação de escrita R03 nem o plugin R02.
+- **R06-A — homologado via Codex CLI 0.175.0.** O servidor MCP local foi registrado com um único caminho explícito. A análise real usou `project_inspect`, `map_read` e `event_read` e retornou dados do Steam Sample. A conclusão sobre efeito visual do evento foi explicitamente marcada como não sustentada pelos dados.
+- **R06-B — homologado via Hermes Agent 1.0.2.** O cliente nativo stdio descobriu 11 ferramentas; consulta independente real usou as mesmas três ferramentas e identificou mapa Basement/evento MgicCircle. O toolset da sessão foi restrito a `mcp-sgd-maker`.
+- **R06-C — pendente.** OpenAI documenta MCP por Responses API e Secure MCP Tunnel para servidor local. Não havia API key, runtime key, tunnel ID ou `tunnel-client` disponível no ambiente; não houve chamada de API nem alegação de homologação.
+- **R00/R01 permanecem IN_PROGRESS** pela fixture criada no editor e Test Play. **R02 continua BLOCKED** para plugin/editor interno; **R03 continua BLOCKED** para escrita LCF. Essas pendências não bloqueiam os fluxos read-only de R05.
+
+Evidências operacionais, verificações e limites estão em [DEVLOG.md](DEVLOG.md). A integração oficial OpenAI usa [Responses API MCP](https://developers.openai.com/api/docs/guides/tools-connectors-mcp) com [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels), sem expor o serviço local publicamente.

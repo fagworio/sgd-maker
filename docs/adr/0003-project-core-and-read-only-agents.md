@@ -1,0 +1,28 @@
+# ADR 0003 — Project Core e acesso read-only por agentes
+
+- **Status:** aceita para R05-A/B/C; R06 depende de prova independente por cliente
+- **Data:** 2026-12-11
+- **Escopo:** leitura do projeto RPG Maker 2003 por CLI, MCP stdio e API loopback
+
+## Contexto
+
+O CLI já continha o leitor semântico `inspect` e o auditor estrutural `audit-lcf`, mas ambos estavam no crate de executável. A leitura útil por agente não precisa aguardar a preservação binária de escrita de R03 nem a ABI do plugin/editor de R02. A lógica de domínio deve continuar em Rust compartilhado; clientes não devem receber caminhos arbitrários ou capacidades de mutação.
+
+## Decisões
+
+- Extrair inspect, auditor LCF e parser PE para `sgd-maker-project-core`; o CLI conserva `doctor`, `inspect` e `audit-lcf`.
+- Usar contratos JSON versionados (`1.0`). Cada sessão fixa uma única pasta explicitamente informada no startup. O ID de projeto não expõe o caminho; a revisão é SHA-256 ordenado dos arquivos LDB/LMT/LMU, INI e runtime encontrados na raiz.
+- Recalcular a revisão antes/depois da inspeção e em cada leitura subsequente. Se os bytes mudarem, rejeitar publicação e exigir nova sessão. Symlinks de arquivos fonte, paths absolutos, traversal e arquivos fora da lista LCF autorizada são rejeitados.
+- MCP usa stdio e publica somente as onze ferramentas de leitura verificadas. Hints read-only são informativos; a ausência de qualquer rota de mutação e a validação de argumentos são a proteção efetiva. Listas aceitam páginas de 1–100 e cada resposta fica limitada a 256 KiB.
+- O conversor LCF é invocado diretamente como um executável confiável conhecido, com argv fixo, sem shell; recebe apenas cópias temporárias privadas e tem timeout. O conteúdo dos projetos é dado não confiável e nunca vira comando.
+- Bridge HTTP oferece apenas GET, exige bearer token de 256 bits em variável de ambiente, usa comparação de digest em tempo constante e só vincula endereços loopback. O token não entra em argumentos ou logs.
+- MCP/bridge não escrevem em projetos, não executam shell, não acessam assets arbitrários e não tornam o plugin R02 nem a escrita R03 aprovados.
+
+## Consequências
+
+- R05-A/B/C pode avançar após a capacidade read-only R01. R02 e R03 permanecem gates independentes para integração interna e escrita, respectivamente.
+- `asset_list` entrega referências encontradas pelo leitor semântico; não transmite bytes de áudio, imagem ou RTP.
+- Revisão cobre entradas LCF/INI/runtime, não todos os assets. Uma futura ferramenta que leia assets deve ampliar explicitamente o manifesto e seus limites.
+- Cada cliente R06 deve comprovar que usou MCP e dados retornados reais. Codex, Hermes e OpenAI são avaliados separadamente; login de um não autentica os outros.
+- Codex CLI e Hermes foram verificados separadamente com consultas reais no Steam Sample. O cliente Hermes foi restrito ao toolset `mcp-sgd-maker`.
+- OpenAI Responses API usa o tipo de ferramenta MCP e Secure MCP Tunnel para servidores locais. A adoção fica pendente até o provisionamento do runtime key e tunnel ID; não se deve expor o serviço publicamente ou declarar a integração testada antes de uma chamada real.

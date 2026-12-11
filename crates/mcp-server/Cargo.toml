@@ -1,0 +1,16 @@
+[package]
+name = "sgd-maker-mcp"
+version = "0.1.0"
+edition = "2024"
+description = "Servidor MCP local de leitura para projetos RPG Maker 2003"
+
+[[bin]]
+name = "sgd-maker-mcp"
+path = "src/main.rs"
+
+[dependencies]
+rmcp = { version = "3.13.0", default-features = false, features = ["server", "transport-io"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sgd-maker-project-core = { path = "../project-core" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

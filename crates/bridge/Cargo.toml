@@ -1,0 +1,18 @@
+[package]
+name = "sgd-maker-bridge"
+version = "0.1.0"
+edition = "2024"
+description = "API loopback autenticada e somente leitura para o Project Core"
+
+[[bin]]
+name = "sgd-maker-bridge"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+sgd-maker-project-core = { path = "../project-core" }
+subtle = "2.6.1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }

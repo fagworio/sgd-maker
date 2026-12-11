@@ -39,3 +39,7 @@ Uma fixture LDB programática com chunks desconhecidos no banco e dentro de Acto
 - Não usar a prova atual para liberar `Save`, transações ou edição dos projetos do usuário.
 - Usar `audit-lcf` como evidência forense complementar, nunca como prova de round-trip ou como autorização de escrita.
 - Gate de escrita: fixture própria, comparação dos campos preserváveis, encoding, dados não reconhecidos, reabertura no RPG Maker e comportamento executado; manter original intacto e validar staging/readback.
+
+## Evolução read-only R05/R06 — 2026-12-11
+
+`Project Core`, MCP stdio, API loopback e adaptadores de agente de leitura podem reutilizar `inspect` e `audit-lcf` sem chamar `Save` nem gravar nos LCF originais. Portanto R05/R06 read-only dependem de R01, não da homologação de escrita R03. O estado **BLOCKED para escrita** e todos os critérios deste ADR permanecem inalterados; revisão/hash de projeto é controle de consistência, não autorização para editar.

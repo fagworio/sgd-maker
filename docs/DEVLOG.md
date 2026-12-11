@@ -103,3 +103,24 @@ As operações desta execução foram limitadas ao checkout e a diretórios temp
 - **R03 permanece BLOCKED para escrita:** a fixture prova perda de chunks desconhecidos durante a conversão. `inspect` e `audit-lcf` continuam read-only.
 
 Referências R02: [site Maniacs](https://bingshan1024.github.io/steam2003_maniacs/), [catálogo de plugins e compatibilidade](https://wikiwiki.jp/viprpg-dev/2003/%E6%8B%A1%E5%BC%B5%E3%83%91%E3%83%83%E3%83%81/%E3%83%97%E3%83%A9%E3%82%B0%E3%82%A4%E3%83%B3), [guia de instalação](https://drifter-games.com/2024/Maniacs/), [SDK DynRPG](https://github.com/CherryDT/DynRPG).
+
+## R05/R06 — Project Core e primeira integração com agentes — 2026-12-11
+
+- Extraí `inspect`, `audit-lcf`, o schema LCF e o parser PE para `sgd-maker-project-core`; o CLI mantém `doctor`, `inspect` e `audit-lcf`. O core fixa uma pasta autorizada, calcula identificador e revisão a partir das entradas LDB/LMT/INI/runtime/LMU, rejeita alteração do snapshot, paths fora do escopo e symlinks de entradas. Assets não são lidos nem fazem parte da revisão.
+- Os contratos de leitura são versão `1.0`. Listagens têm paginação limitada a 100, respostas limitadas a 256 KiB e timeout de 55 s para MCP/bridge. `project_validate` exige status semântico `ok`, zero diagnósticos e auditorias LCF sem diagnósticos ou chunks desconhecidos para aprovar; aprovação não concede capacidade de escrita.
+- O MCP stdio publica somente as 11 ferramentas de leitura solicitadas. Argumentos desconhecidos, caminhos arbitrários e capacidades de shell/escrita são rejeitados. A bridge usa o mesmo Project Core, somente GET, bearer de 256 bits, bind loopback, concorrência limitada e timeouts.
+- Smoke real no Sample `ArcheiaPictureTutorial` da instalação Steam: `doctor`, `inspect --json` e `audit-lcf` passaram; inspector retornou 4 mapas, 1 ator, 35 eventos e zero diagnósticos. O Codex CLI 0.175.0 usou `project_inspect`, `map_read` e `event_read`; encontrou o mapa Basement (ID 1) e evento MgicCircle (ID 3, posição 0,14, uma página, sete comandos). O agente declarou que a presença visual do círculo não é demonstrada pelo metadado/comandos consultados.
+- Hermes Agent `1.0.2` foi configurado localmente em `~/.hermes/config.yaml` para o mesmo servidor/projeto. O handshake descobriu 11/11 ferramentas. Um segundo teste real, com o Hermes restringido a `mcp-sgd-maker`, executou `project_inspect`, `map_read` e `event_read`; os resultados MCP continham os mesmos IDs/nome e campos do evento. Isso é homologação independente de cliente stdio, não uma integração do editor.
+- A bridge foi exercitada com token efêmero não registrado: sem bearer respondeu `401`, GET autorizado `200`, POST `405` e traversal `400`. Hashes dos 47 arquivos regulares do projeto antes/depois permaneceram idênticos.
+- OpenAI Responses API suporta ferramenta MCP com `tunnel_id` pelo Secure MCP Tunnel, sem publicar o servidor. `OPENAI_API_KEY`, `CONTROL_PLANE_API_KEY` e `CONTROL_PLANE_TUNNEL_ID` estavam ausentes; `tunnel-client` não está instalado. R06-C permanece pendente e nenhuma chamada foi simulada.
+- Gates preservados: R00/R01 aguardam fixture no editor e Test Play; R02 continua BLOCKED para plugin/editor interno; R03 continua BLOCKED para escrita e round-trip binário sem perda. R05 leitura e os clientes R06-A/B não dependem desses gates.
+
+### Verificações desta evolução
+
+- `cargo fmt --all -- --check` — passou.
+- `cargo clippy --workspace --all-targets -- -D warnings` — passou.
+- `cargo build --workspace` — passou.
+- `cargo test --workspace` — 30 testes Rust passaram, incluindo os testes existentes do core, MCP e bridge.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_*.py'` — 3 testes passaram.
+- `git diff --check` — passou.
+- Os comandos de QA acima foram executados sem gravar nos arquivos do Sample. A integração Codex e Hermes ficou em configuração do usuário, fora do repositório.

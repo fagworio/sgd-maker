@@ -75,3 +75,60 @@ cargo run -p sgd-maker -- audit-lcf "/caminho/do/projeto/RPG_RT.ldb" --json
 ```
 
 `audit-lcf` informa chunks encontrados, IDs, offsets, tamanhos, hashes de payload e campos que o schema estrutural reconhece. Payloads opacos não são percorridos recursivamente; um relatório sem chunks desconhecidos não libera escrita nem comprova round-trip. Consulte o [ADR da fronteira LCF](docs/adr/0002-lcf-read-write-boundary.md).
+
+## Leitura por agentes — R05
+
+O workspace também oferece `sgd-maker-project-core`, reutilizado pelo MCP e pela bridge. Ele não grava nos projetos. Cada sessão é vinculada a uma única pasta de projeto informada explicitamente no startup. A revisão SHA-256 cobre `RPG_RT.ldb`, `RPG_RT.lmt`, `RPG_RT.ini`, `RPG_RT.exe` e `Map*.lmu` presentes na raiz; assets gráficos/sonoros não entram nesse manifesto. Se um arquivo coberto mudar, a sessão recusa novas leituras e precisa ser iniciada outra vez.
+
+O servidor MCP usa stdio e publica somente as ferramentas implementadas:
+
+- `project_inspect`, `map_list`, `map_read`, `event_read`
+- `actor_list`, `actor_read`, `switch_list`, `variable_list`, `asset_list`
+- `lcf_audit`, `project_validate`
+
+Contratos MCP estão na versão `1.0`. Listas aceitam páginas de 1 a 100 registros; cada resposta tem limite de 256 KiB e as chamadas têm timeout. `asset_list` expõe referências sem abrir os bytes dos recursos. Não há ferramenta para escrever, executar shell ou escolher outro projeto depois que a sessão começou.
+
+Compile e inicie o servidor para uma pasta explicitamente autorizada:
+
+```sh
+cargo build --release -p sgd-maker-mcp
+/caminho/do/sgd-maker/target/release/sgd-maker-mcp --project "/caminho/do/projeto RPG Maker"
+```
+
+No Codex CLI, a configuração oficial adiciona um servidor MCP stdio ao host Codex. Use caminho absoluto para o binário e para o projeto autorizado:
+
+```sh
+codex mcp add sgd-maker -- /caminho/do/sgd-maker/target/release/sgd-maker-mcp --project "/caminho/do/projeto RPG Maker"
+codex mcp list
+```
+
+A configuração é salva pelo Codex em sua configuração local, não no repositório. Para remover essa conexão: `codex mcp remove sgd-maker`. Veja a [documentação MCP do Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) e o [SDK Rust oficial de MCP](https://github.com/modelcontextprotocol/rust-sdk).
+
+## Bridge loopback autenticada — R05-C
+
+O executável `sgd-maker-bridge` serve a mesma Project Core por endpoints GET em `/v1/project`, `/v1/maps`, `/v1/actors`, `/v1/switches`, `/v1/variables`, `/v1/assets`, `/v1/lcf_audit` e `/v1/validate`, além de leituras individuais de mapa/evento/ator. Ele exige `SGD_MAKER_BRIDGE_TOKEN` com 32 bytes aleatórios em hexadecimal e recusa bind fora de loopback. O token não deve ser colocado em argumentos ou logs.
+
+Exemplo local (o valor é gerado em memória pelo shell):
+
+```sh
+SGD_MAKER_BRIDGE_TOKEN="$(openssl rand -hex 32)" cargo run --release -p sgd-maker-bridge -- \
+  --project "/caminho/do/projeto RPG Maker" --bind 127.0.0.1:43820
+```
+
+Envie chamadas com `Authorization: Bearer "$SGD_MAKER_BRIDGE_TOKEN"`. A bridge é um serviço local read-only; não carrega plugin no editor e não altera a instalação Steam.
+
+## Integração Hermes — R06-B
+
+Hermes Agent pode iniciar o mesmo servidor MCP por stdio. O comando registra a lista de ferramentas localmente no perfil ativo; `--` separa o executável e os argumentos do Hermes:
+
+```sh
+hermes mcp add sgd-maker -- /caminho/do/sgd-maker/target/release/sgd-maker-mcp --project "/caminho/do/projeto RPG Maker"
+hermes mcp test sgd-maker
+hermes chat --oneshot --toolsets mcp-sgd-maker --query "Analise o projeto com as ferramentas MCP autorizadas."
+```
+
+A homologação é independente da do Codex. O Hermes local descobriu as 11 ferramentas e uma consulta real usou `project_inspect`, `map_read` e `event_read` no Sample da Steam. O cliente foi limitado ao toolset MCP durante essa análise.
+
+## OpenAI Responses API — R06-C pendente
+
+A Responses API aceita o tipo de ferramenta MCP. Para um servidor local, a integração oficial é o Secure MCP Tunnel com `tunnel_id`; ele mantém o MCP fora da internet pública. A configuração ainda não está homologada neste ambiente: `OPENAI_API_KEY`, `CONTROL_PLANE_API_KEY` e `CONTROL_PLANE_TUNNEL_ID` não estavam disponíveis, e `tunnel-client` não está instalado. Nenhuma chamada de API foi simulada ou declarada funcional. Quando o acesso estiver provisionado por um mecanismo local de segredos, a integração poderá usar o servidor MCP existente e exigir aprovação das ferramentas na primeira validação. Consulte a [Responses API MCP](https://developers.openai.com/api/docs/guides/tools-connectors-mcp) e [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels).
