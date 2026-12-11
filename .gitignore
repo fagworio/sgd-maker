@@ -1,0 +1,8 @@
+/target/
+/build/
+/out/
+*.o
+*.a
+*.so
+.DS_Store
+Thumbs.db

@@ -1,0 +1,50 @@
+# sgd-maker
+
+Base para desenvolver ferramentas que trabalhem com projetos do RPG Maker 2003 e investiguem a geração de jogos para Mega Drive. A arquitetura e a ordem de desenvolvimento serão definidas antes de começarmos as funcionalidades.
+
+## Ambiente inicial
+
+- RPG Maker 2003 da Steam, instalado localmente. O caminho pode variar conforme a biblioteca Steam usada.
+- Rust estável, instalado pelo [rustup](https://rustup.rs/). O arquivo `rust-toolchain.toml` seleciona `stable` com `rustfmt` e `clippy`.
+- CMake, compilador C++17, `pkg-config`, ICU e Expat para compilar a [liblcf](https://github.com/EasyRPG/liblcf), que lê e grava formatos do RPG Maker 2000/2003.
+
+Ferramentas como SGDK, Docker, rpgsync, EasyRPG Player e ferramentas de arte não fazem parte deste setup inicial; serão avaliadas quando definirmos os primeiros fluxos de desenvolvimento.
+
+## Dependências locais
+
+No Ubuntu, instale o Rust estável e os componentes do projeto:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --component rustfmt,clippy
+. "$HOME/.cargo/env"
+```
+
+O ambiente atual já possui `build-essential`, CMake, `pkg-config`, ICU e Expat. Se precisar instalá-los em outra máquina:
+
+```sh
+sudo apt install build-essential cmake pkg-config libicu-dev libexpat1-dev
+```
+
+Compile a liblcf 0.8.1 e suas ferramentas em uma pasta temporária, instalando no prefixo local do usuário:
+
+```sh
+git clone --depth 1 --branch 0.8.1 https://github.com/EasyRPG/liblcf.git /tmp/liblcf-0.8.1
+cmake -S /tmp/liblcf-0.8.1 -B /tmp/liblcf-0.8.1-build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
+  -DLIBLCF_WITH_INI=OFF \
+  -DLIBLCF_ENABLE_TESTS=OFF \
+  -DLIBLCF_ENABLE_BENCHMARKS=OFF \
+  -DLIBLCF_UPDATE_MIMEDB=OFF
+cmake --build /tmp/liblcf-0.8.1-build --parallel
+cmake --install /tmp/liblcf-0.8.1-build
+```
+
+`LIBLCF_WITH_INI=OFF` omite a dependência `inih`, necessária para compilar o EasyRPG Player, que não faz parte deste setup. Para usar as ferramentas instaladas nesta sessão:
+
+```sh
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+export LD_LIBRARY_PATH="$HOME/.local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+```
+
+Confirme as versões com `rustc --version` e `cargo --version`; confirme as ferramentas com `command -v lcf2xml lcfstrings` e `lcfstrings --help`.
