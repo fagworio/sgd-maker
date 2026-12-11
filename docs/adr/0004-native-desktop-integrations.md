@@ -17,6 +17,7 @@ O objetivo é integrar assistência de autoria ao fluxo do RPG Maker sem manter 
 - Selecionar uma raiz explicitamente no startup do servidor MCP com `--project`. O utilitário de setup recebe uma única pasta, canonicaliza-a e associa a mesma raiz ao MCP do Codex e ao perfil Hermes atualmente ativo. A troca de raiz exige executar novamente o setup; ferramentas MCP não recebem caminhos.
 - Depois de salvar externamente, `project_refresh` captura duas manifestações estáveis, recalcula o contexto e troca a sessão em memória, mantendo a mesma identidade/root. Se o refresh não for estável, rejeita sem substituir o snapshot.
 - Preparar NPC, personagem e evento como JSON drafts vinculados a ID/revisão do projeto, evidências MCP e aprovação humana requerida. Não são operações executáveis nem autorização para editar LCF.
+- Usar o Codex Desktop como primeiro cliente para a etapa read-only de propostas. Manter o mesmo contrato v1.0 no painel Hermes e homologar sua chamada MCP separadamente, à medida que a evolução avançar; isso não libera escrita nem bloqueia entregas exclusivamente Codex.
 - Declarar a integração desktop homologada apenas após observar descoberta/renderização do plugin e chamadas reais MCP na interface desktop. Listagem CLI, instalação, build, logs ou chamada em CLI não bastam.
 
 ## Consequências

@@ -187,7 +187,7 @@ impl ProjectSession {
     }
 
     pub fn actor_list(&self, offset: usize, limit: Option<usize>) -> Result<Value, CoreError> {
-        self.list_field("actors", offset, limit)
+        self.list_field_with("actors", offset, limit, actor_summary)
     }
 
     pub fn actor_read(&self, id: u32) -> Result<Value, CoreError> {
@@ -290,6 +290,16 @@ impl ProjectSession {
         offset: usize,
         requested_limit: Option<usize>,
     ) -> Result<Value, CoreError> {
+        self.list_field_with(field, offset, requested_limit, |item| item.clone())
+    }
+
+    fn list_field_with(
+        &self,
+        field: &str,
+        offset: usize,
+        requested_limit: Option<usize>,
+        project_item: impl Fn(&Value) -> Value,
+    ) -> Result<Value, CoreError> {
         let limit = requested_limit.unwrap_or(DEFAULT_PAGE_SIZE);
         if limit == 0 || limit > MAX_PAGE_SIZE {
             return Err(CoreError::new(
@@ -305,7 +315,7 @@ impl ProjectSession {
             .iter()
             .skip(offset)
             .take(limit)
-            .cloned()
+            .map(project_item)
             .collect::<Vec<_>>();
         self.bounded_envelope(json!({
             "items": page,
@@ -427,6 +437,31 @@ impl ProjectSession {
             "A resposta excede 256 KiB; use uma lista paginada ou consulte um item menor.",
         ))
     }
+}
+
+fn actor_summary(actor: &Value) -> Value {
+    let mut summary = serde_json::Map::new();
+    for field in [
+        "id",
+        "name",
+        "title",
+        "class_id",
+        "initial_level",
+        "final_level",
+        "character",
+        "character_index",
+        "face",
+        "face_index",
+        "initial_equipment",
+    ] {
+        if let Some(value) = actor.get(field) {
+            summary.insert(field.to_owned(), value.clone());
+        }
+    }
+    if let Some(skills) = actor.get("skills").and_then(Value::as_array) {
+        summary.insert("skill_count".to_owned(), json!(skills.len()));
+    }
+    Value::Object(summary)
 }
 
 fn find_by_id<'a>(report: &'a Value, field: &str, id: u32) -> Result<&'a Value, CoreError> {
@@ -646,6 +681,28 @@ mod tests {
         fs::write(temp.0.join("RPG_RT.ini"), b"[RPG_RT]\nGameTitle=Test\n").unwrap();
         fs::write(temp.0.join("Map0001.lmu"), b"map").unwrap();
         temp
+    }
+
+    #[test]
+    fn actor_summary_keeps_identity_and_omits_large_detail_arrays() {
+        let actor = json!({
+            "id": 7,
+            "name": "Rin",
+            "class_id": 3,
+            "initial_level": 1,
+            "final_level": 50,
+            "initial_equipment": {"weapon_id": 2},
+            "parameters": {"max_hp": [100, 200]},
+            "skills": [{"id": 1}, {"id": 2}],
+        });
+
+        let summary = actor_summary(&actor);
+
+        assert_eq!(summary["id"], 7);
+        assert_eq!(summary["name"], "Rin");
+        assert_eq!(summary["skill_count"], 2);
+        assert!(summary.get("parameters").is_none());
+        assert!(summary.get("skills").is_none());
     }
 
     #[test]

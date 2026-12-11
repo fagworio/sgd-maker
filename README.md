@@ -88,6 +88,8 @@ O servidor MCP usa stdio e publica somente as ferramentas implementadas:
 
 Contratos MCP estão na versão `1.0`. Listas aceitam páginas de 1 a 100 registros; cada resposta tem limite de 256 KiB e as chamadas têm timeout. `asset_list` expõe referências sem abrir os bytes dos recursos. Onze ferramentas consultam dados; `project_refresh` atualiza somente o contexto em memória da pasta autorizada após um salvamento externo. Não há ferramenta para escrever, executar shell, explorar o filesystem ou escolher outra raiz durante uma sessão.
 
+`actor_list` retorna resumos compactos (identidade, nível, classe e referências visuais/equipamento); use `actor_read` para consultar a progressão completa de atributos e habilidades de um ator.
+
 Compile e inicie o servidor para uma pasta explicitamente autorizada:
 
 ```sh

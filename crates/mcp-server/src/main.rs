@@ -140,7 +140,7 @@ fn tool_catalog() -> Vec<Tool> {
         ),
         tool(
             "actor_list",
-            "Lista personagens e atributos resumidos com paginação.",
+            "Lista identidade, classe, níveis e referências visuais/equipamento com paginação.",
             page_schema(),
         ),
         tool("actor_read", "Lê um personagem pelo ID.", id_schema()),
