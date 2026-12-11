@@ -18,6 +18,8 @@ struct InspectReport {
     project_name: Option<String>,
     maps: Vec<MapInfo>,
     actors: Vec<ActorInfo>,
+    switches: Vec<SwitchInfo>,
+    variables: Vec<VariableInfo>,
     events: Vec<EventInfo>,
     references: Vec<ResourceReference>,
     diagnostics: Vec<Diagnostic>,
@@ -28,15 +30,73 @@ struct MapInfo {
     id: u32,
     name: String,
     parent_id: Option<u32>,
+    node_type: MapNodeType,
+    source_type: Option<i32>,
     file: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum MapNodeType {
+    Root,
+    Map,
+    Area,
+    Unknown,
 }
 
 #[derive(Serialize)]
 struct ActorInfo {
     id: u32,
     name: String,
+    title: Option<String>,
     character: Option<String>,
+    character_index: Option<i32>,
     face: Option<String>,
+    face_index: Option<i32>,
+    class_id: Option<u32>,
+    initial_level: Option<i32>,
+    final_level: Option<i32>,
+    parameters: Option<ActorParametersInfo>,
+    initial_equipment: Option<ActorEquipmentInfo>,
+    skills: Vec<ActorSkillInfo>,
+}
+
+#[derive(Serialize)]
+struct ActorParametersInfo {
+    max_hp: Option<Vec<i32>>,
+    max_sp: Option<Vec<i32>>,
+    attack: Option<Vec<i32>>,
+    defense: Option<Vec<i32>>,
+    spirit: Option<Vec<i32>>,
+    agility: Option<Vec<i32>>,
+}
+
+#[derive(Serialize)]
+struct ActorEquipmentInfo {
+    weapon_id: Option<i32>,
+    shield_id: Option<i32>,
+    armor_id: Option<i32>,
+    helmet_id: Option<i32>,
+    accessory_id: Option<i32>,
+}
+
+#[derive(Serialize)]
+struct ActorSkillInfo {
+    id: Option<u32>,
+    level: Option<i32>,
+    skill_id: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct SwitchInfo {
+    id: u32,
+    name: Option<String>,
+}
+
+#[derive(Serialize)]
+struct VariableInfo {
+    id: u32,
+    name: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -54,7 +114,66 @@ struct EventInfo {
 #[derive(Serialize)]
 struct EventPageInfo {
     id: Option<u32>,
+    condition: Option<EventPageConditionInfo>,
+    graphic: EventPageGraphicInfo,
+    movement: EventPageMovementInfo,
+    trigger: Option<CodedValueInfo>,
+    layer: Option<CodedValueInfo>,
+    overlap_forbidden: Option<bool>,
+    animation_type: Option<CodedValueInfo>,
     commands: Vec<EventCommandInfo>,
+}
+
+#[derive(Serialize)]
+struct EventPageConditionInfo {
+    switch_a_id: Option<u32>,
+    switch_b_id: Option<u32>,
+    variable_id: Option<u32>,
+    variable_value: Option<i32>,
+    variable_comparison: Option<CodedValueInfo>,
+    item_id: Option<u32>,
+    actor_id: Option<u32>,
+    timer_sec: Option<i32>,
+    timer2_sec: Option<i32>,
+}
+
+#[derive(Serialize)]
+struct EventPageGraphicInfo {
+    character_name: Option<String>,
+    character_index: Option<i32>,
+    character_direction: Option<CodedValueInfo>,
+    character_pattern: Option<i32>,
+    translucent: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct EventPageMovementInfo {
+    move_type: Option<CodedValueInfo>,
+    move_frequency: Option<i32>,
+    move_speed: Option<CodedValueInfo>,
+    route: Option<MoveRouteInfo>,
+}
+
+#[derive(Serialize)]
+struct MoveRouteInfo {
+    repeat: Option<bool>,
+    skippable: Option<bool>,
+    commands: Vec<MoveCommandInfo>,
+}
+
+#[derive(Serialize)]
+struct MoveCommandInfo {
+    code: Option<i32>,
+    parameter_string: Option<String>,
+    parameter_a: Option<i32>,
+    parameter_b: Option<i32>,
+    parameter_c: Option<i32>,
+}
+
+#[derive(Serialize)]
+struct CodedValueInfo {
+    code: i32,
+    name: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -335,7 +454,7 @@ fn inspect_project_with_converter(
     let mut missing_maps = Vec::new();
     for map in &mut report.maps {
         map.file = map_files_by_id.get(&map.id).cloned();
-        if map.id != 0 && map.file.is_none() {
+        if map.node_type == MapNodeType::Map && map.file.is_none() {
             missing_maps.push(format!(
                 "O mapa {} ({}) não tem o arquivo LMU correspondente.",
                 map.id, map.name
@@ -367,6 +486,8 @@ fn inspect_project_with_converter(
 
     report.maps.sort_by_key(|map| map.id);
     report.actors.sort_by_key(|actor| actor.id);
+    report.switches.sort_by_key(|switch| switch.id);
+    report.variables.sort_by_key(|variable| variable.id);
     report.events.sort_by_key(|event| (event.map_id, event.id));
     report.references.sort();
     report.references.dedup();
@@ -473,6 +594,8 @@ fn parse_map_tree_document(document: &roxmltree::Document<'_>, report: &mut Insp
             id,
             name: child_text(node, "name").unwrap_or_default(),
             parent_id: child_text(node, "parent_map").and_then(|value| parse_id(&value)),
+            node_type: map_node_type(child_i32(node, "type")),
+            source_type: child_i32(node, "type"),
             file: None,
         });
     }
@@ -501,13 +624,71 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             );
             continue;
         };
+        let parameters = node
+            .descendants()
+            .find(|child| child.has_tag_name("Parameters"))
+            .map(parse_actor_parameters);
+        let initial_equipment = node
+            .descendants()
+            .find(|child| child.has_tag_name("Equipment"))
+            .map(parse_actor_equipment);
         report.actors.push(ActorInfo {
             id,
             name: child_text(node, "name").unwrap_or_default(),
+            title: child_text(node, "title"),
             character: child_text(node, "character_name"),
+            character_index: child_i32(node, "character_index"),
             face: child_text(node, "face_name"),
+            face_index: child_i32(node, "face_index"),
+            class_id: child_i32(node, "class_id").and_then(|value| u32::try_from(value).ok()),
+            initial_level: child_i32(node, "initial_level"),
+            final_level: child_i32(node, "final_level"),
+            parameters,
+            initial_equipment,
+            skills: node
+                .descendants()
+                .filter(|child| child.has_tag_name("Learning"))
+                .map(parse_actor_skill)
+                .collect(),
         });
     }
+
+    for node in document
+        .descendants()
+        .filter(|node| node.has_tag_name("Switch"))
+    {
+        let Some(id) = node.attribute("id").and_then(parse_id) else {
+            error(
+                report,
+                "switch_id_missing",
+                "Um switch em RPG_RT.ldb não tem ID válido.",
+            );
+            continue;
+        };
+        report.switches.push(SwitchInfo {
+            id,
+            name: child_text(node, "name"),
+        });
+    }
+
+    for node in document
+        .descendants()
+        .filter(|node| node.has_tag_name("Variable"))
+    {
+        let Some(id) = node.attribute("id").and_then(parse_id) else {
+            error(
+                report,
+                "variable_id_missing",
+                "Uma variável em RPG_RT.ldb não tem ID válido.",
+            );
+            continue;
+        };
+        report.variables.push(VariableInfo {
+            id,
+            name: child_text(node, "name"),
+        });
+    }
+
     collect_references(document.root_element(), "RPG_RT.ldb", report);
 }
 
@@ -546,19 +727,7 @@ fn parse_map_events_document(
         let page_details = node
             .descendants()
             .filter(|child| child.has_tag_name("EventPage"))
-            .map(|page| EventPageInfo {
-                id: page.attribute("id").and_then(parse_id),
-                commands: page
-                    .descendants()
-                    .filter(|child| child.has_tag_name("EventCommand"))
-                    .map(|command| EventCommandInfo {
-                        code: child_text(command, "code").and_then(|value| parse_id(&value)),
-                        indent: child_text(command, "indent").and_then(|value| parse_id(&value)),
-                        text: raw_child_text(command, "string"),
-                        parameters: raw_child_text(command, "parameters"),
-                    })
-                    .collect(),
-            })
+            .map(parse_event_page)
             .collect::<Vec<_>>();
         let pages = page_details.len();
         let commands = node
@@ -576,6 +745,214 @@ fn parse_map_events_document(
             page_details,
         });
     }
+}
+
+fn parse_actor_parameters(node: roxmltree::Node<'_, '_>) -> ActorParametersInfo {
+    ActorParametersInfo {
+        max_hp: child_i32_list(node, "maxhp"),
+        max_sp: child_i32_list(node, "maxsp"),
+        attack: child_i32_list(node, "attack"),
+        defense: child_i32_list(node, "defense"),
+        spirit: child_i32_list(node, "spirit"),
+        agility: child_i32_list(node, "agility"),
+    }
+}
+
+fn parse_actor_equipment(node: roxmltree::Node<'_, '_>) -> ActorEquipmentInfo {
+    ActorEquipmentInfo {
+        weapon_id: child_i32(node, "weapon_id"),
+        shield_id: child_i32(node, "shield_id"),
+        armor_id: child_i32(node, "armor_id"),
+        helmet_id: child_i32(node, "helmet_id"),
+        accessory_id: child_i32(node, "accessory_id"),
+    }
+}
+
+fn parse_actor_skill(node: roxmltree::Node<'_, '_>) -> ActorSkillInfo {
+    ActorSkillInfo {
+        id: node.attribute("id").and_then(parse_id),
+        level: child_i32(node, "level"),
+        skill_id: child_i32(node, "skill_id").and_then(|value| u32::try_from(value).ok()),
+    }
+}
+
+fn parse_event_page(page: roxmltree::Node<'_, '_>) -> EventPageInfo {
+    let graphic = EventPageGraphicInfo {
+        character_name: child_text(page, "character_name"),
+        character_index: child_i32(page, "character_index"),
+        character_direction: coded_value(
+            child_i32(page, "character_direction"),
+            0,
+            &["up", "right", "down", "left"],
+        ),
+        character_pattern: child_i32(page, "character_pattern"),
+        translucent: child_bool(page, "translucent"),
+    };
+    let movement = EventPageMovementInfo {
+        move_type: coded_value(
+            child_i32(page, "move_type"),
+            0,
+            &[
+                "stationary",
+                "random",
+                "vertical",
+                "horizontal",
+                "toward",
+                "away",
+                "custom",
+            ],
+        ),
+        move_frequency: child_i32(page, "move_frequency"),
+        move_speed: coded_value(
+            child_i32(page, "move_speed"),
+            1,
+            &["eighth", "quarter", "half", "normal", "double", "fourfold"],
+        ),
+        route: parse_move_route(page),
+    };
+    EventPageInfo {
+        id: page.attribute("id").and_then(parse_id),
+        condition: parse_event_page_condition(page),
+        graphic,
+        movement,
+        trigger: coded_value(
+            child_i32(page, "trigger"),
+            0,
+            &["action", "touched", "collision", "auto_start", "parallel"],
+        ),
+        layer: coded_value(child_i32(page, "layer"), 0, &["below", "same", "above"]),
+        overlap_forbidden: child_bool(page, "overlap_forbidden"),
+        animation_type: coded_value(
+            child_i32(page, "animation_type"),
+            0,
+            &[
+                "non_continuous",
+                "continuous",
+                "fixed_non_continuous",
+                "fixed_continuous",
+                "fixed_graphic",
+                "spin",
+                "step_frame_fix",
+            ],
+        ),
+        commands: page
+            .descendants()
+            .filter(|child| child.has_tag_name("EventCommand"))
+            .map(parse_event_command)
+            .collect(),
+    }
+}
+
+fn parse_event_page_condition(page: roxmltree::Node<'_, '_>) -> Option<EventPageConditionInfo> {
+    let condition = page
+        .descendants()
+        .find(|child| child.has_tag_name("EventPageCondition"))?;
+    let flags = condition
+        .descendants()
+        .find(|child| child.has_tag_name("EventPageCondition_Flags"));
+    let active = |name| flags.and_then(|flags| child_bool(flags, name)) == Some(true);
+    let variable_active = active("variable");
+
+    Some(EventPageConditionInfo {
+        switch_a_id: active("switch_a")
+            .then(|| child_i32(condition, "switch_a_id"))
+            .flatten()
+            .and_then(|value| u32::try_from(value).ok()),
+        switch_b_id: active("switch_b")
+            .then(|| child_i32(condition, "switch_b_id"))
+            .flatten()
+            .and_then(|value| u32::try_from(value).ok()),
+        variable_id: variable_active
+            .then(|| child_i32(condition, "variable_id"))
+            .flatten()
+            .and_then(|value| u32::try_from(value).ok()),
+        variable_value: variable_active
+            .then(|| child_i32(condition, "variable_value"))
+            .flatten(),
+        variable_comparison: variable_active
+            .then(|| {
+                coded_value(
+                    child_i32(condition, "compare_operator"),
+                    0,
+                    &[
+                        "equal",
+                        "greater_equal",
+                        "less_equal",
+                        "greater",
+                        "less",
+                        "not_equal",
+                    ],
+                )
+            })
+            .flatten(),
+        item_id: active("item")
+            .then(|| child_i32(condition, "item_id"))
+            .flatten()
+            .and_then(|value| u32::try_from(value).ok()),
+        actor_id: active("actor")
+            .then(|| child_i32(condition, "actor_id"))
+            .flatten()
+            .and_then(|value| u32::try_from(value).ok()),
+        timer_sec: active("timer")
+            .then(|| child_i32(condition, "timer_sec"))
+            .flatten(),
+        timer2_sec: active("timer2")
+            .then(|| child_i32(condition, "timer2_sec"))
+            .flatten(),
+    })
+}
+
+fn parse_move_route(page: roxmltree::Node<'_, '_>) -> Option<MoveRouteInfo> {
+    let route = page
+        .descendants()
+        .find(|child| child.has_tag_name("MoveRoute"))?;
+    Some(MoveRouteInfo {
+        repeat: child_bool(route, "repeat"),
+        skippable: child_bool(route, "skippable"),
+        commands: route
+            .descendants()
+            .filter(|child| child.has_tag_name("MoveCommand"))
+            .map(|command| MoveCommandInfo {
+                code: child_i32(command, "command_id"),
+                parameter_string: raw_child_text(command, "parameter_string"),
+                parameter_a: child_i32(command, "parameter_a"),
+                parameter_b: child_i32(command, "parameter_b"),
+                parameter_c: child_i32(command, "parameter_c"),
+            })
+            .collect(),
+    })
+}
+
+fn parse_event_command(command: roxmltree::Node<'_, '_>) -> EventCommandInfo {
+    EventCommandInfo {
+        code: child_text(command, "code").and_then(|value| parse_id(&value)),
+        indent: child_text(command, "indent").and_then(|value| parse_id(&value)),
+        text: raw_child_text(command, "string"),
+        parameters: raw_child_text(command, "parameters"),
+    }
+}
+
+fn map_node_type(code: Option<i32>) -> MapNodeType {
+    match code {
+        Some(0) => MapNodeType::Root,
+        Some(1) => MapNodeType::Map,
+        Some(2) => MapNodeType::Area,
+        _ => MapNodeType::Unknown,
+    }
+}
+
+fn coded_value(
+    code: Option<i32>,
+    first_code: i32,
+    names: &[&'static str],
+) -> Option<CodedValueInfo> {
+    code.map(|code| CodedValueInfo {
+        code,
+        name: code
+            .checked_sub(first_code)
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| names.get(index).copied()),
+    })
 }
 
 fn collect_references(node: roxmltree::Node<'_, '_>, source: &str, report: &mut InspectReport) {
@@ -668,6 +1045,26 @@ fn raw_child_text(node: roxmltree::Node<'_, '_>, name: &str) -> Option<String> {
         .find(|child| child.is_element() && child.tag_name().name() == name)
         .and_then(|child| child.text())
         .map(str::to_string)
+}
+
+fn child_i32(node: roxmltree::Node<'_, '_>, name: &str) -> Option<i32> {
+    child_text(node, name).and_then(|value| value.parse().ok())
+}
+
+fn child_i32_list(node: roxmltree::Node<'_, '_>, name: &str) -> Option<Vec<i32>> {
+    child_text(node, name)?
+        .split_whitespace()
+        .map(str::parse)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()
+}
+
+fn child_bool(node: roxmltree::Node<'_, '_>, name: &str) -> Option<bool> {
+    match child_text(node, name)?.as_str() {
+        "T" | "true" | "1" => Some(true),
+        "F" | "false" | "0" => Some(false),
+        _ => None,
+    }
 }
 
 fn parse_id(value: &str) -> Option<u32> {
@@ -886,27 +1283,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_map_ids_names_and_parent_ids() {
+    fn classifies_root_maps_and_area_nodes_without_losing_ids() {
         let xml = r#"<LMT><TreeMap><maps>
-            <MapInfo id="0000"><name>Projeto</name><parent_map>0</parent_map></MapInfo>
-            <MapInfo id="0007"><name>Floresta São João</name><parent_map>2</parent_map></MapInfo>
+            <MapInfo id="0000"><name>Projeto</name><parent_map>0</parent_map><type>0</type></MapInfo>
+            <MapInfo id="0002"><name>Região</name><parent_map>0</parent_map><type>2</type></MapInfo>
+            <MapInfo id="0007"><name>Floresta São João</name><parent_map>2</parent_map><type>1</type></MapInfo>
         </maps></TreeMap></LMT>"#;
         let document = roxmltree::Document::parse(xml).unwrap();
         let mut report = InspectReport::default();
 
         parse_map_tree_document(&document, &mut report);
 
-        assert_eq!(report.maps.len(), 2);
-        assert_eq!(report.maps[1].id, 7);
-        assert_eq!(report.maps[1].name, "Floresta São João");
-        assert_eq!(report.maps[1].parent_id, Some(2));
+        assert_eq!(report.maps.len(), 3);
+        assert_eq!(report.maps[0].node_type, MapNodeType::Root);
+        assert_eq!(report.maps[1].node_type, MapNodeType::Area);
+        assert_eq!(report.maps[1].source_type, Some(2));
+        assert_eq!(report.maps[2].node_type, MapNodeType::Map);
+        assert_eq!(report.maps[2].id, 7);
+        assert_eq!(report.maps[2].name, "Floresta São João");
+        assert_eq!(report.maps[2].parent_id, Some(2));
     }
 
     #[test]
-    fn parses_actor_ids_and_resource_references() {
+    fn parses_actor_database_fields_switches_and_variables() {
         let xml = r#"<LDB><Database><actors>
-            <Actor id="0003"><name>João</name><character_name>Hero1</character_name><face_name>Actor2</face_name></Actor>
-        </actors></Database></LDB>"#;
+            <Actor id="0003">
+                <name>João</name><title>Guardião</title><character_name>Hero1</character_name><character_index>2</character_index>
+                <face_name>Actor2</face_name><face_index>1</face_index><class_id>4</class_id><initial_level>3</initial_level><final_level>45</final_level>
+                <parameters><Parameters><maxhp>100 200 300</maxhp><maxsp>10 20</maxsp><attack>5 6</attack><defense>7</defense><spirit>8</spirit><agility>9</agility></Parameters></parameters>
+                <initial_equipment><Equipment><weapon_id>9</weapon_id><shield_id>8</shield_id><armor_id>7</armor_id><helmet_id>6</helmet_id><accessory_id>5</accessory_id></Equipment></initial_equipment>
+                <skills><Learning id="0002"><level>5</level><skill_id>12</skill_id></Learning></skills>
+            </Actor>
+        </actors><switches><Switch id="0012"><name>Missão iniciada</name></Switch></switches>
+        <variables><Variable id="0021"><name>Contador de interações</name></Variable></variables></Database></LDB>"#;
         let document = roxmltree::Document::parse(xml).unwrap();
         let mut report = InspectReport::default();
 
@@ -915,6 +1324,31 @@ mod tests {
         assert_eq!(report.actors.len(), 1);
         assert_eq!(report.actors[0].id, 3);
         assert_eq!(report.actors[0].name, "João");
+        assert_eq!(report.actors[0].title.as_deref(), Some("Guardião"));
+        assert_eq!(report.actors[0].character_index, Some(2));
+        assert_eq!(report.actors[0].class_id, Some(4));
+        assert_eq!(report.actors[0].initial_level, Some(3));
+        assert_eq!(report.actors[0].final_level, Some(45));
+        assert_eq!(
+            report.actors[0].parameters.as_ref().unwrap().max_hp,
+            Some(vec![100, 200, 300])
+        );
+        assert_eq!(
+            report.actors[0]
+                .initial_equipment
+                .as_ref()
+                .unwrap()
+                .weapon_id,
+            Some(9)
+        );
+        assert_eq!(report.actors[0].skills[0].skill_id, Some(12));
+        assert_eq!(report.switches[0].id, 12);
+        assert_eq!(report.switches[0].name.as_deref(), Some("Missão iniciada"));
+        assert_eq!(report.variables[0].id, 21);
+        assert_eq!(
+            report.variables[0].name.as_deref(),
+            Some("Contador de interações")
+        );
         assert_eq!(report.references.len(), 2);
         assert!(
             report
@@ -928,7 +1362,13 @@ mod tests {
     fn parses_event_pages_commands_positions_and_accented_text() {
         let xml = r#"<LMU><Map><events><Event id="0012">
             <name>Guardiã</name><x>8</x><y>4</y><pages>
-                <EventPage id="0001"><event_commands><EventCommand><code>101</code><indent>0</indent><string>Olá, Guardiã!</string><parameters>1 2</parameters></EventCommand><EventCommand/></event_commands></EventPage>
+                <EventPage id="0001">
+                    <condition><EventPageCondition><flags><EventPageCondition_Flags><switch_a>T</switch_a><switch_b>F</switch_b><variable>T</variable><item>F</item><actor>F</actor><timer>F</timer><timer2>F</timer2></EventPageCondition_Flags></flags><switch_a_id>12</switch_a_id><switch_b_id>8</switch_b_id><variable_id>21</variable_id><variable_value>5</variable_value><item_id>3</item_id><actor_id>4</actor_id><timer_sec>30</timer_sec><timer2_sec>45</timer2_sec><compare_operator>4</compare_operator></EventPageCondition></condition>
+                    <character_name>People1</character_name><character_index>2</character_index><character_direction>3</character_direction><character_pattern>1</character_pattern><translucent>F</translucent>
+                    <move_type>6</move_type><move_frequency>4</move_frequency><trigger>4</trigger><layer>1</layer><overlap_forbidden>T</overlap_forbidden><animation_type>4</animation_type><move_speed>5</move_speed>
+                    <move_route><MoveRoute><move_commands><MoveCommand><command_id>777</command_id><parameter_string>raw route data</parameter_string><parameter_a>1</parameter_a><parameter_b>2</parameter_b><parameter_c>3</parameter_c></MoveCommand></move_commands><repeat>T</repeat><skippable>F</skippable></MoveRoute></move_route>
+                    <event_commands><EventCommand><code>101</code><indent>0</indent><string>Olá, Guardiã!</string><parameters>1 2</parameters></EventCommand><EventCommand><code>999</code><indent>1</indent><parameters>future command payload</parameters></EventCommand></event_commands>
+                </EventPage>
                 <EventPage id="0002"><event_commands><EventCommand/></event_commands></EventPage>
             </pages>
         </Event></events></Map></LMU>"#;
@@ -946,16 +1386,47 @@ mod tests {
         assert_eq!(report.events[0].commands, 3);
         assert_eq!(report.events[0].page_details[0].id, Some(1));
         assert_eq!(report.events[0].page_details[0].commands[0].code, Some(101));
+        let page = &report.events[0].page_details[0];
+        assert_eq!(page.condition.as_ref().unwrap().switch_a_id, Some(12));
+        assert_eq!(page.condition.as_ref().unwrap().switch_b_id, None);
+        assert_eq!(page.condition.as_ref().unwrap().variable_id, Some(21));
         assert_eq!(
-            report.events[0].page_details[0].commands[0].text.as_deref(),
-            Some("Olá, Guardiã!")
+            page.condition
+                .as_ref()
+                .unwrap()
+                .variable_comparison
+                .as_ref()
+                .unwrap()
+                .name,
+            Some("less")
+        );
+        assert_eq!(page.graphic.character_name.as_deref(), Some("People1"));
+        assert_eq!(
+            page.graphic.character_direction.as_ref().unwrap().name,
+            Some("left")
         );
         assert_eq!(
-            report.events[0].page_details[0].commands[0]
-                .parameters
-                .as_deref(),
-            Some("1 2")
+            page.movement.move_type.as_ref().unwrap().name,
+            Some("custom")
         );
+        assert_eq!(
+            page.movement.move_speed.as_ref().unwrap().name,
+            Some("double")
+        );
+        assert_eq!(page.trigger.as_ref().unwrap().name, Some("parallel"));
+        assert_eq!(page.layer.as_ref().unwrap().name, Some("same"));
+        assert_eq!(
+            page.movement.route.as_ref().unwrap().commands[0].code,
+            Some(777)
+        );
+        assert_eq!(page.movement.route.as_ref().unwrap().repeat, Some(true));
+        assert_eq!(page.commands[1].code, Some(999));
+        assert_eq!(
+            page.commands[1].parameters.as_deref(),
+            Some("future command payload")
+        );
+        assert_eq!(page.commands[0].text.as_deref(), Some("Olá, Guardiã!"));
+        assert_eq!(page.commands[0].parameters.as_deref(), Some("1 2"));
     }
 
     #[test]
@@ -1012,7 +1483,7 @@ mod converter_tests {
         let script = match mode {
             "valid" => {
                 r#"#!/bin/sh
-printf '%s' '<LMT><TreeMap><maps><MapInfo id="0000"><name>Fixture</name></MapInfo><MapInfo id="0001"><name>Mapa de teste</name></MapInfo></maps></TreeMap></LMT>' > RPG_RT.emt
+printf '%s' '<LMT><TreeMap><maps><MapInfo id="0000"><name>Fixture</name><type>0</type></MapInfo><MapInfo id="0001"><name>Mapa de teste</name><type>1</type></MapInfo><MapInfo id="0005"><name>Área de teste</name><type>2</type></MapInfo></maps></TreeMap></LMT>' > RPG_RT.emt
 printf '%s' '<LDB><Database><actors><Actor id="0001"><name>Protagonista</name><character_name>Hero1</character_name></Actor></actors></Database></LDB>' > RPG_RT.edb
 printf '%s' '<LMU><Map><events><Event id="0001"><name>NPC São João</name><x>3</x><y>4</y><pages><EventPage id="0001"><event_commands><EventCommand><code>101</code><indent>0</indent><string>Olá, mundo!</string><parameters>0 0</parameters></EventCommand></event_commands></EventPage></pages></Event></events></Map></LMU>' > Map0001.emu
 "#
@@ -1055,7 +1526,9 @@ printf '%s' '<LMU>' > Map0001.emu
 
         assert!(report.diagnostics.is_empty());
         assert_eq!(report.project_name.as_deref(), Some("Fixture São João"));
-        assert_eq!(report.maps.len(), 2);
+        assert_eq!(report.maps.len(), 3);
+        assert_eq!(report.maps[2].node_type, MapNodeType::Area);
+        assert_eq!(report.maps[2].file, None);
         assert_eq!(report.actors.len(), 1);
         assert_eq!(report.actors[0].id, 1);
         assert_eq!(report.events.len(), 1);
@@ -1088,7 +1561,7 @@ printf '%s' '<LMU>' > Map0001.emu
 
         let report = inspect_project_with_converter(&project, Some(&converter));
 
-        assert_eq!(report.maps.len(), 2);
+        assert_eq!(report.maps.len(), 3);
         assert_eq!(report.events.len(), 1);
         assert!(
             report
@@ -1106,7 +1579,7 @@ printf '%s' '<LMU>' > Map0001.emu
 
         let report = inspect_project_with_converter(&project, Some(&converter));
 
-        assert_eq!(report.maps.len(), 2);
+        assert_eq!(report.maps.len(), 3);
         assert_eq!(report.engine_version, None);
         assert!(report.diagnostics.iter().any(|item| {
             item.code == "runtime_version_unavailable" && item.severity == "warning"
