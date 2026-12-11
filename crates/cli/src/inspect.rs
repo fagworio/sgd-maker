@@ -168,6 +168,9 @@ fn inspect_project_with_converter(
     report.project_name = root
         .file_name()
         .map(|name| name.to_string_lossy().to_string());
+    if let Some(runtime) = find_case_insensitive(&root, "RPG_RT.exe") {
+        report.engine_version = read_runtime_version(&runtime, &mut report);
+    }
 
     let database = find_case_insensitive(&root, "RPG_RT.ldb");
     let map_tree = find_case_insensitive(&root, "RPG_RT.lmt");
@@ -688,6 +691,55 @@ fn read_ini_title(bytes: &[u8]) -> Result<Option<String>, std::str::Utf8Error> {
     }))
 }
 
+fn read_runtime_version(path: &Path, report: &mut InspectReport) -> Option<String> {
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    match fs::metadata(path) {
+        Ok(metadata) if metadata.len() > MAX_INPUT_FILE_BYTES => {
+            warning(
+                report,
+                "runtime_executable_too_large",
+                &format!("{name} excede o limite de leitura de 256 MiB."),
+            );
+            return None;
+        }
+        Err(_) => {
+            warning(
+                report,
+                "runtime_executable_unreadable",
+                &format!("{name} não pode ser inspecionado."),
+            );
+            return None;
+        }
+        _ => {}
+    }
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            warning(
+                report,
+                "runtime_executable_unreadable",
+                &format!("{name} não pode ser lido."),
+            );
+            return None;
+        }
+    };
+    match crate::pe_version::file_version(&bytes) {
+        Some(version) => Some(version),
+        None => {
+            warning(
+                report,
+                "runtime_version_unavailable",
+                &format!("A versão FileVersion de {name} não foi identificada."),
+            );
+            None
+        }
+    }
+}
+
 fn find_case_insensitive(root: &Path, expected: &str) -> Option<PathBuf> {
     fs::read_dir(root)
         .ok()?
@@ -1044,6 +1096,21 @@ printf '%s' '<LMU>' > Map0001.emu
                 .iter()
                 .any(|item| item.code == "ini_encoding_unsupported" && item.severity == "warning")
         );
+    }
+
+    #[test]
+    fn warns_when_runtime_has_no_pe_file_version() {
+        let (temp, project) = fixture_project(b"GameTitle=Fixture\n");
+        fs::write(project.join("RPG_RT.exe"), b"not a PE executable").unwrap();
+        let converter = fake_converter(&temp.0, "valid");
+
+        let report = inspect_project_with_converter(&project, Some(&converter));
+
+        assert_eq!(report.maps.len(), 2);
+        assert_eq!(report.engine_version, None);
+        assert!(report.diagnostics.iter().any(|item| {
+            item.code == "runtime_version_unavailable" && item.severity == "warning"
+        }));
     }
 
     #[test]

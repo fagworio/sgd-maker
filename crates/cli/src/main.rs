@@ -1,5 +1,6 @@
 mod doctor;
 mod inspect;
+mod pe_version;
 
 use std::process::ExitCode;
 
