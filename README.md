@@ -121,6 +121,12 @@ Envie chamadas com `Authorization: Bearer "$SGD_MAKER_BRIDGE_TOKEN"`. A bridge �
 
 ## Plugins nativos para Codex e Hermes — R06
 
+### Conta e autenticação
+
+As extensões não fazem chamadas próprias a modelos nem armazenam credenciais. O Agent Plugin do Codex roda na conversa autenticada do Codex Desktop. O plugin Hermes apenas prepara o texto no composer da conversa ativa; o turno usa o modelo e a conta configurados no Hermes Desktop. Nesta máquina, `codex login status` informa `Logged in using ChatGPT` e `hermes status` informa o provedor `ChatGPT or Codex Subscription`; essas verificações CLI confirmam a configuração local, mas não substituem a homologação da interface desktop.
+
+`OPENAI_API_KEY` não é requisito para esses dois fluxos locais. Essa chave pertence somente à futura integração direta OpenAI Responses API (R06-C), que permanece separada e pendente.
+
 O plugin Codex segue o formato portátil oficial Agent Plugins: `plugins/sgd-maker-ai-studio/plugin.json`, skill de autoria somente leitura, schema versionado de proposta e marketplace local em `.agents/plugins/marketplace.json`. Configure e instale a cópia local:
 
 ```sh
@@ -157,4 +163,4 @@ A homologação MCP é independente da do Codex. A verificação histórica desc
 
 ## OpenAI Responses API — R06-C pendente
 
-A Responses API aceita o tipo de ferramenta MCP. Para um servidor local, a integração oficial é o Secure MCP Tunnel com `tunnel_id`; ele mantém o MCP fora da internet pública. A configuração ainda não está homologada neste ambiente: `OPENAI_API_KEY`, `CONTROL_PLANE_API_KEY` e `CONTROL_PLANE_TUNNEL_ID` não estavam disponíveis, e `tunnel-client` não está instalado. Nenhuma chamada de API foi simulada ou declarada funcional. Quando o acesso estiver provisionado por um mecanismo local de segredos, a integração poderá usar o servidor MCP existente e exigir aprovação das ferramentas na primeira validação. Consulte a [Responses API MCP](https://developers.openai.com/api/docs/guides/tools-connectors-mcp) e [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels).
+A Responses API aceita o tipo de ferramenta MCP. Para um servidor local, a integração oficial é o Secure MCP Tunnel com `tunnel_id`; ele mantém o MCP fora da internet pública. A configuração ainda não está homologada neste ambiente: `OPENAI_API_KEY`, `CONTROL_PLANE_API_KEY` e `CONTROL_PLANE_TUNNEL_ID` não estavam disponíveis, e `tunnel-client` não está instalado. Nenhuma chamada de API foi simulada ou declarada funcional. Esse gate é apenas para a integração direta pela API e não bloqueia o uso das contas já autenticadas no Codex Desktop e Hermes Desktop. Quando o acesso estiver provisionado por um mecanismo local de segredos, a integração poderá usar o servidor MCP existente e exigir aprovação das ferramentas na primeira validação. Consulte a [Responses API MCP](https://developers.openai.com/api/docs/guides/tools-connectors-mcp) e [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels).

@@ -11,6 +11,7 @@ O objetivo é integrar assistência de autoria ao fluxo do RPG Maker sem manter 
 ## Decisões
 
 - Não criar aplicação desktop independente em Tauri, React ou outro framework, nem duplicar chat, sessões, credenciais ou gerenciamento de agentes.
+- Usar a conta já autenticada em cada aplicação host para inferência. O Agent Plugin do Codex não configura um provedor nem exige chave própria. O plugin Hermes apenas insere texto na conversa ativa, que usa o modelo e a conta selecionados no Hermes Desktop. `OPENAI_API_KEY` é necessária somente para a integração direta Responses API R06-C, fora do escopo dos fluxos locais R06-A/R06-B.
 - Distribuir a extensão Codex como Agent Plugin portátil: manifesto `plugin.json`, skill de autoria e schema de proposta; registrar no marketplace local `.agents/plugins/marketplace.json`. A conexão MCP do projeto continua configurada pelo host local, fora do repositório.
 - Distribuir Hermes Desktop como plugin do SDK nativo, carregado de `$HERMES_HOME/desktop-plugins/sgd-maker-ai-studio/plugin.js`. O painel só insere uma solicitação na conversa ativa; o modelo chama o MCP pela configuração do Hermes. Não há acesso próprio a arquivos, rede, shell ou gravação.
 - Selecionar uma raiz explicitamente no startup do servidor MCP com `--project`. O utilitário de setup recebe uma única pasta, canonicaliza-a e associa a mesma raiz ao MCP do Codex e ao perfil Hermes atualmente ativo. A troca de raiz exige executar novamente o setup; ferramentas MCP não recebem caminhos.
@@ -25,6 +26,7 @@ O objetivo é integrar assistência de autoria ao fluxo do RPG Maker sem manter 
 - A API bridge continua loopback e GET-only; não é usada como um servidor público nem como mecanismo de plugin.
 - R02 (plugin interno do editor) e R03/R04 (escrita transacional) continuam com seus gates atuais. Esta integração não os substitui.
 - Codex Desktop e Hermes Desktop precisam de homologações independentes. A versão do Codex/Hermes CLI ou a presença de configuração MCP não comprova disponibilidade da superfície desktop.
+- A verificação local de conta é somente evidência de configuração: `codex login status` retornou `Logged in using ChatGPT`; `hermes status` informou `ChatGPT or Codex Subscription`. A homologação ainda precisa observar chamadas dentro de cada interface.
 - A inspeção do ambiente desta evolução encontrou o processo Hermes Desktop e a instalação ChatGPT/Codex, mas a sessão de automação não disponibilizou superfícies nativas. Logo a validação visual e a chamada MCP via desktop ficam pendentes, sem alegação de funcionamento.
 
 ## Referências de protocolo
