@@ -1,7 +1,10 @@
 use std::env;
 use std::ffi::OsString;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+const MAX_PE_METADATA_BYTES: u64 = 256 * 1024 * 1024;
 
 struct Check {
     name: &'static str,
@@ -281,7 +284,13 @@ fn editor_detail(path: &Path, search_path: &OsString) -> String {
         .and_then(|program| Command::new(program).arg(path).output().ok())
         .map(|output| first_line(&output))
         .unwrap_or_else(|| "arquitetura indisponível (comando file não encontrado)".to_string());
-    format!("{} — {}", path.display(), file)
+    let version = fs::metadata(path)
+        .ok()
+        .filter(|metadata| metadata.len() <= MAX_PE_METADATA_BYTES)
+        .and_then(|_| fs::read(path).ok())
+        .and_then(|bytes| crate::pe_version::file_version(&bytes))
+        .unwrap_or_else(|| "indisponível".to_string());
+    format!("{} — {} — FileVersion {}", path.display(), file, version)
 }
 
 fn proton_version() -> Option<String> {

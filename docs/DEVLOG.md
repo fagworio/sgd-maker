@@ -53,3 +53,11 @@ As operações desta execução foram limitadas ao checkout e a diretórios temp
 - Entrada LCF truncada criada em pasta descartável e executada contra o `lcf2xml` instalado: a CLI terminou com código 2, `status=error` e diagnóstico `lcf_conversion_failed`; arquivos XML ausentes também foram apontados. A pasta temporária de inspeção foi removida.
 - R02, consulta documental somente leitura: a página do patch exige aceitar seu Patch EULA e declara uso por conta e risco. Documentação comunitária descreve plugins de editor no diretório `Plugin`, uma aba `Plugin Settings` e diferenças de compatibilidade entre releases de ExtraCommands/cmdcs.dll. A raiz da instalação Steam original não contém marcadores `Plugin`, `ExtraCommands.dll`, `cmdcs.dll`, `patch.exe` ou `utility.exe`. As fontes não documentam ABI/SDK suficiente para um plugin próprio; o Patch EULA não foi aceito nesta execução e nenhum patch foi baixado/aplicado. Referências: [página oficial do Maniacs Patch](https://bingshan1024.github.io/steam2003_maniacs/), [wiki VIPRPG](https://wikiwiki.jp/viprpg-dev/2003/%E6%8B%A1%E5%BC%B5%E3%83%91%E3%83%83%E3%83%81/%E3%83%97%E3%83%A9%E3%82%B0%E3%82%A4%E3%83%B3), [guia DrifterGames](https://drifter-games.com/2024/Maniacs/).
 - **R01 permanece IN_PROGRESS.** O runtime do projeto passa a informar a própria versão quando traz VERSIONINFO; isso não identifica a versão do editor que criou o projeto. Os casos determinísticos não equivalem à fixture criada e conferida no editor; Test Play, round-trip e preservação de dados desconhecidos continuam pendentes. Nenhuma mudança foi feita na instalação Steam ou no Sample original.
+
+## 2026-12-11 — Versão do editor no doctor
+
+**Base:** `main@e906b2e` (`feat: detect RPG Maker project runtime version`).
+
+- O `doctor` passa a reportar separadamente a arquitetura PE e a `FileVersion` de `rpg2003.exe`, reutilizando o parser PE do CLI. A leitura é limitada a executáveis de até 256 MiB; arquivo grande, inacessível ou sem VERSIONINFO aparece como `indisponível`, sem mudar o resultado de descoberta do editor.
+- O executável continua sem ser iniciado. Nenhuma instalação, projeto ou configuração Steam é alterada.
+- Documentação do CLI e R00 atualizada para distinguir a versão do editor da versão do runtime indicada por `inspect`.

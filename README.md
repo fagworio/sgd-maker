@@ -58,6 +58,8 @@ Carregue o ambiente Rust e execute o diagnóstico:
 cargo run -p sgd-maker -- doctor
 ```
 
+O `doctor` informa também arquitetura PE e `FileVersion` do editor encontrado. Ele lê somente os metadados do executável: não inicia o RPG Maker nem altera a instalação Steam.
+
 Para ler um projeto sem alterá-lo:
 
 ```sh
