@@ -62,7 +62,10 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "kind": { "const": "npc" } } },
+      "if": {
+        "required": ["kind"],
+        "properties": { "kind": { "const": "npc" } }
+      },
       "then": {
         "properties": {
           "proposal": {
@@ -84,7 +87,10 @@
       }
     },
     {
-      "if": { "properties": { "kind": { "const": "character" } } },
+      "if": {
+        "required": ["kind"],
+        "properties": { "kind": { "const": "character" } }
+      },
       "then": {
         "properties": {
           "proposal": {
@@ -103,7 +109,10 @@
       }
     },
     {
-      "if": { "properties": { "kind": { "const": "event" } } },
+      "if": {
+        "required": ["kind"],
+        "properties": { "kind": { "const": "event" } }
+      },
       "then": {
         "properties": {
           "proposal": {

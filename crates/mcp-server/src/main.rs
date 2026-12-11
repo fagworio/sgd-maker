@@ -186,7 +186,7 @@ fn tool_catalog() -> Vec<Tool> {
         ),
         tool(
             "proposal_validate",
-            "Valida um draft read-only contra o schema canônico v1 e a identidade/revisão desta sessão; não aplica alterações.",
+            "Valida um draft read-only v1. A raiz exige contract_version, project_id, project_revision, kind, title, summary, evidence, proposal, assumptions, open_questions, status e human_review_required. Confere a sessão autorizada; não aplica alterações.",
             proposal_args_schema(),
         ),
     ];
@@ -640,6 +640,68 @@ mod tests {
         );
         let context_errors = response["data"]["context_errors"].as_array().unwrap();
         assert_eq!(context_errors.len(), 2);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn missing_proposal_kind_does_not_apply_other_kind_requirements() {
+        let (path, project) = temporary_project_on_disk();
+        let mut proposal = valid_character_proposal(&project);
+        proposal.as_object_mut().unwrap().remove("kind");
+
+        let result = dispatch(
+            &project,
+            "proposal_validate",
+            json!({ "proposal": proposal }),
+        );
+
+        assert_eq!(result.is_error, Some(false));
+        let response = result.structured_content.unwrap();
+        let errors = response["data"]["schema_errors"].as_array().unwrap();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0]["instance_path"], "");
+        assert_eq!(errors[0]["schema_path"], "/required");
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn proposal_validation_accepts_npc_and_event_drafts() {
+        let (path, project) = temporary_project_on_disk();
+        for (kind, proposal_data) in [
+            (
+                "npc",
+                json!({
+                    "name": "Guarda",
+                    "role": "Protege a entrada da vila",
+                    "map_id": 1,
+                    "x": 2,
+                    "y": 3,
+                    "dialogue_concept": "Uma fala conceitual.",
+                }),
+            ),
+            (
+                "event",
+                json!({
+                    "name": "Encontro inicial",
+                    "map_id": 1,
+                    "trigger": "Interação do jogador",
+                    "steps": [{ "intent": "Apresentar a missão", "evidence": [] }],
+                }),
+            ),
+        ] {
+            let mut proposal = valid_character_proposal(&project);
+            proposal["kind"] = json!(kind);
+            proposal["proposal"] = proposal_data;
+
+            let result = dispatch(
+                &project,
+                "proposal_validate",
+                json!({ "proposal": proposal }),
+            );
+
+            assert_eq!(result.is_error, Some(false));
+            assert_eq!(result.structured_content.unwrap()["data"]["valid"], true);
+        }
         std::fs::remove_dir_all(path).unwrap();
     }
 

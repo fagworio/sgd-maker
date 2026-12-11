@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sgd-maker-ai-studio",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Read-only RPG Maker 2003 project analysis and structured authoring proposals through SGD Maker MCP.",
   "author": {
     "name": "SGD Maker contributors"

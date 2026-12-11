@@ -167,3 +167,18 @@ Referências R02: [site Maniacs](https://bingshan1024.github.io/steam2003_maniac
 - Cobertura nova: draft válido, erro de schema, divergência de projeto/revisão, excesso de tamanho, argumentos com path e limite/truncamento de diagnósticos. O editor e os arquivos LCF do projeto não foram usados para escrita.
 - Verificações: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo build --workspace`, `cargo build --release -p sgd-maker-mcp`, `cargo test --workspace` (38 testes Rust: 26 core, 9 MCP e 3 bridge), 3 testes Python, parsing dos contratos JSON e `git diff --check` passaram.
 - Hermes Desktop permanece fora desta evolução e segue pendente de homologação própria, conforme a prioridade definida pelo usuário. R02/R03/R04 mantêm os gates existentes.
+
+## 2026-12-11 — R07-A: teste no Codex Desktop e ajuste do schema
+
+- O plugin `0.1.1` foi instalado e habilitado pelo marketplace local. Após encerrar somente os dois processos MCP antigos do Codex, uma conversa Desktop nova descobriu `proposal_validate` e chamou `project_inspect` + `proposal_validate` na sessão de `SegaMegaDriveMaker`.
+- A chamada real retornou `snapshot_consistent=true` e `write_applied=false`, mas `data.valid=false`: o modelo enviou `schema_version`/`proposal_type` e omitiu `contract_version`, `kind`, `title` e `summary`. Logo, o teste prova descoberta/chamada do validador no Desktop, mas ainda não prova geração de draft válido.
+- Essa execução revelou que os três condicionais `if/then` do schema aplicavam os requisitos de NPC/personagem/evento também quando `kind` estava ausente. Cada condição agora exige `kind`; um teste MCP confirma que a ausência produz somente o diagnóstico de campo raiz obrigatório. A descrição de `proposal_validate` também lista os campos obrigatórios do envelope.
+- Naquele ponto, o próximo passo era compilar/reiniciar apenas o MCP read-only do Codex, instalar a versão `0.1.2` e repetir até obter `data.valid=true`. A seção seguinte registra essa execução; nenhuma escrita foi realizada no projeto.
+
+## 2026-12-11 — R07-A: proposta contextual validada no Codex Desktop
+
+- A versão `0.1.2` do Agent Plugin foi instalada pelo marketplace local e aparece instalada/habilitada no Codex. O processo MCP antigo do Codex foi reiniciado sem encerrar o processo Hermes nem o RPG Maker; a nova sessão abriu o binário release atualizado.
+- Smoke real na interface Codex Desktop chamou `project_inspect`, `actor_list(offset=0, limit=10)` e `proposal_validate`. O draft de personagem citou como evidência somente o registro real `actor_list` ID `1` (`Zack`), manteve o personagem novo como conceito (`base_actor_id=null`), registrou suposição e pergunta em aberto, e foi validado com `data.valid=true`.
+- A resposta confirmou `project_id=sha256:8421dddcc9817a7f69faacb5a81cab548ef33273e5fcc00bd292f0b3259828f8`, `project_revision=sha256:5cd2f470cb24ca5bd89a39e47a0aec49f259c0230564883a026e791a1566eebd`, `snapshot_consistent=true`, `write_applied=false` e `human_review_required=true`. A leitura MCP não alterou o projeto.
+- Codex Desktop está homologado para um draft contextual de personagem. A cobertura unitária valida schemas de NPC, personagem e evento; smoke de conteúdo NPC/evento na interface ainda não foi executado. Hermes Desktop segue adiado pela prioridade definida pelo usuário.
+- `cargo fmt --all -- --check`, Clippy, build workspace, build release MCP, 40 testes Rust (26 core, 11 MCP, 3 bridge), 3 testes Python, JSON contracts e `git diff --check` passaram após a correção do schema. A CI será verificada no commit que contém este registro e a correção.
