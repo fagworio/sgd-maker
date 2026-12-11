@@ -161,7 +161,7 @@ hermes mcp test sgd-maker
 hermes chat --oneshot --toolsets mcp-sgd-maker --query "Analise o projeto com as ferramentas MCP autorizadas."
 ```
 
-A homologação MCP é independente da do Codex. No perfil local atual, `hermes mcp test sgd-maker` descobriu 13 ferramentas. Uma consulta real via `hermes chat --cli` chamou `project_inspect` e `map_read` no `SegaMegaDriveMaker` e retornou a revisão esperada, `snapshot_consistent=true` e `MAP0001` com 100×100 tiles. Isso comprova o cliente Hermes CLI e o MCP atuais, não a descoberta do painel nem a chamada pela interface Hermes Desktop; consulte [ADR 0004](docs/adr/0004-native-desktop-integrations.md) para o estado separado desses gates.
+A homologação MCP é independente da do Codex. No perfil local atual, `hermes mcp test sgd-maker` descobriu 13 ferramentas. Uma consulta real via `hermes chat --cli` chamou `project_inspect` e `map_read` no `SegaMegaDriveMaker` e retornou a revisão esperada, `snapshot_consistent=true` e `MAP0001` com 100×100 tiles. Uma captura do Hermes Desktop também mostra `Sgd Maker` como conectado em **Connections**; isso confirma a conexão MCP visível, mas não a descoberta do painel `SGD Maker AI Studio` nem uma chamada pela conversa Desktop. Consulte [ADR 0004](docs/adr/0004-native-desktop-integrations.md) para o estado separado desses gates.
 
 ## OpenAI Responses API — R06-C pendente
 
