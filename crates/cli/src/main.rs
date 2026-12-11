@@ -1,5 +1,6 @@
 mod doctor;
 mod inspect;
+mod lcf_audit;
 mod pe_version;
 
 use std::process::ExitCode;
@@ -22,12 +23,19 @@ fn main() -> ExitCode {
         [command, flag, project] if command == "inspect" && flag == "--json" => {
             inspect::run(project, true)
         }
+        [command, file] if command == "audit-lcf" => lcf_audit::run(file, false),
+        [command, file, flag] if command == "audit-lcf" && flag == "--json" => {
+            lcf_audit::run(file, true)
+        }
+        [command, flag, file] if command == "audit-lcf" && flag == "--json" => {
+            lcf_audit::run(file, true)
+        }
         [flag] if flag == "--version" || flag == "-V" => {
             println!("sgd-maker {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("Uso: sgd-maker <doctor|inspect> [caminho] [--json]");
+            eprintln!("Uso: sgd-maker <doctor|inspect|audit-lcf> [caminho] [--json]");
             ExitCode::from(2)
         }
     }
