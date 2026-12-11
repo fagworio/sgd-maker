@@ -135,7 +135,7 @@ codex plugin add sgd-maker-ai-studio --marketplace sgd-maker-local
 codex plugin list --marketplace sgd-maker-local --json
 ```
 
-O plugin usa a conexão MCP local `sgd-maker` configurada acima. O catálogo no CLI confirma a fonte local e a instalação no cache; para homologar a interface, reinicie o Codex Desktop, abra o diretório de plugins, instale pelo marketplace local e teste uma conversa nova.
+O plugin usa a conexão MCP local `sgd-maker` configurada acima. O catálogo no CLI confirma a fonte local e a instalação no cache. O teste Codex Desktop já retornou dados reais de `project_inspect` e `map_list`; a evidência e o gate Hermes pendente estão no [DEVLOG](docs/DEVLOG.md). Para uma instalação nova ou atualização da cópia local, reinicie o Codex Desktop e instale/ative pelo marketplace local no diretório de plugins.
 
 O pacote Hermes usa o SDK oficial da versão instalada. `integrations/hermes-desktop/plugin.js` registra um painel nativo e ações que preparam uma solicitação na conversa ativa. Ele não contém cliente de chat, acesso arbitrário a arquivos ou gravação LCF. Instale o arquivo em `$HERMES_HOME/desktop-plugins/sgd-maker-ai-studio/plugin.js` (por padrão, `~/.hermes/desktop-plugins/`):
 

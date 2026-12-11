@@ -1,6 +1,6 @@
 # ADR 0004 — Usar as interfaces nativas do Codex e Hermes
 
-- **Status:** aceita para implementação; homologação visual por desktop pendente
+- **Status:** aceita; Codex Desktop testado via MCP; homologação Hermes Desktop pendente
 - **Data:** 2026-12-11
 - **Escopo:** R06-A/R06-B do [roadmap](../ROADMAP_RM2K3_AI_STUDIO.md)
 
@@ -27,7 +27,7 @@ O objetivo é integrar assistência de autoria ao fluxo do RPG Maker sem manter 
 - R02 (plugin interno do editor) e R03/R04 (escrita transacional) continuam com seus gates atuais. Esta integração não os substitui.
 - Codex Desktop e Hermes Desktop precisam de homologações independentes. A versão do Codex/Hermes CLI ou a presença de configuração MCP não comprova disponibilidade da superfície desktop.
 - A verificação local de conta é somente evidência de configuração: `codex login status` retornou `Logged in using ChatGPT`; `hermes status` informou `ChatGPT or Codex Subscription`. A homologação ainda precisa observar chamadas dentro de cada interface.
-- A inspeção do ambiente desta evolução encontrou o processo Hermes Desktop e a instalação ChatGPT/Codex, mas a sessão de automação não disponibilizou superfícies nativas. Logo a validação visual e a chamada MCP via desktop ficam pendentes, sem alegação de funcionamento.
+- A sessão de automação não disponibiliza superfícies nativas. O Codex Desktop foi exercitado pelo usuário e retornou dados MCP; Hermes Desktop ainda depende da execução e apresentação de evidência equivalente.
 
 ## Referências de protocolo
 

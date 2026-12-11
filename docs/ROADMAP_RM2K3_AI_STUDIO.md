@@ -148,9 +148,9 @@ R05 é uma trilha somente leitura. O gate de round-trip e escrita de R03 continu
 - A seleção de projeto é explícita no startup (`--project`) via `scripts/configure-agent-project.sh`; mudar a pasta exige selecionar novamente a raiz no cliente. O agente não recebe uma ferramenta para passar caminho ou trocar projeto.
 - Após salvar externamente, o painel prepara uma chamada `project_refresh`. O core captura e valida uma revisão estável para a mesma raiz, substitui o contexto em memória e retorna a revisão; não altera arquivos do projeto.
 - Propostas de NPC, personagem e evento seguem schema JSON `1.0`, vinculam evidências a `project_id` e `project_revision`, e permanecem drafts sujeitos a revisão humana. Nenhuma proposta é aplicada em LCF.
-- A descoberta do marketplace/arquivo, instalação e validação do plugin em CLI não comprovam que o desktop o carregou. Só declarar desktop `PASS` após observar plugin na interface e uma análise real via MCP na mesma superfície.
+- **Codex Desktop — PASS (resultado da conversa reportado pelo usuário).** A conversa retornou `project_inspect` e `map_list` com os dados do projeto selecionado. **Hermes Desktop — NOT_RUN** até a ação do painel e uma chamada MCP real serem apresentadas. O gate R06-D conjunto segue em andamento.
 
-**Estado desta evolução:** pacotes locais implementados e configuração do MCP para o projeto SegaMegaDriveMaker exercitada no CLI. A verificação de descoberta/renderização e chamada MCP na janela desktop continua `NOT_RUN` até haver controle visual da interface; não a considerar homologada por build, CLI ou logs isolados.
+**Estado desta evolução:** pacotes locais implementados; Codex Desktop consultou o projeto por MCP segundo a resposta recebida; Hermes Desktop ainda precisa de validação independente. Instalação CLI, build e logs isolados não substituem a chamada real de cada superfície.
 
 ### R07 — IA gera NPC, revisão e aprovação | P0 | depende de R04, R05, R06
 - Fornecer snapshot contextual mínimo: mapa, coordenadas, IDs, diálogos, switches e recursos existentes. Separar instruções do usuário de texto do jogo (dados não confiáveis, não comandos).
