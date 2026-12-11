@@ -78,15 +78,15 @@ cargo run -p sgd-maker -- audit-lcf "/caminho/do/projeto/RPG_RT.ldb" --json
 
 ## Leitura por agentes — R05
 
-O workspace também oferece `sgd-maker-project-core`, reutilizado pelo MCP e pela bridge. Ele não grava nos projetos. Cada sessão é vinculada a uma única pasta de projeto informada explicitamente no startup. A revisão SHA-256 cobre `RPG_RT.ldb`, `RPG_RT.lmt`, `RPG_RT.ini`, `RPG_RT.exe` e `Map*.lmu` presentes na raiz; assets gráficos/sonoros não entram nesse manifesto. Se um arquivo coberto mudar, a sessão recusa novas leituras e precisa ser iniciada outra vez.
+O workspace também oferece `sgd-maker-project-core`, reutilizado pelo MCP e pela bridge. Ele não grava nos projetos. Cada sessão é vinculada a uma única pasta de projeto informada explicitamente no startup. A revisão SHA-256 cobre `RPG_RT.ldb`, `RPG_RT.lmt`, `RPG_RT.ini`, `RPG_RT.exe` e `Map*.lmu` presentes na raiz; assets gráficos/sonoros não entram nesse manifesto. Se um arquivo coberto mudar, a sessão recusa novas leituras até que `project_refresh` recapture uma revisão estável da mesma pasta.
 
 O servidor MCP usa stdio e publica somente as ferramentas implementadas:
 
 - `project_inspect`, `map_list`, `map_read`, `event_read`
 - `actor_list`, `actor_read`, `switch_list`, `variable_list`, `asset_list`
-- `lcf_audit`, `project_validate`
+- `lcf_audit`, `project_validate`, `project_refresh`
 
-Contratos MCP estão na versão `1.0`. Listas aceitam páginas de 1 a 100 registros; cada resposta tem limite de 256 KiB e as chamadas têm timeout. `asset_list` expõe referências sem abrir os bytes dos recursos. Não há ferramenta para escrever, executar shell ou escolher outro projeto depois que a sessão começou.
+Contratos MCP estão na versão `1.0`. Listas aceitam páginas de 1 a 100 registros; cada resposta tem limite de 256 KiB e as chamadas têm timeout. `asset_list` expõe referências sem abrir os bytes dos recursos. Onze ferramentas consultam dados; `project_refresh` atualiza somente o contexto em memória da pasta autorizada após um salvamento externo. Não há ferramenta para escrever, executar shell, explorar o filesystem ou escolher outra raiz durante uma sessão.
 
 Compile e inicie o servidor para uma pasta explicitamente autorizada:
 
@@ -95,14 +95,16 @@ cargo build --release -p sgd-maker-mcp
 /caminho/do/sgd-maker/target/release/sgd-maker-mcp --project "/caminho/do/projeto RPG Maker"
 ```
 
-No Codex CLI, a configuração oficial adiciona um servidor MCP stdio ao host Codex. Use caminho absoluto para o binário e para o projeto autorizado:
+Selecione explicitamente uma pasta nos dois clientes com o script (o perfil Hermes ativo será usado). Ele valida a raiz e configura somente a conexão local `sgd-maker`:
 
 ```sh
-codex mcp add sgd-maker -- /caminho/do/sgd-maker/target/release/sgd-maker-mcp --project "/caminho/do/projeto RPG Maker"
+scripts/configure-agent-project.sh "/caminho/do/projeto RPG Maker"
 codex mcp list
+hermes profile list
+hermes mcp list
 ```
 
-A configuração é salva pelo Codex em sua configuração local, não no repositório. Para remover essa conexão: `codex mcp remove sgd-maker`. Veja a [documentação MCP do Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) e o [SDK Rust oficial de MCP](https://github.com/modelcontextprotocol/rust-sdk).
+O script remove a conexão anterior de mesmo nome antes de apontá-la à nova raiz. A configuração é salva fora do repositório; as ferramentas continuam sem acesso a outros diretórios. Depois de salvar no RPG Maker, use o botão de atualização do painel nativo ou chame `project_refresh` na conversa. Veja a [documentação MCP do Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) e o [SDK Rust oficial de MCP](https://github.com/modelcontextprotocol/rust-sdk).
 
 ## Bridge loopback autenticada — R05-C
 
@@ -117,7 +119,31 @@ SGD_MAKER_BRIDGE_TOKEN="$(openssl rand -hex 32)" cargo run --release -p sgd-make
 
 Envie chamadas com `Authorization: Bearer "$SGD_MAKER_BRIDGE_TOKEN"`. A bridge é um serviço local read-only; não carrega plugin no editor e não altera a instalação Steam.
 
-## Integração Hermes — R06-B
+## Plugins nativos para Codex e Hermes — R06
+
+O plugin Codex segue o formato portátil oficial Agent Plugins: `plugins/sgd-maker-ai-studio/plugin.json`, skill de autoria somente leitura, schema versionado de proposta e marketplace local em `.agents/plugins/marketplace.json`. Configure e instale a cópia local:
+
+```sh
+codex plugin marketplace add /caminho/do/sgd-maker
+codex plugin add sgd-maker-ai-studio --marketplace sgd-maker-local
+codex plugin list --marketplace sgd-maker-local --json
+```
+
+O plugin usa a conexão MCP local `sgd-maker` configurada acima. O catálogo no CLI confirma a fonte local e a instalação no cache; para homologar a interface, reinicie o Codex Desktop, abra o diretório de plugins, instale pelo marketplace local e teste uma conversa nova.
+
+O pacote Hermes usa o SDK oficial da versão instalada. `integrations/hermes-desktop/plugin.js` registra um painel nativo e ações que preparam uma solicitação na conversa ativa. Ele não contém cliente de chat, acesso arbitrário a arquivos ou gravação LCF. Instale o arquivo em `$HERMES_HOME/desktop-plugins/sgd-maker-ai-studio/plugin.js` (por padrão, `~/.hermes/desktop-plugins/`):
+
+```sh
+mkdir -p "${HERMES_HOME:-$HOME/.hermes}/desktop-plugins/sgd-maker-ai-studio"
+install -m 0644 integrations/hermes-desktop/plugin.js \
+  "${HERMES_HOME:-$HOME/.hermes}/desktop-plugins/sgd-maker-ai-studio/plugin.js"
+```
+
+O SDK observa essa pasta e recarrega o módulo; se o painel não aparecer, use `Reload desktop plugins` na paleta de comandos e confira Settings → Plugins.
+
+Os botões de NPC, personagem e evento preparam JSON `draft` vinculado a `project_id`/`project_revision`, evidências consultadas e aprovação humana obrigatória. Esse contrato prepara propostas; não homologa R07 nem habilita escrita.
+
+## Integração Hermes MCP — R06-B
 
 Hermes Agent pode iniciar o mesmo servidor MCP por stdio. O comando registra a lista de ferramentas localmente no perfil ativo; `--` separa o executável e os argumentos do Hermes:
 
@@ -127,7 +153,7 @@ hermes mcp test sgd-maker
 hermes chat --oneshot --toolsets mcp-sgd-maker --query "Analise o projeto com as ferramentas MCP autorizadas."
 ```
 
-A homologação é independente da do Codex. O Hermes local descobriu as 11 ferramentas e uma consulta real usou `project_inspect`, `map_read` e `event_read` no Sample da Steam. O cliente foi limitado ao toolset MCP durante essa análise.
+A homologação MCP é independente da do Codex. A verificação histórica descobriu 11 ferramentas e usou `project_inspect`, `map_read` e `event_read` no Sample da Steam. O teste do projeto selecionado e a interação na interface desktop têm evidências próprias; uma chamada CLI não comprova a superfície visual. Consulte [ADR 0004](docs/adr/0004-native-desktop-integrations.md) para escopo e estado dos gates.
 
 ## OpenAI Responses API — R06-C pendente
 

@@ -4,7 +4,7 @@
 
 **Repositório:** https://github.com/fagworio/sgd-maker
 
-**Baseline verificada:** `main@0a949d057feb1e60c1bbb1febc97b05271b255cf` (`chore: bootstrap project setup`).
+**Baseline histórica do roadmap:** `main@0a949d057feb1e60c1bbb1febc97b05271b255cf` (`chore: bootstrap project setup`). A evolução de integrações nativas parte de `main@a822370` (`feat: add scoped read-only MCP and loopback bridge`); decisões atuais estão registradas no [ADR 0004](adr/0004-native-desktop-integrations.md).
 
 ## 1. Objetivo e baseline
 
@@ -36,21 +36,20 @@ Referências: [commit](https://github.com/fagworio/sgd-maker/commit/0a949d057feb
 ## 3. Arquitetura pretendida
 
 ```text
-RPG Maker 2003 original (Steam / Proton ou Wine)
-  |  extensão de editor verificada (Maniacs como candidato)
-  |  janela de AI Studio; ações explícitas e contexto salvo
-  v
-Bridge local Rust (Linux, loopback ou socket; autenticado)
-  |-- AI Studio companion (UI inicial; reutilizada pelo plugin se viável)
-  |-- sessões e adaptadores de provedores (OpenAI / Codex / Hermes)
-  |-- MCP (cliente agente externo -> ferramentas de domínio)
-  |-- comandos tipados, diff, validação, transações, histórico
-  |-- lcf-bridge (liblcf em host Linux)
-  |-- RTP resolver / assets / modelo semântico comum
-  v
-Projeto LCF original (somente modificações aprovadas)
-  |-- teste no RPG Maker / EasyRPG quando homologado
-  `-- exportador independente (futuro): Rust -> SGDK/C -> ROM .bin
+Codex Desktop (conversa + Agent Plugin)   Hermes Desktop (conversa + painel SDK)
+                 \                         /
+                  `---- MCP stdio, projeto selecionado explicitamente
+                              |
+                     Project Core Rust (Linux)
+                       |-- inspeção/auditoria semântica
+                       |-- propostas tipadas e revisão
+                       |-- validação e, após R03/R04, escrita aprovada
+                       `-- Bridge loopback autenticada (cliente HTTP local)
+                              |
+                     Projeto LCF salvo
+                       |-- RPG Maker 2003 original (Steam / Proton)
+                       |-- EasyRPG quando homologado
+                       `-- exportador independente (futuro): Rust -> SGDK/C -> ROM .bin
 ```
 
 ### Estrutura inicial mínima (evolutiva, não criar todos os módulos vazios)
@@ -73,7 +72,7 @@ sgd-maker/
   AGENTS.md
 ```
 
-Adicionar `bridge`, `mcp-server`, `ai-providers`, `asset-pipeline`, `apps/companion`, `apps/editor-plugin` e `runtime/megadrive` quando as respectivas evoluções forem iniciadas. Preferir biblioteca e API de domínio únicas; não replicar lógica na UI, no plugin e no MCP. Proposta de implementação: Rust + Serde; Axum/Tokio quando a API se tornar necessária; UI Tauri/React/TypeScript após decisão da prova de integração; plugin Win32 em Rust ou C++ conforme ABI real. SQLite apenas se necessário para histórico/sessões, não para substituir LCF.
+Adicionar `bridge`, `mcp-server`, `asset-pipeline`, `integrations/codex-plugin`, `integrations/hermes-desktop`, `apps/editor-plugin` e `runtime/megadrive` quando as respectivas evoluções forem iniciadas. Preferir biblioteca e API de domínio únicas; não replicar regras na superfície do agente, no plugin e no MCP. Não criar outra aplicação de chat/desktop: Codex Desktop e Hermes Desktop são as interfaces de conversa. Plugins só preparam contexto e propostas usando as APIs documentadas. O plugin do editor RPG Maker permanece independente e exige ABI real. SQLite apenas se necessário para histórico/sessões, não para substituir LCF.
 
 ## 4. Fase A — Fundação e integração do editor
 
@@ -124,7 +123,7 @@ Adicionar `bridge`, `mcp-server`, `ai-providers`, `asset-pipeline`, `apps/compan
 R05 é uma trilha somente leitura. O gate de round-trip e escrita de R03 continua obrigatório para qualquer mutação LCF, mas não bloqueia as ferramentas de leitura. A integração interna com o editor continua sujeita ao gate R02; MCP/Bridge não a substituem.
 
 - **R05-A — Project Core:** extrair inspect/auditoria para uma biblioteca Rust reutilizável; preservar os três comandos CLI; versionar contratos JSON; gerar ID/revisão por hashes dos arquivos LCF/INI/runtime e rejeitar snapshots que mudem durante a leitura. Manter um parser semântico e as regras de domínio compartilhados. Diagnósticos de IDs ausentes/duplicados são erros; o QA semântico só aprova status `ok`, sem diagnósticos, divergências ou mudança de hash.
-- **R05-B — MCP stdio:** publicar somente `project_inspect`, `map_list`, `map_read`, `event_read`, `actor_list`, `actor_read`, `switch_list`, `variable_list`, `asset_list`, `lcf_audit` e `project_validate`. Contratos `1.0`, paginação de 1–100 itens, resposta máxima de 256 KiB, timeout por ferramenta e diagnósticos estruturados. A raiz é informada explicitamente ao iniciar uma sessão; argumentos não podem trocar de projeto nem fornecer caminhos arbitrários. Não há ferramenta de escrita, shell, rede ou exploração de diretórios.
+- **R05-B — MCP stdio:** publicar `project_inspect`, `map_list`, `map_read`, `event_read`, `actor_list`, `actor_read`, `switch_list`, `variable_list`, `asset_list`, `lcf_audit`, `project_validate` e `project_refresh`. Contratos `1.0`, paginação de 1–100 itens, resposta máxima de 256 KiB, timeout por ferramenta e diagnósticos estruturados. A raiz é informada explicitamente ao iniciar uma sessão; argumentos não podem trocar de projeto nem fornecer caminhos arbitrários. `project_refresh` troca apenas a revisão em memória da mesma raiz após salvamento externo. Não há ferramenta de escrita em arquivos, shell, rede ou exploração de diretórios.
 - **R05-C — Bridge local:** expor a mesma Project Core por API HTTP read-only, com bearer token de 256 bits recebido somente por variável de ambiente e comparação em tempo constante. Vincular apenas a IPv4/IPv6 loopback; rejeitar endereços públicos; nunca registrar o token. A API não é um plugin do editor nem prova seu ciclo save/reload.
 - Usar os arquivos originais como somente leitura. O core executa apenas o conversor `lcf2xml` identificado pelo próprio programa, com argumentos fixos, cópias temporárias privadas e timeout; nenhum texto do projeto vira comando.
 - Testar projeto fora do escopo, symlinks, paths relativos inválidos, escrita/ferramentas desconhecidas, alteração de mesmo tamanho durante a sessão, arquivo excessivo, resposta grande, token ausente/incorreto, timeout e bind não-loopback.
@@ -134,6 +133,7 @@ R05 é uma trilha somente leitura. O gate de round-trip e escrita de R03 continu
 ### R06-A — Codex via MCP | P0 | depende de R05-B
 - Verificar CLI/host Codex, versão e login local. Configurar o MCP stdio pela interface oficial e executar uma análise contextual real, em sandbox read-only.
 - Conferir chamadas MCP e respostas estruturadas; usar os dados retornados como evidência da análise e não inferir conteúdo não consultado.
+- O CLI Codex e a interface desktop são provas separadas; a homologação desktop requer descoberta do plugin e chamada MCP real pela própria interface.
 
 ### R06-B — Hermes | P0 | depende de R06-A e R05-B
 - Identificar binário, versão, perfil ativo, protocolo MCP disponível e credencial realmente utilizável. Integrar de modo independente e fazer uma consulta real antes de declarar homologação.
@@ -143,6 +143,15 @@ R05 é uma trilha somente leitura. O gate de round-trip e escrita de R03 continu
 
 **Gate R06:** registrar cada cliente como `PASS`, `BLOCKED` ou `NOT_RUN` por evidência independente. Não apresentar integração simulada como funcional. Nenhum adaptador solicita escrita ao core.
 
+### R06-D — Integrações nativas Codex Desktop e Hermes Desktop | P0 | depende de R05-B e do contrato MCP
+- Não construir uma aplicação de chat/desktop independente. Codex usa um Agent Plugin portátil, marketplace local do repositório e o MCP stdio autorizado em configuração local. Hermes usa o SDK nativo de desktop da versão instalada para um painel que prepara prompts na conversa ativa.
+- A seleção de projeto é explícita no startup (`--project`) via `scripts/configure-agent-project.sh`; mudar a pasta exige selecionar novamente a raiz no cliente. O agente não recebe uma ferramenta para passar caminho ou trocar projeto.
+- Após salvar externamente, o painel prepara uma chamada `project_refresh`. O core captura e valida uma revisão estável para a mesma raiz, substitui o contexto em memória e retorna a revisão; não altera arquivos do projeto.
+- Propostas de NPC, personagem e evento seguem schema JSON `1.0`, vinculam evidências a `project_id` e `project_revision`, e permanecem drafts sujeitos a revisão humana. Nenhuma proposta é aplicada em LCF.
+- A descoberta do marketplace/arquivo, instalação e validação do plugin em CLI não comprovam que o desktop o carregou. Só declarar desktop `PASS` após observar plugin na interface e uma análise real via MCP na mesma superfície.
+
+**Estado desta evolução:** pacotes locais implementados e configuração do MCP para o projeto SegaMegaDriveMaker exercitada no CLI. A verificação de descoberta/renderização e chamada MCP na janela desktop continua `NOT_RUN` até haver controle visual da interface; não a considerar homologada por build, CLI ou logs isolados.
+
 ### R07 — IA gera NPC, revisão e aprovação | P0 | depende de R04, R05, R06
 - Fornecer snapshot contextual mínimo: mapa, coordenadas, IDs, diálogos, switches e recursos existentes. Separar instruções do usuário de texto do jogo (dados não confiáveis, não comandos).
 - O agente retorna `ChangeSet` com revisão base, operações tipadas, justificativa, arquivos previstos. Ferramentas MCP para `event_propose`, `proposal_validate`, `proposal_diff`, `proposal_status`; mutação final só por fluxo humano confiável, não por ferramenta autoaprovável.
@@ -150,12 +159,13 @@ R05 é uma trilha somente leitura. O gate de round-trip e escrita de R03 continu
 
 **Gate:** em um projeto criado pelo RPG Maker, solicitar NPC via agente real, ver diff, aprovar, aplicar com editor fechado, reabrir e interagir no jogo; undo comprovado. Rejeição/cancelamento deixa hashes originais iguais. Repetir com cada adaptador antes de anunciar compatibilidade.
 
-### R08 — AI Studio companion e plugin integrado | P0 | depende de R02, R07
-- Companion: sessão de chat, seletor de projeto/provedor, contexto explícito (último save), streaming, cancelamento, status de ferramentas, lista de alterações, preview, aprovação e desfazer. Reusar backend e componentes; sem editor de mapas próprio.
-- Plugin: adaptar apenas a ABI verificada, comando `AI Studio` se houver mecanismo; abrir/ativar a janela correspondente. Seleção de mapa/evento só automática se API real permitir; caso contrário escolher manualmente e exibir limitação. Painel dockado é opcional, não requisito sem evidência. Se editor original não oferece save/reload seguros, solicitar salvar/fechar/reabrir; não tentar refresh por manipulação de memória não validada.
-- Teste real em Ubuntu, editor original + plugin sob Proton/Wine e bridge Linux. Instalação reversível, fallback quando bridge está indisponível e ausência de bloqueio/crash do editor.
+### R08 — Integração com o editor e contexto dos agentes | P0 | depende de R02, R07
+- Codex Desktop e Hermes Desktop fornecem as conversas; não duplicar sessões, provedores ou chat em uma aplicação própria. Os plugins nativos desses agentes permanecem limitados ao contexto MCP e a propostas estruturadas.
+- Plugin interno do RPG Maker: adaptar somente ABI verificada; oferecer comando `AI Studio` se o mecanismo suportar. Abrir/ativar janela apenas se APIs reais existirem. Seleção de mapa/evento só será automática se API documentada permitir; caso contrário, leitura começa pelo último salvamento explicitamente selecionado no MCP. Nunca manipular memória do editor.
+- Se o editor não oferecer save/reload seguros, pedir que o usuário salve antes do `project_refresh`. A instalação deve ser reversível e não bloquear/crashar o editor.
+- Teste real no Ubuntu, editor original sob Proton/Wine e bridge Linux. O funcionamento dos plugins Codex/Hermes não prova integração dentro do RPG Maker.
 
-**Gate MVP (v0.1):** executar da interface real do RPG Maker uma solicitação de IA que crie NPC funcional com aprovação; preservar formato, recursos e Test Play. Se somente companion estiver operacional, publicar como companion alpha e manter gate plugin pendente. Nenhuma promessa de suporte nativo a Windows fora do ambiente testado.
+**Gate MVP (v0.1):** uma solicitação real por uma interface de agente homologada produz proposta vinculada ao snapshot salvo; aplicar e testar NPC só após R02–R04/R07. Se apenas os plugins dos agentes estiverem operacionais, declarar o escopo read-only/propostas e manter a integração interna do editor bloqueada. Não criar companion independente nem prometer suporte nativo a Windows fora do ambiente testado.
 
 ### R09 — Memória narrativa e contexto por projeto | P1 | depende de R07
 - Índice derivado de mapas, personagens, lore e missões; busca seletiva; memória de decisões e fatos aprovados por projeto, vinculada a IDs e revisão. Invalidar índices ao detectar alteração externa.
@@ -220,7 +230,7 @@ Perfil inicial proposto: 320x224 H40, quatro paletas de 16 entradas (incluindo t
 - **M0 — leitura e viabilidade:** R00–R01; R02 em paralelo. R03 continua sendo gate separado para escrita.
 - **Trilha de leitura com IA:** R05-A/B/C e R06-A podem avançar após R01, sem depender de R02 ou de R03 escrita. R06-B/C dependem de teste real independente após R06-A.
 - **M1 — edição confiável:** R03–R04. Mudanças reversíveis por CLI somente após round-trip aprovado; MCP read-only não libera mutação.
-- **M2 — v0.1 AI Studio:** R06–R08 e os gates R02–R04. NPC criado por agente real, revisão/aprovação e Test Play pelo fluxo integrado. Companion isolado não satisfaz o gate de plugin.
+- **M2 — v0.1 AI Studio:** R06–R08 e os gates R02–R04. A interface principal é um agente desktop homologado; NPC só é aplicado e testado quando escrita, revisão/aprovação e Test Play passarem pelos gates. Plugin Codex/Hermes sozinho não satisfaz o gate de plugin interno do RPG Maker.
 - **M3 — v0.5 autoria ampliada:** R09–R13. Contexto, personagens, assets, mapas, missões e batalhas. Cada recurso liberado após homologação.
 - **M4 — v1.0:** R14. Instalação reversível, provedores homologados e regressões testadas.
 - **M5 — Mega Drive MVP:** MD00–MD06. ROM do projeto de referência com mapa, NPC, combate lateral e animações; demais funcionalidades em evoluções posteriores.

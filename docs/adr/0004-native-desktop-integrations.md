@@ -1,0 +1,34 @@
+# ADR 0004 — Usar as interfaces nativas do Codex e Hermes
+
+- **Status:** aceita para implementação; homologação visual por desktop pendente
+- **Data:** 2026-12-11
+- **Escopo:** R06-A/R06-B do [roadmap](../ROADMAP_RM2K3_AI_STUDIO.md)
+
+## Contexto
+
+O objetivo é integrar assistência de autoria ao fluxo do RPG Maker sem manter uma segunda interface de chat ou um editor paralelo. Codex Desktop já fornece conversa e execução de agente. A instalação Hermes local inclui o SDK oficial de plugins desktop, com contribuições de painel e acesso suportado ao composer. O Project Core e o MCP stdio já centralizam leitura e regras de domínio.
+
+## Decisões
+
+- Não criar aplicação desktop independente em Tauri, React ou outro framework, nem duplicar chat, sessões, credenciais ou gerenciamento de agentes.
+- Distribuir a extensão Codex como Agent Plugin portátil: manifesto `plugin.json`, skill de autoria e schema de proposta; registrar no marketplace local `.agents/plugins/marketplace.json`. A conexão MCP do projeto continua configurada pelo host local, fora do repositório.
+- Distribuir Hermes Desktop como plugin do SDK nativo, carregado de `$HERMES_HOME/desktop-plugins/sgd-maker-ai-studio/plugin.js`. O painel só insere uma solicitação na conversa ativa; o modelo chama o MCP pela configuração do Hermes. Não há acesso próprio a arquivos, rede, shell ou gravação.
+- Selecionar uma raiz explicitamente no startup do servidor MCP com `--project`. O utilitário de setup recebe uma única pasta, canonicaliza-a e associa a mesma raiz ao MCP do Codex e ao perfil Hermes atualmente ativo. A troca de raiz exige executar novamente o setup; ferramentas MCP não recebem caminhos.
+- Depois de salvar externamente, `project_refresh` captura duas manifestações estáveis, recalcula o contexto e troca a sessão em memória, mantendo a mesma identidade/root. Se o refresh não for estável, rejeita sem substituir o snapshot.
+- Preparar NPC, personagem e evento como JSON drafts vinculados a ID/revisão do projeto, evidências MCP e aprovação humana requerida. Não são operações executáveis nem autorização para editar LCF.
+- Declarar a integração desktop homologada apenas após observar descoberta/renderização do plugin e chamadas reais MCP na interface desktop. Listagem CLI, instalação, build, logs ou chamada em CLI não bastam.
+
+## Consequências
+
+- O RPG Maker continua sendo editor/fonte de verdade; o agente lê o último salvamento confirmado. `project_refresh` só troca o contexto derivado em memória.
+- O MCP permanece por sessão em uma raiz explicitamente selecionada; a ferramenta de refresh não pode mudar a seleção.
+- A API bridge continua loopback e GET-only; não é usada como um servidor público nem como mecanismo de plugin.
+- R02 (plugin interno do editor) e R03/R04 (escrita transacional) continuam com seus gates atuais. Esta integração não os substitui.
+- Codex Desktop e Hermes Desktop precisam de homologações independentes. A versão do Codex/Hermes CLI ou a presença de configuração MCP não comprova disponibilidade da superfície desktop.
+- A inspeção do ambiente desta evolução encontrou o processo Hermes Desktop e a instalação ChatGPT/Codex, mas a sessão de automação não disponibilizou superfícies nativas. Logo a validação visual e a chamada MCP via desktop ficam pendentes, sem alegação de funcionamento.
+
+## Referências de protocolo
+
+- [OpenAI — Package your plugin](https://developers.openai.com/plugins/build/plugins)
+- [Hermes — Desktop Plugin SDK](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/developer-guide/desktop-plugin-sdk.md)
+- [Hermes — MCP client](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/features/mcp.md)

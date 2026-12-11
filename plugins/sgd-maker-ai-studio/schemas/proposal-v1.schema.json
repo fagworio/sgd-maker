@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fagworio/sgd-maker/blob/main/plugins/sgd-maker-ai-studio/schemas/proposal-v1.schema.json",
+  "title": "SGD Maker read-only authoring proposal v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "project_id",
+    "project_revision",
+    "kind",
+    "title",
+    "summary",
+    "evidence",
+    "proposal",
+    "assumptions",
+    "open_questions",
+    "status",
+    "human_review_required"
+  ],
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "project_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "project_revision": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "kind": { "enum": ["npc", "character", "event"] },
+    "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tool", "record_id", "observation"],
+        "properties": {
+          "tool": {
+            "enum": [
+              "project_inspect", "project_refresh", "project_validate", "map_list", "map_read",
+              "event_read", "actor_list", "actor_read", "switch_list",
+              "variable_list", "asset_list", "lcf_audit"
+            ]
+          },
+          "record_id": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "observation": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      }
+    },
+    "proposal": {
+      "type": "object",
+      "description": "A conceptual draft only. This object is not an LCF patch or executable command list.",
+      "additionalProperties": true
+    },
+    "assumptions": {
+      "type": "array",
+      "items": { "type": "string", "maxLength": 500 }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": { "type": "string", "maxLength": 500 }
+    },
+    "status": { "const": "draft" },
+    "human_review_required": { "const": true }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "npc" } } },
+      "then": {
+        "properties": {
+          "proposal": {
+            "type": "object",
+            "required": ["name", "role", "map_id", "x", "y", "dialogue_concept"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "role": { "type": "string", "minLength": 1, "maxLength": 500 },
+              "map_id": { "type": "integer", "minimum": 1 },
+              "x": { "type": "integer", "minimum": 0 },
+              "y": { "type": "integer", "minimum": 0 },
+              "actor_id": { "type": ["integer", "null"], "minimum": 1 },
+              "dialogue_concept": { "type": "string", "maxLength": 2000 },
+              "event_flow_concept": { "type": "string", "maxLength": 2000 }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "character" } } },
+      "then": {
+        "properties": {
+          "proposal": {
+            "type": "object",
+            "required": ["name", "role", "base_actor_id", "attributes"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "role": { "type": "string", "minLength": 1, "maxLength": 500 },
+              "base_actor_id": { "type": ["integer", "null"], "minimum": 1 },
+              "attributes": { "type": "object", "additionalProperties": true },
+              "resource_references": { "type": "array", "items": { "type": "string" } }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "event" } } },
+      "then": {
+        "properties": {
+          "proposal": {
+            "type": "object",
+            "required": ["name", "map_id", "trigger", "steps"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "map_id": { "type": "integer", "minimum": 1 },
+              "trigger": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["intent", "evidence"],
+                  "properties": {
+                    "intent": { "type": "string", "maxLength": 500 },
+                    "evidence": { "type": "array", "items": { "type": "string" } }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "switch_references": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+              "variable_references": { "type": "array", "items": { "type": "integer", "minimum": 1 } }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  ]
+}
