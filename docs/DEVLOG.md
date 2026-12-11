@@ -61,3 +61,10 @@ As operações desta execução foram limitadas ao checkout e a diretórios temp
 - O `doctor` passa a reportar separadamente a arquitetura PE e a `FileVersion` de `rpg2003.exe`, reutilizando o parser PE do CLI. A leitura é limitada a executáveis de até 256 MiB; arquivo grande, inacessível ou sem VERSIONINFO aparece como `indisponível`, sem mudar o resultado de descoberta do editor.
 - O executável continua sem ser iniciado. Nenhuma instalação, projeto ou configuração Steam é alterada.
 - Documentação do CLI e R00 atualizada para distinguir a versão do editor da versão do runtime indicada por `inspect`.
+
+## 2026-12-11 — Pesquisa adicional do formato de plugin Maniacs
+
+- O changelog oficial registra a introdução do formato de plugin de editor na release `241028`. A lista comunitária descreve `ExtraCommands` como UI para os comandos adicionados pelo próprio patch; para a release estável `241028`, informa dependência de `cmdcs.dll 241126`, dispensada no editor de desenvolvimento `250921`. Um guia de instalação demonstra a pasta `Plugin` e a aba `Plugin Settings` para esse exemplo.
+- As fontes consultadas não documentam ABI/SDK geral, criação de janela própria, acesso à seleção de projeto/mapa/evento nem callbacks de save/reload. Assim, a compatibilidade de um plugin AI Studio continua sem prova; o exemplo confirma apenas uma extensão específica de comandos.
+- Nenhum patch ou binário foi baixado/executado, e a instalação Steam permaneceu intacta. R02 permanece **BLOCKED** até haver ABI/interface aplicável documentada e condições autorizadas para uma prova em cópia isolada.
+- Referências: [changelog oficial Maniacs](https://bingshan1024.github.io/steam2003_maniacs/), [lista comunitária de plugins](https://wikiwiki.jp/viprpg-dev/2003/%E6%8B%A1%E5%BC%B5%E3%83%91%E3%83%83%E3%83%81/%E3%83%97%E3%83%A9%E3%82%B0%E3%82%A4%E3%83%B3), [guia de instalação](https://drifter-games.com/2024/Maniacs/).
