@@ -30,6 +30,10 @@ O objetivo é integrar assistência de autoria ao fluxo do RPG Maker sem manter 
 - A verificação local de conta é somente evidência de configuração: `codex login status` retornou `Logged in using ChatGPT`; `hermes status` informou `ChatGPT or Codex Subscription`. A homologação ainda precisa observar chamadas dentro de cada interface.
 - A sessão de automação não disponibiliza superfícies nativas. O Codex Desktop foi exercitado pelo usuário e retornou dados MCP; Hermes Desktop ainda depende da execução e apresentação de evidência equivalente.
 
+## Evolução incremental — 2026-12-11
+
+A prioridade foi reafirmada pelo usuário: Codex Desktop é a base para propostas read-only, e Hermes acompanha as capacidades em evoluções posteriores. Os prompts Hermes acompanham o contrato `proposal_validate`, mas um smoke CLI recente não foi fiel ao retorno MCP: a resposta disse que dimensões de `MAP0001` e `proposal_validate` estavam ausentes, enquanto a chamada MCP direta retornou mapa 100×100 e o probe descobriu as 13 ferramentas. Como a chamada Hermes Desktop ainda não foi observada e a interpretação CLI divergiu dos dados, Hermes segue sem homologação. Isso não bloqueia trabalho exclusivo Codex nem altera os gates de escrita R03/R04.
+
 ## Referências de protocolo
 
 - [OpenAI — Package your plugin](https://developers.openai.com/plugins/build/plugins)

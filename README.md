@@ -137,7 +137,7 @@ codex plugin add sgd-maker-ai-studio --marketplace sgd-maker-local
 codex plugin list --marketplace sgd-maker-local --json
 ```
 
-O plugin usa a conexão MCP local `sgd-maker` configurada acima. O catálogo no CLI confirma a fonte local e a instalação no cache. O teste Codex Desktop já retornou dados reais de `project_inspect` e `map_list`; a evidência e o gate Hermes pendente estão no [DEVLOG](docs/DEVLOG.md). Para uma instalação nova ou atualização da cópia local, reinicie o Codex Desktop e instale/ative pelo marketplace local no diretório de plugins.
+O plugin usa a conexão MCP local `sgd-maker` configurada acima. O catálogo no CLI confirma a fonte local e a instalação no cache. O Codex Desktop já validou propostas read-only de personagem, evento e NPC, além de um refresh sem alteração de revisão. Hermes é atualizado em paralelo conforme a evolução; seu painel local está instalado, mas a chamada pela interface Hermes Desktop ainda não foi homologada. Consulte as evidências e limites no [DEVLOG](docs/DEVLOG.md). Para uma instalação nova ou atualização da cópia local, reinicie o Codex Desktop e instale/ative pelo marketplace local no diretório de plugins.
 
 O pacote Hermes usa o SDK oficial da versão instalada. `integrations/hermes-desktop/plugin.js` registra um painel nativo e ações que preparam uma solicitação na conversa ativa. Ele não contém cliente de chat, acesso arbitrário a arquivos ou gravação LCF. Instale o arquivo em `$HERMES_HOME/desktop-plugins/sgd-maker-ai-studio/plugin.js` (por padrão, `~/.hermes/desktop-plugins/`):
 
@@ -149,7 +149,7 @@ install -m 0644 integrations/hermes-desktop/plugin.js \
 
 O SDK observa essa pasta e recarrega o módulo; se o painel não aparecer, use `Reload desktop plugins` na paleta de comandos e confira Settings → Plugins.
 
-Os botões de NPC, personagem e evento preparam JSON `draft` vinculado a `project_id`/`project_revision`, evidências consultadas e aprovação humana obrigatória. Esse contrato prepara propostas; não homologa R07 nem habilita escrita.
+Os botões de NPC, personagem e evento preparam JSON `draft` vinculado a `project_id`/`project_revision`, evidências consultadas e aprovação humana obrigatória. Os prompts acompanham o contrato e o validador MCP do Codex, mas a instalação ou um smoke CLI não homologam Hermes Desktop. O contrato prepara propostas; não libera escrita LCF.
 
 ## Integração Hermes MCP — R06-B
 
