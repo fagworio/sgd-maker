@@ -38,6 +38,10 @@ struct MapInfo {
     node_type: MapNodeType,
     source_type: Option<i32>,
     file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    height: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -691,6 +695,8 @@ fn parse_map_tree_document(document: &roxmltree::Document<'_>, report: &mut Insp
             node_type: map_node_type(child_i32(node, "type")),
             source_type: child_i32(node, "type"),
             file: None,
+            width: None,
+            height: None,
         });
     }
 }
@@ -793,7 +799,47 @@ fn parse_map_events(path: &Path, map_id: u32, report: &mut InspectReport) {
     let Some(document) = parse_document(&contents, path, report) else {
         return;
     };
+    parse_map_dimensions_document(&document, map_id, report);
     parse_map_events_document(&document, map_id, report);
+}
+
+fn parse_map_dimensions_document(
+    document: &roxmltree::Document<'_>,
+    map_id: u32,
+    report: &mut InspectReport,
+) {
+    let Some(index) = report
+        .maps
+        .iter()
+        .position(|map| map.id == map_id && map.node_type == MapNodeType::Map)
+    else {
+        return;
+    };
+    let Some(map_node) = document.descendants().find(|node| node.has_tag_name("Map")) else {
+        warning(
+            report,
+            "map_dimensions_unavailable",
+            &format!("As dimensões do mapa {map_id} não estão presentes no LMU convertido."),
+        );
+        return;
+    };
+    let width = child_i32(map_node, "width")
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|value| *value > 0);
+    let height = child_i32(map_node, "height")
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|value| *value > 0);
+    match (width, height) {
+        (Some(width), Some(height)) => {
+            report.maps[index].width = Some(width);
+            report.maps[index].height = Some(height);
+        }
+        _ => warning(
+            report,
+            "map_dimensions_unavailable",
+            &format!("O LMU do mapa {map_id} não contém largura e altura positivas válidas."),
+        ),
+    }
 }
 
 fn parse_map_events_document(
@@ -1563,6 +1609,38 @@ mod tests {
     }
 
     #[test]
+    fn reads_positive_map_dimensions_from_lmu_xml() {
+        let tree_xml = r#"<LMT><TreeMap><maps><MapInfo id="0001"><name>MAP0001</name><type>1</type></MapInfo></maps></TreeMap></LMT>"#;
+        let tree = roxmltree::Document::parse(tree_xml).unwrap();
+        let mut report = InspectReport::default();
+        parse_map_tree_document(&tree, &mut report);
+
+        let map_xml = r#"<LMU><Map><width>100</width><height>80</height><events /></Map></LMU>"#;
+        let map = roxmltree::Document::parse(map_xml).unwrap();
+        parse_map_dimensions_document(&map, 1, &mut report);
+
+        assert_eq!(report.maps[0].width, Some(100));
+        assert_eq!(report.maps[0].height, Some(80));
+        assert!(report.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn warns_when_map_dimensions_are_missing_or_invalid() {
+        let tree_xml = r#"<LMT><TreeMap><maps><MapInfo id="0001"><name>MAP0001</name><type>1</type></MapInfo></maps></TreeMap></LMT>"#;
+        let tree = roxmltree::Document::parse(tree_xml).unwrap();
+        let mut report = InspectReport::default();
+        parse_map_tree_document(&tree, &mut report);
+
+        let map_xml = r#"<LMU><Map><width>0</width><height>80</height></Map></LMU>"#;
+        let map = roxmltree::Document::parse(map_xml).unwrap();
+        parse_map_dimensions_document(&map, 1, &mut report);
+
+        assert_eq!(report.maps[0].width, None);
+        assert_eq!(report.maps[0].height, None);
+        assert_eq!(report.diagnostics[0].code, "map_dimensions_unavailable");
+    }
+
+    #[test]
     fn preserves_unknown_enum_codes_and_warns_on_invalid_present_values() {
         let xml = r#"<Root><LDB><Terms><level>Nível</level><attack>Ataque</attack></Terms>
             <Actor id="1"><weapon_id>-1</weapon_id></Actor></LDB>
@@ -1822,7 +1900,7 @@ mod converter_tests {
                 r#"#!/bin/sh
 printf '%s' '<LMT><TreeMap><maps><MapInfo id="0000"><name>Fixture</name><type>0</type></MapInfo><MapInfo id="0001"><name>Mapa de teste</name><type>1</type></MapInfo><MapInfo id="0005"><name>Área de teste</name><type>2</type></MapInfo></maps></TreeMap></LMT>' > RPG_RT.emt
 printf '%s' '<LDB><Database><actors><Actor id="0001"><name>Protagonista</name><character_name>Hero1</character_name></Actor></actors></Database></LDB>' > RPG_RT.edb
-printf '%s' '<LMU><Map><events><Event id="0001"><name>NPC São João</name><x>3</x><y>4</y><pages><EventPage id="0001"><event_commands><EventCommand><code>101</code><indent>0</indent><string>Olá, mundo!</string><parameters>0 0</parameters></EventCommand></event_commands></EventPage></pages></Event></events></Map></LMU>' > Map0001.emu
+printf '%s' '<LMU><Map><width>32</width><height>24</height><events><Event id="0001"><name>NPC São João</name><x>3</x><y>4</y><pages><EventPage id="0001"><event_commands><EventCommand><code>101</code><indent>0</indent><string>Olá, mundo!</string><parameters>0 0</parameters></EventCommand></event_commands></EventPage></pages></Event></events></Map></LMU>' > Map0001.emu
 "#
             }
             "invalid_xml" => {
@@ -1866,6 +1944,8 @@ printf '%s' '<LMU>' > Map0001.emu
         assert_eq!(report.maps.len(), 3);
         assert_eq!(report.maps[2].node_type, MapNodeType::Area);
         assert_eq!(report.maps[2].file, None);
+        assert_eq!(report.maps[1].width, Some(32));
+        assert_eq!(report.maps[1].height, Some(24));
         assert_eq!(report.actors.len(), 1);
         assert_eq!(report.actors[0].id, 1);
         assert_eq!(report.events.len(), 1);

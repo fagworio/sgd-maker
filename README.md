@@ -86,7 +86,7 @@ O servidor MCP usa stdio e publica somente as ferramentas implementadas:
 - `actor_list`, `actor_read`, `switch_list`, `variable_list`, `asset_list`
 - `lcf_audit`, `project_validate`, `proposal_validate`, `project_refresh`
 
-Contratos MCP estão na versão `1.0`. Listas aceitam páginas de 1 a 100 registros; cada resposta tem limite de 256 KiB e as chamadas têm timeout. `asset_list` expõe referências sem abrir os bytes dos recursos. `proposal_validate` verifica drafts de até 64 KiB contra o mesmo schema JSON Draft 2020-12 distribuído no plugin, além de conferir identidade e revisão atuais; a validação é estrutural e não aplica nem prova a existência semântica de cada referência. Doze ferramentas são read-only; `project_refresh` atualiza somente o contexto em memória da pasta autorizada após um salvamento externo. Não há ferramenta para escrever, executar shell, explorar o filesystem ou escolher outra raiz durante uma sessão.
+Contratos MCP estão na versão `1.0`. Listas aceitam páginas de 1 a 100 registros; cada resposta tem limite de 256 KiB e as chamadas têm timeout. `map_read` retorna largura e altura do mapa, além dos eventos e suas coordenadas; não analisa passabilidade dos tiles. `asset_list` expõe referências sem abrir os bytes dos recursos. `proposal_validate` verifica drafts de até 64 KiB contra o mesmo schema JSON Draft 2020-12 distribuído no plugin, confere identidade/revisão e confirma mapas existentes; para NPCs, também exige dimensões conhecidas e coordenadas dentro dos limites. A validação não prova passabilidade nem aplica alterações. Doze ferramentas são read-only; `project_refresh` atualiza somente o contexto em memória da pasta autorizada após um salvamento externo. Não há ferramenta para escrever, executar shell, explorar o filesystem ou escolher outra raiz durante uma sessão.
 
 `actor_list` retorna resumos compactos (identidade, nível, classe e referências visuais/equipamento); use `actor_read` para consultar a progressão completa de atributos e habilidades de um ator.
 
@@ -129,7 +129,7 @@ As extensões não fazem chamadas próprias a modelos nem armazenam credenciais.
 
 `OPENAI_API_KEY` não é requisito para esses dois fluxos locais. Essa chave pertence somente à futura integração direta OpenAI Responses API (R06-C), que permanece separada e pendente.
 
-O plugin Codex segue o formato portátil oficial Agent Plugins: `plugins/sgd-maker-ai-studio/plugin.json`, skill de autoria somente leitura, schema versionado de proposta e marketplace local em `.agents/plugins/marketplace.json`. Configure e instale a cópia local:
+O plugin Codex segue o formato portátil oficial Agent Plugins: `plugins/sgd-maker-ai-studio/plugin.json`, skill de autoria somente leitura, schema versionado de proposta e marketplace local em `.agents/plugins/marketplace.json`. A versão `0.1.3` orienta o agente a respeitar os limites do mapa e separar coordenadas de passabilidade nas propostas de NPC. Configure e instale a cópia local:
 
 ```sh
 codex plugin marketplace add /caminho/do/sgd-maker
