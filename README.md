@@ -76,6 +76,12 @@ cargo run -p sgd-maker -- audit-lcf "/caminho/do/projeto/RPG_RT.ldb" --json
 
 `audit-lcf` informa chunks encontrados, IDs, offsets, tamanhos, hashes de payload e campos que o schema estrutural reconhece. Payloads opacos não são percorridos recursivamente; um relatório sem chunks desconhecidos não libera escrita nem comprova round-trip. Consulte o [ADR da fronteira LCF](docs/adr/0002-lcf-read-write-boundary.md).
 
+O [roteiro da fixture R01](docs/QA_FIXTURE_R01.md) descreve como criar uma cópia descartável no editor, conferir terreno/eventos/Test Play e comparar hashes. A fixture de teste LMU do Rust é sintética e não substitui essa homologação.
+
+### R03/R04 — preview experimental
+
+`sgd-maker-project-core` contém um transformador experimental em memória para substituir uma linha existente `ShowMessage_2` num buffer LMU. Ele reutiliza a auditoria LCF e a tabela de estruturas, exige o encoding explícito, relê a estrutura e comprova hashes iguais para todos os payloads desconhecidos/opacos não afetados. O contrato executável separado está em [`changeset-v1.schema.json`](plugins/sgd-maker-ai-studio/schemas/changeset-v1.schema.json). `plan_change_set` vincula identidade/revisão e hash da proposta, calcula hashes/diff e retorna bytes planejados em memória. Ainda não há staging, approval/apply, undo, CLI ou ferramenta MCP; nada grava no editor ou num projeto. Escrita real depende do Test Play da fixture e dos gates R03/R04.
+
 ## Leitura por agentes — R05
 
 O workspace também oferece `sgd-maker-project-core`, reutilizado pelo MCP e pela bridge. Ele não grava nos projetos. Cada sessão é vinculada a uma única pasta de projeto informada explicitamente no startup. A revisão SHA-256 cobre `RPG_RT.ldb`, `RPG_RT.lmt`, `RPG_RT.ini`, `RPG_RT.exe` e `Map*.lmu` presentes na raiz; assets gráficos/sonoros não entram nesse manifesto. Se um arquivo coberto mudar, a sessão recusa novas leituras até que `project_refresh` recapture uma revisão estável da mesma pasta.
@@ -86,7 +92,7 @@ O servidor MCP usa stdio e publica somente as ferramentas implementadas:
 - `actor_list`, `actor_read`, `switch_list`, `variable_list`, `asset_list`
 - `lcf_audit`, `project_validate`, `proposal_validate`, `project_refresh`
 
-Contratos MCP estão na versão `1.0`. Listas aceitam páginas de 1 a 100 registros; cada resposta tem limite de 256 KiB e as chamadas têm timeout. `map_read` retorna largura e altura do mapa, além dos eventos e suas coordenadas; não analisa passabilidade dos tiles. `asset_list` expõe referências sem abrir os bytes dos recursos. `proposal_validate` verifica drafts de até 64 KiB contra o mesmo schema JSON Draft 2020-12 distribuído no plugin, confere identidade/revisão e confirma mapas existentes; para NPCs, também exige dimensões conhecidas e coordenadas dentro dos limites. A validação não prova passabilidade nem aplica alterações. Doze ferramentas são read-only; `project_refresh` atualiza somente o contexto em memória da pasta autorizada após um salvamento externo. Não há ferramenta para escrever, executar shell, explorar o filesystem ou escolher outra raiz durante uma sessão.
+O handshake MCP anuncia a implementação `sgd-maker-mcp`, sua versão de pacote e a capacidade `tools`; a lista expõe somente ferramentas disponíveis nesta versão. Contratos MCP estão na versão `1.0`. Listas aceitam páginas de 1 a 100 registros; cada resposta tem limite de 256 KiB e as chamadas têm timeout. `map_read` retorna largura e altura do mapa, além dos eventos e suas coordenadas; não analisa passabilidade dos tiles. `asset_list` expõe referências sem abrir os bytes dos recursos. `proposal_validate` verifica drafts de até 64 KiB contra o mesmo schema JSON Draft 2020-12 distribuído no plugin, confere identidade/revisão, erros semânticos, mapas, referências existentes de atores/switches/variáveis, IDs de evidência e coordenadas/ocupação de NPCs. A frase de observação da evidência continua sendo uma afirmação do agente, não verificada pelo servidor. A validação não prova passabilidade nem aplica alterações. Doze ferramentas são read-only; `project_refresh` atualiza somente o contexto em memória da pasta autorizada após um salvamento externo. Não há ferramenta para escrever, executar shell, explorar o filesystem ou escolher outra raiz durante uma sessão.
 
 `actor_list` retorna resumos compactos (identidade, nível, classe e referências visuais/equipamento); use `actor_read` para consultar a progressão completa de atributos e habilidades de um ator.
 
@@ -97,16 +103,14 @@ cargo build --release -p sgd-maker-mcp
 /caminho/do/sgd-maker/target/release/sgd-maker-mcp --project "/caminho/do/projeto RPG Maker"
 ```
 
-Selecione explicitamente uma pasta nos dois clientes com o script (o perfil Hermes ativo será usado). Ele valida a raiz e configura somente a conexão local `sgd-maker`:
+Selecione explicitamente uma pasta no Codex com o script. Hermes é opcional e só é consultado se escolhido como destino:
 
 ```sh
-scripts/configure-agent-project.sh "/caminho/do/projeto RPG Maker"
+scripts/configure-agent-project.sh "/caminho/do/projeto RPG Maker" codex
 codex mcp list
-hermes profile list
-hermes mcp list
 ```
 
-O script remove a conexão anterior de mesmo nome antes de apontá-la à nova raiz. A configuração é salva fora do repositório; as ferramentas continuam sem acesso a outros diretórios. Depois de salvar no RPG Maker, use o botão de atualização do painel nativo ou chame `project_refresh` na conversa. Veja a [documentação MCP do Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) e o [SDK Rust oficial de MCP](https://github.com/modelcontextprotocol/rust-sdk).
+Use `hermes` ou `both` como segundo argumento somente se também quiser configurar esse cliente; o modo Codex não exige Hermes instalado. O script remove a conexão anterior `sgd-maker` apenas nos clientes selecionados. A configuração é salva fora do repositório; as ferramentas continuam sem acesso a outros diretórios. Depois de salvar no RPG Maker, use o botão de atualização do painel nativo ou chame `project_refresh` na conversa. Veja a [documentação MCP do Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) e o [SDK Rust oficial de MCP](https://github.com/modelcontextprotocol/rust-sdk).
 
 ## Bridge loopback autenticada — R05-C
 

@@ -94,6 +94,8 @@ Adicionar `bridge`, `mcp-server`, `asset-pipeline`, `integrations/codex-plugin`,
 
 **Gate:** contagens/IDs/textos conferidos no editor; hashes do projeto permanecem iguais; arquivos ausentes, corrompidos e encoding inválido têm diagnóstico explícito; fixture de teste reproduzível.
 
+O roteiro manual e os comandos de hash estão em [QA_FIXTURE_R01.md](QA_FIXTURE_R01.md). A especificação não substitui criar/salvar/reabrir a fixture nem executar Test Play; essa evidência segue pendente.
+
 ### R02 — Spike real do plugin de editor | P0 | pode avançar em paralelo a R01
 - Investigar Maniacs Patch e suas condições. Changelog de 28/10/2024 confirma mecanismo de plugins do editor, não comprova ABI, inserção de menus ou refresh. Registrar versões e bitness de `rpg2003.exe` separadamente de `RPG_RT.exe`; não inferir bitness do editor pela mudança do runtime para 64 bits.
 - Em cópia isolada da instalação/prefixo, avaliar documentação, exemplos, pontos de entrada, carregamento/descarregamento, seleção de projeto/mapa/evento, callbacks de save/reload e regras de distribuição. Não iniciar engenharia reversa profunda sem necessidade e autorização compatível com a licença.
@@ -109,12 +111,16 @@ Adicionar `bridge`, `mcp-server`, `asset-pipeline`, `integrations/codex-plugin`,
 
 **Gate:** fixture reabre no RPG Maker sem perda e executa comportamento esperado. Fixtures negativas incluem arquivo truncado, versão não suportada, comando/field desconhecido e texto não representável. Nenhuma exceção cruza ABI.
 
+**Evidência experimental atual:** o Project Core transforma uma linha `ShowMessage_2` existente em buffer LMU, atualiza comprimentos e passa auditoria estrutural e readback local via liblcf 0.8.1. A fixture sintética verifica preservação dos chunks desconhecidos/opaque não afetados e igualdade binária no no-op. É uma prova somente em memória; R03 continua pendente de fixture jogável e editor/Test Play, e não libera escrita em projeto.
+
 ### R04 — Edição transacional de eventos | P0 | depende de R03
 - Comandos mínimos: criar evento e página de diálogo, editar texto, posição e referência a CharSet já existente. Identificar evento por ID estável; alocar IDs sem colisão. Validar posição, mapa, referências e condições.
 - Pipeline `snapshot -> propose -> validate -> diff -> approve -> apply -> readback -> undo`. Aprovação humana vinculada à revisão/hash, idempotência, cópia staging, backup e journal. Projetos fechados na escrita até integração de lifecycle comprovada. Hashes antes/depois; rejeitar mudanças concorrentes ou paths externos/symlinks escapando da raiz.
 - CLI de prova sem IA: `sgd-maker plan`, `diff`, `apply`, `undo` (nomes propostos).
 
 **Gate:** criar NPC e diálogo, abrir no editor e executar; desfazer e recuperar original. Negativos: aprovação ausente, hash antigo, ID duplicado, mapa inexistente, projeto aberto/estado não verificável, falha de escrita/queda simulada, repetição de apply e tentativa fora da raiz. Nenhum arquivo não afetado é alterado.
+
+O contrato v1 separado e o planejador em memória estão em `changeset-v1.schema.json` e `project-core::change_set`. Eles vinculam identidade, revisão e hash da proposta e geram hashes/diff com `write_applied=false`. Staging, aprovação, apply, journal, recuperação e undo ainda não estão implementados; R04 continua bloqueada para mutação até R03 passar.
 
 ## 5. Fase B — IA e produto integrado
 
@@ -155,7 +161,7 @@ R05 é uma trilha somente leitura. O gate de round-trip e escrita de R03 continu
 
 ### R07 — IA gera NPC, revisão e aprovação | P0 | propostas: depende de R05 e R06-A; aplicação: depende de R03/R04
 - **R07-A — propostas read-only via Codex:** usar o contexto MCP e o schema JSON `1.0` para produzir drafts vinculados a `project_id` e `project_revision`, com evidências, suposições e perguntas em aberto. O draft não grava arquivos LCF nem substitui revisão humana. Codex é o primeiro adaptador; Hermes poderá ser homologado separadamente depois.
-- `map_read` expõe dimensões positivas lidas do LMU convertido junto aos eventos e coordenadas existentes. `proposal_validate` aplica o schema canônico Draft 2020-12, confere `project_id` e `project_revision`, confirma a existência do mapa para NPC/evento e valida coordenadas NPC dentro dos limites; drafts continuam limitados a 64 KiB. Passabilidade, recursos e referências fora do mapa ainda exigem consulta e revisão próprias. Nenhum draft é aplicado.
+- `map_read` expõe dimensões positivas lidas do LMU convertido junto aos eventos e coordenadas existentes. `proposal_validate` aplica o schema canônico Draft 2020-12, confere `project_id` e `project_revision`, erros semânticos, existência de mapa/atores/switches/variáveis e IDs de referências de evidência, e rejeita NPC em coordenada ocupada ou fora dos limites; drafts continuam limitados a 64 KiB. As frases de observação ainda não são verificadas e passabilidade continua fora do suporte. Nenhum draft é aplicado.
 - **R07-B — aplicação transacional:** permanece bloqueada até R03/R04 comprovarem preservação, aprovação por revisão, aplicação/readback/undo e o gate de fixture/Test Play.
 - Fornecer snapshot contextual mínimo: mapa, coordenadas, IDs, diálogos, switches e recursos existentes. Separar instruções do usuário de texto do jogo (dados não confiáveis, não comandos).
 - O agente retorna `ChangeSet` com revisão base, operações tipadas, justificativa, arquivos previstos. Ferramentas MCP para `event_propose`, `proposal_validate`, `proposal_diff`, `proposal_status`; mutação final só por fluxo humano confiável, não por ferramenta autoaprovável.
@@ -314,3 +320,12 @@ Comandos de verificação, contagens agregadas e referências estão em [DEVLOG.
 - **R00/R01 permanecem IN_PROGRESS** pela fixture criada no editor e Test Play. **R02 continua BLOCKED** para plugin/editor interno; **R03 continua BLOCKED** para escrita LCF. Essas pendências não bloqueiam os fluxos read-only de R05.
 
 Evidências operacionais, verificações e limites estão em [DEVLOG.md](DEVLOG.md). A integração oficial OpenAI usa [Responses API MCP](https://developers.openai.com/api/docs/guides/tools-connectors-mcp) com [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels), sem expor o serviço local publicamente.
+
+## Evolução R01-QA / R03 / R04 / R07-A2 — 2026-12-11
+
+- **Ordem mantida:** fixture e Test Play R01 continuam sendo a primeira homologação manual; a implementação técnica de R03 foi preparada sem tocar no projeto privado aberto. O roteiro reproduzível está em [`QA_FIXTURE_R01.md`](QA_FIXTURE_R01.md).
+- **R03 — experimental, somente em memória.** Uma linha existente `ShowMessage_2` pode ser substituída em buffer LMU, com encoding explícito, atualização localizada de tamanhos, auditoria e readback pela liblcf 0.8.1. Testes sintéticos confirmam no-op binário e hashes de chunks opacos/desconhecidos preservados fora do trecho alterado. Não libera escrita em arquivos de projeto nem declara R03 concluída.
+- **R04 — contrato e planejamento somente.** `changeset-v1.schema.json` e o planner Rust produzem diff/hashes para uma operação e vinculam proposta, projeto e revisão. Não existe staging, aprovação externa, apply, recovery ou undo; permanece pendente do gate R03 e da fixture.
+- **R07-A2 — validação read-only.** Propostas conceituais conservam schema v1. IDs u32, referências, diagnóstico do projeto, limites/ocupação de NPC e referências de evidência são verificados com um índice de snapshot. Tiles/passabilidade e texto de observação da evidência não são inferidos.
+- **Integração:** Codex Desktop permanece o cliente-base já exercitado pelo usuário. O servidor anuncia nome, versão e capacidade MCP; o setup permite configurar Codex sozinho. Hermes acompanha em segundo plano e não é requisito desta trilha.
+- **Verificações locais:** 54 testes Rust, 3 Python, formatação, Clippy, build e validação do schema passaram; o DEVLOG registra os comandos e escopo. Test Play, escrita real e undo seguem pendentes.

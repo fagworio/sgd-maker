@@ -1,6 +1,6 @@
 # ADR 0002 — Fronteira de leitura e escrita LCF
 
-- **Status:** leitura aceita para evolução; escrita de projeto bloqueada
+- **Status:** leitura aceita; transformação experimental em memória; escrita de projeto bloqueada
 - **Data:** 2026-12-11
 - **Escopo:** R01/R03 do [roadmap](../ROADMAP_RM2K3_AI_STUDIO.md)
 
@@ -43,3 +43,11 @@ Uma fixture LDB programática com chunks desconhecidos no banco e dentro de Acto
 ## Evolução read-only R05/R06 — 2026-12-11
 
 `Project Core`, MCP stdio, API loopback e adaptadores de agente de leitura podem reutilizar `inspect` e `audit-lcf` sem chamar `Save` nem gravar nos LCF originais. Portanto R05/R06 read-only dependem de R01, não da homologação de escrita R03. O estado **BLOCKED para escrita** e todos os critérios deste ADR permanecem inalterados; revisão/hash de projeto é controle de consistência, não autorização para editar.
+
+## Prova experimental de transformação localizada — 2026-12-11
+
+`lcf_lossless::replace_event_message_line` agora altera em memória o texto de uma linha RM2K3 `ShowMessage_2` (`code=20110`) num LMU validado pelo parser estrutural compartilhado. Ele conserva os bytes de IDs de chunk e de todos os payloads opacos/desconhecidos fora dos dois campos de comando afetados; recalcula os tamanhos do fluxo de comandos, do campo `event_commands_size` e dos chunks `pages`/`events`. A conversão exige encoding explícito e rejeita comando, página, stream ou caracteres não suportados. O no-op do texto atual retorna os bytes idênticos.
+
+Teste local da fixture sintética confirmou chunks desconhecidos na raiz, em `Event` e em `EventPage` com os mesmos hashes depois da transformação. O `lcf2xml`/liblcf 0.8.1 instalado releu o LMU transformado e retornou o texto acentuado esperado. O teste não abriu o arquivo no editor nem executou Test Play; a fixture não tem camadas RTP navegáveis. O transformador recebe/devolve buffers em memória e não é chamado por CLI, MCP ou bridge. `ChangeSet` v1 valida ID/revisão/hash da proposta e produz preview/diff em memória; não há staging, approval/apply ou undo.
+
+**Decisão:** aceitar essa prova apenas como R03 experimental e localizada. Não liberar mutação em projeto real, promoção de R03/R04 ou R07-B. O gate continua exigindo a fixture própria completa, conferência no RPG Maker, Test Play, preservação do original e recuperação/undo antes de qualquer rota de escrita.
