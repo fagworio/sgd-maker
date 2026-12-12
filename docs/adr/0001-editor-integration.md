@@ -55,3 +55,5 @@ Manter o modelo de domínio e o core no Rust nativo. Não instalar patch, não a
 ## Evolução read-only R05/R06 — 2026-12-11
 
 O MCP e a bridge local podem atender ferramentas de leitura a partir de um caminho de projeto autorizado, sem carregar código no editor ou depender da seleção atual de mapa/evento. Essa leitura externa não muda a decisão acima: **R02 continua BLOCKED** para plugin integrado, callbacks e contexto do editor. O loopback autenticado da bridge é uma API de companion e não deve ser descrito como integração do editor.
+
+Em 2026-12-12, o Codex Desktop já foi usado como cliente externo do MCP para autoria textual experimental, com aprovação/aplicação/undo limitados a uma linha em cópia QA. Esse fluxo externo não depende de R02 e não altera o estado `BLOCKED` do plugin interno. A homologação geral da fixture permanece incompleta.

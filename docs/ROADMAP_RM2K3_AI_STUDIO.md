@@ -88,13 +88,13 @@ Adicionar `bridge`, `mcp-server`, `asset-pipeline`, `integrations/codex-plugin`,
 **Gate:** projeto original abre, salva, reabre e executa; CLI compila e `doctor` retorna diagnóstico verdadeiro; comandos e resultados registrados. Se editor ainda não funcionar, separar tarefas bloqueadas das que podem avançar.
 
 ### R01 — Fixture de referência e leitura LCF | P0 | depende de R00 (ambiente de leitura)
-- Criar no editor um projeto descartável com dois mapas pequenos, dois NPCs, diálogo com acentos, switch, variável, duas páginas, teletransporte, um ator, inimigo, habilidade e batalha lateral simples. Usar recursos originais próprios/licenciados; documentar o comportamento esperado e hash dos arquivos.
+- Reutilizar a fixture existente documentada em `docs/QA_FIXTURE_R01.md`; não criar outra fixture de referência. Usar um clone operacional descartável para o RPG Maker/Test Play e preservar a fixture-base, a raiz transacional R03 e o projeto original.
 - Extrair LDB/LMT/LMU usando `lcf2xml` conforme CLI observada, sem escrever no original. Inspecionar também `RPG_RT.ini` e as referências a recursos. Tratar XML e codificação corretamente; capturar erros e códigos de saída.
 - CLI `sgd-maker inspect <project> --json` retorna versão detectada, mapas, atores, eventos, referências e diagnósticos com IDs. Paths com espaço, UTF-8 e case-insensitive lookup quando exigido pelo RPG Maker.
 
 **Gate:** contagens/IDs/textos conferidos no editor; hashes da fixture-base e do projeto original permanecem iguais; arquivos ausentes, corrompidos e encoding inválido têm diagnóstico explícito; fixture de teste reproduzível.
 
-**Estado em 2026-12-12: IN_PROGRESS.** Um clone operacional isolado foi aberto, salvo, fechado e reaberto no RPG Maker; um Test Play confirmou movimento e o diálogo/escolhas do evento ALEX. A fixture-base (47/47 arquivos), a raiz transacional R03 (48/48) e o projeto original (7/7) preservaram os hashes iniciais. Seguem pendentes a interação dos demais NPCs na validação R01, a conferência visual das páginas e comandos do `Auto Process`, colisões/passabilidade e a cobertura de batalha. Consulte [QA_FIXTURE_R01.md](QA_FIXTURE_R01.md) e o [DEVLOG](DEVLOG.md).
+**Estado em 2026-12-12: IN_PROGRESS.** O clone operacional abriu, foi salvo, fechado e reaberto. Test Play confirmou movimento `(10,6)` → `(10,7)` em Brian's House, ALEX e suas escolhas, a transferência do evento Basement `(12,4)` para Basement `(11,4)`, e interações de Inti, Lenne e Guardião QA. O Guardião mostrou `Olá, viajante!` e as linhas seguintes do conteúdo herdado de Inti. Um passo Down no limite inferior visível do Basement não mudou de posição, mas a coordenada runtime não foi medida; isso não comprova passabilidade geral. O MCP read-only confirmou snapshot consistente, `project_validate=ok`, cinco auditorias LCF `ok` e refresh sem mudança de revisão. Fixture-base (47/47), clone contra manifesto pós-editor (47/47), raiz R03 (48/48) e original (7/7) coincidiram com os manifestos esperados. Continuam pendentes ALEX página 2, páginas de `Auto Process`, mapa amplo de colisões/passabilidade e batalha (`NOT_RUN`). Consulte [QA_FIXTURE_R01.md](QA_FIXTURE_R01.md) e o [DEVLOG](DEVLOG.md).
 
 ### R02 — Spike real do plugin de editor | P0 | pode avançar em paralelo a R01
 - Investigar Maniacs Patch e suas condições. Changelog de 28/10/2024 confirma mecanismo de plugins do editor, não comprova ABI, inserção de menus ou refresh. Registrar versões e bitness de `rpg2003.exe` separadamente de `RPG_RT.exe`; não inferir bitness do editor pela mudança do runtime para 64 bits.
@@ -104,7 +104,7 @@ Adicionar `bridge`, `mcp-server`, `asset-pipeline`, `integrations/codex-plugin`,
 
 **Gate:** prova executada do carregamento e ação mínima com versão/ABI documentadas; ou bloqueio reproduzível e fallback aprovado. Um mockup não vale como integração.
 
-### R03 — Adaptador LCF de produção e round-trip | P0 | depende de R01
+### R03 — Adaptador LCF de produção e round-trip | P0 | a operação textual limitada foi homologada; expansão permanece condicionada aos gates
 - Comparar abordagem CLI/XML e liblcf via wrapper C de ABI estável sobre C++17; implementar a mínima necessária. Não expor STL, exceções C++ ou ponteiros sem ownership definido ao Rust. Verificar erros, alocação e liblcf 0.8.1.
 - Modelo tipado com IDs, mapa, eventos/páginas/condições, comandos, banco de dados e referências; manter representação fiel da origem e tratar campos não reconhecidos.
 - Round-trip em cópia: ler, escrever sem mudança e comparar semântica, todos os campos preserváveis, encoding, referências, comandos/bytes desconhecidos onde aplicável. Comparar bytes quando viável; diferença de serialização não é necessariamente perda. Manter original intacto; bloquear caminhos não homologados.
@@ -113,7 +113,9 @@ Adicionar `bridge`, `mcp-server`, `asset-pipeline`, `integrations/codex-plugin`,
 
 Para a primeira alteração de diálogo, o gate foi separado em duas evidências relacionadas: **integridade textual LCF** (operação única, revisão/hash vinculados, auditoria estrutural e releitura liblcf) e **comportamento no editor** (abrir, salvar, reabrir e executar Test Play para confirmar a fala). Passabilidade de tiles é necessária para alegar movimento/rota e pode impedir alcançar um NPC durante Test Play; ela não é inferida pela validação estrutural nem pelo preview. A separação não remove o Test Play da homologação funcional.
 
-**Evidência experimental anterior (2026-12-11; clonagem revogada em 2026-12-12):** o Project Core transforma uma linha `ShowMessage_2` em buffer LMU. O readback compara inventário/hashes de chunks e containers fora do comando/arrays reconstruídos; testes cobrem Windows-1252, Shift_JIS, bytes desconhecidos e readback liblcf. A implementação de clonagem de NPC descrita nos registros anteriores foi removida após auditoria constatar que copiava condições, comandos e comportamento não declarados na proposta. O MCP agora aceita apenas substituição de uma linha existente. O preview usa o Project Core autorizado, revalida identidade/revisão/proposta e retorna hashes/diff limitado sem publicar bytes. Nenhuma escrita em projeto foi liberada.
+**Evidência experimental anterior (2026-12-11; clonagem revogada em 2026-12-12):** o Project Core transforma uma linha `ShowMessage_2` em buffer LMU. O readback compara inventário/hashes de chunks e containers fora do comando/arrays reconstruídos; testes cobrem Windows-1252, Shift_JIS, bytes desconhecidos e readback liblcf. A implementação de clonagem de NPC descrita nos registros anteriores foi removida após auditoria constatar que copiava condições, comandos e comportamento não declarados na proposta. O MCP aceita apenas substituição de uma linha existente.
+
+**Atualização em 2026-12-12:** a operação `event.message_line.replace` para Inti (mapa 1, evento 9, comando 20110) completou H01–H07 em cópias descartáveis, incluindo confirmação humana, apply/readback, Test Play, Undo e segundo Test Play. Isso homologa somente a operação e os bytes testados; escrita em projetos reais, outras operações, NPCs novos e round-trip amplo continuam bloqueados. A separação entre integridade textual e passabilidade não remove o Test Play exigido para a alteração de diálogo. A homologação geral R01 prossegue em paralelo.
 
 ### R04 — Edição transacional de eventos | P0 | preview read-only avança; apply depende de R03
 - Comandos mínimos: criar evento e página de diálogo, editar texto, posição e referência a CharSet já existente. Identificar evento por ID estável; alocar IDs sem colisão. Validar posição, mapa, referências e condições.
@@ -122,7 +124,9 @@ Para a primeira alteração de diálogo, o gate foi separado em duas evidências
 
 **Gate:** criar NPC e diálogo, abrir no editor e executar; desfazer e recuperar original. Negativos: aprovação ausente, hash antigo, ID duplicado, mapa inexistente, projeto aberto/estado não verificável, falha de escrita/queda simulada, repetição de apply e tentativa fora da raiz. Nenhum arquivo não afetado é alterado.
 
-O contrato v1 e o planejador em memória estão em `changeset-v1.schema.json` e `project-core::change_set`. `change_set_preview` valida proposta/ChangeSet e retorna hashes/diff com `write_applied=false`. Com `--staging-root`, o MCP também oferece staging/recovery externos. R04 adiciona ferramentas de aprovação, aplicação e undo somente quando um processo separado recebe `--write-root` igual à raiz autorizada, com marcador de cópia descartável; a configuração normal `sgd-maker` permanece read-only. Approval e apply recalculam a operação no Project Core e confrontam bundle, revisão, hashes e operação. A aprovação depende de confirmação Codex por chamada (`approval_mode="prompt"`); hints MCP sozinhos não são autorização. Apply requer RPG Maker/Test Play fechados, faz backup externo, journal, substituição atômica de um LMU e readback. Undo compara a revisão completa e o hash do alvo, recusando alterações externas. Ainda é uma capacidade experimental para cópia descartável: não libera projetos reais nem substitui releitura liblcf, auditoria e Test Play.
+O contrato v1 e o planejador em memória estão em `changeset-v1.schema.json` e `project-core::change_set`. `change_set_preview` valida proposta/ChangeSet e retorna hashes/diff com `write_applied=false`. Com `--staging-root`, o MCP oferece apenas staging; recovery não aparece no catálogo. Recovery, approval, apply e undo só aparecem no processo dedicado com `--write-root` igual à raiz autorizada e marcador de cópia descartável; a configuração normal `sgd-maker` permanece read-only. Cada chamada de recovery/approval/apply/undo exige confirmação humana separada no Codex (`approval_mode="prompt"`); hints MCP sozinhos não autorizam. Apply requer RPG Maker/Test Play fechados, faz backup externo, journal, substituição atômica de um LMU e readback. Undo compara a revisão completa e o hash do alvo, recusando alterações externas. A capacidade continua experimental e limitada; não libera projetos reais nem substitui releitura liblcf, auditoria e Test Play.
+
+**R04-HARDEN antes de ampliar escrita:** falta mostrar inequivocamente o alvo da conexão/projeto/revisão na confirmação, tratar timeout de approval, tornar explícita a incerteza após falha de comunicação em chamada mutável e provar o encerramento real do worker durante a transação. Recovery também requer confirmação humana individual.
 
 ## 5. Fase B — IA e produto integrado
 
@@ -178,13 +182,13 @@ R05 é uma trilha somente leitura. O gate de round-trip e escrita de R03 continu
 
 **Gate R07-B:** em fixture criada no RPG Maker, aprovar e aplicar com editor fechado, reabrir, interagir no jogo e comprovar undo. Rejeição/cancelamento deixa hashes originais iguais. R07 não declara edição concluída até este gate passar.
 
-### R08 — Integração com o editor e contexto dos agentes | P0 | depende de R02, R07
+### R08 — Autoria externa e contexto dos agentes | P0 | autoria via projeto salvo depende de R05–R07; plugin contextual depende também de R02
 - Codex Desktop e Hermes Desktop fornecem as conversas; não duplicar sessões, provedores ou chat em uma aplicação própria. Os plugins nativos desses agentes permanecem limitados ao contexto MCP e a propostas estruturadas.
 - Plugin interno do RPG Maker: adaptar somente ABI verificada; oferecer comando `AI Studio` se o mecanismo suportar. Abrir/ativar janela apenas se APIs reais existirem. Seleção de mapa/evento só será automática se API documentada permitir; caso contrário, leitura começa pelo último salvamento explicitamente selecionado no MCP. Nunca manipular memória do editor.
 - Se o editor não oferecer save/reload seguros, pedir que o usuário salve antes do `project_refresh`. A instalação deve ser reversível e não bloquear/crashar o editor.
 - Teste real no Ubuntu, editor original sob Proton/Wine e bridge Linux. O funcionamento dos plugins Codex/Hermes não prova integração dentro do RPG Maker.
 
-**Gate MVP (v0.1):** uma solicitação real por uma interface de agente homologada produz proposta vinculada ao snapshot salvo; aplicar e testar NPC só após R02–R04/R07. Se apenas os plugins dos agentes estiverem operacionais, declarar o escopo read-only/propostas e manter a integração interna do editor bloqueada. Não criar companion independente nem prometer suporte nativo a Windows fora do ambiente testado.
+**Gate MVP (v0.1):** o Codex Desktop pode analisar e produzir propostas vinculadas ao projeto salvo através do MCP sem depender de R02. Aplicar e testar NPC depende de contratos/autorização R03–R04/R07 e dos gates da fixture; o plugin interno com contexto de projeto/mapa/evento selecionado continua bloqueado em R02. Não tratar MCP/bridge como integração interna do editor nem prometer suporte nativo a Windows fora do ambiente testado.
 
 ### R09 — Memória narrativa e contexto por projeto | P1 | depende de R07
 - Índice derivado de mapas, personagens, lore e missões; busca seletiva; memória de decisões e fatos aprovados por projeto, vinculada a IDs e revisão. Invalidar índices ao detectar alteração externa.
@@ -297,10 +301,10 @@ Detalhes de comandos, resultados e limitações estão em [DEVLOG.md](DEVLOG.md)
 
 ## Evidência manual necessária para concluir R00/R01
 
-1. No RPG Maker original, criar a fixture indicada em R01, salvar e fechar o editor.
-2. Rodar `sgd-maker inspect <fixture> --json` e comparar mapas, IDs, condições, comandos e texto com o que aparece no editor.
-3. Reabrir a fixture, executar Test Play e confirmar os dois mapas, NPCs, switch/variável, teletransporte e batalha.
-4. Registrar hashes antes/depois da inspeção e manter fora do Git a fixture e os recursos que não possam ser redistribuídos.
+1. Usar a fixture-base existente, abrir/salvar somente um clone descartável no RPG Maker e fechar o editor antes de inspeções que dependam de snapshot salvo.
+2. Rodar `sgd-maker inspect <clone> --json`/MCP somente leitura e comparar mapas, IDs, condições, comandos e texto com o editor; chamar `project_refresh` após o salvamento.
+3. Executar Test Play nos casos pendentes. ALEX página 2, páginas de `Auto Process`, passabilidade abrangente e batalha continuam gates explícitos até serem observados.
+4. Registrar hashes antes/depois e manter fora do Git a fixture, screenshots, manifestos locais e recursos que não possam ser redistribuídos. Nunca usar o projeto original do usuário para os experimentos.
 
 O usuário já confirmou que o editor funciona no ambiente local. Esta lista é a evidência funcional ainda faltante para os gates, não um pedido para instalar ou modificar o editor.
 

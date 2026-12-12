@@ -1,6 +1,6 @@
 # R01 — Fixture descartável e homologação manual
 
-**Estado geral: IN_PROGRESS (2026-12-12).** O clone operacional abriu, salvou, fechou e reabriu no RPG Maker 2003 Steam/Proton. Um Test Play real confirmou movimento no mapa e a interação de diálogo/escolhas de ALEX. A fixture-base, a raiz transacional R03 e o projeto original permaneceram inalterados. Ainda faltam conferir os NPCs de Basement nesta validação R01, as páginas/comandos de `Auto Process`, colisões/passabilidade e batalha.
+**Estado geral: IN_PROGRESS (2026-12-12).** O clone operacional abriu, salvou, fechou e reabriu no RPG Maker 2003 Steam/Proton. Test Play confirmou movimento, diálogo/escolhas de ALEX, a transferência de Brian's House para Basement e interações com Inti, Lenne e Guardião QA. A fixture-base, a raiz transacional R03 e o projeto original permaneceram inalterados. Ainda faltam verificar visualmente ALEX página 2 e as páginas de `Auto Process`, documentar colisões/passabilidade com coordenadas completas e executar a cobertura de batalha.
 
 **Caminho local:** `~/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture`
 
@@ -128,11 +128,31 @@ visualmente no editor/Test Play.
 Os manifestos finais confirmaram 47/47 hashes da fixture-base, 48/48 da raiz
 transacional R03 e 7/7 do projeto original, todos iguais ao preflight. O clone
 operacional manteve 47 arquivos e não continha links simbólicos; só teve as duas
-normalizações locais descritas acima. Não foram testadas as interações com Lenne e
-Guardião nesta execução R01, colisões/passabilidade nem batalha; batalha fica
-explicitamente pendente. As capturas e manifestos estão fora do Git em
+normalizações locais descritas acima. Na continuação R01 de 2026-12-12, Test Play
+mostrou a transferência de Brian's House para Basement, o diálogo original de Inti,
+as falas de Lenne e o diálogo de Guardião QA. O último exibiu `Olá, viajante!` e
+depois as linhas preservadas de Inti. A passagem de volta, ALEX página 2 e as páginas
+do `Auto Process` não foram confirmadas visualmente.
+
+O movimento livre confirmado foi um passo Down de `(10,6)` para `(10,7)` em Brian's
+House. No Basement, após mover Down pelo corredor inferior a partir da aproximação de
+Lenne, outro Down no limite visível não mudou a posição. A coordenada final do jogador
+não foi registrada; portanto isso é somente uma observação pontual, não um mapa de
+passabilidade nem uma colisão atribuída a um tile específico. Os eventos Interativos
+Inti, Lenne e Guardião QA têm uma página sem condição e comandos de diálogo; não houve
+comando de switch/variável nesses registros. Batalha fica explicitamente `NOT_RUN`.
+
+Um processo MCP novo foi iniciado sem `--write-root`, apontado somente ao clone. O
+catálogo tinha 14 ferramentas sem operações de escrita; `project_refresh` retornou
+`revision_changed=false`, `project_inspect` confirmou `snapshot_consistent=true`, e
+`project_validate` retornou `ok` com cinco auditorias LCF `ok` e diagnósticos vazios.
+Após fechar o jogo/editor e remover o mapeamento temporário `S:`, manifestos novos
+confirmaram fixture-base 47/47, clone operacional 47/47 contra o manifesto pós-editor,
+raiz R03 48/48 e projeto original 7/7, sem diferenças nem symlinks. As capturas e
+manifestos continuam fora do Git em
 `~/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/evidence/`, incluindo
-`r01-final-result.json` e `postflight-manifests.json`.
+`mcp-final-recheck.json`, `r01-final-continuation-manifests.json` e
+`r01-final-continuation-result.json` (resumo dos casos observados e hashes das capturas).
 
 Separadamente, a operação R03 de uma linha de diálogo foi conferida no editor e em
 Test Play; após o Undo oficial, um segundo Test Play mostrou a fala original
