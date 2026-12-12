@@ -1,6 +1,6 @@
 # R01 — Fixture descartável e homologação manual
 
-**Estado:** fixture técnica descartável preparada e consultada pelo MCP. Um ciclo separado de alteração de diálogo R03 passou no RPG Maker e em Test Play em clones descartáveis; a homologação geral R01 (salvar/fechar/reabrir e conferir os demais eventos, páginas, movimento e passabilidade) ainda está pendente.
+**Estado geral: IN_PROGRESS (2026-12-12).** O clone operacional abriu, salvou, fechou e reabriu no RPG Maker 2003 Steam/Proton. Um Test Play real confirmou movimento no mapa e a interação de diálogo/escolhas de ALEX. A fixture-base, a raiz transacional R03 e o projeto original permaneceram inalterados. Ainda faltam conferir os NPCs de Basement nesta validação R01, as páginas/comandos de `Auto Process`, colisões/passabilidade e batalha.
 
 **Caminho local:** `~/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture`
 
@@ -26,13 +26,17 @@ Ela não comprova que o personagem consegue percorrer o terreno nem que todos os
 eventos funcionam visualmente no RPG Maker. O Test Play da alteração R03 descrito
 adiante comprova somente o caminho até o diálogo de Inti e sua continuidade.
 
-Não é necessário criar outra fixture. Os recursos e executáveis ficam somente no
-diretório local; nada deles deve ser copiado para o repositório. O nó raiz da árvore
-LMT ainda preserva o título de origem `Picture Tutorial`.
+Não é necessário criar outra fixture de referência. Os recursos e executáveis ficam
+somente no diretório local; nada deles deve ser copiado para o repositório. A fixture-
+base ainda preserva o título de origem `Picture Tutorial`. Na validação de 2026-12-12,
+o editor foi aberto numa cópia operacional separada e salvou nela o título-raiz
+`SGD Maker QA Fixture` e o nó ativo `Brian's House`; essa normalização ficou isolada
+na cópia.
 
 O projeto `SegaMegaDriveMaker` aberto no editor é dado do usuário e não foi usado como
-fixture. Abra a cópia indicada acima quando for possível conferir o editor; não crie
-outra fixture nem copie recursos RTP ou executáveis para o Git.
+fixture. A validação gráfica usou somente o clone separado
+`~/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/SGD Maker QA Fixture`;
+não abra a fixture-base para edição e não copie recursos RTP ou executáveis para o Git.
 
 ## Abertura e homologação no RPG Maker 2003
 
@@ -92,10 +96,45 @@ Sample Steam. `project_inspect`, `map_read`, `event_read`, `switch_list` e
 foi consistente; `inspect` e `audit-lcf` terminaram sem diagnósticos; os hashes antes
 e depois das leituras coincidiram. Uma cópia temporária de `Map0001.lmu` também foi
 relida pelo `lcf2xml` 0.8.1 e contém o NPC e a fala de boas-vindas. Essa evidência
-comprova estrutura LCF e leitura semântica, não passabilidade nem o comportamento
-geral da fixture. Em 2026-12-12, a operação R03 de uma linha de diálogo foi conferida
-separadamente no editor e em Test Play; após o Undo oficial, um segundo Test Play
-mostrou a fala original restaurada. H03–H07 passaram para esse caso delimitado.
-O checklist geral R01 de salvar/fechar/reabrir, outros eventos e páginas e
-passabilidade permanece pendente. As capturas R03 ficam fora do Git no diretório
-local `~/.local/share/sgd-maker/qa-fixtures/experiments/r03-dialogue/evidence/`.
+comprova estrutura LCF e leitura semântica, não passabilidade.
+
+Em 2026-12-12, o clone operacional separado abriu, salvou, fechou e reabriu sem
+mensagem de corrupção. O editor normalizou somente `RPG_RT.lmt` (335 bytes,
+`de8783a1…b8d9bc` → 339 bytes, `245b5f91…c60ee5`) e o nome do descriptor de
+`SGD Maker QA Fixture.r3proj` para `SGD_Maker_QA_Fixture.r3proj`; o conteúdo do
+descriptor manteve o hash `d17b7bf3…d102f7`. O readback `lcf2xml` 0.8.1 mostrou que
+o LMT mudou o nome do nó-raiz de `Picture Tutorial` para `SGD Maker QA Fixture` e o
+nó ativo de 1 para 2 (`Brian's House`); o ponto inicial continuou no mapa 2. Os LMUs
+e o LDB não mudaram.
+
+O Test Play inicialmente falhou com `Cannot open System2C file` porque o prefixo
+Proton não tinha o drive `S:` referenciado pelo INI do RTP. Um mapeamento simbólico
+temporário para a biblioteca Steam permitiu iniciar o jogo; ele foi removido depois
+que o Test Play e o editor fecharam. Na execução funcional, o personagem moveu-se
+um tile no mapa 2 e acionou ALEX: o diálogo foi exibido, a lista de quatro escolhas
+abriu e a escolha `Select a Hero` retornou `That hero does not exist.`; a pergunta
+seguinte retornou ao menu do evento. Isso prova a interação observada, não a execução
+de todas as opções nem de outros mapas.
+
+O MCP read-only do clone retornou `project_id=sha256:e789f09ae7de68c574065f9713d25f761bffa5460683da647bfbf5ffdc93fd55`,
+revisão final `sha256:1e85576dfea2d62675551ca82b98fc74e9d3ec06f6f3a3a72983b5dab10804cb`,
+`snapshot_consistent=true`, `project_validate.status=ok`, sem diagnósticos e com cinco
+auditorias LCF `ok`. O catálogo continha 14 ferramentas, sem capacidade de escrita.
+As condições retornadas para a página 2 de ALEX (variável 100 igual a 1) e as duas
+páginas de `Auto Process` (variável 100 maior ou igual a 1 e 2) coincidiram com o
+registro semântico; a segunda página de ALEX e `Auto Process` não foram verificadas
+visualmente no editor/Test Play.
+
+Os manifestos finais confirmaram 47/47 hashes da fixture-base, 48/48 da raiz
+transacional R03 e 7/7 do projeto original, todos iguais ao preflight. O clone
+operacional manteve 47 arquivos e não continha links simbólicos; só teve as duas
+normalizações locais descritas acima. Não foram testadas as interações com Lenne e
+Guardião nesta execução R01, colisões/passabilidade nem batalha; batalha fica
+explicitamente pendente. As capturas e manifestos estão fora do Git em
+`~/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/evidence/`, incluindo
+`r01-final-result.json` e `postflight-manifests.json`.
+
+Separadamente, a operação R03 de uma linha de diálogo foi conferida no editor e em
+Test Play; após o Undo oficial, um segundo Test Play mostrou a fala original
+restaurada. H03–H07 passaram para esse caso delimitado. As respectivas capturas
+continuam fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r03-dialogue/evidence/`.

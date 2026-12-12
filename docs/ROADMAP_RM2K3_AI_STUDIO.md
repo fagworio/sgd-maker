@@ -92,9 +92,9 @@ Adicionar `bridge`, `mcp-server`, `asset-pipeline`, `integrations/codex-plugin`,
 - Extrair LDB/LMT/LMU usando `lcf2xml` conforme CLI observada, sem escrever no original. Inspecionar também `RPG_RT.ini` e as referências a recursos. Tratar XML e codificação corretamente; capturar erros e códigos de saída.
 - CLI `sgd-maker inspect <project> --json` retorna versão detectada, mapas, atores, eventos, referências e diagnósticos com IDs. Paths com espaço, UTF-8 e case-insensitive lookup quando exigido pelo RPG Maker.
 
-**Gate:** contagens/IDs/textos conferidos no editor; hashes do projeto permanecem iguais; arquivos ausentes, corrompidos e encoding inválido têm diagnóstico explícito; fixture de teste reproduzível.
+**Gate:** contagens/IDs/textos conferidos no editor; hashes da fixture-base e do projeto original permanecem iguais; arquivos ausentes, corrompidos e encoding inválido têm diagnóstico explícito; fixture de teste reproduzível.
 
-O roteiro manual e os comandos de hash estão em [QA_FIXTURE_R01.md](QA_FIXTURE_R01.md). A especificação não substitui criar/salvar/reabrir a fixture nem executar Test Play; essa evidência segue pendente.
+**Estado em 2026-12-12: IN_PROGRESS.** Um clone operacional isolado foi aberto, salvo, fechado e reaberto no RPG Maker; um Test Play confirmou movimento e o diálogo/escolhas do evento ALEX. A fixture-base (47/47 arquivos), a raiz transacional R03 (48/48) e o projeto original (7/7) preservaram os hashes iniciais. Seguem pendentes a interação dos demais NPCs na validação R01, a conferência visual das páginas e comandos do `Auto Process`, colisões/passabilidade e a cobertura de batalha. Consulte [QA_FIXTURE_R01.md](QA_FIXTURE_R01.md) e o [DEVLOG](DEVLOG.md).
 
 ### R02 — Spike real do plugin de editor | P0 | pode avançar em paralelo a R01
 - Investigar Maniacs Patch e suas condições. Changelog de 28/10/2024 confirma mecanismo de plugins do editor, não comprova ABI, inserção de menus ou refresh. Registrar versões e bitness de `rpg2003.exe` separadamente de `RPG_RT.exe`; não inferir bitness do editor pela mudança do runtime para 64 bits.
