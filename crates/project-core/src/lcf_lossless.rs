@@ -1038,6 +1038,73 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn message_edit_encodes_shift_jis_and_updates_command_length() {
+        let original = lmu_fixture(b"Hello");
+        let before = lcf_audit::audit_bytes(&original);
+        let rewritten =
+            replace_event_message_line(&original, 7, 1, 1, "こんにちは", "shift_jis").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(after.status, "ok");
+
+        let command_path = "Map.events[id=7].Event.pages[id=1].EventPage.event_commands";
+        let size_path = "Map.events[id=7].Event.pages[id=1].EventPage.event_commands_size";
+        let command = unique_chunk(&after, command_path).unwrap();
+        let command_bytes =
+            &rewritten[command.payload_offset..command.payload_offset + command.size];
+        let (encoded, _, had_encoding_errors) = Encoding::for_label(b"shift_jis")
+            .unwrap()
+            .encode("こんにちは");
+        assert!(!had_encoding_errors);
+        assert!(
+            command_bytes
+                .windows(encoded.len())
+                .any(|window| window == encoded.as_ref())
+        );
+        assert!(command_bytes.starts_with(&text_command(10_110, b"")));
+        assert!(command_bytes.ends_with(&EVENT_COMMAND_TERMINATOR));
+
+        let size_chunk = unique_chunk(&after, size_path).unwrap();
+        let mut cursor = size_chunk.payload_offset;
+        let stored_size = read_varint(
+            &rewritten,
+            &mut cursor,
+            size_chunk.payload_offset + size_chunk.size,
+        )
+        .unwrap();
+        assert_eq!(cursor, size_chunk.payload_offset + size_chunk.size);
+        assert_eq!(stored_size as usize, command.size);
+
+        let changed_paths = [
+            "Map.events",
+            "Map.events[id=7].Event.pages",
+            command_path,
+            size_path,
+        ];
+        assert!(unmodified_chunks_preserved(&before, &after, &changed_paths));
+
+        let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") else {
+            return;
+        };
+        let directory = unique_temp_directory();
+        let map_path = directory.join("Map0001.lmu");
+        fs::write(&map_path, rewritten).unwrap();
+        let result = Command::new(converter)
+            .args(["--2k3", "--encoding", "shift_jis"])
+            .arg(&map_path)
+            .current_dir(&directory)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let xml = fs::read_to_string(directory.join("Map0001.emu")).unwrap();
+        assert!(xml.contains("こんにちは"));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn changes_one_message_and_preserves_unknown_and_other_opaque_chunks() {
         let original = lmu_fixture(b"Ol\xe1, viajante");
         let before = lcf_audit::audit_bytes(&original);
