@@ -52,6 +52,12 @@ Teste local da fixture sintética confirmou chunks desconhecidos na raiz, em `Ev
 
 **Decisão:** aceitar essa prova apenas como R03 experimental e localizada. Não liberar mutação em projeto real, promoção de R03/R04 ou R07-B. O gate continua exigindo a fixture própria completa, conferência no RPG Maker, Test Play, preservação do original e recuperação/undo antes de qualquer rota de escrita.
 
+### Fronteira dos comandos de mensagem
+
+No formato de eventos RM2K3, `10110` (`ShowMessage`) abre a caixa e contém a primeira linha; linhas seguintes usam `20110` (`ShowMessage_2`). A rotina atual só substitui um comando `20110`. Ela conserva os bytes do `10110` e recusa seleção desse comando. Um teste de regressão cobre explicitamente esse limite.
+
+Os comandos relacionados não fazem parte da operação tipada atual: `10120` configura a janela, `10130` seleciona face, `10140` inicia escolhas com `20140` para cada opção e `20141` para encerrar, e `10150` coleta número para variável. A [implementação aberta do runtime EasyRPG](https://github.com/EasyRPG/Player/blob/master/src/game_interpreter.cpp) documenta essa composição, mas não homologa o comportamento no RPG Maker Steam. Não editar opções, face, escolhas, entrada numérica nem várias linhas como uma unidade até haver contratos que preservem a relação entre os comandos e testes no editor original.
+
 ## Histórico — prova experimental de NPC derivado (revogada em 2026-12-12)
 
 `lcf_lossless::clone_event_as_npc` acrescenta ao array `Map.events` uma cópia binária de um evento com gráfico existente, alterando somente nome e coordenadas. A operação exige ID sequencial, coordenadas livres e dentro dos limites, encoding representável, dimensões do projeto e camadas lower/upper com tamanho compatível. `create_npc_from_event` compõe essa cópia com `replace_event_message_line`; ambas retornam buffers e não escrevem arquivos. Os registros de evento anteriores são comparados byte a byte após a alteração, além dos hashes dos chunks auditados.

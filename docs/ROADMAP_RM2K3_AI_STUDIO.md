@@ -369,6 +369,13 @@ Evidências operacionais, verificações e limites estão em [DEVLOG.md](DEVLOG.
 - **Gates funcionais pendentes:** aprovação humana explícita, apply e undo nessa cópia; abertura/salvamento/reabertura/Test Play no RPG Maker original. O editor ainda está aberto no projeto do usuário, então a guarda de processo deve recusar apply. Passabilidade/movimento R01 permanece separado: dimensões e posição não provam caminhabilidade.
 - **Plugin:** o pacote Codex foi atualizado de `0.1.4` para `0.2.0` para documentar o fluxo opt-in e confirmações. Hermes permanece em segundo plano, conforme prioridade do usuário.
 
+### Revisão da superfície textual e preparação de NPC sem template — 2026-12-12
+
+- `event.message_line.replace` limita-se ao código `20110` (`ShowMessage_2`). O código `10110` abre a mensagem e contém a primeira linha; o planner preserva esse comando e rejeita sua seleção. Opções `10120`, face `10130`, escolhas `10140`/`20140`/`20141` e entrada numérica `10150` seguem sem edição tipada.
+- A próxima evolução de NPC deve criar a partir de uma estrutura mínima, sem `source_event_id` ou clonagem. O contrato precisa declarar os campos do evento e cada página: condições, gráfico, movimento/rota, trigger, camada, animação, sobreposição e sequência tipada de comandos. ID, defaults e omissões precisam ser validados. Nenhuma ferramenta MCP ou escrita está autorizada por esta preparação.
+- O teste de regressão confirma que `10110` permanece byte a byte e que a primeira linha é rejeitada. Referência de comandos/runtime: [EasyRPG Player](https://github.com/EasyRPG/Player/blob/master/src/game_interpreter.cpp); isso não substitui o editor/Test Play do RPG Maker Steam.
+- R01 continua aguardando inspeção, salvamento/reabertura, interação e Test Play na fixture; R04 apply/undo segue condicionado à aprovação e à guarda de editor fechado.
+
 ### Evidência Codex Desktop — 2026-12-12
 
 - Uma conversa real, usando a conexão isolada `sgd-maker-r03-qa`, consultou a cópia QA, validou e planejou a substituição da fala de `Inti`, chamou staging e recovery, e preservou uma única transação externa verificada. `audit-lcf` e liblcf 0.8.1 confirmaram a saída staged; os hashes de entrada da cópia permaneceram iguais.
