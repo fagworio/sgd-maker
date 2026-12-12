@@ -610,6 +610,36 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn message_line_edit_preserves_header_and_rejects_first_message_line() {
+        let original = lmu_fixture(b"Original continuation");
+        let before = lcf_audit::audit_bytes(&original);
+        let command_path = "Map.events[id=7].Event.pages[id=1].EventPage.event_commands";
+        let before_chunk = unique_chunk(&before, command_path).unwrap();
+        let before_commands =
+            &original[before_chunk.payload_offset..before_chunk.payload_offset + before_chunk.size];
+        let header = text_command(10_110, b"");
+        assert!(before_commands.starts_with(&header));
+
+        let rewritten =
+            replace_event_message_line(&original, 7, 1, 1, "Edited continuation", "windows-1252")
+                .unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        let after_chunk = unique_chunk(&after, command_path).unwrap();
+        let after_commands =
+            &rewritten[after_chunk.payload_offset..after_chunk.payload_offset + after_chunk.size];
+        assert!(after_commands.starts_with(&header));
+        assert!(
+            after_commands
+                .windows(b"Edited continuation".len())
+                .any(|window| window == b"Edited continuation")
+        );
+
+        let error = replace_event_message_line(&original, 7, 1, 0, "Must reject", "windows-1252")
+            .unwrap_err();
+        assert_eq!(error.code, "target_is_not_message_line");
+    }
+
+    #[test]
     fn changes_one_message_and_preserves_unknown_and_other_opaque_chunks() {
         let original = lmu_fixture(b"Ol\xe1, viajante");
         let before = lcf_audit::audit_bytes(&original);
