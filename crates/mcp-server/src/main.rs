@@ -1171,6 +1171,48 @@ mod tests {
     }
 
     #[test]
+    fn preview_rejects_arbitrary_paths_before_project_planning() {
+        let project = temporary_project();
+        let result = dispatch(
+            &project,
+            "change_set_preview",
+            json!({
+                "proposal": {},
+                "change_set": {
+                    "contract_version": "1.0",
+                    "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "proposal_sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                    "human_approval_required": true,
+                    "operations": [{
+                        "operation": "event.npc.create_from_template",
+                        "map_id": 1,
+                        "source_event_id": 2,
+                        "new_event_id": 3,
+                        "name": "Guarda",
+                        "x": 4,
+                        "y": 5,
+                        "page_id": 1,
+                        "command_index": 0,
+                        "dialogue_line": "Olá.",
+                        "encoding": "windows-1252",
+                        "path": "/etc/passwd"
+                    }]
+                }
+            }),
+        );
+
+        assert_eq!(result.is_error, Some(true));
+        let response = result.structured_content.unwrap();
+        assert_eq!(response["error"]["code"], "changeset_invalid");
+        assert!(
+            response["data"]["schema_errors"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+        );
+    }
+
+    #[test]
     fn proposal_validation_rejects_map_ids_outside_the_authorized_project() {
         let (path, project) = temporary_project_on_disk();
         let mut proposal = valid_character_proposal(&project);
