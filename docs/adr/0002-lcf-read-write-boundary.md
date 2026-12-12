@@ -106,3 +106,9 @@ Essa rotina de staging é separada da escrita de LCF. A recuperação transacion
 ## Comparação diferencial com rpgsync — 2026-12-12
 
 O resultado, suíte upstream, POC isolada, limitações de licença/dependência e referências estão consolidados no [ADR 0005](0005-rpgsync-reuse.md). Em resumo: rpgsync preservou byte a byte cinco arquivos LCF em round-trip sem alteração, editou uma linha e criou evento/páginas/registros em cópias de teste, mas a suíte oficial não terminou totalmente (5 falhas por fixtures ausentes). A POC de ChangeSet compara o hash rpgsync com o preview Rust e só escreve em diretório temporário. Isso não libera escrita de projeto nem altera os gates R01/R03/R04.
+
+## H02 aplicado e H03/H04 pendentes — 2026-12-12
+
+O Codex Desktop retomou o processo MCP QA atual após reiniciar a conexão. Pela ferramenta oficial, a transação `tx-7b32809d2f6201f8b74bc16b` foi aprovada e aplicada somente à cópia descartável marcada. Approval e journal vinculam projeto, revisão original, proposta, operação, hashes antes/depois e transação; o retorno confirmou substituição atômica, backup e readback. O LMU resultante foi relido pelo MCP e pelo auditor estrutural, com a nova linha no comando 20110 e o comando protegido 10110 intacto.
+
+Um clone do estado aplicado abriu no RPG Maker Steam/Proton e exibiu o projeto e o mapa Basement sem erro. A automação da sessão não conseguiu abrir o evento nem executar Test Play; portanto H03 é parcial e H04 permanece bloqueado. O editor alterou apenas metadados locais do clone, restaurados a partir da cópia aplicada. A transação aplicada permanece preservada para Undo após a homologação visual e nova confirmação humana individual. Não liberar escrita em projetos reais.
