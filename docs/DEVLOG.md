@@ -296,6 +296,7 @@ Referências R02: [site Maniacs](https://bingshan1024.github.io/steam2003_maniac
 - `verify_staged_preview` agora exige o `StagingReceipt` devolvido por `stage_preview`, mantido pelo chamador fora do bundle. Compara o manifesto completo, incluindo a operação, e rejeita adulteração conjunta do LMU planejado e do manifesto. `recover_staging` faz somente limpeza e consistência interna; não substitui essa verificação vinculada ao recibo.
 - Testes cobrem remoção de bundle incompleto sem mudar o projeto, preservação de bundle completo, alteração coordenada de bytes/manifesto, alteração da operação e falha segura diante de entradas desconhecidas no bucket/transaction e de marcador inválido. O crate de staging passa a ter 13 testes; o workspace passa a ter 73 (40 Project Core, 17 MCP, 3 bridge e 13 transaction store).
 - **CI remota:** GitHub Actions [Rust CI #36](https://github.com/fagworio/sgd-maker/actions/runs/48917845696) passou para o commit `196c2ef` em `main`.
+- **CI remota:** GitHub Actions [Rust CI #38](https://github.com/fagworio/sgd-maker/actions/runs/48919181381) passou para o commit `1dccc2b` em `main`, incluindo o vínculo da releitura ao recibo original.
 - **Gate:** essa recuperação cobre somente preparação em staging. Não promove R03/R04 ou R07-B e não libera escrita em projeto real.
 
 ## 2026-12-11 — R01: conferência MCP detalhada da fixture
