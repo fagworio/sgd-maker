@@ -1,6 +1,6 @@
 # R01 — Fixture descartável e homologação manual
 
-**Estado:** fixture técnica descartável preparada e consultada pelo MCP; abertura no editor, conferência visual, passabilidade e Test Play ainda não homologados.
+**Estado:** fixture técnica descartável preparada e consultada pelo MCP. Um ciclo separado de alteração de diálogo R03 passou no RPG Maker e em Test Play em clones descartáveis; a homologação geral R01 (salvar/fechar/reabrir e conferir os demais eventos, páginas, movimento e passabilidade) ainda está pendente.
 
 **Caminho local:** `~/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture`
 
@@ -22,8 +22,9 @@ switches e variáveis do Sample; os switches do banco não têm nomes preenchido
 
 Essas informações foram lidas com o MCP `sgd-maker` apontado explicitamente para a
 fixture. A leitura confirmou snapshot consistente e os dados LCF descritos acima.
-Ela não comprova que o personagem consegue percorrer o terreno nem que os eventos
-funcionam visualmente no RPG Maker.
+Ela não comprova que o personagem consegue percorrer o terreno nem que todos os
+eventos funcionam visualmente no RPG Maker. O Test Play da alteração R03 descrito
+adiante comprova somente o caminho até o diálogo de Inti e sua continuidade.
 
 Não é necessário criar outra fixture. Os recursos e executáveis ficam somente no
 diretório local; nada deles deve ser copiado para o repositório. O nó raiz da árvore
@@ -91,5 +92,10 @@ Sample Steam. `project_inspect`, `map_read`, `event_read`, `switch_list` e
 foi consistente; `inspect` e `audit-lcf` terminaram sem diagnósticos; os hashes antes
 e depois das leituras coincidiram. Uma cópia temporária de `Map0001.lmu` também foi
 relida pelo `lcf2xml` 0.8.1 e contém o NPC e a fala de boas-vindas. Essa evidência
-comprova estrutura LCF e leitura semântica, não passabilidade, abertura no editor,
-comportamento ou Test Play. Esses gates e a comparação visual permanecem pendentes.
+comprova estrutura LCF e leitura semântica, não passabilidade nem o comportamento
+geral da fixture. Em 2026-12-12, a operação R03 de uma linha de diálogo foi conferida
+separadamente no editor e em Test Play; após o Undo oficial, um segundo Test Play
+mostrou a fala original restaurada. H03–H07 passaram para esse caso delimitado.
+O checklist geral R01 de salvar/fechar/reabrir, outros eventos e páginas e
+passabilidade permanece pendente. As capturas R03 ficam fora do Git no diretório
+local `~/.local/share/sgd-maker/qa-fixtures/experiments/r03-dialogue/evidence/`.
