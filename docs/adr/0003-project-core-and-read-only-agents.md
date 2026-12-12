@@ -33,6 +33,10 @@ O CLI já continha o leitor semântico `inspect` e o auditor estrutural `audit-l
 
 O preview `ChangeSet` em Project Core é exposto pelo MCP como `change_set_preview`, com anotação read-only. A proposta precisa passar pela validação conceitual; o planejador confere identidade/revisão/hash, mapa e arquivo dentro do snapshot autorizado. A resposta traz operação, hashes, diff limitado, `not_staged`, `write_applied=false` e aprovação humana requerida, sem retornar os bytes planejados. Staging, apply, readback de editor e undo continuam indisponíveis até a homologação de escrita no ADR 0002.
 
+## Estado das referências de evidência — 2026-12-11
+
+`proposal_validate.data.evidence_verification.record_references` tem três estados. `all_resolved` exige uma coleção de evidências válida e IDs resolvidos; `some_unresolved` requer ao menos uma referência cujo registro não existe no snapshot; `not_verified` é usado quando a coleção ou uma entrada está malformada, ou quando o limite de diagnósticos de schema foi atingido. Assim, um erro de schema ou uma lista truncada nunca produz uma confirmação positiva indevida. `observations` continua como `not_verified`: o servidor não comprova o conteúdo textual afirmado pelo agente. O contrato conceitual v1.0 e as ferramentas disponíveis não mudam.
+
 
 ## Expansão do catálogo para preview read-only — 2026-12-11
 
