@@ -220,6 +220,47 @@ impl ProjectSession {
         &self.revision
     }
 
+    /// Computes the revision that would result from replacing one existing map
+    /// file, without writing to the project. The source manifest format remains
+    /// centralized here so transaction recovery can reject unrelated edits.
+    pub fn revision_after_map_file_replacement(
+        &self,
+        relative_file: &str,
+        planned_bytes: &[u8],
+    ) -> Result<String, CoreError> {
+        self.ensure_unchanged()?;
+        let relative = Path::new(relative_file);
+        let filename = relative_file.as_bytes();
+        if relative.components().count() != 1
+            || relative
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+            || filename.len() != 11
+            || &filename[..3] != b"Map"
+            || !filename[3..7].iter().all(u8::is_ascii_digit)
+            || &filename[7..] != b".lmu"
+        {
+            return Err(CoreError::new(
+                "source_file_invalid",
+                "A revisão planejada aceita somente um MapNNNN.lmu na raiz do projeto.",
+            ));
+        }
+        let Some(index) = self
+            .sources
+            .iter()
+            .position(|source| source.relative_path == relative_file)
+        else {
+            return Err(CoreError::new(
+                "source_file_invalid",
+                "O mapa indicado não pertence ao snapshot autorizado.",
+            ));
+        };
+        let mut planned_sources = self.sources.clone();
+        planned_sources[index].size = planned_bytes.len() as u64;
+        planned_sources[index].sha256 = sha256(planned_bytes);
+        Ok(revision_hash(&planned_sources))
+    }
+
     /// Reopens the same canonical project directory and captures a stable revision.
     /// This refreshes in-memory context only; it never writes project files or changes roots.
     pub fn refresh(&self) -> Result<Self, CoreError> {
@@ -1256,6 +1297,24 @@ mod tests {
             "snapshot_inconsistent"
         );
         assert_ne!(revision, revision_hash(&source_manifest(&temp.0).unwrap()));
+    }
+
+    #[test]
+    fn predicted_map_replacement_revision_matches_a_reopened_snapshot() {
+        let temp = fixture();
+        let session = ProjectSession::open(&temp.0).unwrap();
+        let planned = session
+            .revision_after_map_file_replacement("Map0001.lmu", b"planned map")
+            .unwrap();
+
+        assert_eq!(
+            session.project_revision(),
+            revision_hash(&source_manifest(&temp.0).unwrap())
+        );
+        fs::write(temp.0.join("Map0001.lmu"), b"planned map").unwrap();
+
+        let reopened = ProjectSession::open(&temp.0).unwrap();
+        assert_eq!(planned, reopened.project_revision());
     }
 
     #[test]

@@ -1,9 +1,8 @@
-//! Disk staging for reviewed ChangeSet previews.
+//! Staging and journaled application for reviewed ChangeSet previews.
 //!
-//! This crate is intentionally not linked by the CLI, MCP server, or bridge. It can
-//! write only to a caller-provided staging directory outside the authorized project;
-//! it never applies bytes to the project. Recovery only removes incomplete bundles
-//! from the staging directory; application, approval, and undo remain separate gates.
+//! Project writes are available only to an MCP process explicitly configured with
+//! `--write-root` equal to its single authorized disposable project. Approval is a
+//! separate MCP action and each consequential tool must require client confirmation.
 
 use serde::{Deserialize, Serialize};
 use sgd_maker_project_core::ProjectSession;
@@ -21,6 +20,9 @@ const MAX_STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
 const BEFORE_FILE: &str = "before.lmu";
 const AFTER_FILE: &str = "after.lmu";
 const MANIFEST_FILE: &str = "manifest.json";
+const APPROVAL_FILE: &str = "approval.json";
+const JOURNAL_FILE: &str = "journal.json";
+const JOURNAL_TEMP_FILE: &str = ".journal.tmp";
 const PENDING_FILE: &str = ".pending.json";
 const COORDINATION_LOCK_FILE: &str = ".coordination.lock";
 static NEXT_TRANSACTION: AtomicU64 = AtomicU64::new(0);
@@ -65,6 +67,65 @@ pub struct RecoveryReport {
     pub project_id: String,
     pub removed_incomplete: Vec<String>,
     pub retained_staged: Vec<String>,
+    pub recovered_applications: Vec<String>,
+    pub recovered_undos: Vec<String>,
+}
+
+/// All fields a client must show and bind before the separate approval action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalReview {
+    pub transaction_id: String,
+    pub project_id: String,
+    pub project_revision: String,
+    pub proposal_sha256: String,
+    pub operation: serde_json::Value,
+    pub source_file: String,
+    pub before_sha256: String,
+    pub after_sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HumanApprovalReceipt {
+    pub approval_version: String,
+    pub transaction_id: String,
+    pub project_id: String,
+    pub project_revision: String,
+    pub proposal_sha256: String,
+    pub operation: serde_json::Value,
+    pub source_file: String,
+    pub before_sha256: String,
+    pub after_sha256: String,
+    pub approval_channel: String,
+    pub approved_at_unix_ms: u128,
+    pub approval_sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationReceipt {
+    pub transaction_id: String,
+    pub project_id: String,
+    pub project_revision: String,
+    pub applied_revision: String,
+    pub proposal_sha256: String,
+    pub operation: serde_json::Value,
+    pub source_file: String,
+    pub before_sha256: String,
+    pub after_sha256: String,
+    pub approval_sha256: String,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UndoReceipt {
+    pub transaction_id: String,
+    pub project_id: String,
+    pub project_revision: String,
+    pub restored_sha256: String,
+    pub state: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -80,6 +141,35 @@ struct StagingManifest {
     after_sha256: String,
     state: String,
     operation: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TransactionJournal {
+    journal_version: String,
+    transaction_id: String,
+    project_id: String,
+    project_revision: String,
+    proposal_sha256: String,
+    operation: serde_json::Value,
+    source_file: String,
+    before_sha256: String,
+    after_sha256: String,
+    approval_sha256: String,
+    state: String,
+    planned_applied_revision: Option<String>,
+    applied_revision: Option<String>,
+    updated_at_unix_ms: u128,
+    events: Vec<JournalEvent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JournalEvent {
+    state: String,
+    at_unix_ms: u128,
+    project_revision: Option<String>,
+    source_sha256: String,
 }
 
 /// Stores exact before/after LMU bytes under `staging_root`, without changing the
@@ -317,6 +407,414 @@ pub fn verify_staged_preview(
     Ok(receipt(&manifest))
 }
 
+/// Restricts the opt-in write process to the exact disposable project passed at
+/// startup. This prevents any MCP argument from widening its write boundary.
+pub fn validate_write_scope(
+    project_root: impl AsRef<Path>,
+    write_root: impl AsRef<Path>,
+) -> Result<(), StagingError> {
+    let project_root = canonical_directory(project_root.as_ref(), "project_unavailable")?;
+    let write_root = canonical_directory(write_root.as_ref(), "write_root_invalid")?;
+    if project_root != write_root {
+        return Err(error(
+            "write_scope_mismatch",
+            "The write scope must be exactly the single authorized disposable project.",
+        ));
+    }
+    Ok(())
+}
+
+/// Records the exact bundle approved by a separately confirmed MCP tool call.
+/// The MCP host must require a fresh user prompt for this tool on every invocation.
+pub fn record_human_approval(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    expected_receipt: &StagingReceipt,
+    review: &ApprovalReview,
+) -> Result<HumanApprovalReceipt, StagingError> {
+    let project_root = canonical_directory(project_root.as_ref(), "project_unavailable")?;
+    let staging_root = canonical_directory(staging_root.as_ref(), "staging_root_invalid")?;
+    validate_separate_staging(&project_root, &staging_root)?;
+    validate_review(expected_receipt, review)?;
+    let bucket = project_bucket(&project_root, &staging_root)?;
+    let _lock = acquire_bucket_lock(&bucket)?;
+    let verified = verify_staged_preview(&project_root, &staging_root, expected_receipt)?;
+    let directory = transaction_directory(&bucket, &verified.transaction_id);
+    ensure_plain_directory(&directory)?;
+    let approval_path = directory.join(APPROVAL_FILE);
+    if fs::symlink_metadata(&approval_path).is_ok() {
+        return Err(error(
+            "approval_already_recorded",
+            "This staged transaction already has an approval record.",
+        ));
+    }
+    if fs::symlink_metadata(directory.join(JOURNAL_FILE)).is_ok() {
+        return Err(error(
+            "transaction_already_started",
+            "The transaction already has a journal and cannot be approved again.",
+        ));
+    }
+
+    let mut approval = HumanApprovalReceipt {
+        approval_version: "1.0".to_owned(),
+        transaction_id: verified.transaction_id.clone(),
+        project_id: verified.project_id.clone(),
+        project_revision: verified.project_revision.clone(),
+        proposal_sha256: verified.proposal_sha256.clone(),
+        operation: verified.operation.clone(),
+        source_file: verified.source_file.clone(),
+        before_sha256: verified.before_sha256.clone(),
+        after_sha256: verified.after_sha256.clone(),
+        approval_channel: "mcp.change_set_approve".to_owned(),
+        approved_at_unix_ms: unix_time_millis(),
+        approval_sha256: String::new(),
+    };
+    approval.approval_sha256 = approval_digest(&approval)?;
+    let encoded = serde_json::to_vec_pretty(&approval).map_err(|_| {
+        error(
+            "approval_encode_failed",
+            "The approval record could not be encoded.",
+        )
+    })?;
+    write_new_synced(&approval_path, &encoded).map_err(|_| {
+        error(
+            "approval_write_failed",
+            "The approval record could not be stored in the transaction bundle.",
+        )
+    })?;
+
+    let manifest = read_manifest(&directory.join(MANIFEST_FILE), "staging_manifest_invalid")?;
+    let mut journal = journal_from_manifest(&manifest, &approval, "approved");
+    journal.events.push(journal_event(
+        "approved",
+        Some(&verified.project_revision),
+        &verified.before_sha256,
+    ));
+    write_journal(&directory, &journal)?;
+    Ok(approval)
+}
+
+/// Atomically applies the one staged dialogue replacement after a matching approval
+/// record exists. The MCP startup scope must equal the project path exactly.
+pub fn apply_staged_preview(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    write_root: impl AsRef<Path>,
+    expected_receipt: &StagingReceipt,
+    transaction_id: &str,
+    approval_sha256: &str,
+) -> Result<ApplicationReceipt, StagingError> {
+    apply_staged_preview_bound_with_editor_check(
+        project_root.as_ref(),
+        staging_root.as_ref(),
+        write_root.as_ref(),
+        expected_receipt,
+        transaction_id,
+        approval_sha256,
+        ensure_editor_closed,
+    )
+}
+
+#[cfg(test)]
+fn apply_staged_preview_with_editor_check(
+    project_root: &Path,
+    staging_root: &Path,
+    write_root: &Path,
+    transaction_id: &str,
+    approval_sha256: &str,
+    editor_check: impl Fn() -> Result<(), StagingError>,
+) -> Result<ApplicationReceipt, StagingError> {
+    apply_staged_preview_inner(
+        project_root,
+        staging_root,
+        write_root,
+        None,
+        transaction_id,
+        approval_sha256,
+        editor_check,
+    )
+}
+
+fn apply_staged_preview_bound_with_editor_check(
+    project_root: &Path,
+    staging_root: &Path,
+    write_root: &Path,
+    expected_receipt: &StagingReceipt,
+    transaction_id: &str,
+    approval_sha256: &str,
+    editor_check: impl Fn() -> Result<(), StagingError>,
+) -> Result<ApplicationReceipt, StagingError> {
+    apply_staged_preview_inner(
+        project_root,
+        staging_root,
+        write_root,
+        Some(expected_receipt),
+        transaction_id,
+        approval_sha256,
+        editor_check,
+    )
+}
+
+fn apply_staged_preview_inner(
+    project_root: &Path,
+    staging_root: &Path,
+    write_root: &Path,
+    expected_receipt: Option<&StagingReceipt>,
+    transaction_id: &str,
+    approval_sha256: &str,
+    editor_check: impl Fn() -> Result<(), StagingError>,
+) -> Result<ApplicationReceipt, StagingError> {
+    validate_write_scope(project_root, write_root)?;
+    validate_transaction_id_arg(transaction_id)?;
+    validate_digest(approval_sha256, "approval_hash_invalid")?;
+    editor_check()?;
+
+    let project_root = canonical_directory(project_root, "project_unavailable")?;
+    let staging_root = canonical_directory(staging_root, "staging_root_invalid")?;
+    validate_separate_staging(&project_root, &staging_root)?;
+    let bucket = project_bucket(&project_root, &staging_root)?;
+    let _lock = acquire_bucket_lock(&bucket)?;
+    editor_check()?;
+
+    let directory = transaction_directory(&bucket, transaction_id);
+    ensure_plain_directory(&directory)?;
+    let manifest = read_manifest(&directory.join(MANIFEST_FILE), "staging_manifest_invalid")?;
+    let staged = expected_receipt
+        .cloned()
+        .unwrap_or_else(|| receipt(&manifest));
+    if staged.transaction_id != transaction_id {
+        return Err(error(
+            "staging_receipt_invalid",
+            "The trusted staged receipt does not name the requested transaction.",
+        ));
+    }
+    let verified = verify_staged_preview(&project_root, &staging_root, &staged)?;
+    ensure_dialogue_replacement(&verified.operation)?;
+    let approval = read_approval(&directory)?;
+    verify_approval(&verified, &approval, approval_sha256)?;
+    let before_bytes = read_regular_file(&directory.join(BEFORE_FILE), "staging_file_invalid")?;
+    let after_bytes = read_regular_file(&directory.join(AFTER_FILE), "staging_file_invalid")?;
+    if sha256(&before_bytes) != verified.before_sha256
+        || sha256(&after_bytes) != verified.after_sha256
+    {
+        return Err(error(
+            "staging_hash_mismatch",
+            "The staged before/after bytes no longer match the approved bundle.",
+        ));
+    }
+
+    let journal_path = directory.join(JOURNAL_FILE);
+    let mut journal = if fs::symlink_metadata(&journal_path).is_ok() {
+        let journal = read_journal(&directory)?;
+        validate_journal(&journal, &verified, &approval)?;
+        if journal.state != "approved" {
+            return Err(error(
+                "transaction_state_conflict",
+                "Only an approved transaction that has not been applied can be applied.",
+            ));
+        }
+        journal
+    } else {
+        journal_from_manifest(&manifest, &approval, "approved")
+    };
+
+    let target = authorized_map_path(&project_root, &verified.source_file)?;
+    let current = read_regular_file(&target, "source_file_invalid")?;
+    if sha256(&current) != verified.before_sha256 {
+        return Err(error(
+            "source_revision_changed",
+            "The LMU changed after approval; the staged operation is stale.",
+        ));
+    }
+    let current_session = open_project_session(&project_root)?;
+    ensure_project_revision(&current_session, &verified.project_revision)?;
+    let planned_applied_revision = current_session
+        .revision_after_map_file_replacement(&verified.source_file, &after_bytes)
+        .map_err(|_| {
+            error(
+                "planned_revision_failed",
+                "The post-application project revision could not be computed safely.",
+            )
+        })?;
+    editor_check()?;
+
+    journal.state = "applying".to_owned();
+    journal.planned_applied_revision = Some(planned_applied_revision.clone());
+    journal.applied_revision = None;
+    journal.updated_at_unix_ms = unix_time_millis();
+    journal.events.push(journal_event(
+        "applying",
+        Some(&verified.project_revision),
+        &verified.before_sha256,
+    ));
+    write_journal(&directory, &journal)?;
+    atomic_replace_project_file(&project_root, &target, &after_bytes, transaction_id)?;
+
+    let readback = read_regular_file(&target, "source_file_invalid")?;
+    if sha256(&readback) != verified.after_sha256 {
+        return Err(error(
+            "application_readback_failed",
+            "The applied LMU did not match the approved planned-file hash.",
+        ));
+    }
+    let applied_session = open_project_session(&project_root).map_err(|_| {
+        error(
+            "application_readback_failed",
+            "The project could not be reopened after applying the approved LMU.",
+        )
+    })?;
+    if applied_session.project_id() != verified.project_id
+        || applied_session.project_revision() != planned_applied_revision
+    {
+        return Err(error(
+            "application_readback_failed",
+            "The project identity or revision did not reflect the applied LMU.",
+        ));
+    }
+
+    journal.state = "applied".to_owned();
+    journal.applied_revision = Some(planned_applied_revision.clone());
+    journal.updated_at_unix_ms = unix_time_millis();
+    journal.events.push(journal_event(
+        "applied",
+        Some(&planned_applied_revision),
+        &verified.after_sha256,
+    ));
+    write_journal(&directory, &journal)?;
+    Ok(application_receipt(
+        &verified,
+        &approval,
+        &planned_applied_revision,
+    ))
+}
+
+/// Restores the exact staged backup only when the complete project revision still
+/// equals the revision produced by this transaction.
+pub fn undo_applied_preview(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    write_root: impl AsRef<Path>,
+    transaction_id: &str,
+    approval_sha256: &str,
+) -> Result<UndoReceipt, StagingError> {
+    undo_applied_preview_with_editor_check(
+        project_root.as_ref(),
+        staging_root.as_ref(),
+        write_root.as_ref(),
+        transaction_id,
+        approval_sha256,
+        ensure_editor_closed,
+    )
+}
+
+fn undo_applied_preview_with_editor_check(
+    project_root: &Path,
+    staging_root: &Path,
+    write_root: &Path,
+    transaction_id: &str,
+    approval_sha256: &str,
+    editor_check: impl Fn() -> Result<(), StagingError>,
+) -> Result<UndoReceipt, StagingError> {
+    validate_write_scope(project_root, write_root)?;
+    validate_transaction_id_arg(transaction_id)?;
+    validate_digest(approval_sha256, "approval_hash_invalid")?;
+    editor_check()?;
+
+    let project_root = canonical_directory(project_root, "project_unavailable")?;
+    let staging_root = canonical_directory(staging_root, "staging_root_invalid")?;
+    validate_separate_staging(&project_root, &staging_root)?;
+    let bucket = project_bucket(&project_root, &staging_root)?;
+    let _lock = acquire_bucket_lock(&bucket)?;
+    editor_check()?;
+
+    let directory = transaction_directory(&bucket, transaction_id);
+    ensure_plain_directory(&directory)?;
+    let manifest = read_manifest(&directory.join(MANIFEST_FILE), "staging_manifest_invalid")?;
+    let staged = receipt(&manifest);
+    let approval = read_approval(&directory)?;
+    verify_approval(&staged, &approval, approval_sha256)?;
+    let mut journal = read_journal(&directory)?;
+    validate_journal(&journal, &staged, &approval)?;
+    if journal.state != "applied" {
+        return Err(error(
+            "transaction_state_conflict",
+            "Only an applied transaction can be undone.",
+        ));
+    }
+
+    let target = authorized_map_path(&project_root, &staged.source_file)?;
+    let session = open_project_session(&project_root)?;
+    if journal.applied_revision.as_deref() != Some(session.project_revision()) {
+        return Err(error(
+            "project_revision_changed",
+            "The project changed after application; undo was refused to preserve external edits.",
+        ));
+    }
+    let current = read_regular_file(&target, "source_file_invalid")?;
+    if sha256(&current) != staged.after_sha256 {
+        return Err(error(
+            "source_revision_changed",
+            "The target LMU changed after application; undo was refused.",
+        ));
+    }
+    let before_bytes = read_regular_file(&directory.join(BEFORE_FILE), "staging_file_invalid")?;
+    if sha256(&before_bytes) != staged.before_sha256 {
+        return Err(error(
+            "staging_hash_mismatch",
+            "The saved backup no longer matches the original-file hash.",
+        ));
+    }
+    editor_check()?;
+
+    journal.state = "undoing".to_owned();
+    journal.updated_at_unix_ms = unix_time_millis();
+    journal.events.push(journal_event(
+        "undoing",
+        Some(session.project_revision()),
+        &staged.after_sha256,
+    ));
+    write_journal(&directory, &journal)?;
+    atomic_replace_project_file(&project_root, &target, &before_bytes, transaction_id)?;
+
+    let readback = read_regular_file(&target, "source_file_invalid")?;
+    if sha256(&readback) != staged.before_sha256 {
+        return Err(error(
+            "undo_readback_failed",
+            "The restored LMU did not match the original-file hash.",
+        ));
+    }
+    let restored_session = open_project_session(&project_root).map_err(|_| {
+        error(
+            "undo_readback_failed",
+            "The project could not be reopened after restoring the original LMU.",
+        )
+    })?;
+    if restored_session.project_id() != staged.project_id
+        || restored_session.project_revision() != staged.project_revision
+    {
+        return Err(error(
+            "undo_readback_failed",
+            "The restored project revision does not match the original snapshot.",
+        ));
+    }
+
+    journal.state = "undone".to_owned();
+    journal.updated_at_unix_ms = unix_time_millis();
+    journal.events.push(journal_event(
+        "undone",
+        Some(restored_session.project_revision()),
+        &staged.before_sha256,
+    ));
+    write_journal(&directory, &journal)?;
+    Ok(UndoReceipt {
+        transaction_id: staged.transaction_id,
+        project_id: staged.project_id,
+        project_revision: restored_session.project_revision().to_owned(),
+        restored_sha256: staged.before_sha256,
+        state: "undone".to_owned(),
+    })
+}
+
 /// Removes only incomplete bundles in the selected project's staging bucket and
 /// leaves complete `staged` bundles available for review after checking their stored
 /// manifest, file hashes, and source revision. This cleanup is not an approval check;
@@ -365,6 +863,8 @@ fn recover_staging_with_cancel(
                 project_id,
                 removed_incomplete: Vec::new(),
                 retained_staged: Vec::new(),
+                recovered_applications: Vec::new(),
+                recovered_undos: Vec::new(),
             });
         }
         Err(_) => {
@@ -388,6 +888,8 @@ fn recover_staging_with_cancel(
         project_id: project_id.clone(),
         removed_incomplete: Vec::new(),
         retained_staged: Vec::new(),
+        recovered_applications: Vec::new(),
+        recovered_undos: Vec::new(),
     };
     let entries = fs::read_dir(&project_bucket).map_err(|_| {
         error(
@@ -448,7 +950,36 @@ fn recover_staging_with_cancel(
                 "staging_manifest_invalid",
             )?;
             let expected_receipt = receipt(&staged_manifest);
+            if contents.contains(&JOURNAL_FILE.to_string()) {
+                let recovered = recover_journaled_transaction(
+                    &project_root,
+                    &transaction_dir,
+                    &staged_manifest,
+                )?;
+                if recovered == Some("applied") {
+                    report.recovered_applications.push(transaction_id.clone());
+                }
+                if recovered == Some("undone") {
+                    report.recovered_undos.push(transaction_id.clone());
+                }
+                report.retained_staged.push(transaction_id);
+                continue;
+            }
+
             let verified = verify_staged_preview(&project_root, &staging_root, &expected_receipt)?;
+            if contents.contains(&APPROVAL_FILE.to_string()) {
+                let approval = read_approval(&transaction_dir)?;
+                verify_approval(&verified, &approval, &approval.approval_sha256)?;
+                let mut journal = journal_from_manifest(&staged_manifest, &approval, "approved");
+                journal.events.push(journal_event(
+                    "approved",
+                    Some(&verified.project_revision),
+                    &verified.before_sha256,
+                ));
+                write_journal(&transaction_dir, &journal)?;
+                report.retained_staged.push(transaction_id);
+                continue;
+            }
             if contents.contains(&PENDING_FILE.to_string()) {
                 let pending = read_manifest(
                     &transaction_dir.join(PENDING_FILE),
@@ -513,6 +1044,551 @@ fn recover_staging_with_cancel(
     }
 
     Ok(report)
+}
+
+fn validate_separate_staging(project_root: &Path, staging_root: &Path) -> Result<(), StagingError> {
+    if paths_overlap(project_root, staging_root) {
+        return Err(error(
+            "staging_root_inside_project",
+            "The staging directory must be separate from the authorized project.",
+        ));
+    }
+    Ok(())
+}
+
+fn project_bucket(project_root: &Path, staging_root: &Path) -> Result<PathBuf, StagingError> {
+    let project_id = sha256(project_root.to_string_lossy().as_bytes());
+    let bucket = staging_root.join(project_id.trim_start_matches("sha256:"));
+    validate_child_directory(staging_root, &bucket)?;
+    Ok(bucket)
+}
+
+fn transaction_directory(bucket: &Path, transaction_id: &str) -> PathBuf {
+    bucket.join(transaction_id)
+}
+
+fn validate_transaction_id_arg(transaction_id: &str) -> Result<(), StagingError> {
+    if !valid_transaction_id(transaction_id) {
+        return Err(error(
+            "transaction_id_invalid",
+            "The transaction identifier has an invalid format.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_review(receipt: &StagingReceipt, review: &ApprovalReview) -> Result<(), StagingError> {
+    validate_receipt(receipt)?;
+    if review.transaction_id != receipt.transaction_id
+        || review.project_id != receipt.project_id
+        || review.project_revision != receipt.project_revision
+        || review.proposal_sha256 != receipt.proposal_sha256
+        || review.operation != receipt.operation
+        || review.source_file != receipt.source_file
+        || review.before_sha256 != receipt.before_sha256
+        || review.after_sha256 != receipt.after_sha256
+    {
+        return Err(error(
+            "approval_review_mismatch",
+            "The approval request does not bind every field of the staged transaction.",
+        ));
+    }
+    ensure_dialogue_replacement(&receipt.operation)
+}
+
+fn ensure_dialogue_replacement(operation: &serde_json::Value) -> Result<(), StagingError> {
+    if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        != Some("event.message_line.replace")
+    {
+        return Err(error(
+            "operation_unsupported_for_apply",
+            "Only a single reviewed event.message_line.replace operation can be applied.",
+        ));
+    }
+    Ok(())
+}
+
+fn read_approval(directory: &Path) -> Result<HumanApprovalReceipt, StagingError> {
+    let bytes = read_regular_file(&directory.join(APPROVAL_FILE), "approval_missing")?;
+    serde_json::from_slice(&bytes).map_err(|_| {
+        error(
+            "approval_record_invalid",
+            "The approval record is malformed or uses an unsupported version.",
+        )
+    })
+}
+
+fn verify_approval(
+    receipt: &StagingReceipt,
+    approval: &HumanApprovalReceipt,
+    expected_digest: &str,
+) -> Result<(), StagingError> {
+    validate_digest(expected_digest, "approval_hash_invalid")?;
+    ensure_dialogue_replacement(&receipt.operation)?;
+    if approval.approval_version != "1.0"
+        || approval.approval_channel != "mcp.change_set_approve"
+        || approval.transaction_id != receipt.transaction_id
+        || approval.project_id != receipt.project_id
+        || approval.project_revision != receipt.project_revision
+        || approval.proposal_sha256 != receipt.proposal_sha256
+        || approval.operation != receipt.operation
+        || approval.source_file != receipt.source_file
+        || approval.before_sha256 != receipt.before_sha256
+        || approval.after_sha256 != receipt.after_sha256
+        || approval.approval_sha256 != expected_digest
+        || approval_digest(approval)? != expected_digest
+    {
+        return Err(error(
+            "approval_mismatch",
+            "The stored human approval does not match the staged project, revision, proposal, operation, or file hashes.",
+        ));
+    }
+    Ok(())
+}
+
+fn approval_digest(approval: &HumanApprovalReceipt) -> Result<String, StagingError> {
+    let mut payload = approval.clone();
+    payload.approval_sha256.clear();
+    let encoded = serde_json::to_vec(&payload).map_err(|_| {
+        error(
+            "approval_encode_failed",
+            "The approval record could not be encoded for hashing.",
+        )
+    })?;
+    Ok(sha256(&encoded))
+}
+
+fn journal_from_manifest(
+    manifest: &StagingManifest,
+    approval: &HumanApprovalReceipt,
+    state: &str,
+) -> TransactionJournal {
+    TransactionJournal {
+        journal_version: "1.0".to_owned(),
+        transaction_id: manifest.transaction_id.clone(),
+        project_id: manifest.project_id.clone(),
+        project_revision: manifest.project_revision.clone(),
+        proposal_sha256: manifest.proposal_sha256.clone(),
+        operation: manifest.operation.clone(),
+        source_file: manifest.source_file.clone(),
+        before_sha256: manifest.before_sha256.clone(),
+        after_sha256: manifest.after_sha256.clone(),
+        approval_sha256: approval.approval_sha256.clone(),
+        state: state.to_owned(),
+        planned_applied_revision: None,
+        applied_revision: None,
+        updated_at_unix_ms: unix_time_millis(),
+        events: Vec::new(),
+    }
+}
+
+fn journal_event(state: &str, revision: Option<&str>, source_sha256: &str) -> JournalEvent {
+    JournalEvent {
+        state: state.to_owned(),
+        at_unix_ms: unix_time_millis(),
+        project_revision: revision.map(str::to_owned),
+        source_sha256: source_sha256.to_owned(),
+    }
+}
+
+fn read_journal(directory: &Path) -> Result<TransactionJournal, StagingError> {
+    let bytes = read_regular_file(&directory.join(JOURNAL_FILE), "transaction_journal_invalid")?;
+    serde_json::from_slice(&bytes).map_err(|_| {
+        error(
+            "transaction_journal_invalid",
+            "The transaction journal is malformed or unsupported.",
+        )
+    })
+}
+
+fn write_journal(directory: &Path, journal: &TransactionJournal) -> Result<(), StagingError> {
+    let encoded = serde_json::to_vec_pretty(journal).map_err(|_| {
+        error(
+            "transaction_journal_invalid",
+            "The transaction journal could not be encoded.",
+        )
+    })?;
+    let temporary = directory.join(JOURNAL_TEMP_FILE);
+    match fs::symlink_metadata(&temporary) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            return Err(error(
+                "staging_path_invalid",
+                "The temporary journal path must be a regular file.",
+            ));
+        }
+        Ok(_) => fs::remove_file(&temporary).map_err(|_| {
+            error(
+                "transaction_journal_write_failed",
+                "A stale temporary journal could not be replaced.",
+            )
+        })?,
+        Err(io_error) if io_error.kind() != std::io::ErrorKind::NotFound => {
+            return Err(error(
+                "transaction_journal_write_failed",
+                "The temporary journal path could not be inspected.",
+            ));
+        }
+        Err(_) => {}
+    }
+    write_new_synced(&temporary, &encoded).map_err(|_| {
+        error(
+            "transaction_journal_write_failed",
+            "The transaction journal could not be written.",
+        )
+    })?;
+    fs::rename(&temporary, directory.join(JOURNAL_FILE)).map_err(|_| {
+        error(
+            "transaction_journal_write_failed",
+            "The transaction journal could not be committed atomically.",
+        )
+    })?;
+    sync_directory(directory)
+}
+
+fn validate_journal(
+    journal: &TransactionJournal,
+    receipt: &StagingReceipt,
+    approval: &HumanApprovalReceipt,
+) -> Result<(), StagingError> {
+    if journal.journal_version != "1.0"
+        || journal.transaction_id != receipt.transaction_id
+        || journal.project_id != receipt.project_id
+        || journal.project_revision != receipt.project_revision
+        || journal.proposal_sha256 != receipt.proposal_sha256
+        || journal.operation != receipt.operation
+        || journal.source_file != receipt.source_file
+        || journal.before_sha256 != receipt.before_sha256
+        || journal.after_sha256 != receipt.after_sha256
+        || journal.approval_sha256 != approval.approval_sha256
+        || !matches!(
+            journal.state.as_str(),
+            "approved" | "applying" | "applied" | "undoing" | "undone"
+        )
+        || journal
+            .planned_applied_revision
+            .as_deref()
+            .is_some_and(|revision| {
+                validate_digest(revision, "transaction_journal_mismatch").is_err()
+            })
+        || journal.applied_revision.as_deref().is_some_and(|revision| {
+            validate_digest(revision, "transaction_journal_mismatch").is_err()
+        })
+        || (journal.state == "approved" && journal.planned_applied_revision.is_some())
+        || (journal.state != "approved" && journal.planned_applied_revision.is_none())
+        || (matches!(journal.state.as_str(), "applied" | "undoing" | "undone")
+            && journal.applied_revision.is_none())
+    {
+        return Err(error(
+            "transaction_journal_mismatch",
+            "The transaction journal does not match the staged and approved bundle.",
+        ));
+    }
+    Ok(())
+}
+
+fn application_receipt(
+    receipt: &StagingReceipt,
+    approval: &HumanApprovalReceipt,
+    applied_revision: &str,
+) -> ApplicationReceipt {
+    ApplicationReceipt {
+        transaction_id: receipt.transaction_id.clone(),
+        project_id: receipt.project_id.clone(),
+        project_revision: receipt.project_revision.clone(),
+        applied_revision: applied_revision.to_owned(),
+        proposal_sha256: receipt.proposal_sha256.clone(),
+        operation: receipt.operation.clone(),
+        source_file: receipt.source_file.clone(),
+        before_sha256: receipt.before_sha256.clone(),
+        after_sha256: receipt.after_sha256.clone(),
+        approval_sha256: approval.approval_sha256.clone(),
+        state: "applied".to_owned(),
+    }
+}
+
+fn atomic_replace_project_file(
+    project_root: &Path,
+    target: &Path,
+    bytes: &[u8],
+    transaction_id: &str,
+) -> Result<(), StagingError> {
+    let parent = target.parent().ok_or_else(|| {
+        error(
+            "source_file_invalid",
+            "The project LMU has no authorized parent directory.",
+        )
+    })?;
+    if parent != project_root {
+        return Err(error(
+            "source_file_invalid",
+            "Only a root-level LMU inside the disposable project can be replaced.",
+        ));
+    }
+    let metadata = fs::symlink_metadata(target).map_err(|_| {
+        error(
+            "source_file_invalid",
+            "The source LMU is missing or unavailable.",
+        )
+    })?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(error(
+            "source_file_invalid",
+            "The source LMU must be a regular file.",
+        ));
+    }
+    let temporary = project_root.join(format!(".sgd-maker-{transaction_id}.tmp"));
+    if fs::symlink_metadata(&temporary).is_ok() {
+        return Err(error(
+            "transaction_recovery_required",
+            "A previous interrupted atomic replacement needs recovery before applying.",
+        ));
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(metadata.permissions().mode() & 0o777);
+    }
+    let mut file = options.open(&temporary).map_err(|_| {
+        error(
+            "application_write_failed",
+            "A same-directory temporary LMU could not be created.",
+        )
+    })?;
+    file.write_all(bytes).map_err(|_| {
+        error(
+            "application_write_failed",
+            "The planned LMU bytes could not be written to the temporary file.",
+        )
+    })?;
+    file.sync_all().map_err(|_| {
+        error(
+            "application_sync_failed",
+            "The temporary LMU could not be synchronized before replacement.",
+        )
+    })?;
+    fs::set_permissions(&temporary, metadata.permissions()).map_err(|_| {
+        error(
+            "application_write_failed",
+            "The source LMU permissions could not be preserved.",
+        )
+    })?;
+    File::open(&temporary)
+        .and_then(|temporary_file| temporary_file.sync_all())
+        .map_err(|_| {
+            error(
+                "application_sync_failed",
+                "The temporary LMU permissions could not be synchronized.",
+            )
+        })?;
+    fs::rename(&temporary, target).map_err(|_| {
+        error(
+            "application_replace_failed",
+            "The prepared LMU could not atomically replace the project source.",
+        )
+    })?;
+    sync_directory(project_root)
+}
+
+fn ensure_editor_closed() -> Result<(), StagingError> {
+    #[cfg(target_os = "linux")]
+    {
+        let processes = fs::read_dir("/proc").map_err(|_| {
+            error(
+                "editor_status_unavailable",
+                "The Linux process list could not be checked; project writes remain disabled.",
+            )
+        })?;
+        for process in processes.flatten() {
+            if !process
+                .file_name()
+                .to_string_lossy()
+                .bytes()
+                .all(|byte| byte.is_ascii_digit())
+            {
+                continue;
+            }
+            let Ok(name) = fs::read_to_string(process.path().join("comm")) else {
+                continue;
+            };
+            if is_rpgmaker_process_name(name.trim()) {
+                return Err(error(
+                    "editor_open",
+                    "Close RPG Maker 2003 and any running Test Play before applying or undoing project files.",
+                ));
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err(error(
+            "editor_status_unavailable",
+            "The editor-closed check is supported only on Linux; project writes remain disabled.",
+        ))
+    }
+}
+
+fn is_rpgmaker_process_name(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "rpg2003.exe" | "rpg_rt.exe"
+    )
+}
+
+fn recover_journaled_transaction(
+    project_root: &Path,
+    directory: &Path,
+    manifest: &StagingManifest,
+) -> Result<Option<&'static str>, StagingError> {
+    let staged = receipt(manifest);
+    let approval = read_approval(directory)?;
+    verify_approval(&staged, &approval, &approval.approval_sha256)?;
+    let mut journal = read_journal(directory)?;
+    validate_journal(&journal, &staged, &approval)?;
+    let before = read_regular_file(&directory.join(BEFORE_FILE), "staging_file_invalid")?;
+    let after = read_regular_file(&directory.join(AFTER_FILE), "staging_file_invalid")?;
+    if sha256(&before) != staged.before_sha256 || sha256(&after) != staged.after_sha256 {
+        return Err(error(
+            "staging_hash_mismatch",
+            "The transaction bundle changed and cannot be recovered safely.",
+        ));
+    }
+    ensure_dialogue_replacement(&staged.operation)?;
+    let target = authorized_map_path(project_root, &staged.source_file)?;
+    let current = read_regular_file(&target, "source_file_invalid")?;
+    let current_hash = sha256(&current);
+    let session = open_project_session(project_root)?;
+    if session.project_id() != staged.project_id {
+        return Err(error(
+            "project_identity_mismatch",
+            "The interrupted transaction belongs to a different project directory.",
+        ));
+    }
+    remove_regular_file_if_present(&directory.join(JOURNAL_TEMP_FILE))?;
+    let project_temp = project_root.join(format!(".sgd-maker-{}.tmp", staged.transaction_id));
+
+    let recovered = match journal.state.as_str() {
+        "approved" if current_hash == staged.before_sha256 => {
+            ensure_project_revision(&session, &staged.project_revision)?;
+            None
+        }
+        "applying" if current_hash == staged.before_sha256 => {
+            ensure_project_revision(&session, &staged.project_revision)?;
+            remove_regular_file_if_present(&project_temp)?;
+            journal.state = "approved".to_owned();
+            journal.planned_applied_revision = None;
+            journal.applied_revision = None;
+            journal.updated_at_unix_ms = unix_time_millis();
+            journal.events.push(journal_event(
+                "approved",
+                Some(session.project_revision()),
+                &staged.before_sha256,
+            ));
+            write_journal(directory, &journal)?;
+            None
+        }
+        "applying" if current_hash == staged.after_sha256 => {
+            if journal.planned_applied_revision.as_deref() != Some(session.project_revision()) {
+                return Err(error(
+                    "transaction_recovery_conflict",
+                    "The project has edits beyond the approved file replacement; interrupted apply was left untouched.",
+                ));
+            }
+            remove_regular_file_if_present(&project_temp)?;
+            journal.state = "applied".to_owned();
+            journal.applied_revision = journal.planned_applied_revision.clone();
+            journal.updated_at_unix_ms = unix_time_millis();
+            journal.events.push(journal_event(
+                "applied",
+                Some(session.project_revision()),
+                &staged.after_sha256,
+            ));
+            write_journal(directory, &journal)?;
+            Some("applied")
+        }
+        "applied" if current_hash == staged.after_sha256 => {
+            if journal.applied_revision.as_deref() != Some(session.project_revision()) {
+                return Err(error(
+                    "transaction_recovery_conflict",
+                    "The project changed after application; the transaction remains available for review but cannot be reconciled automatically.",
+                ));
+            }
+            None
+        }
+        "undoing" if current_hash == staged.after_sha256 => {
+            if journal.applied_revision.as_deref() != Some(session.project_revision()) {
+                return Err(error(
+                    "transaction_recovery_conflict",
+                    "The project changed during undo; the transaction was left untouched.",
+                ));
+            }
+            remove_regular_file_if_present(&project_temp)?;
+            journal.state = "applied".to_owned();
+            journal.updated_at_unix_ms = unix_time_millis();
+            journal.events.push(journal_event(
+                "applied",
+                Some(session.project_revision()),
+                &staged.after_sha256,
+            ));
+            write_journal(directory, &journal)?;
+            None
+        }
+        "undoing" if current_hash == staged.before_sha256 => {
+            ensure_project_revision(&session, &staged.project_revision)?;
+            remove_regular_file_if_present(&project_temp)?;
+            journal.state = "undone".to_owned();
+            journal.updated_at_unix_ms = unix_time_millis();
+            journal.events.push(journal_event(
+                "undone",
+                Some(session.project_revision()),
+                &staged.before_sha256,
+            ));
+            write_journal(directory, &journal)?;
+            Some("undone")
+        }
+        "undone" if current_hash == staged.before_sha256 => {
+            ensure_project_revision(&session, &staged.project_revision)?;
+            None
+        }
+        _ => {
+            return Err(error(
+                "transaction_recovery_conflict",
+                "The project file does not match either approved transaction state; no recovery write was attempted.",
+            ));
+        }
+    };
+    Ok(recovered)
+}
+
+fn remove_regular_file_if_present(path: &Path) -> Result<(), StagingError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => Err(error(
+            "staging_path_invalid",
+            "An interrupted transaction temporary path is not a regular file.",
+        )),
+        Ok(_) => fs::remove_file(path).map_err(|_| {
+            error(
+                "transaction_recovery_failed",
+                "An interrupted transaction temporary file could not be removed.",
+            )
+        }),
+        Err(io_error) if io_error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(error(
+            "transaction_recovery_failed",
+            "An interrupted transaction temporary path could not be inspected.",
+        )),
+    }
+}
+
+fn unix_time_millis() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or_default()
 }
 
 fn manifest_from_preview(
@@ -631,7 +1707,17 @@ fn transaction_contents(directory: &Path) -> Result<Vec<String>, StagingError> {
                 "A staging transaction contains a non-regular artifact.",
             ));
         }
-        if ![BEFORE_FILE, AFTER_FILE, MANIFEST_FILE, PENDING_FILE].contains(&name.as_str()) {
+        if ![
+            BEFORE_FILE,
+            AFTER_FILE,
+            MANIFEST_FILE,
+            APPROVAL_FILE,
+            JOURNAL_FILE,
+            JOURNAL_TEMP_FILE,
+            PENDING_FILE,
+        ]
+        .contains(&name.as_str())
+        {
             return Err(error(
                 "staging_path_invalid",
                 "A staging transaction contains an unrecognized artifact; it was left untouched.",
@@ -1067,6 +2153,35 @@ mod tests {
         (project, staging, preview)
     }
 
+    fn approval_review(receipt: &StagingReceipt) -> ApprovalReview {
+        ApprovalReview {
+            transaction_id: receipt.transaction_id.clone(),
+            project_id: receipt.project_id.clone(),
+            project_revision: receipt.project_revision.clone(),
+            proposal_sha256: receipt.proposal_sha256.clone(),
+            operation: receipt.operation.clone(),
+            source_file: receipt.source_file.clone(),
+            before_sha256: receipt.before_sha256.clone(),
+            after_sha256: receipt.after_sha256.clone(),
+        }
+    }
+
+    fn approve(
+        project: &TempDir,
+        staging: &TempDir,
+        preview: &ChangePreview,
+    ) -> HumanApprovalReceipt {
+        let receipt = stage_preview(&project.0, &staging.0, preview).unwrap();
+        record_human_approval(&project.0, &staging.0, &receipt, &approval_review(&receipt)).unwrap()
+    }
+
+    fn bundle_directory(staging: &TempDir, receipt: &StagingReceipt) -> PathBuf {
+        staging
+            .0
+            .join(receipt.project_id.trim_start_matches("sha256:"))
+            .join(&receipt.transaction_id)
+    }
+
     #[test]
     fn stages_exact_bytes_outside_project_and_verifies_them() {
         let (project, staging, preview) = fixture(b"changed disposable LMU");
@@ -1091,6 +2206,466 @@ mod tests {
             preview.planned_bytes
         );
         assert!(!transaction_dir.join(PENDING_FILE).exists());
+    }
+
+    #[test]
+    fn approval_binds_every_reviewed_field_and_rejects_mismatches() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let mut incorrect = approval_review(&receipt);
+        incorrect.after_sha256 = sha256(b"different plan");
+        let mismatch =
+            record_human_approval(&project.0, &staging.0, &receipt, &incorrect).unwrap_err();
+        assert_eq!(mismatch.code, "approval_review_mismatch");
+
+        let approval =
+            record_human_approval(&project.0, &staging.0, &receipt, &approval_review(&receipt))
+                .unwrap();
+        assert_eq!(approval.transaction_id, receipt.transaction_id);
+        assert_eq!(approval.project_id, receipt.project_id);
+        assert_eq!(approval.project_revision, receipt.project_revision);
+        assert_eq!(approval.proposal_sha256, receipt.proposal_sha256);
+        assert_eq!(approval.operation, receipt.operation);
+        assert_eq!(approval.source_file, receipt.source_file);
+        assert_eq!(approval.before_sha256, receipt.before_sha256);
+        assert_eq!(approval.after_sha256, receipt.after_sha256);
+        assert_eq!(
+            approval.approval_sha256,
+            approval_digest(&approval).unwrap()
+        );
+        assert!(
+            bundle_directory(&staging, &receipt)
+                .join(APPROVAL_FILE)
+                .is_file()
+        );
+        assert_eq!(
+            read_journal(&bundle_directory(&staging, &receipt))
+                .unwrap()
+                .state,
+            "approved"
+        );
+    }
+
+    #[test]
+    fn application_requires_exact_disposable_scope_and_matching_approval() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let approval = approve(&project, &staging, &preview);
+        let receipt = stage_receipt_for_test(&project, &staging, &preview);
+        let other = TempDir::new("other-write-scope");
+
+        let scope_error = apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &other.0,
+            &receipt.transaction_id,
+            &approval.approval_sha256,
+            || Ok(()),
+        )
+        .unwrap_err();
+        assert_eq!(scope_error.code, "write_scope_mismatch");
+
+        let incorrect_approval = apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &receipt.transaction_id,
+            &sha256(b"wrong approval"),
+            || Ok(()),
+        )
+        .unwrap_err();
+        assert_eq!(incorrect_approval.code, "approval_mismatch");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"original disposable LMU"
+        );
+    }
+
+    #[test]
+    fn apply_and_undo_atomically_round_trip_hashes_and_keep_journal() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let original_ini = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+        let approval = approve(&project, &staging, &preview);
+        let receipt = stage_receipt_for_test(&project, &staging, &preview);
+
+        let applied = apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &receipt.transaction_id,
+            &approval.approval_sha256,
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
+        assert_eq!(applied.before_sha256, sha256(b"original disposable LMU"));
+        assert_eq!(applied.after_sha256, sha256(b"changed disposable LMU"));
+        assert_eq!(
+            applied.applied_revision,
+            ProjectSession::open(&project.0).unwrap().project_revision()
+        );
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"changed disposable LMU"
+        );
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            original_ini
+        );
+
+        let bundle = bundle_directory(&staging, &receipt);
+        assert_eq!(
+            fs::read(bundle.join(BEFORE_FILE)).unwrap(),
+            b"original disposable LMU"
+        );
+        assert_eq!(read_journal(&bundle).unwrap().state, "applied");
+
+        let undone = undo_applied_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &receipt.transaction_id,
+            &approval.approval_sha256,
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(undone.state, "undone");
+        assert_eq!(undone.restored_sha256, preview.before_sha256);
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"original disposable LMU"
+        );
+        let journal = read_journal(&bundle).unwrap();
+        assert_eq!(journal.state, "undone");
+        assert_eq!(
+            journal
+                .events
+                .iter()
+                .map(|event| event.state.as_str())
+                .collect::<Vec<_>>(),
+            ["approved", "applying", "applied", "undoing", "undone"]
+        );
+    }
+
+    #[test]
+    fn apply_fails_closed_when_the_editor_check_reports_running() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let approval = approve(&project, &staging, &preview);
+        let receipt = stage_receipt_for_test(&project, &staging, &preview);
+        let error = apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &receipt.transaction_id,
+            &approval.approval_sha256,
+            || Err(error("editor_open", "test editor is running")),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "editor_open");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"original disposable LMU"
+        );
+    }
+
+    #[test]
+    fn approval_and_application_reject_tampered_staging_bundle() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let approval = approve(&project, &staging, &preview);
+        let receipt = stage_receipt_for_test(&project, &staging, &preview);
+        fs::write(
+            bundle_directory(&staging, &receipt).join(AFTER_FILE),
+            b"tampered after",
+        )
+        .unwrap();
+        let error = apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &receipt.transaction_id,
+            &approval.approval_sha256,
+            || Ok(()),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "staging_hash_mismatch");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"original disposable LMU"
+        );
+    }
+
+    #[test]
+    fn human_approval_rejects_a_coordinated_staging_bundle_tamper() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let bundle = bundle_directory(&staging, &receipt);
+        let changed_bytes = b"tampered planned LMU";
+        fs::write(bundle.join(AFTER_FILE), changed_bytes).unwrap();
+        let mut manifest =
+            read_manifest(&bundle.join(MANIFEST_FILE), "staging_manifest_invalid").unwrap();
+        manifest.after_sha256 = sha256(changed_bytes);
+        fs::write(
+            bundle.join(MANIFEST_FILE),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let error =
+            record_human_approval(&project.0, &staging.0, &receipt, &approval_review(&receipt))
+                .unwrap_err();
+
+        assert_eq!(error.code, "staging_manifest_mismatch");
+        assert!(!bundle.join(APPROVAL_FILE).exists());
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"original disposable LMU"
+        );
+    }
+
+    #[test]
+    fn application_rejects_a_receipt_that_does_not_match_the_current_plan() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let approval = approve(&project, &staging, &preview);
+        let receipt = stage_receipt_for_test(&project, &staging, &preview);
+        let mut altered_receipt = receipt.clone();
+        altered_receipt.after_sha256 = sha256(b"different planned bytes");
+
+        let error = apply_staged_preview_bound_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &altered_receipt,
+            &receipt.transaction_id,
+            &approval.approval_sha256,
+            || Ok(()),
+        )
+        .unwrap_err();
+
+        assert_eq!(error.code, "staging_manifest_mismatch");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"original disposable LMU"
+        );
+    }
+
+    #[test]
+    fn undo_refuses_external_project_changes_without_overwriting_them() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let approval = approve(&project, &staging, &preview);
+        let receipt = stage_receipt_for_test(&project, &staging, &preview);
+        apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &receipt.transaction_id,
+            &approval.approval_sha256,
+            || Ok(()),
+        )
+        .unwrap();
+        fs::write(project.0.join("RPG_RT.ldb"), b"external edit").unwrap();
+
+        let error = undo_applied_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &receipt.transaction_id,
+            &approval.approval_sha256,
+            || Ok(()),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "project_revision_changed");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"changed disposable LMU"
+        );
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            b"external edit"
+        );
+    }
+
+    #[test]
+    fn interrupted_apply_is_reconciled_before_rename_and_after_rename() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let _approval = approve(&project, &staging, &preview);
+        let receipt = stage_receipt_for_test(&project, &staging, &preview);
+        let bundle = bundle_directory(&staging, &receipt);
+        let mut journal = read_journal(&bundle).unwrap();
+        journal.state = "applying".to_owned();
+        journal.planned_applied_revision = Some(
+            ProjectSession::open(&project.0)
+                .unwrap()
+                .revision_after_map_file_replacement("Map0001.lmu", b"changed disposable LMU")
+                .unwrap(),
+        );
+        write_journal(&bundle, &journal).unwrap();
+        let interrupted_temp = project
+            .0
+            .join(format!(".sgd-maker-{}.tmp", receipt.transaction_id));
+        fs::write(&interrupted_temp, b"partial temporary file").unwrap();
+
+        let recovered = recover_staging(&project.0, &staging.0).unwrap();
+        assert!(recovered.recovered_applications.is_empty());
+        assert_eq!(read_journal(&bundle).unwrap().state, "approved");
+        assert!(!interrupted_temp.exists());
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"original disposable LMU"
+        );
+
+        let mut journal = read_journal(&bundle).unwrap();
+        journal.state = "applying".to_owned();
+        journal.applied_revision = None;
+        journal.planned_applied_revision = Some(
+            ProjectSession::open(&project.0)
+                .unwrap()
+                .revision_after_map_file_replacement("Map0001.lmu", b"changed disposable LMU")
+                .unwrap(),
+        );
+        write_journal(&bundle, &journal).unwrap();
+        fs::write(project.0.join("Map0001.lmu"), b"changed disposable LMU").unwrap();
+        let recovered = recover_staging(&project.0, &staging.0).unwrap();
+        assert_eq!(recovered.recovered_applications, [receipt.transaction_id]);
+        assert_eq!(read_journal(&bundle).unwrap().state, "applied");
+        assert_eq!(
+            read_journal(&bundle).unwrap().applied_revision,
+            Some(
+                ProjectSession::open(&project.0)
+                    .unwrap()
+                    .project_revision()
+                    .to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn interrupted_undo_is_reconciled_after_backup_readback() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let approval = approve(&project, &staging, &preview);
+        let receipt = stage_receipt_for_test(&project, &staging, &preview);
+        apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &receipt.transaction_id,
+            &approval.approval_sha256,
+            || Ok(()),
+        )
+        .unwrap();
+        let bundle = bundle_directory(&staging, &receipt);
+        let mut journal = read_journal(&bundle).unwrap();
+        journal.state = "undoing".to_owned();
+        write_journal(&bundle, &journal).unwrap();
+        fs::write(project.0.join("Map0001.lmu"), b"original disposable LMU").unwrap();
+
+        let recovered = recover_staging(&project.0, &staging.0).unwrap();
+        assert_eq!(recovered.recovered_undos, [receipt.transaction_id]);
+        assert_eq!(read_journal(&bundle).unwrap().state, "undone");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"original disposable LMU"
+        );
+    }
+
+    #[test]
+    fn interrupted_apply_recovery_rejects_unrelated_project_edits() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let _approval = approve(&project, &staging, &preview);
+        let receipt = stage_receipt_for_test(&project, &staging, &preview);
+        let bundle = bundle_directory(&staging, &receipt);
+        let planned_revision = ProjectSession::open(&project.0)
+            .unwrap()
+            .revision_after_map_file_replacement("Map0001.lmu", b"changed disposable LMU")
+            .unwrap();
+        let mut journal = read_journal(&bundle).unwrap();
+        journal.state = "applying".to_owned();
+        journal.planned_applied_revision = Some(planned_revision);
+        write_journal(&bundle, &journal).unwrap();
+        fs::write(project.0.join("Map0001.lmu"), b"changed disposable LMU").unwrap();
+        fs::write(project.0.join("RPG_RT.ldb"), b"external edit").unwrap();
+
+        let error = recover_staging(&project.0, &staging.0).unwrap_err();
+
+        assert_eq!(error.code, "transaction_recovery_conflict");
+        assert_eq!(read_journal(&bundle).unwrap().state, "applying");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"changed disposable LMU"
+        );
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            b"external edit"
+        );
+    }
+
+    #[test]
+    fn simultaneous_apply_calls_cannot_apply_the_same_transaction_twice() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let approval = approve(&project, &staging, &preview);
+        let receipt = stage_receipt_for_test(&project, &staging, &preview);
+        let project_a = project.0.clone();
+        let staging_a = staging.0.clone();
+        let project_b = project.0.clone();
+        let staging_b = staging.0.clone();
+        let transaction_a = receipt.transaction_id.clone();
+        let transaction_b = receipt.transaction_id.clone();
+        let approval_a = approval.approval_sha256.clone();
+        let approval_b = approval.approval_sha256.clone();
+        let first = thread::spawn(move || {
+            apply_staged_preview_with_editor_check(
+                &project_a,
+                &staging_a,
+                &project_a,
+                &transaction_a,
+                &approval_a,
+                || Ok(()),
+            )
+        });
+        let second = thread::spawn(move || {
+            apply_staged_preview_with_editor_check(
+                &project_b,
+                &staging_b,
+                &project_b,
+                &transaction_b,
+                &approval_b,
+                || Ok(()),
+            )
+        });
+        let results = [first.join().unwrap(), second.join().unwrap()];
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"changed disposable LMU"
+        );
+    }
+
+    #[test]
+    fn editor_check_matches_editor_and_test_play_process_names_only() {
+        assert!(is_rpgmaker_process_name("rpg2003.exe"));
+        assert!(is_rpgmaker_process_name("RPG_RT.EXE"));
+        assert!(!is_rpgmaker_process_name("steam.exe"));
+        assert!(!is_rpgmaker_process_name("python3"));
+    }
+
+    fn stage_receipt_for_test(
+        project: &TempDir,
+        staging: &TempDir,
+        preview: &ChangePreview,
+    ) -> StagingReceipt {
+        let bucket = staging
+            .0
+            .join(preview.project_id.trim_start_matches("sha256:"));
+        let entries = fs::read_dir(bucket).unwrap();
+        let transaction = entries
+            .filter_map(Result::ok)
+            .find(|entry| entry.file_name().to_string_lossy().starts_with("tx-"))
+            .unwrap();
+        let manifest = read_manifest(
+            &transaction.path().join(MANIFEST_FILE),
+            "staging_manifest_invalid",
+        )
+        .unwrap();
+        let expected = receipt(&manifest);
+        verify_staged_preview(&project.0, &staging.0, &expected).unwrap()
     }
 
     #[test]
