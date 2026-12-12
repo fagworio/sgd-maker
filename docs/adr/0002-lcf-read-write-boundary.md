@@ -52,6 +52,14 @@ Teste local da fixture sintética confirmou chunks desconhecidos na raiz, em `Ev
 
 **Decisão:** aceitar essa prova apenas como R03 experimental e localizada. Não liberar mutação em projeto real, promoção de R03/R04 ou R07-B. O gate continua exigindo a fixture própria completa, conferência no RPG Maker, Test Play, preservação do original e recuperação/undo antes de qualquer rota de escrita.
 
+## Prova experimental de NPC derivado — 2026-12-11
+
+`lcf_lossless::clone_event_as_npc` acrescenta ao array `Map.events` uma cópia binária de um evento com gráfico existente, alterando somente nome e coordenadas. A operação exige ID sequencial, coordenadas livres e dentro dos limites, encoding representável, dimensões do projeto e camadas lower/upper com tamanho compatível. `create_npc_from_event` compõe essa cópia com `replace_event_message_line`; ambas retornam buffers e não escrevem arquivos. Os registros de evento anteriores são comparados byte a byte após a alteração, além dos hashes dos chunks auditados.
+
+Um probe temporário usou o evento `Inti`/`People2` do mapa `Basement` no sample `ArcheiaPictureTutorial` incluído com RPG Maker 2003: criou em memória o evento ID 11, nome `Guardiao QA`, coordenadas (11,4) e diálogo de teste. `lcf2xml`/liblcf 0.8.1 releu o resultado em diretório temporário; nome e diálogo apareceram na saída XML. O SHA-256 de `Map0001.lmu` foi `887693a1b5755d7f6676d9dd72fcc0185ecb4275aefda9171e294dd080f24114` antes e depois. A primeira tentativa revelou que esse LMU não tem chunks explícitos `Map.width`/`Map.height`; a rotina passou a exigir dimensões vindas dos metadados do projeto e a conferir seus tamanhos contra os dois payloads de tiles. A coordenada não foi validada quanto à passabilidade.
+
+O probe foi removido após a execução e nenhum sample, RTP ou fixture proprietária foi adicionado ao Git. Esta leitura comprova compatibilidade estrutural com esse sample, não abertura no editor, jogabilidade, Test Play ou undo. Não expor escrita pelo Codex/MCP nem promover R03, R04 ou R07-B até os gates completos.
+
 ## Leitura de camadas e passabilidade
 
 Em 2026-12-11, `lcf2xml --2k3` foi executado apenas sobre cópias temporárias do sample incluído na instalação Steam. A saída XML contém `chipset_id`, dimensões e vetores `lower_layer`/`upper_layer`; o banco convertido contém `passable_data_lower` e `passable_data_upper`. O cabeçalho de liblcf 0.8.1 modela esses vetores como 162 e 144 bytes, respectivamente. Nenhum arquivo do sample ou do projeto do usuário foi alterado.
