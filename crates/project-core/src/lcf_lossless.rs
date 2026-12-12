@@ -1,0 +1,620 @@
+//! Experimental in-memory edit for one existing RPG Maker 2003 dialogue line.
+//!
+//! This module never writes files and is not exposed through the CLI, MCP, or bridge.
+//! The caller must provide the project's text encoding explicitly and keep the output
+//! in a disposable copy until editor/Test Play homologation is complete.
+
+use crate::lcf_audit::{self, AuditReport, ChunkRecord};
+use crate::lcf_binary::{encode_varint, read_varint};
+use encoding_rs::Encoding;
+use std::collections::BTreeMap;
+
+const MESSAGE_LINE_CODE: u32 = 20_110;
+const MAX_MESSAGE_LINE_BYTES: usize = 4_096;
+const EVENT_COMMAND_TERMINATOR: [u8; 4] = [0; 4];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LosslessEditError {
+    pub code: &'static str,
+    pub message: &'static str,
+}
+
+impl std::fmt::Display for LosslessEditError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for LosslessEditError {}
+
+/// Replaces the text of one existing RM2K3 `ShowMessage_2` command in an LMU buffer.
+///
+/// `command_index` is zero-based across the page's event command list. `encoding` must
+/// be an explicit label understood by `encoding_rs`, such as `windows-1252` or
+/// `shift_jis`. The function validates the whole LCF container with the shared auditor,
+/// then rebuilds only the command chunk, its stored byte-count field, and their two
+/// enclosing array chunks. Every other chunk is compared by path and payload hash.
+pub fn replace_event_message_line(
+    input: &[u8],
+    event_id: u32,
+    page_id: u32,
+    command_index: usize,
+    new_text: &str,
+    encoding: &str,
+) -> Result<Vec<u8>, LosslessEditError> {
+    let before = lcf_audit::audit_bytes(input);
+    if before.status != "ok" || before.format.as_deref() != Some("lmu") {
+        return Err(error(
+            "lcf_structure_unverified",
+            "The input is not a structurally valid LMU supported by the current schema.",
+        ));
+    }
+
+    if new_text
+        .chars()
+        .any(|character| matches!(character, '\0' | '\n' | '\r'))
+    {
+        return Err(error(
+            "message_line_invalid",
+            "A message line cannot contain NUL or line-break characters.",
+        ));
+    }
+    let charset = Encoding::for_label(encoding.trim().as_bytes()).ok_or_else(|| {
+        error(
+            "encoding_unsupported",
+            "The requested text encoding is unsupported.",
+        )
+    })?;
+    let (encoded_text, _, had_encoding_errors) = charset.encode(new_text);
+    if had_encoding_errors {
+        return Err(error(
+            "text_not_representable",
+            "The message contains characters that cannot be represented in the requested encoding.",
+        ));
+    }
+    if encoded_text.len() > MAX_MESSAGE_LINE_BYTES {
+        return Err(error(
+            "message_line_too_large",
+            "A message line exceeds the 4096-byte experimental limit.",
+        ));
+    }
+
+    let event_prefix = format!("Map.events[id={event_id}].Event");
+    let page_prefix = format!("{event_prefix}.pages[id={page_id}].EventPage");
+    let events_chunk = unique_chunk(&before, "Map.events")?;
+    let pages_chunk = unique_chunk(&before, &format!("{event_prefix}.pages"))?;
+    let command_chunk = unique_chunk(&before, &format!("{page_prefix}.event_commands"))?;
+    let command_size_chunk = unique_chunk(&before, &format!("{page_prefix}.event_commands_size"))?;
+
+    let command_start = command_chunk.payload_offset;
+    let command_end = command_start
+        .checked_add(command_chunk.size)
+        .ok_or_else(|| error("lcf_range_invalid", "An LCF chunk range overflowed."))?;
+    let command_payload = input.get(command_start..command_end).ok_or_else(|| {
+        error(
+            "lcf_range_invalid",
+            "An LCF chunk range is outside the input.",
+        )
+    })?;
+    let replacement = replace_command_text(command_payload, command_index, &encoded_text)?;
+    if replacement == command_payload {
+        return Ok(input.to_vec());
+    }
+
+    let stored_size_start = command_size_chunk.payload_offset;
+    let stored_size_end = stored_size_start
+        .checked_add(command_size_chunk.size)
+        .ok_or_else(|| error("lcf_range_invalid", "An LCF size field range overflowed."))?;
+    let mut size_cursor = stored_size_start;
+    let stored_size = read_varint(input, &mut size_cursor, stored_size_end).map_err(|_| {
+        error(
+            "command_size_invalid",
+            "The stored event command size is malformed.",
+        )
+    })?;
+    if size_cursor != stored_size_end || stored_size as usize != command_payload.len() {
+        return Err(error(
+            "command_size_mismatch",
+            "The stored event command byte count does not match its payload.",
+        ));
+    }
+
+    let command_patch = Replacement {
+        start: command_chunk.offset,
+        end: command_end,
+        bytes: rebuild_chunk(input, command_chunk, &replacement)?,
+    };
+    let new_size_payload = encode_varint(u32::try_from(replacement.len()).map_err(|_| {
+        error(
+            "command_size_overflow",
+            "The rewritten command payload exceeds u32.",
+        )
+    })?);
+    let size_patch = Replacement {
+        start: command_size_chunk.offset,
+        end: stored_size_end,
+        bytes: rebuild_chunk(input, command_size_chunk, &new_size_payload)?,
+    };
+
+    let page_payload_end = pages_chunk
+        .payload_offset
+        .checked_add(pages_chunk.size)
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The event page array range overflowed.",
+            )
+        })?;
+    let page_payload = apply_replacements(
+        input,
+        pages_chunk.payload_offset,
+        page_payload_end,
+        &[command_patch, size_patch],
+    )?;
+    let page_patch = Replacement {
+        start: pages_chunk.offset,
+        end: page_payload_end,
+        bytes: rebuild_chunk(input, pages_chunk, &page_payload)?,
+    };
+
+    let events_payload_end = events_chunk
+        .payload_offset
+        .checked_add(events_chunk.size)
+        .ok_or_else(|| error("lcf_range_invalid", "The event array range overflowed."))?;
+    let events_payload = apply_replacements(
+        input,
+        events_chunk.payload_offset,
+        events_payload_end,
+        &[page_patch],
+    )?;
+    let events_patch = Replacement {
+        start: events_chunk.offset,
+        end: events_payload_end,
+        bytes: rebuild_chunk(input, events_chunk, &events_payload)?,
+    };
+    let rewritten = apply_replacements(input, 0, input.len(), &[events_patch])?;
+
+    let after = lcf_audit::audit_bytes(&rewritten);
+    if after.status != "ok" || after.format.as_deref() != Some("lmu") {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The rewritten LMU failed structural readback.",
+        ));
+    }
+    if opaque_payloads(
+        &before,
+        Some((
+            &command_chunk.logical_path,
+            &command_size_chunk.logical_path,
+        )),
+    ) != opaque_payloads(
+        &after,
+        Some((
+            &command_chunk.logical_path,
+            &command_size_chunk.logical_path,
+        )),
+    ) {
+        return Err(error(
+            "opaque_payload_changed",
+            "An opaque or unknown payload outside the selected dialogue line changed.",
+        ));
+    }
+    Ok(rewritten)
+}
+
+fn replace_command_text(
+    input: &[u8],
+    command_index: usize,
+    replacement_text: &[u8],
+) -> Result<Vec<u8>, LosslessEditError> {
+    let mut cursor = 0;
+    let mut index = 0_usize;
+    let mut replacement = None;
+    loop {
+        if input.get(cursor..cursor + EVENT_COMMAND_TERMINATOR.len())
+            == Some(EVENT_COMMAND_TERMINATOR.as_slice())
+        {
+            if cursor + EVENT_COMMAND_TERMINATOR.len() != input.len() {
+                return Err(error(
+                    "event_commands_trailing_bytes",
+                    "The event command stream has bytes after its terminator.",
+                ));
+            }
+            break;
+        }
+        let start = cursor;
+        let code = read_varint(input, &mut cursor, input.len()).map_err(|_| {
+            error(
+                "event_command_malformed",
+                "An event command code is malformed.",
+            )
+        })?;
+        if code == 0 {
+            return Err(error(
+                "event_command_terminator_invalid",
+                "The event command terminator must contain exactly four zero bytes.",
+            ));
+        }
+        read_varint(input, &mut cursor, input.len()).map_err(|_| {
+            error(
+                "event_command_malformed",
+                "An event command indent is malformed.",
+            )
+        })?;
+        let text_length_start = cursor;
+        let text_len = read_varint(input, &mut cursor, input.len()).map_err(|_| {
+            error(
+                "event_command_malformed",
+                "An event command string length is malformed.",
+            )
+        })? as usize;
+        let text_start = cursor;
+        let text_end = text_start
+            .checked_add(text_len)
+            .filter(|end| *end <= input.len())
+            .ok_or_else(|| {
+                error(
+                    "event_command_malformed",
+                    "An event command string is truncated.",
+                )
+            })?;
+        cursor = text_end;
+        let parameters = read_varint(input, &mut cursor, input.len()).map_err(|_| {
+            error(
+                "event_command_malformed",
+                "An event command parameter count is malformed.",
+            )
+        })?;
+        if parameters > 65_535 {
+            return Err(error(
+                "event_command_parameter_limit",
+                "An event command exceeds the 65535-parameter limit.",
+            ));
+        }
+        for _ in 0..parameters {
+            read_varint(input, &mut cursor, input.len()).map_err(|_| {
+                error(
+                    "event_command_malformed",
+                    "An event command parameter is malformed.",
+                )
+            })?;
+        }
+        if index == command_index {
+            if code != MESSAGE_LINE_CODE {
+                return Err(error(
+                    "target_is_not_message_line",
+                    "The selected command is not an RM2K3 ShowMessage_2 text line.",
+                ));
+            }
+            let mut command =
+                Vec::with_capacity(cursor - start - text_len + replacement_text.len());
+            command.extend_from_slice(&input[start..text_length_start]);
+            command.extend(encode_varint(
+                u32::try_from(replacement_text.len()).map_err(|_| {
+                    error(
+                        "message_line_too_large",
+                        "The encoded message line exceeds u32.",
+                    )
+                })?,
+            ));
+            command.extend_from_slice(replacement_text);
+            command.extend_from_slice(&input[text_end..cursor]);
+            replacement = Some((start, cursor, command));
+        }
+        index = index.saturating_add(1);
+    }
+    let (start, end, bytes) = replacement.ok_or_else(|| {
+        error(
+            "message_line_not_found",
+            "The selected event command index does not exist in this page.",
+        )
+    })?;
+    let mut output = Vec::with_capacity(
+        input
+            .len()
+            .saturating_add(bytes.len())
+            .saturating_sub(end - start),
+    );
+    output.extend_from_slice(&input[..start]);
+    output.extend(bytes);
+    output.extend_from_slice(&input[end..]);
+    Ok(output)
+}
+
+fn unique_chunk<'a>(
+    report: &'a AuditReport,
+    logical_path: &str,
+) -> Result<&'a ChunkRecord, LosslessEditError> {
+    let mut matches = report
+        .chunks
+        .iter()
+        .filter(|chunk| chunk.logical_path == logical_path);
+    let Some(found) = matches.next() else {
+        return Err(error(
+            "target_record_not_found",
+            "The requested event, page, or command field does not exist in this LMU.",
+        ));
+    };
+    if matches.next().is_some() {
+        return Err(error(
+            "target_record_ambiguous",
+            "The requested event or page ID appears more than once in this LMU.",
+        ));
+    }
+    Ok(found)
+}
+
+#[derive(Clone)]
+struct Replacement {
+    start: usize,
+    end: usize,
+    bytes: Vec<u8>,
+}
+
+fn rebuild_chunk(
+    input: &[u8],
+    chunk: &ChunkRecord,
+    new_payload: &[u8],
+) -> Result<Vec<u8>, LosslessEditError> {
+    let mut id_end = chunk.offset;
+    let id = read_varint(input, &mut id_end, input.len())
+        .map_err(|_| error("lcf_chunk_header_invalid", "An LCF chunk ID is malformed."))?;
+    if id != chunk.id || id_end > chunk.payload_offset || new_payload.len() > u32::MAX as usize {
+        return Err(error(
+            "lcf_chunk_header_invalid",
+            "An LCF chunk header or replacement size is invalid.",
+        ));
+    }
+    let mut output = input[chunk.offset..id_end].to_vec();
+    output.extend(encode_varint(new_payload.len() as u32));
+    output.extend_from_slice(new_payload);
+    Ok(output)
+}
+
+fn apply_replacements(
+    input: &[u8],
+    start: usize,
+    end: usize,
+    replacements: &[Replacement],
+) -> Result<Vec<u8>, LosslessEditError> {
+    let Some(_) = input.get(start..end) else {
+        return Err(error(
+            "lcf_range_invalid",
+            "A replacement range is outside the input.",
+        ));
+    };
+    let mut replacements = replacements.to_vec();
+    replacements.sort_by_key(|replacement| replacement.start);
+    let mut cursor = start;
+    let mut output = Vec::new();
+    for replacement in replacements {
+        if replacement.start < cursor
+            || replacement.end < replacement.start
+            || replacement.end > end
+        {
+            return Err(error(
+                "lcf_replacement_overlap",
+                "LCF replacement ranges overlap or exceed their containing chunk.",
+            ));
+        }
+        output.extend_from_slice(&input[cursor..replacement.start]);
+        output.extend(replacement.bytes);
+        cursor = replacement.end;
+    }
+    output.extend_from_slice(&input[cursor..end]);
+    Ok(output)
+}
+
+fn opaque_payloads(
+    report: &AuditReport,
+    changed: Option<(&str, &str)>,
+) -> BTreeMap<(String, u32, usize, String), usize> {
+    let mut payloads = BTreeMap::new();
+    for chunk in &report.chunks {
+        if !matches!(chunk.payload_shape.as_str(), "opaque" | "unknown") {
+            continue;
+        }
+        if changed.is_some_and(|(command, size)| {
+            chunk.logical_path == command || chunk.logical_path == size
+        }) {
+            continue;
+        }
+        *payloads
+            .entry((
+                chunk.logical_path.clone(),
+                chunk.id,
+                chunk.size,
+                chunk.payload_sha256.clone(),
+            ))
+            .or_insert(0) += 1;
+    }
+    payloads
+}
+
+fn error(code: &'static str, message: &'static str) -> LosslessEditError {
+    LosslessEditError { code, message }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+
+    fn chunk(id: u32, payload: &[u8]) -> Vec<u8> {
+        let mut result = encode_varint(id);
+        result.extend(encode_varint(payload.len() as u32));
+        result.extend_from_slice(payload);
+        result
+    }
+
+    fn object(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let mut result = chunks.concat();
+        result.push(0);
+        result
+    }
+
+    fn text_command(code: u32, text: &[u8]) -> Vec<u8> {
+        let mut command = encode_varint(code);
+        command.extend(encode_varint(0));
+        command.extend(encode_varint(text.len() as u32));
+        command.extend_from_slice(text);
+        command.extend(encode_varint(0));
+        command
+    }
+
+    fn lmu_fixture(message: &[u8]) -> Vec<u8> {
+        let mut commands = text_command(10_110, b"");
+        commands.extend(text_command(MESSAGE_LINE_CODE, message));
+        commands.extend(EVENT_COMMAND_TERMINATOR);
+
+        let page = object(&[
+            chunk(0x15, b"Hero1"),
+            chunk(0x16, &encode_varint(0)),
+            chunk(0x17, &encode_varint(2)),
+            chunk(0x18, &encode_varint(1)),
+            chunk(0x19, &encode_varint(0)),
+            chunk(0x1f, &encode_varint(0)),
+            chunk(0x20, &encode_varint(3)),
+            chunk(0x21, &encode_varint(0)),
+            chunk(0x22, &encode_varint(1)),
+            chunk(0x23, &encode_varint(0)),
+            chunk(0x24, &encode_varint(0)),
+            chunk(0x25, &encode_varint(3)),
+            chunk(0x33, &encode_varint(commands.len() as u32)),
+            chunk(0x34, &commands),
+            chunk(0x7b, b"page-extension"),
+        ]);
+        let mut page_array = encode_varint(1);
+        page_array.extend(encode_varint(1));
+        page_array.extend(page);
+        let event = object(&[
+            chunk(0x01, b"Guardiao"),
+            chunk(0x02, &encode_varint(2)),
+            chunk(0x03, &encode_varint(3)),
+            chunk(0x05, &page_array),
+            chunk(0x7c, b"event-extension"),
+        ]);
+        let mut event_array = encode_varint(1);
+        event_array.extend(encode_varint(7));
+        event_array.extend(event);
+        let map = object(&[
+            chunk(0x01, &encode_varint(1)),
+            chunk(0x02, &encode_varint(10)),
+            chunk(0x03, &encode_varint(10)),
+            chunk(0x51, &event_array),
+            chunk(0x7d, b"root-extension"),
+        ]);
+        let mut result = encode_varint(10);
+        result.extend_from_slice(b"LcfMapUnit");
+        result.extend(map);
+        result
+    }
+
+    pub(crate) fn fixture_lmu_for_changeset() -> Vec<u8> {
+        lmu_fixture(b"Ol\xe1, viajante")
+    }
+
+    fn unique_temp_directory() -> PathBuf {
+        let index = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("sgd-maker-lossless-{}-{index}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn byte_identical_text_is_a_binary_noop() {
+        let original = lmu_fixture(b"Ol\xe1, viajante");
+        let rewritten =
+            replace_event_message_line(&original, 7, 1, 1, "Olá, viajante", "windows-1252")
+                .unwrap();
+        assert_eq!(rewritten, original);
+    }
+
+    #[test]
+    fn changes_one_message_and_preserves_unknown_and_other_opaque_chunks() {
+        let original = lmu_fixture(b"Ol\xe1, viajante");
+        let before = lcf_audit::audit_bytes(&original);
+        let rewritten =
+            replace_event_message_line(&original, 7, 1, 1, "Bem-vindo, viajante!", "windows-1252")
+                .unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+
+        assert_ne!(rewritten, original);
+        assert_eq!(after.status, "ok");
+        let page_path = "Map.events[id=7].Event.pages[id=1].EventPage";
+        let command_path = format!("{page_path}.event_commands");
+        let size_path = format!("{page_path}.event_commands_size");
+        assert_eq!(
+            opaque_payloads(&before, Some((&command_path, &size_path))),
+            opaque_payloads(&after, Some((&command_path, &size_path))),
+        );
+        assert!(after.chunks.iter().any(|chunk| {
+            chunk.logical_path == "Map.events[id=7].Event.pages[id=1].EventPage.unknown_0x7b"
+                && !chunk.recognized
+        }));
+    }
+
+    #[test]
+    fn rejects_malformed_commands_wrong_target_and_unrepresentable_text() {
+        let original = lmu_fixture(b"Hello");
+        let wrong_index =
+            replace_event_message_line(&original, 7, 1, 0, "Alterar", "windows-1252").unwrap_err();
+        assert_eq!(wrong_index.code, "target_is_not_message_line");
+
+        let unrepresentable =
+            replace_event_message_line(&original, 7, 1, 1, "Olá 😀", "windows-1252").unwrap_err();
+        assert_eq!(unrepresentable.code, "text_not_representable");
+
+        let mut malformed = lmu_fixture(b"Hello");
+        let report = lcf_audit::audit_bytes(&malformed);
+        let command = report
+            .chunks
+            .iter()
+            .find(|chunk| chunk.logical_path.ends_with(".event_commands"))
+            .unwrap();
+        malformed[command.payload_offset + command.size - 1] = 1;
+        let error =
+            replace_event_message_line(&malformed, 7, 1, 1, "Alterar", "windows-1252").unwrap_err();
+        assert_eq!(error.code, "event_command_terminator_invalid");
+    }
+
+    #[test]
+    fn rewritten_lmu_is_readable_by_installed_liblcf_when_configured() {
+        let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") else {
+            return;
+        };
+        let directory = unique_temp_directory();
+        let map_path = directory.join("Map0001.lmu");
+        let rewritten = replace_event_message_line(
+            &lmu_fixture(b"Ol\xe1, viajante"),
+            7,
+            1,
+            1,
+            "Bem-vindo, viajante!",
+            "windows-1252",
+        )
+        .unwrap();
+        fs::write(&map_path, rewritten).unwrap();
+        let result = Command::new(converter)
+            .args(["--2k3", "--encoding", "windows-1252"])
+            .arg(&map_path)
+            .current_dir(&directory)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let xml = fs::read_to_string(directory.join("Map0001.emu")).unwrap();
+        assert!(xml.contains("Bem-vindo, viajante!"));
+        fs::remove_dir_all(directory).unwrap();
+    }
+}

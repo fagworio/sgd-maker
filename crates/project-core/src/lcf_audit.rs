@@ -13,13 +13,13 @@ const MAX_ARRAY_ITEMS: u32 = 1_000_000;
 const MAX_NESTING_DEPTH: usize = 128;
 
 #[derive(Default, Serialize)]
-struct AuditReport {
+pub(crate) struct AuditReport {
     schema_version: String,
-    status: String,
-    format: Option<String>,
+    pub(crate) status: String,
+    pub(crate) format: Option<String>,
     schema_reference: String,
     file_bytes: usize,
-    chunks: Vec<ChunkRecord>,
+    pub(crate) chunks: Vec<ChunkRecord>,
     unknown_chunks: usize,
     opaque_payloads: usize,
     termination: Option<String>,
@@ -27,17 +27,17 @@ struct AuditReport {
 }
 
 #[derive(Serialize)]
-struct ChunkRecord {
-    logical_path: String,
+pub(crate) struct ChunkRecord {
+    pub(crate) logical_path: String,
     structure: String,
     field_name: Option<String>,
-    id: u32,
-    offset: usize,
-    payload_offset: usize,
-    size: usize,
-    payload_sha256: String,
-    recognized: bool,
-    payload_shape: String,
+    pub(crate) id: u32,
+    pub(crate) offset: usize,
+    pub(crate) payload_offset: usize,
+    pub(crate) size: usize,
+    pub(crate) payload_sha256: String,
+    pub(crate) recognized: bool,
+    pub(crate) payload_shape: String,
 }
 
 #[derive(Serialize)]
@@ -124,40 +124,10 @@ impl<'a> Parser<'a> {
     }
 
     fn read_varint(&mut self, end: usize) -> Result<u32, Failure> {
-        let start = self.cursor;
-        let mut value = 0_u32;
-        for byte_index in 0..5 {
-            if self.cursor >= end {
-                return Err(self.fail(
-                    "integer_truncated",
-                    "A variable-length integer ended before its final byte.",
-                ));
-            }
-            let byte = self.bytes[self.cursor];
-            self.cursor += 1;
-            if value > (u32::MAX >> 7) {
-                return Err(Failure {
-                    code: "integer_overflow",
-                    offset: start,
-                    message: "A variable-length integer exceeds 32 bits.".to_string(),
-                });
-            }
-            value = (value << 7) | u32::from(byte & 0x7f);
-            if byte & 0x80 == 0 {
-                return Ok(value);
-            }
-            if byte_index == 4 {
-                return Err(Failure {
-                    code: "integer_too_long",
-                    offset: start,
-                    message: "A variable-length integer uses more than five bytes.".to_string(),
-                });
-            }
-        }
-        Err(Failure {
-            code: "integer_too_long",
-            offset: start,
-            message: "A variable-length integer uses more than five bytes.".to_string(),
+        crate::lcf_binary::read_varint(self.bytes, &mut self.cursor, end).map_err(|error| Failure {
+            code: error.code,
+            offset: error.offset,
+            message: error.message.to_string(),
         })
     }
 
@@ -428,7 +398,7 @@ fn audit_path(file: &Path) -> AuditReport {
     audit_bytes(&bytes)
 }
 
-fn audit_bytes(bytes: &[u8]) -> AuditReport {
+pub(crate) fn audit_bytes(bytes: &[u8]) -> AuditReport {
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return failed_report(
             bytes.len(),
