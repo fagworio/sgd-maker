@@ -286,7 +286,7 @@ def run(
             raise RuntimeError(f"Ferramentas MCP necessárias não anunciadas: {missing}")
         if ("change_set_stage" in tool_names) != with_staging or (
             "change_set_recover" in tool_names
-        ) != with_staging:
+        ) != with_write:
             raise RuntimeError("A ferramenta de staging não respeitou o opt-in de startup.")
         write_tools = {"change_set_approve", "change_set_apply", "change_set_undo"}
         if (write_tools.issubset(tool_names)) != with_write:
@@ -305,6 +305,17 @@ def run(
                 if denied.get("isError") is not True:
                     raise RuntimeError(f"O servidor sem staging habilitado aceitou {name}.")
         if with_write:
+            denied_recovery = rpc_request(
+                process,
+                95,
+                "tools/call",
+                {
+                    "name": "change_set_recover",
+                    "arguments": {"staging_root": "/tmp/other-project"},
+                },
+            )
+            if denied_recovery.get("isError") is not True:
+                raise RuntimeError("Recovery aceitou um caminho arbitrário em argumentos.")
             for request_id, name in [(92, "change_set_approve"), (93, "change_set_apply"), (94, "change_set_undo")]:
                 denied = rpc_request(
                     process,
@@ -315,6 +326,14 @@ def run(
                 if denied.get("isError") is not True:
                     raise RuntimeError(f"A ferramenta {name} aceitou argumentos incompletos.")
         else:
+            denied_recovery = rpc_request(
+                process,
+                95,
+                "tools/call",
+                {"name": "change_set_recover", "arguments": {}},
+            )
+            if denied_recovery.get("isError") is not True:
+                raise RuntimeError("O servidor sem --write-root aceitou recovery.")
             for request_id, name in [(92, "change_set_approve"), (93, "change_set_apply"), (94, "change_set_undo")]:
                 denied = rpc_request(
                     process,
@@ -507,15 +526,18 @@ def run(
                 raise RuntimeError("A revisão do projeto mudou após staging.")
             if hashlib.sha256(source_lmu.read_bytes()).hexdigest() != before_hash:
                 raise RuntimeError("Map0001.lmu mudou após staging.")
-            recovery_data = call_tool(process, 11, "change_set_recover", {})["data"]
-            if (
-                recovery_data.get("recovery_status") != "complete"
-                or recovery_data.get("removed_incomplete_count") != 0
-                or staged_data["transaction_id"] not in recovery_data.get("retained_staged", [])
-                or recovery_data.get("project_files_modified") is not False
-                or not manifest_path.exists()
-            ):
-                raise RuntimeError("A recuperação não preservou o bundle staged verificado.")
+            if with_write:
+                recovery_data = call_tool(process, 11, "change_set_recover", {})["data"]
+                if (
+                    recovery_data.get("recovery_status") != "complete"
+                    or recovery_data.get("removed_incomplete_count") != 0
+                    or staged_data["transaction_id"] not in recovery_data.get("retained_staged", [])
+                    or recovery_data.get("project_root_touched") is not True
+                    or recovery_data.get("project_lcf_files_modified") is not False
+                    or recovery_data.get("project_files_modified") is not False
+                    or not manifest_path.exists()
+                ):
+                    raise RuntimeError("A recuperação não preservou o bundle staged verificado.")
             converter = os.environ.get("SGD_MAKER_LCF2XML")
             if not converter:
                 raise RuntimeError(

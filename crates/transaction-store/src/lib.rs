@@ -65,6 +65,8 @@ pub struct StagingReceipt {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryReport {
     pub project_id: String,
+    pub project_root_touched: bool,
+    pub project_files_modified: bool,
     pub removed_incomplete: Vec<String>,
     pub retained_staged: Vec<String>,
     pub recovered_applications: Vec<String>,
@@ -861,6 +863,8 @@ fn recover_staging_with_cancel(
         Err(io_error) if io_error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(RecoveryReport {
                 project_id,
+                project_root_touched: true,
+                project_files_modified: false,
                 removed_incomplete: Vec::new(),
                 retained_staged: Vec::new(),
                 recovered_applications: Vec::new(),
@@ -886,6 +890,8 @@ fn recover_staging_with_cancel(
 
     let mut report = RecoveryReport {
         project_id: project_id.clone(),
+        project_root_touched: true,
+        project_files_modified: false,
         removed_incomplete: Vec::new(),
         retained_staged: Vec::new(),
         recovered_applications: Vec::new(),
@@ -951,11 +957,12 @@ fn recover_staging_with_cancel(
             )?;
             let expected_receipt = receipt(&staged_manifest);
             if contents.contains(&JOURNAL_FILE.to_string()) {
-                let recovered = recover_journaled_transaction(
+                let (recovered, project_file_removed) = recover_journaled_transaction(
                     &project_root,
                     &transaction_dir,
                     &staged_manifest,
                 )?;
+                report.project_files_modified |= project_file_removed;
                 if recovered == Some("applied") {
                     report.recovered_applications.push(transaction_id.clone());
                 }
@@ -1443,7 +1450,7 @@ fn recover_journaled_transaction(
     project_root: &Path,
     directory: &Path,
     manifest: &StagingManifest,
-) -> Result<Option<&'static str>, StagingError> {
+) -> Result<(Option<&'static str>, bool), StagingError> {
     let staged = receipt(manifest);
     let approval = read_approval(directory)?;
     verify_approval(&staged, &approval, &approval.approval_sha256)?;
@@ -1470,6 +1477,7 @@ fn recover_journaled_transaction(
     }
     remove_regular_file_if_present(&directory.join(JOURNAL_TEMP_FILE))?;
     let project_temp = project_root.join(format!(".sgd-maker-{}.tmp", staged.transaction_id));
+    let mut project_file_removed = false;
 
     let recovered = match journal.state.as_str() {
         "approved" if current_hash == staged.before_sha256 => {
@@ -1478,7 +1486,7 @@ fn recover_journaled_transaction(
         }
         "applying" if current_hash == staged.before_sha256 => {
             ensure_project_revision(&session, &staged.project_revision)?;
-            remove_regular_file_if_present(&project_temp)?;
+            project_file_removed |= remove_regular_file_if_present(&project_temp)?;
             journal.state = "approved".to_owned();
             journal.planned_applied_revision = None;
             journal.applied_revision = None;
@@ -1498,7 +1506,7 @@ fn recover_journaled_transaction(
                     "The project has edits beyond the approved file replacement; interrupted apply was left untouched.",
                 ));
             }
-            remove_regular_file_if_present(&project_temp)?;
+            project_file_removed |= remove_regular_file_if_present(&project_temp)?;
             journal.state = "applied".to_owned();
             journal.applied_revision = journal.planned_applied_revision.clone();
             journal.updated_at_unix_ms = unix_time_millis();
@@ -1526,7 +1534,7 @@ fn recover_journaled_transaction(
                     "The project changed during undo; the transaction was left untouched.",
                 ));
             }
-            remove_regular_file_if_present(&project_temp)?;
+            project_file_removed |= remove_regular_file_if_present(&project_temp)?;
             journal.state = "applied".to_owned();
             journal.updated_at_unix_ms = unix_time_millis();
             journal.events.push(journal_event(
@@ -1539,7 +1547,7 @@ fn recover_journaled_transaction(
         }
         "undoing" if current_hash == staged.before_sha256 => {
             ensure_project_revision(&session, &staged.project_revision)?;
-            remove_regular_file_if_present(&project_temp)?;
+            project_file_removed |= remove_regular_file_if_present(&project_temp)?;
             journal.state = "undone".to_owned();
             journal.updated_at_unix_ms = unix_time_millis();
             journal.events.push(journal_event(
@@ -1561,22 +1569,22 @@ fn recover_journaled_transaction(
             ));
         }
     };
-    Ok(recovered)
+    Ok((recovered, project_file_removed))
 }
 
-fn remove_regular_file_if_present(path: &Path) -> Result<(), StagingError> {
+fn remove_regular_file_if_present(path: &Path) -> Result<bool, StagingError> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => Err(error(
             "staging_path_invalid",
             "An interrupted transaction temporary path is not a regular file.",
         )),
-        Ok(_) => fs::remove_file(path).map_err(|_| {
+        Ok(_) => fs::remove_file(path).map(|()| true).map_err(|_| {
             error(
                 "transaction_recovery_failed",
                 "An interrupted transaction temporary file could not be removed.",
             )
         }),
-        Err(io_error) if io_error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(io_error) if io_error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(_) => Err(error(
             "transaction_recovery_failed",
             "An interrupted transaction temporary path could not be inspected.",

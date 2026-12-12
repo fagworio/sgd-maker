@@ -1129,6 +1129,7 @@ dependencies = [
  "serde_json",
  "sgd-maker-project-core",
  "sgd-maker-transaction-store",
+ "sha2 0.10.9",
  "tokio",
 ]
 

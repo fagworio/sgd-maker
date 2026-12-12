@@ -139,14 +139,14 @@ struct WorkerRequest {
 impl ServerHandler for SgdMakerMcp {
     fn get_info(&self) -> ServerConfig {
         let staging_instructions = if self.staging_root.is_some() {
-            " change_set_stage e change_set_recover estão habilitadas porque uma pasta externa de staging foi configurada no início do processo."
+            " change_set_stage está habilitada porque uma pasta externa de staging foi configurada no início do processo. change_set_recover só é anunciada no processo dedicado com --write-root, pois pode reconciliar journal e remover temporários na raiz da cópia descartável."
         } else {
             " change_set_stage não está habilitada; o processo não tem uma pasta de staging configurada."
         };
         let write_instructions = if self.write_root.is_some() {
-            " change_set_approve, change_set_apply e change_set_undo estão habilitadas somente para a cópia descartável indicada em --write-root. O Codex precisa exigir approval_mode=prompt individual para cada ferramenta; annotations MCP não são autorização e este servidor não autentica a identidade da pessoa. Se os prompts não estiverem ativos, não chamar essas ferramentas. Antes de cada confirmação, revisar projeto/revisão, proposta, operação e hashes original/planejado. O editor e Test Play precisam estar fechados."
+            " change_set_recover, change_set_approve, change_set_apply e change_set_undo estão habilitadas somente para a cópia descartável indicada em --write-root. Recovery reconcilia o journal pelo hash e revisão observados, sem repetir apply/undo. O Codex precisa exigir approval_mode=prompt individual para recovery/approval/apply/undo; annotations MCP não são autorização e este servidor não autentica a identidade da pessoa. Se os prompts não estiverem ativos, não chamar essas ferramentas. Antes de cada confirmação, revisar projeto/revisão, transação e escopo da operação. O editor e Test Play precisam estar fechados para apply/undo."
         } else {
-            " Aprovação, aplicação e undo permanecem indisponíveis porque --write-root não foi configurado."
+            " Recovery de transações, aprovação, aplicação e undo permanecem indisponíveis porque --write-root não foi configurado."
         };
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("sgd-maker-mcp", env!("CARGO_PKG_VERSION")))
@@ -197,7 +197,10 @@ impl ServerHandler for SgdMakerMcp {
                 )));
             }
         };
-        let is_transaction_write = matches!(name.as_str(), "change_set_apply" | "change_set_undo");
+        let is_transaction_write = matches!(
+            name.as_str(),
+            "change_set_recover" | "change_set_apply" | "change_set_undo"
+        );
         let mut result = run_tool_worker(
             self.project_root.clone(),
             self.staging_root.clone(),
@@ -232,6 +235,7 @@ async fn run_tool_worker(
     tool: String,
     arguments: Value,
 ) -> CallToolResult {
+    let timed_out_tool = tool.clone();
     let executable = match std::env::current_exe() {
         Ok(path) => path,
         Err(_) => {
@@ -291,10 +295,7 @@ async fn run_tool_worker(
             );
         }
         Err(WorkerWaitError::Timeout) => {
-            return error_result(
-                "tool_timeout",
-                "A ferramenta excedeu 55 segundos; seu processo bloqueante foi encerrado. Nenhum arquivo do projeto foi alterado.",
-            );
+            return worker_timeout_result(&timed_out_tool);
         }
     };
     let envelope: Value = match serde_json::from_slice(&output.stdout) {
@@ -318,6 +319,42 @@ async fn run_tool_worker(
     } else {
         success_result(structured)
     }
+}
+
+fn worker_timeout_result(tool: &str) -> CallToolResult {
+    let project_write_may_be_indeterminate = matches!(tool, "change_set_apply" | "change_set_undo");
+    let recovery_may_be_indeterminate = tool == "change_set_recover";
+    if project_write_may_be_indeterminate || recovery_may_be_indeterminate {
+        let message = if recovery_may_be_indeterminate {
+            "O recovery excedeu 55 segundos e o worker foi encerrado. O journal ou o temporário podem ter sido reconciliados parcialmente; repita somente change_set_recover, que é idempotente. Não repita apply/undo nem faça replay automático."
+        } else {
+            "A ferramenta excedeu 55 segundos e o worker foi encerrado. O estado de apply/undo pode ser indeterminado; não repita a mutação. Use change_set_recover na conexão dedicada à cópia descartável para reconciliar o journal pelo estado observado, sem replay."
+        };
+        return error_result_with_data(
+            "tool_timeout",
+            message,
+            json!({
+                "effect_indeterminate": true,
+                "project_lcf_files_may_have_changed": project_write_may_be_indeterminate,
+                "project_root_may_have_been_touched": project_write_may_be_indeterminate || recovery_may_be_indeterminate,
+                "recovery_required": true,
+                "recovery_retry_safe": true,
+                "do_not_retry_write_tool": project_write_may_be_indeterminate,
+                "automatic_replay": false,
+            }),
+        );
+    }
+    error_result_with_data(
+        "tool_timeout",
+        "A ferramenta excedeu 55 segundos e o worker foi encerrado. Verifique o estado do staging antes de repetir uma operação de staging.",
+        json!({
+            "effect_indeterminate": tool == "change_set_stage",
+            "project_lcf_files_may_have_changed": false,
+            "project_root_may_have_been_touched": false,
+            "recovery_required": tool == "change_set_stage",
+            "automatic_replay": false,
+        }),
+    )
 }
 
 enum WorkerWaitError {
@@ -456,6 +493,12 @@ fn run_internal_worker() {
 }
 
 fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
+    if request.tool == "change_set_recover" && request.write_root.is_none() {
+        return error_result(
+            "tool_not_available",
+            "Recovery de transações exige --write-root com a mesma cópia descartável autorizada; sem essa permissão, a raiz do projeto não é acessada pelo recovery.",
+        );
+    }
     let project_root = match canonical_project_root(&request.project_root) {
         Ok(path) => path,
         Err(_) => {
@@ -478,7 +521,9 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
     if request.tool == "project_refresh" {
         return refresh_project_report(&project, &request.expected_revision, request.arguments);
     }
-    if project.project_revision() != request.expected_revision {
+    if request.tool != "change_set_recover"
+        && project.project_revision() != request.expected_revision
+    {
         return error_result(
             "snapshot_inconsistent",
             "A revisão do projeto mudou antes do processo isolado iniciar.",
@@ -510,7 +555,7 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
         };
         if matches!(
             request.tool.as_str(),
-            "change_set_approve" | "change_set_apply" | "change_set_undo"
+            "change_set_recover" | "change_set_approve" | "change_set_apply" | "change_set_undo"
         ) {
             let Some(write_root) = request.write_root.as_deref() else {
                 return error_result(
@@ -524,9 +569,17 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
         }
         let cancellation = AtomicBool::new(false);
         if request.tool == "change_set_recover" {
+            let Some(write_root) = request.write_root.as_deref() else {
+                return error_result(
+                    "tool_not_available",
+                    "Recovery de transações exige --write-root com a mesma cópia descartável autorizada; sem essa permissão, a raiz do projeto não é acessada pelo recovery.",
+                );
+            };
             return recover_change_sets(
+                &project,
                 &project_root,
                 &staging_root,
+                write_root,
                 request.arguments,
                 &cancellation,
             );
@@ -685,9 +738,11 @@ fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
             "Valida novamente a proposta, grava o bundle before/after somente na pasta externa configurada no startup e verifica o readback. Não altera o projeto, não aprova, não aplica e não desfaz.",
             change_set_preview_args_schema(),
         ));
+    }
+    if writing_enabled && staging_enabled {
         tools.push(recovery_tool(
             "change_set_recover",
-            "Remove somente bundles incompletos e vazios do staging externo configurado no startup; verifica e mantém bundles staged completos. Não altera o projeto nem aplica alterações.",
+            "Reconcilia journal e estado da cópia descartável autorizada comparando hashes e revisão atuais, sem repetir apply/undo. Pode remover somente o temporário da transação na raiz do projeto e grava o journal no staging externo. Exige o processo dedicado com --write-root.",
             schema(&[]),
         ));
     }
@@ -1162,8 +1217,10 @@ fn stage_change_set(
 }
 
 fn recover_change_sets(
+    project: &ProjectSession,
     project_root: &Path,
     staging_root: &Path,
+    write_root: &Path,
     arguments: Value,
     cancellation: &AtomicBool,
 ) -> CallToolResult {
@@ -1172,6 +1229,9 @@ fn recover_change_sets(
     }
     if let Err(message) = parse_empty(arguments) {
         return error_result("invalid_arguments", &message);
+    }
+    if let Err(message) = canonical_disposable_write_root(project_root, write_root) {
+        return error_result("write_root_invalid", &message);
     }
     let report = match sgd_maker_transaction_store::recover_staging_cancellable(
         project_root,
@@ -1186,6 +1246,8 @@ fn recover_change_sets(
     success_result(json!({
         "contract_version": "1.0",
         "project_id": report.project_id,
+        "project_revision": project.project_revision(),
+        "snapshot_consistent": true,
         "data": {
             "recovery_status": "complete",
             "removed_incomplete": report.removed_incomplete.into_iter().take(MAX_STAGING_REPORT_ITEMS).collect::<Vec<_>>(),
@@ -1196,7 +1258,9 @@ fn recover_change_sets(
             "retained_staged_truncated": retained_count > MAX_STAGING_REPORT_ITEMS,
             "recovered_applications": report.recovered_applications,
             "recovered_undos": report.recovered_undos,
-            "project_files_modified": false,
+            "project_root_touched": report.project_root_touched,
+            "project_lcf_files_modified": false,
+            "project_files_modified": report.project_files_modified,
             "apply_available": false,
             "undo_available": false,
         }
@@ -2044,7 +2108,14 @@ mod tests {
             .is_err()
         );
 
-        let recovery = enabled
+        assert!(
+            enabled
+                .iter()
+                .all(|tool| tool.name.as_ref() != "change_set_recover")
+        );
+
+        let writable = tool_catalog(true, true);
+        let recovery = writable
             .iter()
             .find(|tool| tool.name.as_ref() == "change_set_recover")
             .unwrap();
@@ -2279,19 +2350,29 @@ mod tests {
 
     #[test]
     fn staging_recovery_is_scoped_and_rejects_path_arguments() {
-        let (project_root, _project) = temporary_project_on_disk();
+        let (project_root, project) = temporary_project_on_disk();
+        write_disposable_marker(&project_root);
         let staging_root = project_root.with_extension("staging");
         fs::create_dir_all(&staging_root).unwrap();
         let before_ldb = fs::read(project_root.join("RPG_RT.ldb")).unwrap();
         let before_lmt = fs::read(project_root.join("RPG_RT.lmt")).unwrap();
 
         let cancellation = AtomicBool::new(false);
-        let recovered = recover_change_sets(&project_root, &staging_root, json!({}), &cancellation);
+        let recovered = recover_change_sets(
+            &project,
+            &project_root,
+            &staging_root,
+            &project_root,
+            json!({}),
+            &cancellation,
+        );
         assert_eq!(recovered.is_error, Some(false));
         let response = recovered.structured_content.unwrap();
         assert_eq!(response["data"]["recovery_status"], "complete");
         assert_eq!(response["data"]["removed_incomplete_count"], 0);
         assert_eq!(response["data"]["retained_staged_count"], 0);
+        assert_eq!(response["data"]["project_root_touched"], true);
+        assert_eq!(response["data"]["project_lcf_files_modified"], false);
         assert_eq!(response["data"]["project_files_modified"], false);
         assert_eq!(
             fs::read(project_root.join("RPG_RT.ldb")).unwrap(),
@@ -2303,8 +2384,10 @@ mod tests {
         );
 
         let invalid = recover_change_sets(
+            &project,
             &project_root,
             &staging_root,
+            &project_root,
             json!({ "staging_root": "/tmp/other-project" }),
             &cancellation,
         );
@@ -2315,6 +2398,272 @@ mod tests {
         );
         fs::remove_dir_all(staging_root).unwrap();
         fs::remove_dir_all(project_root).unwrap();
+    }
+
+    #[test]
+    fn recovery_without_write_root_is_rejected_before_project_access() {
+        let root = std::env::temp_dir().join(format!(
+            "sgd-maker-mcp-recovery-no-write-root-{}-{}",
+            std::process::id(),
+            NEXT_TEMPORARY_PROJECT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let staging_root = root.with_extension("staging");
+        fs::create_dir_all(&staging_root).unwrap();
+        let result = execute_worker_request(WorkerRequest {
+            project_root: root.clone(),
+            staging_root: Some(staging_root.clone()),
+            write_root: None,
+            expected_project_id: format!("sha256:{}", "a".repeat(64)),
+            expected_revision: format!("sha256:{}", "b".repeat(64)),
+            tool: "change_set_recover".to_owned(),
+            arguments: json!({}),
+        });
+
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(
+            result.structured_content.unwrap()["error"]["code"],
+            "tool_not_available"
+        );
+        assert!(
+            !root.exists(),
+            "read-only recovery touched the project root"
+        );
+        fs::remove_dir_all(staging_root).unwrap();
+    }
+
+    #[test]
+    fn recovery_reconciles_interrupted_apply_after_snapshot_revision_changed_without_replay() {
+        use std::os::unix::fs::MetadataExt;
+
+        let (project_root, _) = temporary_project_on_disk();
+        let staging_root = project_root.with_extension("staging");
+        fs::create_dir_all(&staging_root).unwrap();
+        let (project, receipt, _before, after) =
+            prepare_test_recovery_transaction(&project_root, &staging_root);
+        let original_project_id = project.project_id().to_owned();
+        let original_revision = project.project_revision().to_owned();
+
+        let planned_revision = project
+            .revision_after_map_file_replacement("Map0001.lmu", &after)
+            .unwrap();
+        fs::write(project_root.join("Map0001.lmu"), &after).unwrap();
+        let source = project_root.join("Map0001.lmu");
+        let source_metadata = fs::metadata(&source).unwrap();
+        let project_temp = project_root.join(format!(".sgd-maker-{}.tmp", receipt.transaction_id));
+        fs::write(&project_temp, b"partial transaction temp").unwrap();
+
+        let bundle = staging_root
+            .join(receipt.project_id.trim_start_matches("sha256:"))
+            .join(&receipt.transaction_id);
+        let journal_path = bundle.join("journal.json");
+        let mut journal: Value = serde_json::from_slice(&fs::read(&journal_path).unwrap()).unwrap();
+        journal["state"] = json!("applying");
+        journal["planned_applied_revision"] = json!(planned_revision);
+        fs::write(&journal_path, serde_json::to_vec_pretty(&journal).unwrap()).unwrap();
+
+        let result = execute_worker_request(WorkerRequest {
+            project_root: project_root.clone(),
+            staging_root: Some(staging_root.clone()),
+            write_root: Some(project_root.clone()),
+            expected_project_id: original_project_id,
+            expected_revision: original_revision,
+            tool: "change_set_recover".to_owned(),
+            arguments: json!({}),
+        });
+
+        assert_eq!(
+            result.is_error,
+            Some(false),
+            "{:?}",
+            result.structured_content
+        );
+        let response = result.structured_content.unwrap();
+        assert_eq!(response["project_revision"], planned_revision);
+        assert_eq!(
+            response["data"]["recovered_applications"][0],
+            receipt.transaction_id
+        );
+        assert_eq!(response["data"]["project_root_touched"], true);
+        assert_eq!(response["data"]["project_lcf_files_modified"], false);
+        assert_eq!(response["data"]["project_files_modified"], true);
+        assert_eq!(fs::read(&source).unwrap(), after);
+        let reconciled_metadata = fs::metadata(&source).unwrap();
+        assert_eq!(reconciled_metadata.ino(), source_metadata.ino());
+        assert!(!project_temp.exists());
+        let journal: Value = serde_json::from_slice(&fs::read(&journal_path).unwrap()).unwrap();
+        assert_eq!(journal["state"], "applied");
+        assert_eq!(journal["applied_revision"], planned_revision);
+
+        fs::remove_dir_all(staging_root).unwrap();
+        fs::remove_dir_all(project_root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recovery_reconciles_interrupted_undo_after_snapshot_revision_changed_without_replay() {
+        use std::os::unix::fs::MetadataExt;
+
+        let (project_root, _) = temporary_project_on_disk();
+        let staging_root = project_root.with_extension("staging");
+        fs::create_dir_all(&staging_root).unwrap();
+        let (project, receipt, before, _after) =
+            prepare_test_recovery_transaction(&project_root, &staging_root);
+        let original_revision = project.project_revision().to_owned();
+        let applied_revision = project
+            .revision_after_map_file_replacement("Map0001.lmu", b"planned disposable LMU")
+            .unwrap();
+        let source = project_root.join("Map0001.lmu");
+        let source_metadata = fs::metadata(&source).unwrap();
+        let project_temp = project_root.join(format!(".sgd-maker-{}.tmp", receipt.transaction_id));
+        fs::write(&project_temp, b"partial undo temp").unwrap();
+
+        let bundle = staging_root
+            .join(receipt.project_id.trim_start_matches("sha256:"))
+            .join(&receipt.transaction_id);
+        let journal_path = bundle.join("journal.json");
+        let mut journal: Value = serde_json::from_slice(&fs::read(&journal_path).unwrap()).unwrap();
+        journal["state"] = json!("undoing");
+        journal["planned_applied_revision"] = json!(applied_revision);
+        journal["applied_revision"] = json!(applied_revision);
+        fs::write(&journal_path, serde_json::to_vec_pretty(&journal).unwrap()).unwrap();
+
+        let result = execute_worker_request(WorkerRequest {
+            project_root: project_root.clone(),
+            staging_root: Some(staging_root.clone()),
+            write_root: Some(project_root.clone()),
+            expected_project_id: project.project_id().to_owned(),
+            expected_revision: applied_revision,
+            tool: "change_set_recover".to_owned(),
+            arguments: json!({}),
+        });
+
+        assert_eq!(
+            result.is_error,
+            Some(false),
+            "{:?}",
+            result.structured_content
+        );
+        let response = result.structured_content.unwrap();
+        assert_eq!(response["project_revision"], original_revision);
+        assert_eq!(
+            response["data"]["recovered_undos"][0],
+            receipt.transaction_id
+        );
+        assert_eq!(fs::read(&source).unwrap(), before);
+        assert_eq!(fs::metadata(&source).unwrap().ino(), source_metadata.ino());
+        assert!(!project_temp.exists());
+        let journal: Value = serde_json::from_slice(&fs::read(&journal_path).unwrap()).unwrap();
+        assert_eq!(journal["state"], "undone");
+
+        fs::remove_dir_all(staging_root).unwrap();
+        fs::remove_dir_all(project_root).unwrap();
+    }
+
+    #[test]
+    fn mutating_worker_timeout_reports_indeterminate_effect_and_requires_recovery() {
+        for tool in ["change_set_apply", "change_set_undo"] {
+            let result = worker_timeout_result(tool);
+            let response = result.structured_content.unwrap();
+            assert_eq!(response["error"]["code"], "tool_timeout");
+            assert_eq!(response["data"]["effect_indeterminate"], true);
+            assert_eq!(response["data"]["project_lcf_files_may_have_changed"], true);
+            assert_eq!(response["data"]["recovery_required"], true);
+            assert_eq!(response["data"]["recovery_retry_safe"], true);
+            assert_eq!(response["data"]["automatic_replay"], false);
+        }
+
+        let recovery = worker_timeout_result("change_set_recover");
+        let response = recovery.structured_content.unwrap();
+        assert_eq!(response["data"]["effect_indeterminate"], true);
+        assert_eq!(
+            response["data"]["project_lcf_files_may_have_changed"],
+            false
+        );
+        assert_eq!(response["data"]["recovery_required"], true);
+        assert_eq!(response["data"]["recovery_retry_safe"], true);
+        assert_eq!(response["data"]["automatic_replay"], false);
+
+        let read_only = worker_timeout_result("project_inspect");
+        let response = read_only.structured_content.unwrap();
+        assert_eq!(response["data"]["effect_indeterminate"], false);
+        assert_eq!(
+            response["data"]["project_lcf_files_may_have_changed"],
+            false
+        );
+    }
+
+    fn sha256_for_test(bytes: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(bytes);
+        format!("sha256:{digest:x}")
+    }
+
+    fn write_disposable_marker(project_root: &Path) {
+        fs::write(
+            project_root.join(".sgd-maker-disposable.json"),
+            json!({
+                "format": "sgd-maker-disposable-copy-v1",
+                "source_manifest_sha256": format!("sha256:{}", "d".repeat(64))
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+
+    fn prepare_test_recovery_transaction(
+        project_root: &Path,
+        staging_root: &Path,
+    ) -> (
+        ProjectSession,
+        sgd_maker_transaction_store::StagingReceipt,
+        Vec<u8>,
+        Vec<u8>,
+    ) {
+        let before = b"original disposable LMU".to_vec();
+        let after = b"planned disposable LMU".to_vec();
+        fs::write(project_root.join("Map0001.lmu"), &before).unwrap();
+        write_disposable_marker(project_root);
+        let project = ProjectSession::open(project_root).unwrap();
+        let preview = sgd_maker_project_core::change_set::ChangePreview {
+            project_id: project.project_id().to_owned(),
+            project_revision: project.project_revision().to_owned(),
+            proposal_sha256: format!("sha256:{}", "c".repeat(64)),
+            source_file: "Map0001.lmu".to_owned(),
+            operation: json!({"operation":"event.message_line.replace"}),
+            before_sha256: sha256_for_test(&before),
+            after_sha256: sha256_for_test(&after),
+            diff: sgd_maker_project_core::change_set::DiffSummary {
+                first_changed_offset: 0,
+                bytes_removed: before.len(),
+                bytes_added: after.len(),
+            },
+            readback_status: "structural_pass",
+            staging_status: "not_staged",
+            write_applied: false,
+            human_approval_required: true,
+            planned_bytes: after.clone(),
+        };
+        let receipt =
+            sgd_maker_transaction_store::stage_preview(project_root, staging_root, &preview)
+                .unwrap();
+        let review = sgd_maker_transaction_store::ApprovalReview {
+            transaction_id: receipt.transaction_id.clone(),
+            project_id: receipt.project_id.clone(),
+            project_revision: receipt.project_revision.clone(),
+            proposal_sha256: receipt.proposal_sha256.clone(),
+            operation: receipt.operation.clone(),
+            source_file: receipt.source_file.clone(),
+            before_sha256: receipt.before_sha256.clone(),
+            after_sha256: receipt.after_sha256.clone(),
+        };
+        sgd_maker_transaction_store::record_human_approval(
+            project_root,
+            staging_root,
+            &receipt,
+            &review,
+        )
+        .unwrap();
+        (project, receipt, before, after)
     }
 
     #[test]
@@ -2994,6 +3343,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn recovery_commit_updates_parent_snapshot_to_reconciled_revision() {
+        let expected = AuthorizedProject {
+            project_id: format!("sha256:{}", "a".repeat(64)),
+            project_revision: format!("sha256:{}", "b".repeat(64)),
+        };
+        let updated_revision = format!("sha256:{}", "c".repeat(64));
+        let state = RwLock::new(expected.clone());
+        let result = success_result(json!({
+            "project_id": expected.project_id,
+            "project_revision": updated_revision,
+        }));
+
+        commit_mutated_project_revision(&state, &expected, &result);
+
+        assert_eq!(state.read().unwrap().project_revision, updated_revision);
+    }
+
     #[tokio::test]
     async fn worker_timeout_terminates_the_child_process() {
         let root = std::env::temp_dir().join(format!(
@@ -3047,6 +3414,29 @@ mod tests {
         std::fs::write(started, b"started").unwrap();
         std::thread::sleep(Duration::from_millis(300));
         std::fs::write(finished, b"finished").unwrap();
+    }
+
+    #[test]
+    fn write_root_catalog_includes_recovery_but_staging_only_catalog_does_not() {
+        let staging_only = tool_catalog(true, false);
+        assert!(
+            staging_only
+                .iter()
+                .all(|tool| tool.name.as_ref() != "change_set_recover")
+        );
+        let write_enabled = tool_catalog(true, true);
+        let recovery = write_enabled
+            .iter()
+            .find(|tool| tool.name.as_ref() == "change_set_recover")
+            .unwrap();
+        assert_eq!(
+            recovery.annotations.as_ref().unwrap().read_only_hint,
+            Some(false)
+        );
+        assert_eq!(
+            recovery.annotations.as_ref().unwrap().destructive_hint,
+            Some(true)
+        );
     }
 
     fn temporary_project() -> ProjectSession {
