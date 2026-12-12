@@ -2,8 +2,8 @@
 //!
 //! This crate is intentionally not linked by the CLI, MCP server, or bridge. It can
 //! write only to a caller-provided staging directory outside the authorized project;
-//! it never applies bytes to the project. Application, approval, recovery, and undo
-//! remain separate gates.
+//! it never applies bytes to the project. Recovery only removes incomplete bundles
+//! from the staging directory; application, approval, and undo remain separate gates.
 
 use serde::{Deserialize, Serialize};
 use sgd_maker_project_core::ProjectSession;
@@ -20,6 +20,7 @@ const MAX_STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
 const BEFORE_FILE: &str = "before.lmu";
 const AFTER_FILE: &str = "after.lmu";
 const MANIFEST_FILE: &str = "manifest.json";
+const PENDING_FILE: &str = ".pending.json";
 static NEXT_TRANSACTION: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +49,13 @@ pub struct StagingReceipt {
     pub before_sha256: String,
     pub after_sha256: String,
     pub state: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveryReport {
+    pub project_id: String,
+    pub removed_incomplete: Vec<String>,
+    pub retained_staged: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -125,20 +133,18 @@ pub fn stage_preview(
         )
     })?;
 
-    let manifest = StagingManifest {
-        manifest_version: MANIFEST_VERSION.to_string(),
-        transaction_id: transaction_id.clone(),
-        project_id: preview.project_id.clone(),
-        project_revision: preview.project_revision.clone(),
-        proposal_sha256: preview.proposal_sha256.clone(),
-        source_file: preview.source_file.clone(),
-        before_sha256: preview.before_sha256.clone(),
-        after_sha256: preview.after_sha256.clone(),
-        state: "staged".to_string(),
-        operation: preview.operation.clone(),
-    };
+    let manifest = manifest_from_preview(preview, &transaction_id, "staged");
+    let pending_manifest = manifest_from_preview(preview, &transaction_id, "preparing");
 
     let write_result = (|| {
+        let pending_bytes = serde_json::to_vec_pretty(&pending_manifest).map_err(|_| {
+            error(
+                "manifest_encode_failed",
+                "The recovery marker could not be encoded.",
+            )
+        })?;
+        write_new_synced(&transaction_dir.join(PENDING_FILE), &pending_bytes)?;
+        sync_directory(&transaction_dir)?;
         write_new_synced(&transaction_dir.join(BEFORE_FILE), &before_bytes)?;
         write_new_synced(&transaction_dir.join(AFTER_FILE), &preview.planned_bytes)?;
         let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|_| {
@@ -177,6 +183,14 @@ pub fn stage_preview(
         let _ = fs::remove_dir_all(&transaction_dir);
         return Err(staging_error);
     }
+
+    fs::remove_file(transaction_dir.join(PENDING_FILE)).map_err(|_| {
+        error(
+            "staging_cleanup_failed",
+            "The completed staging recovery marker could not be removed.",
+        )
+    })?;
+    sync_directory(&transaction_dir)?;
 
     Ok(receipt(&manifest))
 }
@@ -264,6 +278,273 @@ pub fn verify_staged_preview(
     let confirmed_session = open_project_session(&project_root)?;
     ensure_project_revision(&confirmed_session, &manifest.project_revision)?;
     Ok(receipt(&manifest))
+}
+
+/// Removes only incomplete bundles in the selected project's staging bucket and
+/// leaves every verified `staged` bundle available for review. It never writes the
+/// project directory. Unknown files, symlinks, malformed markers, and unverifiable
+/// completed bundles cause a fail-closed error and remain untouched.
+pub fn recover_staging(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+) -> Result<RecoveryReport, StagingError> {
+    let project_root = canonical_directory(project_root.as_ref(), "project_unavailable")?;
+    let staging_root = canonical_directory(staging_root.as_ref(), "staging_root_invalid")?;
+    if paths_overlap(&project_root, &staging_root) {
+        return Err(error(
+            "staging_root_inside_project",
+            "The staging directory must be separate from the authorized project.",
+        ));
+    }
+
+    let project_id = sha256(project_root.to_string_lossy().as_bytes());
+    let project_bucket = staging_root.join(project_id.trim_start_matches("sha256:"));
+    let bucket_metadata = match fs::symlink_metadata(&project_bucket) {
+        Ok(metadata) => metadata,
+        Err(io_error) if io_error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(RecoveryReport {
+                project_id,
+                removed_incomplete: Vec::new(),
+                retained_staged: Vec::new(),
+            });
+        }
+        Err(_) => {
+            return Err(error(
+                "staging_path_invalid",
+                "The project staging bucket could not be inspected.",
+            ));
+        }
+    };
+    if bucket_metadata.file_type().is_symlink() || !bucket_metadata.is_dir() {
+        return Err(error(
+            "staging_path_invalid",
+            "The project staging bucket must be a non-symlink directory.",
+        ));
+    }
+    validate_child_directory(&staging_root, &project_bucket)?;
+
+    let mut report = RecoveryReport {
+        project_id: project_id.clone(),
+        removed_incomplete: Vec::new(),
+        retained_staged: Vec::new(),
+    };
+    let entries = fs::read_dir(&project_bucket).map_err(|_| {
+        error(
+            "staging_recovery_failed",
+            "The project staging bucket could not be listed.",
+        )
+    })?;
+
+    for entry in entries {
+        let entry = entry.map_err(|_| {
+            error(
+                "staging_recovery_failed",
+                "A project staging entry could not be inspected.",
+            )
+        })?;
+        let Some(transaction_id) = entry.file_name().to_str().map(str::to_owned) else {
+            return Err(error(
+                "staging_path_invalid",
+                "A transaction directory name is not valid UTF-8.",
+            ));
+        };
+        if !transaction_id.starts_with("tx-") {
+            return Err(error(
+                "staging_path_invalid",
+                "The project staging bucket contains an unrecognized entry; it was left untouched.",
+            ));
+        }
+        if !valid_transaction_id(&transaction_id) {
+            return Err(error(
+                "transaction_id_invalid",
+                "A staging transaction directory has an invalid identifier.",
+            ));
+        }
+
+        let transaction_dir = entry.path();
+        let metadata = fs::symlink_metadata(&transaction_dir).map_err(|_| {
+            error(
+                "staging_recovery_failed",
+                "A staging transaction could not be inspected.",
+            )
+        })?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(error(
+                "staging_path_invalid",
+                "A staging transaction must be a non-symlink directory.",
+            ));
+        }
+        validate_child_directory(&project_bucket, &transaction_dir)?;
+        let contents = transaction_contents(&transaction_dir)?;
+
+        if contents.contains(&MANIFEST_FILE.to_string()) {
+            let verified =
+                verify_staged_preview(&project_root, &staging_root, &project_id, &transaction_id)?;
+            if contents.contains(&PENDING_FILE.to_string()) {
+                let pending = read_manifest(
+                    &transaction_dir.join(PENDING_FILE),
+                    "staging_recovery_marker_invalid",
+                )?;
+                validate_manifest_identity(&pending, &project_id, &transaction_id, "preparing")?;
+                if !pending_matches_receipt(&pending, &verified) {
+                    return Err(error(
+                        "staging_recovery_marker_invalid",
+                        "The recovery marker does not match the completed staging manifest.",
+                    ));
+                }
+                fs::remove_file(transaction_dir.join(PENDING_FILE)).map_err(|_| {
+                    error(
+                        "staging_recovery_failed",
+                        "The completed recovery marker could not be removed.",
+                    )
+                })?;
+                sync_directory(&transaction_dir)?;
+            }
+            report.retained_staged.push(transaction_id);
+            continue;
+        }
+
+        if contents.is_empty() {
+            fs::remove_dir(&transaction_dir).map_err(|_| {
+                error(
+                    "staging_recovery_failed",
+                    "An empty interrupted transaction directory could not be removed.",
+                )
+            })?;
+        } else {
+            if !contents.contains(&PENDING_FILE.to_string()) {
+                return Err(error(
+                    "staging_recovery_marker_missing",
+                    "An incomplete transaction has no valid recovery marker; it was left untouched.",
+                ));
+            }
+            let pending = read_manifest(
+                &transaction_dir.join(PENDING_FILE),
+                "staging_recovery_marker_invalid",
+            )?;
+            validate_manifest_identity(&pending, &project_id, &transaction_id, "preparing")?;
+            for file_name in [BEFORE_FILE, AFTER_FILE] {
+                let file_path = transaction_dir.join(file_name);
+                if contents.contains(&file_name.to_string()) {
+                    read_regular_file(&file_path, "staging_file_invalid")?;
+                }
+            }
+            fs::remove_dir_all(&transaction_dir).map_err(|_| {
+                error(
+                    "staging_recovery_failed",
+                    "An incomplete staging transaction could not be removed.",
+                )
+            })?;
+        }
+        sync_directory(&project_bucket)?;
+        report.removed_incomplete.push(transaction_id);
+    }
+
+    Ok(report)
+}
+
+fn manifest_from_preview(
+    preview: &ChangePreview,
+    transaction_id: &str,
+    state: &str,
+) -> StagingManifest {
+    StagingManifest {
+        manifest_version: MANIFEST_VERSION.to_string(),
+        transaction_id: transaction_id.to_string(),
+        project_id: preview.project_id.clone(),
+        project_revision: preview.project_revision.clone(),
+        proposal_sha256: preview.proposal_sha256.clone(),
+        source_file: preview.source_file.clone(),
+        before_sha256: preview.before_sha256.clone(),
+        after_sha256: preview.after_sha256.clone(),
+        state: state.to_string(),
+        operation: preview.operation.clone(),
+    }
+}
+
+fn read_manifest(path: &Path, code: &'static str) -> Result<StagingManifest, StagingError> {
+    let bytes = read_regular_file(path, code)?;
+    serde_json::from_slice(&bytes)
+        .map_err(|_| error(code, "The staging manifest is malformed or unsupported."))
+}
+
+fn validate_manifest_identity(
+    manifest: &StagingManifest,
+    project_id: &str,
+    transaction_id: &str,
+    expected_state: &str,
+) -> Result<(), StagingError> {
+    if manifest.manifest_version != MANIFEST_VERSION
+        || manifest.transaction_id != transaction_id
+        || manifest.project_id != project_id
+        || manifest.state != expected_state
+    {
+        return Err(error(
+            "staging_manifest_mismatch",
+            "The staging manifest does not match the requested project, transaction, and state.",
+        ));
+    }
+    validate_digest(&manifest.project_revision, "staging_manifest_invalid")?;
+    validate_digest(&manifest.proposal_sha256, "staging_manifest_invalid")?;
+    validate_digest(&manifest.before_sha256, "staging_manifest_invalid")?;
+    validate_digest(&manifest.after_sha256, "staging_manifest_invalid")?;
+    validate_map_filename(&manifest.source_file)?;
+    Ok(())
+}
+
+fn pending_matches_receipt(manifest: &StagingManifest, receipt: &StagingReceipt) -> bool {
+    manifest.manifest_version == receipt.manifest_version
+        && manifest.transaction_id == receipt.transaction_id
+        && manifest.project_id == receipt.project_id
+        && manifest.project_revision == receipt.project_revision
+        && manifest.proposal_sha256 == receipt.proposal_sha256
+        && manifest.source_file == receipt.source_file
+        && manifest.before_sha256 == receipt.before_sha256
+        && manifest.after_sha256 == receipt.after_sha256
+}
+
+fn transaction_contents(directory: &Path) -> Result<Vec<String>, StagingError> {
+    let entries = fs::read_dir(directory).map_err(|_| {
+        error(
+            "staging_recovery_failed",
+            "A staging transaction directory could not be listed.",
+        )
+    })?;
+    let mut contents = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|_| {
+            error(
+                "staging_recovery_failed",
+                "A staged artifact could not be inspected.",
+            )
+        })?;
+        let name = entry.file_name().into_string().map_err(|_| {
+            error(
+                "staging_path_invalid",
+                "A staged artifact name is not valid UTF-8.",
+            )
+        })?;
+        let metadata = fs::symlink_metadata(entry.path()).map_err(|_| {
+            error(
+                "staging_recovery_failed",
+                "A staged artifact could not be inspected.",
+            )
+        })?;
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err(error(
+                "staging_path_invalid",
+                "A staging transaction contains a non-regular artifact.",
+            ));
+        }
+        if ![BEFORE_FILE, AFTER_FILE, MANIFEST_FILE, PENDING_FILE].contains(&name.as_str()) {
+            return Err(error(
+                "staging_path_invalid",
+                "A staging transaction contains an unrecognized artifact; it was left untouched.",
+            ));
+        }
+        contents.push(name);
+    }
+    Ok(contents)
 }
 
 fn open_project_session(root: &Path) -> Result<ProjectSession, StagingError> {
@@ -660,6 +941,119 @@ mod tests {
             fs::read(transaction_dir.join(AFTER_FILE)).unwrap(),
             preview.planned_bytes
         );
+        assert!(!transaction_dir.join(PENDING_FILE).exists());
+    }
+
+    #[test]
+    fn recovery_removes_only_marked_incomplete_staging_and_preserves_project() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let original = fs::read(project.0.join("Map0001.lmu")).unwrap();
+        let bucket = staging
+            .0
+            .join(preview.project_id.trim_start_matches("sha256:"));
+        fs::create_dir(&bucket).unwrap();
+        let transaction_id = "tx-000000000000000000000001";
+        let transaction_dir = bucket.join(transaction_id);
+        fs::create_dir(&transaction_dir).unwrap();
+        let pending = manifest_from_preview(&preview, transaction_id, "preparing");
+        fs::write(
+            transaction_dir.join(PENDING_FILE),
+            serde_json::to_vec(&pending).unwrap(),
+        )
+        .unwrap();
+        fs::write(transaction_dir.join(BEFORE_FILE), b"partial before copy").unwrap();
+
+        let report = recover_staging(&project.0, &staging.0).unwrap();
+        assert_eq!(report.removed_incomplete, [transaction_id]);
+        assert!(report.retained_staged.is_empty());
+        assert!(!transaction_dir.exists());
+        assert_eq!(fs::read(project.0.join("Map0001.lmu")).unwrap(), original);
+    }
+
+    #[test]
+    fn recovery_retains_verified_bundle_and_clears_crash_marker() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let transaction_dir = staging
+            .0
+            .join(preview.project_id.trim_start_matches("sha256:"))
+            .join(&receipt.transaction_id);
+        let pending = manifest_from_preview(&preview, &receipt.transaction_id, "preparing");
+        fs::write(
+            transaction_dir.join(PENDING_FILE),
+            serde_json::to_vec(&pending).unwrap(),
+        )
+        .unwrap();
+
+        let report = recover_staging(&project.0, &staging.0).unwrap();
+        assert!(report.removed_incomplete.is_empty());
+        assert_eq!(
+            report.retained_staged.as_slice(),
+            std::slice::from_ref(&receipt.transaction_id)
+        );
+        assert!(!transaction_dir.join(PENDING_FILE).exists());
+        assert_eq!(
+            verify_staged_preview(
+                &project.0,
+                &staging.0,
+                &preview.project_id,
+                &receipt.transaction_id,
+            )
+            .unwrap(),
+            receipt
+        );
+    }
+
+    #[test]
+    fn recovery_fails_closed_on_unknown_artifacts_and_invalid_markers() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let bucket = staging
+            .0
+            .join(preview.project_id.trim_start_matches("sha256:"));
+        fs::create_dir(&bucket).unwrap();
+        let transaction_id = "tx-000000000000000000000002";
+        let transaction_dir = bucket.join(transaction_id);
+        fs::create_dir(&transaction_dir).unwrap();
+        let pending = manifest_from_preview(&preview, transaction_id, "preparing");
+        fs::write(
+            transaction_dir.join(PENDING_FILE),
+            serde_json::to_vec(&pending).unwrap(),
+        )
+        .unwrap();
+        fs::write(transaction_dir.join("unrecognized.bin"), b"keep me").unwrap();
+
+        let unknown = recover_staging(&project.0, &staging.0).unwrap_err();
+        assert_eq!(unknown.code, "staging_path_invalid");
+        assert!(transaction_dir.exists());
+
+        fs::remove_file(transaction_dir.join("unrecognized.bin")).unwrap();
+        let mut invalid_pending = pending;
+        invalid_pending.project_id = format!("sha256:{}", "d".repeat(64));
+        fs::write(
+            transaction_dir.join(PENDING_FILE),
+            serde_json::to_vec(&invalid_pending).unwrap(),
+        )
+        .unwrap();
+        let invalid = recover_staging(&project.0, &staging.0).unwrap_err();
+        assert_eq!(invalid.code, "staging_manifest_mismatch");
+        assert!(transaction_dir.exists());
+    }
+
+    #[test]
+    fn recovery_fails_closed_on_unknown_project_bucket_entries() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let original = fs::read(project.0.join("Map0001.lmu")).unwrap();
+        let bucket = staging
+            .0
+            .join(preview.project_id.trim_start_matches("sha256:"));
+        fs::create_dir(&bucket).unwrap();
+        let unexpected = bucket.join("manual-notes.txt");
+        fs::write(&unexpected, b"leave this alone").unwrap();
+
+        let error = recover_staging(&project.0, &staging.0).unwrap_err();
+        assert_eq!(error.code, "staging_path_invalid");
+        assert_eq!(fs::read(&unexpected).unwrap(), b"leave this alone");
+        assert_eq!(fs::read(project.0.join("Map0001.lmu")).unwrap(), original);
     }
 
     #[test]
