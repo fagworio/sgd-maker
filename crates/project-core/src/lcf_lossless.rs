@@ -1387,4 +1387,38 @@ pub(crate) mod tests {
         assert!(xml.contains("Bem-vindo, viajante!"));
         fs::remove_dir_all(directory).unwrap();
     }
+
+    #[test]
+    fn real_disposable_fixture_dialogue_rewrite_reads_back_when_configured() {
+        let (Ok(source_path), Ok(converter)) = (
+            std::env::var("SGD_MAKER_REAL_LMU_FIXTURE"),
+            std::env::var("SGD_MAKER_LCF2XML"),
+        ) else {
+            return;
+        };
+        let source_path = PathBuf::from(source_path);
+        let original = fs::read(&source_path).unwrap();
+        let rewritten =
+            replace_event_message_line(&original, 9, 1, 2, "R03: Olá, viajante!", "windows-1252")
+                .unwrap();
+
+        let directory = unique_temp_directory();
+        let map_path = directory.join("Map0001.lmu");
+        fs::write(&map_path, rewritten).unwrap();
+        let result = Command::new(converter)
+            .args(["--2k3", "--encoding", "windows-1252"])
+            .arg(&map_path)
+            .current_dir(&directory)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let xml = fs::read_to_string(directory.join("Map0001.emu")).unwrap();
+        assert!(xml.contains("R03: Olá, viajante!"));
+        assert_eq!(fs::read(&source_path).unwrap(), original);
+        fs::remove_dir_all(directory).unwrap();
+    }
 }
