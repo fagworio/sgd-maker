@@ -12,7 +12,8 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MANIFEST_VERSION: &str = "1.0";
@@ -21,7 +22,14 @@ const BEFORE_FILE: &str = "before.lmu";
 const AFTER_FILE: &str = "after.lmu";
 const MANIFEST_FILE: &str = "manifest.json";
 const PENDING_FILE: &str = ".pending.json";
+const COORDINATION_LOCK_FILE: &str = ".coordination.lock";
 static NEXT_TRANSACTION: AtomicU64 = AtomicU64::new(0);
+static PROCESS_STAGING_LOCK: Mutex<()> = Mutex::new(());
+
+struct BucketLock {
+    _file: File,
+    _process_guard: MutexGuard<'static, ()>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StagingError {
@@ -82,6 +90,29 @@ pub fn stage_preview(
     staging_root: impl AsRef<Path>,
     preview: &ChangePreview,
 ) -> Result<StagingReceipt, StagingError> {
+    stage_preview_with_cancel(project_root, staging_root, preview, || false)
+}
+
+/// Cooperative variant used by the MCP timeout path. Cancellation is checked before
+/// and between staging writes; an interrupted bundle is removed before returning.
+pub fn stage_preview_cancellable(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    preview: &ChangePreview,
+    cancelled: &AtomicBool,
+) -> Result<StagingReceipt, StagingError> {
+    stage_preview_with_cancel(project_root, staging_root, preview, || {
+        cancelled.load(Ordering::Acquire)
+    })
+}
+
+fn stage_preview_with_cancel(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    preview: &ChangePreview,
+    is_cancelled: impl Fn() -> bool,
+) -> Result<StagingReceipt, StagingError> {
+    ensure_not_cancelled(&is_cancelled)?;
     validate_preview(preview)?;
     let project_root = canonical_directory(project_root.as_ref(), "project_unavailable")?;
     let staging_root = canonical_directory(staging_root.as_ref(), "staging_root_invalid")?;
@@ -125,6 +156,8 @@ pub fn stage_preview(
 
     let project_bucket = staging_root.join(project_id.trim_start_matches("sha256:"));
     ensure_child_directory(&staging_root, &project_bucket)?;
+    let _coordination_lock = acquire_bucket_lock(&project_bucket)?;
+    ensure_not_cancelled(&is_cancelled)?;
     let transaction_id = transaction_id(preview);
     let transaction_dir = project_bucket.join(&transaction_id);
     fs::create_dir(&transaction_dir).map_err(|_| {
@@ -138,6 +171,7 @@ pub fn stage_preview(
     let pending_manifest = manifest_from_preview(preview, &transaction_id, "preparing");
 
     let write_result = (|| {
+        ensure_not_cancelled(&is_cancelled)?;
         let pending_bytes = serde_json::to_vec_pretty(&pending_manifest).map_err(|_| {
             error(
                 "manifest_encode_failed",
@@ -146,8 +180,11 @@ pub fn stage_preview(
         })?;
         write_new_synced(&transaction_dir.join(PENDING_FILE), &pending_bytes)?;
         sync_directory(&transaction_dir)?;
+        ensure_not_cancelled(&is_cancelled)?;
         write_new_synced(&transaction_dir.join(BEFORE_FILE), &before_bytes)?;
+        ensure_not_cancelled(&is_cancelled)?;
         write_new_synced(&transaction_dir.join(AFTER_FILE), &preview.planned_bytes)?;
+        ensure_not_cancelled(&is_cancelled)?;
         let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|_| {
             error(
                 "manifest_encode_failed",
@@ -161,6 +198,11 @@ pub fn stage_preview(
     })();
 
     if let Err(staging_error) = write_result {
+        let _ = fs::remove_dir_all(&transaction_dir);
+        return Err(staging_error);
+    }
+
+    if let Err(staging_error) = ensure_not_cancelled(&is_cancelled) {
         let _ = fs::remove_dir_all(&transaction_dir);
         return Err(staging_error);
     }
@@ -285,6 +327,26 @@ pub fn recover_staging(
     project_root: impl AsRef<Path>,
     staging_root: impl AsRef<Path>,
 ) -> Result<RecoveryReport, StagingError> {
+    recover_staging_with_cancel(project_root, staging_root, || false)
+}
+
+/// Cooperative variant used by MCP so a timed-out recovery stops between entries.
+pub fn recover_staging_cancellable(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    cancelled: &AtomicBool,
+) -> Result<RecoveryReport, StagingError> {
+    recover_staging_with_cancel(project_root, staging_root, || {
+        cancelled.load(Ordering::Acquire)
+    })
+}
+
+fn recover_staging_with_cancel(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    is_cancelled: impl Fn() -> bool,
+) -> Result<RecoveryReport, StagingError> {
+    ensure_not_cancelled(&is_cancelled)?;
     let project_root = canonical_directory(project_root.as_ref(), "project_unavailable")?;
     let staging_root = canonical_directory(staging_root.as_ref(), "staging_root_invalid")?;
     if paths_overlap(&project_root, &staging_root) {
@@ -319,6 +381,8 @@ pub fn recover_staging(
         ));
     }
     validate_child_directory(&staging_root, &project_bucket)?;
+    let _coordination_lock = acquire_bucket_lock(&project_bucket)?;
+    ensure_not_cancelled(&is_cancelled)?;
 
     let mut report = RecoveryReport {
         project_id: project_id.clone(),
@@ -333,6 +397,7 @@ pub fn recover_staging(
     })?;
 
     for entry in entries {
+        ensure_not_cancelled(&is_cancelled)?;
         let entry = entry.map_err(|_| {
             error(
                 "staging_recovery_failed",
@@ -345,6 +410,9 @@ pub fn recover_staging(
                 "A transaction directory name is not valid UTF-8.",
             ));
         };
+        if transaction_id == COORDINATION_LOCK_FILE {
+            continue;
+        }
         if !transaction_id.starts_with("tx-") {
             return Err(error(
                 "staging_path_invalid",
@@ -393,6 +461,7 @@ pub fn recover_staging(
                         "The recovery marker does not match the completed staging manifest.",
                     ));
                 }
+                ensure_not_cancelled(&is_cancelled)?;
                 fs::remove_file(transaction_dir.join(PENDING_FILE)).map_err(|_| {
                     error(
                         "staging_recovery_failed",
@@ -406,6 +475,7 @@ pub fn recover_staging(
         }
 
         if contents.is_empty() {
+            ensure_not_cancelled(&is_cancelled)?;
             fs::remove_dir(&transaction_dir).map_err(|_| {
                 error(
                     "staging_recovery_failed",
@@ -430,6 +500,7 @@ pub fn recover_staging(
                     read_regular_file(&file_path, "staging_file_invalid")?;
                 }
             }
+            ensure_not_cancelled(&is_cancelled)?;
             fs::remove_dir_all(&transaction_dir).map_err(|_| {
                 error(
                     "staging_recovery_failed",
@@ -727,6 +798,51 @@ fn validate_child_directory(parent: &Path, child: &Path) -> Result<(), StagingEr
     Ok(())
 }
 
+fn acquire_bucket_lock(bucket: &Path) -> Result<BucketLock, StagingError> {
+    let process_guard = PROCESS_STAGING_LOCK.lock().map_err(|_| {
+        error(
+            "staging_lock_failed",
+            "The in-process staging coordination lock could not be acquired.",
+        )
+    })?;
+    let lock_path = bucket.join(COORDINATION_LOCK_FILE);
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(&lock_path).map_err(|_| {
+        error(
+            "staging_lock_failed",
+            "The staging coordination lock could not be opened.",
+        )
+    })?;
+    let metadata = fs::symlink_metadata(&lock_path).map_err(|_| {
+        error(
+            "staging_lock_failed",
+            "The staging coordination lock could not be inspected.",
+        )
+    })?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(error(
+            "staging_path_invalid",
+            "The staging coordination lock must be a non-symlink regular file.",
+        ));
+    }
+    file.lock().map_err(|_| {
+        error(
+            "staging_lock_failed",
+            "The staging coordination lock could not be acquired.",
+        )
+    })?;
+    Ok(BucketLock {
+        _file: file,
+        _process_guard: process_guard,
+    })
+}
+
 fn ensure_plain_directory(path: &Path) -> Result<(), StagingError> {
     let metadata = fs::symlink_metadata(path).map_err(|_| {
         error(
@@ -868,11 +984,25 @@ fn error(code: &'static str, message: &'static str) -> StagingError {
     StagingError { code, message }
 }
 
+fn ensure_not_cancelled(is_cancelled: &impl Fn() -> bool) -> Result<(), StagingError> {
+    if is_cancelled() {
+        Err(error(
+            "operation_cancelled",
+            "The staging operation was cancelled before it could continue.",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use sgd_maker_project_core::change_set::DiffSummary;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
 
     static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -961,6 +1091,125 @@ mod tests {
             preview.planned_bytes
         );
         assert!(!transaction_dir.join(PENDING_FILE).exists());
+    }
+
+    #[test]
+    fn concurrent_stage_and_recovery_are_serialized_by_the_bucket_lock() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let bucket = staging
+            .0
+            .join(preview.project_id.trim_start_matches("sha256:"));
+        fs::create_dir(&bucket).unwrap();
+        let lock_path = bucket.join(COORDINATION_LOCK_FILE);
+        let held_lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(lock_path)
+            .unwrap();
+        held_lock.lock().unwrap();
+        let held_process_lock = PROCESS_STAGING_LOCK.lock().unwrap();
+
+        let project_for_stage = project.0.clone();
+        let staging_for_stage = staging.0.clone();
+        let (stage_started_tx, stage_started_rx) = mpsc::channel();
+        let (stage_result_tx, stage_result_rx) = mpsc::channel();
+        let stage_thread = thread::spawn(move || {
+            stage_started_tx.send(()).unwrap();
+            stage_result_tx
+                .send(stage_preview(
+                    &project_for_stage,
+                    &staging_for_stage,
+                    &preview,
+                ))
+                .unwrap();
+        });
+
+        let project_for_recovery = project.0.clone();
+        let staging_for_recovery = staging.0.clone();
+        let (recovery_started_tx, recovery_started_rx) = mpsc::channel();
+        let (recovery_result_tx, recovery_result_rx) = mpsc::channel();
+        let recovery_thread = thread::spawn(move || {
+            recovery_started_tx.send(()).unwrap();
+            recovery_result_tx
+                .send(recover_staging(
+                    &project_for_recovery,
+                    &staging_for_recovery,
+                ))
+                .unwrap();
+        });
+
+        stage_started_rx
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap();
+        recovery_started_rx
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap();
+        assert!(
+            stage_result_rx
+                .recv_timeout(Duration::from_millis(50))
+                .is_err()
+        );
+        assert!(
+            recovery_result_rx
+                .recv_timeout(Duration::from_millis(50))
+                .is_err()
+        );
+
+        drop(held_process_lock);
+        held_lock.unlock().unwrap();
+        let staged = stage_result_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
+        recovery_result_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
+        stage_thread.join().unwrap();
+        recovery_thread.join().unwrap();
+
+        assert_eq!(
+            verify_staged_preview(&project.0, &staging.0, &staged).unwrap(),
+            staged
+        );
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"original disposable LMU"
+        );
+    }
+
+    #[test]
+    fn cancelled_stage_and_recovery_leave_the_project_and_bundle_untouched() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let original = fs::read(project.0.join("Map0001.lmu")).unwrap();
+        let cancelled = AtomicBool::new(true);
+
+        let stage_error =
+            stage_preview_cancellable(&project.0, &staging.0, &preview, &cancelled).unwrap_err();
+        assert_eq!(stage_error.code, "operation_cancelled");
+        assert!(fs::read_dir(&staging.0).unwrap().next().is_none());
+        assert_eq!(fs::read(project.0.join("Map0001.lmu")).unwrap(), original);
+
+        let project_id = preview.project_id.trim_start_matches("sha256:");
+        let bucket = staging.0.join(project_id);
+        fs::create_dir(&bucket).unwrap();
+        let transaction_id = "tx-000000000000000000000003";
+        let transaction_dir = bucket.join(transaction_id);
+        fs::create_dir(&transaction_dir).unwrap();
+        let pending = manifest_from_preview(&preview, transaction_id, "preparing");
+        fs::write(
+            transaction_dir.join(PENDING_FILE),
+            serde_json::to_vec(&pending).unwrap(),
+        )
+        .unwrap();
+
+        let recovery_error =
+            recover_staging_cancellable(&project.0, &staging.0, &cancelled).unwrap_err();
+        assert_eq!(recovery_error.code, "operation_cancelled");
+        assert!(transaction_dir.exists());
+        assert_eq!(fs::read(project.0.join("Map0001.lmu")).unwrap(), original);
     }
 
     #[test]

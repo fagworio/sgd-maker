@@ -5,14 +5,19 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::transport::stdio;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, ServiceExt};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sgd_maker_project_core::{CoreError, ProjectSession, ProposalContextIndex, ProposalMapContext};
 use std::ffi::OsString;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command as TokioCommand;
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(55);
 const MAX_PROPOSAL_BYTES: usize = 64 * 1024;
@@ -74,6 +79,16 @@ struct ChangeSetPreviewArgs {
     change_set: Value,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkerRequest {
+    project_root: PathBuf,
+    staging_root: Option<PathBuf>,
+    expected_revision: String,
+    tool: String,
+    arguments: Value,
+}
+
 impl ServerHandler for SgdMakerMcp {
     fn get_info(&self) -> ServerConfig {
         let staging_instructions = if self.staging_root.is_some() {
@@ -108,58 +123,230 @@ impl ServerHandler for SgdMakerMcp {
             .arguments
             .map(Value::Object)
             .unwrap_or_else(|| json!({}));
-        let project = Arc::clone(&self.project);
-        let project_root = self.project_root.clone();
-        let staging_root = self.staging_root.clone();
-        let work = tokio::task::spawn_blocking(move || {
-            if name == "change_set_stage" || name == "change_set_recover" {
-                let Some(staging_root) = staging_root else {
-                    return error_result(
-                        "tool_not_available",
-                        "A manutenção do staging não foi habilitada na inicialização deste servidor.",
-                    );
-                };
-                if name == "change_set_recover" {
-                    return recover_change_sets(&project_root, &staging_root, arguments);
-                }
-                let snapshot = match project.read() {
-                    Ok(snapshot) => Arc::clone(&snapshot),
-                    Err(_) => {
-                        return error_result(
-                            "internal_error",
-                            "O estado da sessão do projeto está indisponível.",
-                        );
-                    }
-                };
-                stage_change_set(&snapshot, &project_root, &staging_root, arguments)
-            } else if name == "project_refresh" {
-                refresh_project(&project, arguments)
-            } else {
-                let snapshot = match project.read() {
-                    Ok(snapshot) => Arc::clone(&snapshot),
-                    Err(_) => {
-                        return error_result(
-                            "internal_error",
-                            "O estado da sessão do projeto está indisponível.",
-                        );
-                    }
-                };
-                dispatch(&snapshot, &name, arguments)
+        let expected_revision = match self.project.read() {
+            Ok(snapshot) => snapshot.project_revision().to_owned(),
+            Err(_) => {
+                return Ok(CallToolResponse::Complete(error_result(
+                    "internal_error",
+                    "O estado da sessão do projeto está indisponível.",
+                )));
             }
-        });
-        let result = match tokio::time::timeout(TOOL_TIMEOUT, work).await {
-            Ok(Ok(result)) => result,
-            Ok(Err(_)) => error_result(
-                "internal_error",
-                "A ferramenta MCP terminou inesperadamente.",
-            ),
-            Err(_) => error_result(
-                "tool_timeout",
-                "A ferramenta excedeu o limite de 55 segundos; nenhum arquivo do projeto foi alterado.",
-            ),
+        };
+        let result = if name == "project_refresh" {
+            let project = Arc::clone(&self.project);
+            let cancellation = Arc::new(AtomicBool::new(false));
+            let worker_cancellation = Arc::clone(&cancellation);
+            let work = tokio::task::spawn_blocking(move || {
+                refresh_project(&project, arguments, &worker_cancellation)
+            });
+            match tokio::time::timeout(TOOL_TIMEOUT, work).await {
+                Ok(Ok(result)) => result,
+                Ok(Err(_)) => error_result(
+                    "internal_error",
+                    "A ferramenta MCP terminou inesperadamente.",
+                ),
+                Err(_) => {
+                    cancellation.store(true, Ordering::Release);
+                    error_result(
+                        "tool_timeout",
+                        "A atualização excedeu 55 segundos e recebeu sinal de cancelamento; o snapshot em memória não será substituído após o cancelamento.",
+                    )
+                }
+            }
+        } else {
+            run_tool_worker(
+                self.project_root.clone(),
+                self.staging_root.clone(),
+                expected_revision,
+                name,
+                arguments,
+            )
+            .await
         };
         Ok(CallToolResponse::Complete(result))
     }
+}
+
+async fn run_tool_worker(
+    project_root: PathBuf,
+    staging_root: Option<PathBuf>,
+    expected_revision: String,
+    tool: String,
+    arguments: Value,
+) -> CallToolResult {
+    let executable = match std::env::current_exe() {
+        Ok(path) => path,
+        Err(_) => {
+            return error_result(
+                "worker_unavailable",
+                "O processo isolado da ferramenta não pôde ser localizado.",
+            );
+        }
+    };
+    let request = WorkerRequest {
+        project_root,
+        staging_root,
+        expected_revision,
+        tool,
+        arguments,
+    };
+    let input = match serde_json::to_vec(&request) {
+        Ok(input) => input,
+        Err(_) => {
+            return error_result(
+                "worker_request_invalid",
+                "A requisição isolada da ferramenta não pôde ser serializada.",
+            );
+        }
+    };
+
+    let mut child = match TokioCommand::new(executable)
+        .arg("--internal-tool-worker")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => {
+            return error_result(
+                "worker_start_failed",
+                "O processo isolado da ferramenta não pôde ser iniciado.",
+            );
+        }
+    };
+    let worker = async {
+        let Some(mut stdin) = child.stdin.take() else {
+            return Err(std::io::Error::other("worker stdin unavailable"));
+        };
+        stdin.write_all(&input).await?;
+        drop(stdin);
+        child.wait_with_output().await
+    };
+    let output = match tokio::time::timeout(TOOL_TIMEOUT, worker).await {
+        Ok(Ok(output)) if output.status.success() => output,
+        Ok(Ok(_)) => {
+            return error_result(
+                "worker_failed",
+                "A ferramenta isolada terminou sem uma resposta válida.",
+            );
+        }
+        Ok(Err(_)) => {
+            return error_result(
+                "worker_io_failed",
+                "A comunicação com o processo isolado da ferramenta falhou.",
+            );
+        }
+        Err(_) => {
+            return error_result(
+                "tool_timeout",
+                "A ferramenta excedeu 55 segundos; seu processo bloqueante foi encerrado. Nenhum arquivo do projeto foi alterado.",
+            );
+        }
+    };
+    let envelope: Value = match serde_json::from_slice(&output.stdout) {
+        Ok(value) => value,
+        Err(_) => {
+            return error_result(
+                "worker_response_invalid",
+                "O processo isolado retornou uma resposta inválida.",
+            );
+        }
+    };
+    let structured = envelope
+        .get("structured_content")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    if envelope.get("is_error").and_then(Value::as_bool) == Some(true) {
+        let encoded = serde_json::to_string(&structured).unwrap_or_else(|_| "{}".to_owned());
+        let mut result = CallToolResult::error(vec![ContentBlock::text(encoded)]);
+        result.structured_content = Some(structured);
+        result
+    } else {
+        success_result(structured)
+    }
+}
+
+fn run_internal_worker() {
+    let mut input = Vec::new();
+    let result = match std::io::stdin().read_to_end(&mut input) {
+        Ok(_) => match serde_json::from_slice::<WorkerRequest>(&input) {
+            Ok(request) => execute_worker_request(request),
+            Err(_) => error_result(
+                "worker_request_invalid",
+                "A requisição isolada da ferramenta não corresponde ao contrato interno.",
+            ),
+        },
+        Err(_) => error_result(
+            "worker_io_failed",
+            "A requisição isolada da ferramenta não pôde ser lida.",
+        ),
+    };
+    let output = json!({
+        "is_error": result.is_error.unwrap_or(false),
+        "structured_content": result.structured_content.unwrap_or_else(|| json!({})),
+    });
+    let encoded = serde_json::to_vec(&output).unwrap_or_else(|_| b"{}".to_vec());
+    let _ = std::io::stdout().write_all(&encoded);
+}
+
+fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
+    let project_root = match canonical_project_root(&request.project_root) {
+        Ok(path) => path,
+        Err(_) => {
+            return error_result(
+                "project_unavailable",
+                "O projeto autorizado não está acessível ao processo da ferramenta.",
+            );
+        }
+    };
+    let project = match ProjectSession::open(&project_root) {
+        Ok(project) => project,
+        Err(error) => return core_error_result(error),
+    };
+    if request.tool != "project_refresh" && project.project_revision() != request.expected_revision
+    {
+        return error_result(
+            "snapshot_inconsistent",
+            "A revisão do projeto mudou antes do processo isolado iniciar.",
+        );
+    }
+
+    if request.tool == "change_set_stage" || request.tool == "change_set_recover" {
+        let Some(staging_root) = request.staging_root.as_deref() else {
+            return error_result(
+                "tool_not_available",
+                "A manutenção do staging não foi habilitada na inicialização deste servidor.",
+            );
+        };
+        let staging_root = match canonical_staging_root(&project_root, staging_root) {
+            Ok(root) => root,
+            Err(_) => {
+                return error_result(
+                    "staging_root_invalid",
+                    "A raiz de staging configurada deixou de ser válida.",
+                );
+            }
+        };
+        let cancellation = AtomicBool::new(false);
+        if request.tool == "change_set_recover" {
+            return recover_change_sets(
+                &project_root,
+                &staging_root,
+                request.arguments,
+                &cancellation,
+            );
+        }
+        return stage_change_set(
+            &project,
+            &project_root,
+            &staging_root,
+            request.arguments,
+            &cancellation,
+        );
+    }
+    dispatch(&project, &request.tool, request.arguments)
 }
 
 fn tool_catalog(staging_enabled: bool) -> Vec<Tool> {
@@ -569,7 +756,11 @@ fn stage_change_set(
     project_root: &Path,
     staging_root: &Path,
     arguments: Value,
+    cancellation: &AtomicBool,
 ) -> CallToolResult {
+    if cancellation.load(Ordering::Acquire) {
+        return cancelled_tool_result();
+    }
     let args = match parse::<ChangeSetPreviewArgs>(arguments) {
         Ok(args) => args,
         Err(message) => return error_result("invalid_arguments", &message),
@@ -582,11 +773,15 @@ fn stage_change_set(
         Ok(preview) => preview,
         Err(error) => return core_error_result(error),
     };
-    let receipt =
-        match sgd_maker_transaction_store::stage_preview(project_root, staging_root, &preview) {
-            Ok(receipt) => receipt,
-            Err(error) => return error_result(error.code, error.message),
-        };
+    let receipt = match sgd_maker_transaction_store::stage_preview_cancellable(
+        project_root,
+        staging_root,
+        &preview,
+        cancellation,
+    ) {
+        Ok(receipt) => receipt,
+        Err(error) => return error_result(error.code, error.message),
+    };
     let verified = match sgd_maker_transaction_store::verify_staged_preview(
         project_root,
         staging_root,
@@ -636,11 +831,19 @@ fn recover_change_sets(
     project_root: &Path,
     staging_root: &Path,
     arguments: Value,
+    cancellation: &AtomicBool,
 ) -> CallToolResult {
+    if cancellation.load(Ordering::Acquire) {
+        return cancelled_tool_result();
+    }
     if let Err(message) = parse_empty(arguments) {
         return error_result("invalid_arguments", &message);
     }
-    let report = match sgd_maker_transaction_store::recover_staging(project_root, staging_root) {
+    let report = match sgd_maker_transaction_store::recover_staging_cancellable(
+        project_root,
+        staging_root,
+        cancellation,
+    ) {
         Ok(report) => report,
         Err(error) => return error_result(error.code, error.message),
     };
@@ -993,7 +1196,14 @@ fn map_position_context_errors(
     errors
 }
 
-fn refresh_project(project: &RwLock<Arc<ProjectSession>>, arguments: Value) -> CallToolResult {
+fn refresh_project(
+    project: &RwLock<Arc<ProjectSession>>,
+    arguments: Value,
+    cancellation: &AtomicBool,
+) -> CallToolResult {
+    if cancellation.load(Ordering::Acquire) {
+        return cancelled_tool_result();
+    }
     if let Err(message) = parse_empty(arguments) {
         return error_result("invalid_arguments", &message);
     }
@@ -1011,6 +1221,9 @@ fn refresh_project(project: &RwLock<Arc<ProjectSession>>, arguments: Value) -> C
         Ok(refreshed) => refreshed,
         Err(error) => return core_error_result(error),
     };
+    if cancellation.load(Ordering::Acquire) {
+        return cancelled_tool_result();
+    }
     let revision_changed = refreshed.project_revision() != previous_revision;
     let mut report = match refreshed.project_inspect() {
         Ok(report) => report,
@@ -1033,6 +1246,9 @@ fn refresh_project(project: &RwLock<Arc<ProjectSession>>, arguments: Value) -> C
             "revision_changed": revision_changed,
         }),
     );
+    if cancellation.load(Ordering::Acquire) {
+        return cancelled_tool_result();
+    }
     *current = Arc::new(refreshed);
     success_result(report)
 }
@@ -1068,6 +1284,13 @@ fn error_result(code: &str, message: &str) -> CallToolResult {
     )]);
     result.structured_content = Some(payload);
     result
+}
+
+fn cancelled_tool_result() -> CallToolResult {
+    error_result(
+        "operation_cancelled",
+        "A operação bloqueante recebeu o sinal de cancelamento e parou antes da próxima etapa segura.",
+    )
 }
 
 fn error_result_with_data(code: &str, message: &str, data: Value) -> CallToolResult {
@@ -1142,7 +1365,15 @@ fn canonical_staging_root(project_root: &Path, path: &Path) -> Result<PathBuf, S
 
 #[tokio::main]
 async fn main() {
-    let args = match parse_args(std::env::args_os().skip(1)) {
+    let raw_args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    if raw_args
+        .first()
+        .is_some_and(|arg| arg == std::ffi::OsStr::new("--internal-tool-worker"))
+    {
+        run_internal_worker();
+        return;
+    }
+    let args = match parse_args(raw_args) {
         Ok(args) => args,
         Err(error) => {
             eprintln!("{error}");
@@ -1392,7 +1623,8 @@ mod tests {
         let before_ldb = fs::read(project_root.join("RPG_RT.ldb")).unwrap();
         let before_lmt = fs::read(project_root.join("RPG_RT.lmt")).unwrap();
 
-        let recovered = recover_change_sets(&project_root, &staging_root, json!({}));
+        let cancellation = AtomicBool::new(false);
+        let recovered = recover_change_sets(&project_root, &staging_root, json!({}), &cancellation);
         assert_eq!(recovered.is_error, Some(false));
         let response = recovered.structured_content.unwrap();
         assert_eq!(response["data"]["recovery_status"], "complete");
@@ -1412,6 +1644,7 @@ mod tests {
             &project_root,
             &staging_root,
             json!({ "staging_root": "/tmp/other-project" }),
+            &cancellation,
         );
         assert_eq!(invalid.is_error, Some(true));
         assert_eq!(
@@ -1614,7 +1847,7 @@ mod tests {
     }
 
     #[test]
-    fn changeset_schema_accepts_only_the_two_previewed_operation_shapes() {
+    fn changeset_schema_only_allows_dialogue_replacement_until_npc_authoring_is_safe() {
         let base = json!({
             "contract_version": "1.0",
             "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -1623,39 +1856,38 @@ mod tests {
             "human_approval_required": true,
             "operations": []
         });
-        for operation in [
-            json!({
-                "operation": "event.message_line.replace",
-                "map_id": 1,
-                "event_id": 2,
-                "page_id": 1,
-                "command_index": 0,
-                "text": "Olá",
-                "encoding": "windows-1252"
-            }),
-            json!({
-                "operation": "event.npc.create_from_template",
-                "map_id": 1,
-                "source_event_id": 2,
-                "new_event_id": 3,
-                "name": "Guarda",
-                "x": 4,
-                "y": 5,
-                "page_id": 1,
-                "command_index": 0,
-                "dialogue_line": "Olá, viajante.",
-                "encoding": "windows-1252"
-            }),
-        ] {
-            let mut changeset = base.clone();
-            changeset["operations"] = json!([operation]);
-            assert!(
-                change_set_validator()
-                    .iter_errors(&changeset)
-                    .next()
-                    .is_none()
-            );
-        }
+        let mut supported = base.clone();
+        supported["operations"] = json!([{
+            "operation": "event.message_line.replace",
+            "map_id": 1,
+            "event_id": 2,
+            "page_id": 1,
+            "command_index": 0,
+            "text": "Olá",
+            "encoding": "windows-1252"
+        }]);
+        assert!(
+            change_set_validator()
+                .iter_errors(&supported)
+                .next()
+                .is_none()
+        );
+
+        let mut clone = base.clone();
+        clone["operations"] = json!([{
+            "operation": "event.npc.create_from_template",
+            "map_id": 1,
+            "source_event_id": 2,
+            "new_event_id": 3,
+            "name": "Guarda",
+            "x": 4,
+            "y": 5,
+            "page_id": 1,
+            "command_index": 0,
+            "dialogue_line": "Olá, viajante.",
+            "encoding": "windows-1252"
+        }]);
+        assert!(change_set_validator().iter_errors(&clone).next().is_some());
 
         let mut invalid = base;
         invalid["operations"] = json!([{
@@ -2010,7 +2242,8 @@ mod tests {
         std::fs::write(path.join("RPG_RT.ldb"), b"saved database").unwrap();
         let state = RwLock::new(Arc::new(session));
 
-        let result = refresh_project(&state, json!({}));
+        let cancellation = AtomicBool::new(false);
+        let result = refresh_project(&state, json!({}), &cancellation);
 
         assert_eq!(result.is_error, Some(false));
         let response = result.structured_content.unwrap();
@@ -2030,7 +2263,12 @@ mod tests {
     #[test]
     fn refresh_rejects_project_selection_arguments() {
         let state = RwLock::new(Arc::new(temporary_project()));
-        let result = refresh_project(&state, json!({ "path": "/tmp/other-project" }));
+        let cancellation = AtomicBool::new(false);
+        let result = refresh_project(
+            &state,
+            json!({ "path": "/tmp/other-project" }),
+            &cancellation,
+        );
         assert_eq!(result.is_error, Some(true));
         assert_eq!(
             result.structured_content.unwrap()["error"]["code"],
