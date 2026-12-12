@@ -131,20 +131,23 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
         if not required_tools.issubset(tool_names):
             missing = sorted(required_tools - tool_names)
             raise RuntimeError(f"Ferramentas MCP necessárias não anunciadas: {missing}")
-        if ("change_set_stage" in tool_names) != with_staging:
+        if ("change_set_stage" in tool_names) != with_staging or (
+            "change_set_recover" in tool_names
+        ) != with_staging:
             raise RuntimeError("A ferramenta de staging não respeitou o opt-in de startup.")
         if not with_staging:
-            denied = rpc_request(
-                process,
-                90,
-                "tools/call",
-                {
-                    "name": "change_set_stage",
-                    "arguments": {"proposal": {}, "change_set": {}},
-                },
-            )
-            if denied.get("isError") is not True:
-                raise RuntimeError("O servidor sem staging habilitado aceitou a ferramenta.")
+            for request_id, name, arguments in [
+                (90, "change_set_stage", {"proposal": {}, "change_set": {}}),
+                (91, "change_set_recover", {}),
+            ]:
+                denied = rpc_request(
+                    process,
+                    request_id,
+                    "tools/call",
+                    {"name": name, "arguments": arguments},
+                )
+                if denied.get("isError") is not True:
+                    raise RuntimeError(f"O servidor sem staging habilitado aceitou {name}.")
 
         inspect = call_tool(process, 3, "project_inspect", {})
         if inspect.get("snapshot_consistent") is not True:
@@ -268,6 +271,7 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
             raise RuntimeError("O preview não produziu uma transformação binária.")
 
         staged_data = None
+        recovery_data = None
         if with_staging:
             staged_data = call_tool(
                 process,
@@ -304,6 +308,15 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
                 raise RuntimeError("A revisão do projeto mudou após staging.")
             if hashlib.sha256(source_lmu.read_bytes()).hexdigest() != before_hash:
                 raise RuntimeError("Map0001.lmu mudou após staging.")
+            recovery_data = call_tool(process, 11, "change_set_recover", {})["data"]
+            if (
+                recovery_data.get("recovery_status") != "complete"
+                or recovery_data.get("removed_incomplete_count") != 0
+                or staged_data["transaction_id"] not in recovery_data.get("retained_staged", [])
+                or recovery_data.get("project_files_modified") is not False
+                or not manifest_path.exists()
+            ):
+                raise RuntimeError("A recuperação não preservou o bundle staged verificado.")
 
         return {
             "protocol_version": initialize["protocolVersion"],
@@ -320,6 +333,7 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
             "write_applied": preview["write_applied"],
             "staging_status": preview["staging_status"],
             "staged": staged_data,
+            "recovery": recovery_data,
             "source_lmu_sha256": after_hash,
         }
     finally:

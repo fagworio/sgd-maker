@@ -17,6 +17,7 @@ use std::time::Duration;
 const TOOL_TIMEOUT: Duration = Duration::from_secs(55);
 const MAX_PROPOSAL_BYTES: usize = 64 * 1024;
 const MAX_CHANGESET_BYTES: usize = 64 * 1024;
+const MAX_STAGING_REPORT_ITEMS: usize = 100;
 const MAX_SCHEMA_DIAGNOSTICS: usize = 20;
 const MAX_CONTEXT_DIAGNOSTICS: usize = 50;
 
@@ -76,7 +77,7 @@ struct ChangeSetPreviewArgs {
 impl ServerHandler for SgdMakerMcp {
     fn get_info(&self) -> ServerConfig {
         let staging_instructions = if self.staging_root.is_some() {
-            " change_set_stage está habilitada apenas porque uma pasta de staging externa foi configurada no início do processo. Ela grava somente um bundle de revisão nessa pasta, faz readback e nunca aplica bytes ao projeto."
+            " change_set_stage e change_set_recover estão habilitadas apenas porque uma pasta de staging externa foi configurada no início do processo. O staging grava e verifica bundles nessa pasta; a recuperação remove somente bundles incompletos e mantém os completos verificados. Nenhuma das ferramentas aplica bytes ao projeto."
         } else {
             " change_set_stage não está habilitada; o processo não tem uma pasta de staging configurada."
         };
@@ -111,13 +112,16 @@ impl ServerHandler for SgdMakerMcp {
         let project_root = self.project_root.clone();
         let staging_root = self.staging_root.clone();
         let work = tokio::task::spawn_blocking(move || {
-            if name == "change_set_stage" {
+            if name == "change_set_stage" || name == "change_set_recover" {
                 let Some(staging_root) = staging_root else {
                     return error_result(
                         "tool_not_available",
-                        "O staging não foi habilitado na inicialização deste servidor.",
+                        "A manutenção do staging não foi habilitada na inicialização deste servidor.",
                     );
                 };
+                if name == "change_set_recover" {
+                    return recover_change_sets(&project_root, &staging_root, arguments);
+                }
                 let snapshot = match project.read() {
                     Ok(snapshot) => Arc::clone(&snapshot),
                     Err(_) => {
@@ -246,6 +250,11 @@ fn tool_catalog(staging_enabled: bool) -> Vec<Tool> {
             "Valida novamente a proposta, grava o bundle before/after somente na pasta externa configurada no startup e verifica o readback. Não altera o projeto, não aprova, não aplica e não desfaz.",
             change_set_preview_args_schema(),
         ));
+        tools.push(recovery_tool(
+            "change_set_recover",
+            "Remove somente bundles incompletos e vazios do staging externo configurado no startup; verifica e mantém bundles staged completos. Não altera o projeto nem aplica alterações.",
+            schema(&[]),
+        ));
     }
     tools.sort_by(|left, right| left.name.cmp(&right.name));
     tools
@@ -268,6 +277,16 @@ fn stateful_tool(name: &'static str, description: &'static str, schema: Arc<Json
             .destructive(false)
             .open_world(false)
             .idempotent(false),
+    )
+}
+
+fn recovery_tool(name: &'static str, description: &'static str, schema: Arc<JsonObject>) -> Tool {
+    Tool::new(name, description, schema).with_annotations(
+        ToolAnnotations::new()
+            .read_only(false)
+            .destructive(true)
+            .open_world(false)
+            .idempotent(true),
     )
 }
 
@@ -607,6 +626,38 @@ fn stage_change_set(
             "project_source_modified": false,
             "passability_verified": false,
             "human_approval_required": true,
+            "apply_available": false,
+            "undo_available": false,
+        }
+    }))
+}
+
+fn recover_change_sets(
+    project_root: &Path,
+    staging_root: &Path,
+    arguments: Value,
+) -> CallToolResult {
+    if let Err(message) = parse_empty(arguments) {
+        return error_result("invalid_arguments", &message);
+    }
+    let report = match sgd_maker_transaction_store::recover_staging(project_root, staging_root) {
+        Ok(report) => report,
+        Err(error) => return error_result(error.code, error.message),
+    };
+    let removed_count = report.removed_incomplete.len();
+    let retained_count = report.retained_staged.len();
+    success_result(json!({
+        "contract_version": "1.0",
+        "project_id": report.project_id,
+        "data": {
+            "recovery_status": "complete",
+            "removed_incomplete": report.removed_incomplete.into_iter().take(MAX_STAGING_REPORT_ITEMS).collect::<Vec<_>>(),
+            "removed_incomplete_count": removed_count,
+            "removed_incomplete_truncated": removed_count > MAX_STAGING_REPORT_ITEMS,
+            "retained_staged": report.retained_staged.into_iter().take(MAX_STAGING_REPORT_ITEMS).collect::<Vec<_>>(),
+            "retained_staged_count": retained_count,
+            "retained_staged_truncated": retained_count > MAX_STAGING_REPORT_ITEMS,
+            "project_files_modified": false,
             "apply_available": false,
             "undo_available": false,
         }
@@ -1210,11 +1261,9 @@ mod tests {
     #[test]
     fn staging_tool_is_announced_only_when_explicitly_enabled() {
         let disabled = tool_catalog(false);
-        assert!(
-            disabled
-                .iter()
-                .all(|tool| tool.name.as_ref() != "change_set_stage")
-        );
+        assert!(disabled.iter().all(|tool| {
+            tool.name.as_ref() != "change_set_stage" && tool.name.as_ref() != "change_set_recover"
+        }));
 
         let enabled = tool_catalog(true);
         let stage = enabled
@@ -1236,6 +1285,25 @@ mod tests {
                 "staging_root": "/tmp/arbitrary"
             }))
             .is_err()
+        );
+
+        let recovery = enabled
+            .iter()
+            .find(|tool| tool.name.as_ref() == "change_set_recover")
+            .unwrap();
+        let annotations = recovery.annotations.as_ref().unwrap();
+        assert_eq!(annotations.read_only_hint, Some(false));
+        assert_eq!(annotations.destructive_hint, Some(true));
+        assert_eq!(annotations.open_world_hint, Some(false));
+        assert_eq!(annotations.idempotent_hint, Some(true));
+        assert!(
+            recovery
+                .input_schema
+                .get("properties")
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .is_empty()
         );
     }
 
@@ -1314,6 +1382,44 @@ mod tests {
         let project = fs::canonicalize(&project).unwrap();
         assert!(canonical_staging_root(&project, &alias).is_err());
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn staging_recovery_is_scoped_and_rejects_path_arguments() {
+        let (project_root, _project) = temporary_project_on_disk();
+        let staging_root = project_root.with_extension("staging");
+        fs::create_dir_all(&staging_root).unwrap();
+        let before_ldb = fs::read(project_root.join("RPG_RT.ldb")).unwrap();
+        let before_lmt = fs::read(project_root.join("RPG_RT.lmt")).unwrap();
+
+        let recovered = recover_change_sets(&project_root, &staging_root, json!({}));
+        assert_eq!(recovered.is_error, Some(false));
+        let response = recovered.structured_content.unwrap();
+        assert_eq!(response["data"]["recovery_status"], "complete");
+        assert_eq!(response["data"]["removed_incomplete_count"], 0);
+        assert_eq!(response["data"]["retained_staged_count"], 0);
+        assert_eq!(response["data"]["project_files_modified"], false);
+        assert_eq!(
+            fs::read(project_root.join("RPG_RT.ldb")).unwrap(),
+            before_ldb
+        );
+        assert_eq!(
+            fs::read(project_root.join("RPG_RT.lmt")).unwrap(),
+            before_lmt
+        );
+
+        let invalid = recover_change_sets(
+            &project_root,
+            &staging_root,
+            json!({ "staging_root": "/tmp/other-project" }),
+        );
+        assert_eq!(invalid.is_error, Some(true));
+        assert_eq!(
+            invalid.structured_content.unwrap()["error"]["code"],
+            "invalid_arguments"
+        );
+        fs::remove_dir_all(staging_root).unwrap();
+        fs::remove_dir_all(project_root).unwrap();
     }
 
     #[test]
