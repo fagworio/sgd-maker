@@ -1,0 +1,32 @@
+# ADR 0006 — Transação de diálogo somente em cópia descartável
+
+- **Status:** aceita para experimento R04; uso em projeto real bloqueado
+- **Data:** 2026-12-12
+- **Escopo:** uma substituição de linha `ShowMessage_2` via MCP/Codex
+
+## Contexto
+
+O preview do Project Core já produz bytes determinísticos em memória para uma operação tipada de diálogo e o transaction store consegue guardar um bundle externo. A primeira aplicação exige que o fluxo seja reversível, isolado da instalação/projeto do usuário e vinculado a approval humana específica. O processo MCP padrão e a configuração Codex `sgd-maker` já autorizada para leitura não podem ganhar escrita implicitamente.
+
+## Decisão
+
+- Implementar somente `event.message_line.replace` em um único `MapNNNN.lmu`. Criação de NPC, alteração de posição, LDB/LMT, recursos, shell e acesso a outras pastas continuam indisponíveis.
+- Manter `change_set_preview` read-only. `change_set_stage`/`change_set_recover` exigem `--staging-root` fora do projeto. Approval/apply/undo só entram no catálogo quando o mesmo processo recebe `--write-root` exatamente igual à única raiz de projeto e essa raiz tem um marcador local de cópia descartável. A configuração MCP normal permanece inalterada.
+- Recalcular proposta e ChangeSet pelo Project Core ao aprovar e ao aplicar. Comparar recibo staged, identidade/revisão, operação, arquivo, bytes e hashes. Uma alteração coordenada do payload e manifesto não substitui o plano recomputado.
+- Usar uma confirmação Codex nova por chamada para `change_set_approve`, `change_set_apply` e `change_set_undo` via `approval_mode="prompt"`. MCP annotations não são autorização. O servidor não afirma autenticação criptográfica da identidade; a chamada só é confiável quando o cliente Codex exige confirmação interativa.
+- Recusar apply/undo enquanto processo RPG Maker 2003/Test Play estiver ativo. Criar backup/journal fora do projeto, gravar um único LMU por arquivo temporário no mesmo diretório e rename atômico, fsync, readback e revisão completa. Recuperar interrupções somente quando projeto e LMU correspondem a um estado transacional conhecido; caso contrário falhar fechado.
+- Permitir undo apenas se a revisão completa atual for a revisão aplicada registrada e o LMU ainda tiver o hash planejado. Mudanças externas tornam undo recusado; não sobrescrever dados concorrentes.
+- Separar evidência de integridade textual da passabilidade. Auditoria estrutural/liblcf e hashes podem provar o estado dos bytes; abertura/salvamento/reabertura e Test Play no RPG Maker seguem obrigatórios para homologar a fala. Um resultado de dimensões/posição não prova movimento.
+
+## Alternativas consideradas
+
+- **Escrita disponível na conexão MCP comum:** rejeitada porque ampliaria a capacidade do servidor já usado em projetos reais e aumentaria risco de erro de seleção.
+- **Approval como simples argumento/hash enviado pelo modelo:** rejeitada como única barreira porque um campo no JSON não prova confirmação. A confirmação interativa do Codex é requisito da conexão opt-in.
+- **Serialização ampla com liblcf ou clonagem de NPC:** rejeitada para esta evolução; round-trip geral e herança de comportamento não estão homologados. O ChangeSet continua limitado a uma linha existente e usa o editor original como fonte de verdade.
+- **Aplicação automática após preview:** rejeitada; preview, stage, approval, apply e undo são chamadas separadas e não equivalentes.
+
+## Consequências e gates
+
+- Testes automatizados cobrem escopo, editor aberto, recibo divergente, bundle alterado, revisão obsoleta, concorrência, interrupção e edição externa antes do undo.
+- Uma conversa real Codex Desktop já consultou, validou, planejou, staged e recuperou a transação na cópia QA. Auditor estrutural/liblcf confirmaram os bytes staged. Isso não homologou a interação humana dos prompts, apply/undo nem comportamento no editor; esses gates continuam pendentes, assim como abrir/salvar/reabrir/Test Play no RPG Maker.
+- Até essas evidências, a capacidade é apenas experimental em cópia descartável. Projetos reais, integração interna do editor e Hermes permanecem fora do escopo.

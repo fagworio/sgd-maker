@@ -39,3 +39,9 @@ A prioridade foi reafirmada pelo usuário: Codex Desktop é a base para proposta
 - [OpenAI — Package your plugin](https://developers.openai.com/plugins/build/plugins)
 - [Hermes — Desktop Plugin SDK](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/developer-guide/desktop-plugin-sdk.md)
 - [Hermes — MCP client](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/features/mcp.md)
+
+## R01/R03/R04 — Codex como cliente-base de transação descartável — 2026-12-12
+
+O pacote Codex `0.2.0` documenta a superfície opcional de uma única troca de diálogo. A conexão read-only `sgd-maker` não muda. Testes de autoria/aplicação usam uma conexão própria (`sgd-maker-r03-qa`) apontada a uma cópia descartável, com ferramentas de approval/apply/undo visíveis somente quando `--staging-root` e `--write-root` estiverem configurados no processo.
+
+O Codex deve configurar `approval_mode="prompt"` por ferramenta para `change_set_approve`, `change_set_apply` e `change_set_undo`. Approval e apply recalculam o plano e retornam/consomem os mesmos hashes; cada chamada apresenta uma confirmação nova. Tool annotations são apenas hints. Em 2026-12-12, uma conversa real Codex Desktop usou `sgd-maker-r03-qa` para `project_inspect`, leitura, validação, preview, staging e recovery de uma substituição em cópia descartável. Essa evidência valida a integração Codex para esse fluxo preparatório; a aprovação humana, apply/undo e teste no RPG Maker continuam pendentes. Hermes permanece adiado conforme a prioridade do usuário.

@@ -1,6 +1,6 @@
 # ADR 0002 — Fronteira de leitura e escrita LCF
 
-- **Status:** leitura aceita; transformação experimental em memória; escrita de projeto bloqueada
+- **Status:** leitura aceita; transformação experimental; transação de diálogo habilitada somente em cópia descartável; projetos reais bloqueados
 - **Data:** 2026-12-11
 - **Escopo:** R01/R03 do [roadmap](../ROADMAP_RM2K3_AI_STUDIO.md)
 
@@ -69,6 +69,16 @@ Em 2026-12-11, `lcf2xml --2k3` foi executado apenas sobre cópias temporárias d
 A leitura do código aberto do EasyRPG Player mostrou uma regra mais rica que um booleano por tile: o movimento consulta máscaras direcionais, prioridades da camada superior, passagem da camada inferior, classes de tile/autotile e, em certos casos, eventos ativos e gráficos de evento. Referências de implementação: [`game_map.cpp`](https://raw.githubusercontent.com/EasyRPG/Player/master/src/game_map.cpp) e [`map_data.h`](https://raw.githubusercontent.com/EasyRPG/Player/master/src/map_data.h). EasyRPG é um interpretador independente; seu código não substitui o teste do RPG_RT original.
 
 **Decisão:** não inferir passabilidade a partir apenas de dimensões ou IDs crus. `project_validate`/`proposal_validate` continuam sem afirmar que uma coordenada é caminhável. Um futuro analisador deve manter estado `unknown` para casos sem semântica comprovada e passar pelo teste da fixture no editor original antes de ser usado como gate de escrita.
+
+## R03/R04 — transação experimental de uma linha de diálogo — 2026-12-12
+
+O MCP ainda mantém `change_set_stage`, `change_set_approve`, `change_set_apply` e `change_set_undo` ocultas no processo default. O caminho opt-in exige processo separado, staging externo e `--write-root` igual à raiz autorizada de uma cópia com marcador descartável. O usuário ainda precisa manter essa conexão separada da raiz do projeto real.
+
+Approval e apply recalculam proposta e ChangeSet no Project Core; o bundle só passa se corresponder exatamente à operação, revisão e hashes recomputados. O recibo registra `project_id`, revisão original, hash da proposta, operação, LMU, hashes before/after e ID da transação. A confirmação humana depende do host Codex aplicar `approval_mode="prompt"` a cada ferramenta; hints MCP não provam identidade nem substituem a confirmação. Se a política não estiver ativa, não usar o fluxo.
+
+O apply guarda o backup no staging, registra journal antes do rename atômico, exige o editor e Test Play fechados e verifica o readback/hash/revisão completa. O journal guarda também a revisão completa esperada após substituir somente o mapa; recovery falha fechada se outros arquivos mudaram. Undo só repõe o backup quando a revisão completa ainda é exatamente a revisão aplicada e o mapa ainda tem o hash planejado.
+
+**Escopo aprovado:** a operação textual pode ser inspecionada estruturalmente e relida pela liblcf sem fazer alegação de passabilidade. Homologação de comportamento continua exigindo abrir/salvar/reabrir e Test Play para conferir a fala no RPG Maker; movimento/rota é um gate relacionado mas separado. Projetos reais seguem bloqueados até a fixture/Test Play e os demais gates previstos. A implementação e seus testes unitários não comprovam uma chamada MCP real do Codex Desktop, uma confirmação humana real nem comportamento no editor.
 
 
 ## Preview ChangeSet publicado no MCP — 2026-12-11
