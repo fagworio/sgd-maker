@@ -1,16 +1,29 @@
 # R01 — Fixture descartável e homologação manual
 
-**Estado:** fixture técnica descartável preparada; abertura no editor, conferência visual e Test Play ainda não homologados.
+**Estado:** fixture técnica descartável preparada e consultada pelo MCP; abertura no editor, conferência visual, passabilidade e Test Play ainda não homologados.
 
 **Caminho local:** `~/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture`
 
 Esta fixture foi preparada pelo SGD Maker a partir de uma cópia do projeto
-`ArcheiaPictureTutorial` que acompanha a instalação Steam do RPG Maker 2003. O
-Sample original não foi alterado. A cópia tem três mapas de 20×15, banco de dados,
-assets/runtime locais e título `SGD Maker QA Fixture`. Foi acrescentado ao mapa 1
-(`Basement`) o evento 11 `Guardião QA`, com gráfico `People2`, posição (11,4) e fala
-`Olá, viajante!`. O evento foi gerado sobre uma cópia descartável e relido pelo
-Project Core/MCP.
+`ArcheiaPictureTutorial` que acompanha a instalação Steam do RPG Maker 2003. O Sample
+original não foi alterado. A cópia tem três mapas com camadas e tiles do Sample,
+banco de dados, assets/runtime locais e título `SGD Maker QA Fixture`. Os mapas têm
+20×15 tiles. O LMT registra o início em `Brian's House` (mapa 2), posição (10,6).
+
+O mapa 1 (`Basement`) contém os NPCs existentes `Inti` (evento 9, posição 10,4) e
+`Lenne` (evento 10, posição 9,8), além do evento 11 `Guardião QA` (posição 11,4,
+gráfico `People2`). O evento novo foi derivado de `Inti`; sua primeira fala foi
+substituída por `Olá, viajante!`, e as demais falas da página copiada continuam em
+inglês. O evento 11 tem uma página sem condição de switch. No mapa 2, `ALEX` (evento
+11) tem duas páginas; a segunda depende da variável 100 (`EVENT_TRIGGER`) igual a 1.
+O evento `Auto Process` (evento 11 do mapa 3) também tem duas páginas, condicionadas
+à variável 100 ser pelo menos 1 ou 2. O evento `ALEX` contém comandos de controle de
+switches e variáveis do Sample; os switches do banco não têm nomes preenchidos.
+
+Essas informações foram lidas com o MCP `sgd-maker` apontado explicitamente para a
+fixture. A leitura confirmou snapshot consistente e os dados LCF descritos acima.
+Ela não comprova que o personagem consegue percorrer o terreno nem que os eventos
+funcionam visualmente no RPG Maker.
 
 Não é necessário criar outra fixture. Os recursos e executáveis ficam somente no
 diretório local; nada deles deve ser copiado para o repositório. O nó raiz da árvore
@@ -23,27 +36,28 @@ outra fixture nem copie recursos RTP ou executáveis para o Git.
 ## Abertura e homologação no RPG Maker 2003
 
 1. Abra `SGD Maker QA Fixture.r3proj` no diretório indicado. Confirme a árvore importada
-   (`Basement`, `Brian's House`, `World Map`) e as dimensões de 20×15.
-2. Confira no LMT a posição inicial registrada para `Brian's House` (mapa 2) e registre
-   os IDs/condições efetivamente mostrados pelo editor. Não presuma que o leitor já
-   interpreta passabilidade.
-3. Pelo caminho e eventos de transferência já existentes no Sample, tente chegar ao
-   `Basement` e interagir com `Guardião QA` no evento 11, posição (11,4). Registre a
-   rota realmente percorrida, o gráfico e o texto exibido.
-4. Verifique páginas, comandos, switches, variáveis e diálogos do Sample no editor; use
-   os IDs observados, sem inventar uma página ou condição para o NPC novo.
-5. Execute `Test Play`, observe movimento, bloqueios, interação e transferências. Anote
-   cada resultado; a leitura LCF e o teste MCP não substituem essa execução.
+   (`Basement`, `Brian's House`, `World Map`), as dimensões 20×15 e o título da janela.
+2. Confira o início do jogador em `Brian's House`, mapa 2, posição (10,6). Registre o
+   que o editor mostra para tiles, chipset e assets carregados.
+3. No `Basement`, confira os eventos `Inti`, `Lenne` e `Guardião QA`. Teste a interação
+   com Guardião na posição (11,4) e registre todas as falas: além do cumprimento em
+   português, o evento ainda conserva as falas copiadas de `Inti`.
+4. No editor, confira as duas páginas do evento `ALEX` no mapa 2 e do `Auto Process`
+   no mapa 3. Compare as condições reais com a variável 100 (`EVENT_TRIGGER`) e
+   observe os comandos de switch/variável sem atribuir nomes aos switches que estão
+   sem nome no banco.
+5. Execute `Test Play` e anote movimento, colisões, interação, diálogos, alterações de
+   switch/variável e transferências que realmente ocorrerem. Não presuma uma rota,
+   bloqueio ou mudança de página antes de observá-los no jogo.
 6. Se quiser cobrir a checklist opcional de batalha, use inimigos/habilidades já
    existentes na base local. Registre eventual limitação do RTP sem copiar recursos
    para o repositório.
 
 ## Verificação e hashes
 
-1. Salve, feche e reabra a fixture no RPG Maker. Anote o comportamento esperado: o
-   jogador começa no caminho, não atravessa a barreira, chega aos dois NPCs, vê os
-   diálogos, muda a página do `Guardiao` após o switch, incrementa a variável e viaja
-   entre mapas. Execute Test Play e registre se cada resultado ocorreu.
+1. Salve, feche e reabra a fixture no RPG Maker. Use os passos anteriores para registrar
+   o comportamento observado; este roteiro não declara previamente que o caminho é
+   navegável nem que uma página do `Guardião QA` depende de switch.
 2. Antes da inspeção CLI, salve um manifesto local dos arquivos de projeto. No terminal,
    defina `FIXTURE` para a pasta descartável e execute:
 
@@ -71,11 +85,11 @@ outra fixture nem copie recursos RTP ou executáveis para o Git.
 
 ## Estado da evidência técnica
 
-Além do LMU sintético dos testes Rust, existe agora um projeto local completo derivado
-do Sample Steam. `project_inspect`/MCP retornou snapshot consistente e leu os três
-mapas; `event_read` retornou o evento 11 e a fala acentuada. `inspect` e `audit-lcf`
-foram executados sem diagnósticos, e os hashes antes/depois da inspeção coincidiram.
-Uma cópia temporária de `Map0001.lmu` também foi relida pelo `lcf2xml` 0.8.1; a saída
-XML contém o NPC e o diálogo. Isso comprova leitura técnica, não passabilidade,
-abertura no editor, comportamento ou Test Play. Esses gates e a comparação visual
-permanecem pendentes.
+Além do LMU sintético dos testes Rust, existe um projeto local completo derivado do
+Sample Steam. `project_inspect`, `map_read`, `event_read`, `switch_list` e
+`variable_list` foram chamados pelo MCP configurado para a raiz da fixture. O snapshot
+foi consistente; `inspect` e `audit-lcf` terminaram sem diagnósticos; os hashes antes
+e depois das leituras coincidiram. Uma cópia temporária de `Map0001.lmu` também foi
+relida pelo `lcf2xml` 0.8.1 e contém o NPC e a fala de boas-vindas. Essa evidência
+comprova estrutura LCF e leitura semântica, não passabilidade, abertura no editor,
+comportamento ou Test Play. Esses gates e a comparação visual permanecem pendentes.

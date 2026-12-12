@@ -37,3 +37,7 @@ O preview `ChangeSet` em Project Core é exposto pelo MCP como `change_set_previ
 ## Expansão do catálogo para preview read-only — 2026-12-11
 
 O MCP agora anuncia 14 ferramentas: as 13 capacidades de consulta/validação continuam preservadas e `change_set_preview` é acrescentada. Treze ferramentas são read-only; `project_refresh` é stateful e apenas substitui o snapshot em memória da mesma raiz. A bridge continua GET-only. Codex Desktop permanece o cliente principal e precisa iniciar uma versão atualizada do processo MCP para descobrir o novo catálogo. Hermes fica em segundo plano; a validação de sua sessão com o contrato novo não é requisito deste marco.
+
+## Separação do staging R04 — 2026-12-11
+
+O crate `sgd-maker-transaction-store` continua fora das dependências do CLI, MCP e bridge. Sua recuperação só limpa bundles incompletos marcados na pasta de staging e valida bundles completos; não concede ao agente capacidade de escrita, recuperação de aplicação ou acesso a outro projeto. O servidor MCP permanece sem ferramentas de staging, apply ou undo.
