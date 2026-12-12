@@ -248,6 +248,7 @@ def run(
         tool_names = {tool["name"] for tool in tool_list["tools"]}
         required_tools = {
             "project_inspect",
+            "project_refresh",
             "map_read",
             "event_read",
             "proposal_validate",
@@ -279,6 +280,15 @@ def run(
             raise RuntimeError("O snapshot da fixture não está consistente.")
         project_id = inspect["project_id"]
         revision = inspect["project_revision"]
+        refreshed = call_tool(process, 12, "project_refresh", {})
+        refresh_metadata = refreshed.get("data", {}).get("refresh", {})
+        if (
+            refreshed.get("project_id") != project_id
+            or refreshed.get("project_revision") != revision
+            or refresh_metadata.get("previous_revision") != revision
+            or refresh_metadata.get("revision_changed") is not False
+        ):
+            raise RuntimeError("O refresh MCP não manteve a identidade e revisão estáveis da fixture.")
 
         map_result = call_tool(process, 4, "map_read", {"id": MAP_ID})["data"]
         map_data = map_result["map"]

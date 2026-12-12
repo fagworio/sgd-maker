@@ -28,9 +28,24 @@ const MAX_CONTEXT_DIAGNOSTICS: usize = 50;
 
 #[derive(Clone)]
 struct SgdMakerMcp {
-    project: Arc<RwLock<Arc<ProjectSession>>>,
+    project: Arc<RwLock<AuthorizedProject>>,
     project_root: PathBuf,
     staging_root: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+struct AuthorizedProject {
+    project_id: String,
+    project_revision: String,
+}
+
+impl From<&ProjectSession> for AuthorizedProject {
+    fn from(project: &ProjectSession) -> Self {
+        Self {
+            project_id: project.project_id().to_owned(),
+            project_revision: project.project_revision().to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -84,6 +99,7 @@ struct ChangeSetPreviewArgs {
 struct WorkerRequest {
     project_root: PathBuf,
     staging_root: Option<PathBuf>,
+    expected_project_id: String,
     expected_revision: String,
     tool: String,
     arguments: Value,
@@ -123,8 +139,8 @@ impl ServerHandler for SgdMakerMcp {
             .arguments
             .map(Value::Object)
             .unwrap_or_else(|| json!({}));
-        let expected_revision = match self.project.read() {
-            Ok(snapshot) => snapshot.project_revision().to_owned(),
+        let authorized_project = match self.project.read() {
+            Ok(snapshot) => snapshot.clone(),
             Err(_) => {
                 return Ok(CallToolResponse::Complete(error_result(
                     "internal_error",
@@ -132,37 +148,23 @@ impl ServerHandler for SgdMakerMcp {
                 )));
             }
         };
-        let result = if name == "project_refresh" {
-            let project = Arc::clone(&self.project);
-            let cancellation = Arc::new(AtomicBool::new(false));
-            let worker_cancellation = Arc::clone(&cancellation);
-            let work = tokio::task::spawn_blocking(move || {
-                refresh_project(&project, arguments, &worker_cancellation)
-            });
-            match tokio::time::timeout(TOOL_TIMEOUT, work).await {
-                Ok(Ok(result)) => result,
-                Ok(Err(_)) => error_result(
-                    "internal_error",
-                    "A ferramenta MCP terminou inesperadamente.",
-                ),
-                Err(_) => {
-                    cancellation.store(true, Ordering::Release);
-                    error_result(
-                        "tool_timeout",
-                        "A atualização excedeu 55 segundos e recebeu sinal de cancelamento; o snapshot em memória não será substituído após o cancelamento.",
-                    )
-                }
-            }
-        } else {
-            run_tool_worker(
-                self.project_root.clone(),
-                self.staging_root.clone(),
-                expected_revision,
-                name,
-                arguments,
-            )
-            .await
-        };
+        let is_refresh = name == "project_refresh";
+        let mut result = run_tool_worker(
+            self.project_root.clone(),
+            self.staging_root.clone(),
+            authorized_project.project_id.clone(),
+            authorized_project.project_revision.clone(),
+            name,
+            arguments,
+        )
+        .await;
+        if is_refresh
+            && result.is_error != Some(true)
+            && let Err(update_error) =
+                commit_refreshed_project(&self.project, &authorized_project, &result)
+        {
+            result = update_error;
+        }
         Ok(CallToolResponse::Complete(result))
     }
 }
@@ -170,6 +172,7 @@ impl ServerHandler for SgdMakerMcp {
 async fn run_tool_worker(
     project_root: PathBuf,
     staging_root: Option<PathBuf>,
+    expected_project_id: String,
     expected_revision: String,
     tool: String,
     arguments: Value,
@@ -186,6 +189,7 @@ async fn run_tool_worker(
     let request = WorkerRequest {
         project_root,
         staging_root,
+        expected_project_id,
         expected_revision,
         tool,
         arguments,
@@ -200,7 +204,7 @@ async fn run_tool_worker(
         }
     };
 
-    let mut child = match TokioCommand::new(executable)
+    let child = match TokioCommand::new(executable)
         .arg("--internal-tool-worker")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -216,29 +220,21 @@ async fn run_tool_worker(
             );
         }
     };
-    let worker = async {
-        let Some(mut stdin) = child.stdin.take() else {
-            return Err(std::io::Error::other("worker stdin unavailable"));
-        };
-        stdin.write_all(&input).await?;
-        drop(stdin);
-        child.wait_with_output().await
-    };
-    let output = match tokio::time::timeout(TOOL_TIMEOUT, worker).await {
-        Ok(Ok(output)) if output.status.success() => output,
-        Ok(Ok(_)) => {
+    let output = match wait_for_worker_output(child, input, TOOL_TIMEOUT).await {
+        Ok(output) if output.status.success() => output,
+        Ok(_) => {
             return error_result(
                 "worker_failed",
                 "A ferramenta isolada terminou sem uma resposta válida.",
             );
         }
-        Ok(Err(_)) => {
+        Err(WorkerWaitError::Io) => {
             return error_result(
                 "worker_io_failed",
                 "A comunicação com o processo isolado da ferramenta falhou.",
             );
         }
-        Err(_) => {
+        Err(WorkerWaitError::Timeout) => {
             return error_result(
                 "tool_timeout",
                 "A ferramenta excedeu 55 segundos; seu processo bloqueante foi encerrado. Nenhum arquivo do projeto foi alterado.",
@@ -266,6 +262,90 @@ async fn run_tool_worker(
     } else {
         success_result(structured)
     }
+}
+
+enum WorkerWaitError {
+    Timeout,
+    Io,
+}
+
+async fn wait_for_worker_output(
+    mut child: tokio::process::Child,
+    input: Vec<u8>,
+    timeout: Duration,
+) -> Result<std::process::Output, WorkerWaitError> {
+    let worker = async move {
+        let Some(mut stdin) = child.stdin.take() else {
+            return Err(std::io::Error::other("worker stdin unavailable"));
+        };
+        stdin.write_all(&input).await?;
+        drop(stdin);
+        child.wait_with_output().await
+    };
+    match tokio::time::timeout(timeout, worker).await {
+        Ok(Ok(output)) => Ok(output),
+        Ok(Err(_)) => Err(WorkerWaitError::Io),
+        Err(_) => Err(WorkerWaitError::Timeout),
+    }
+}
+
+fn commit_refreshed_project(
+    state: &RwLock<AuthorizedProject>,
+    expected: &AuthorizedProject,
+    result: &CallToolResult,
+) -> Result<(), CallToolResult> {
+    let data = result.structured_content.as_ref().ok_or_else(|| {
+        error_result(
+            "worker_response_invalid",
+            "A atualização não retornou uma identidade de projeto válida.",
+        )
+    })?;
+    let project_id = data
+        .get("project_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            error_result(
+                "worker_response_invalid",
+                "A atualização não retornou uma identidade de projeto válida.",
+            )
+        })?;
+    let project_revision = data
+        .get("project_revision")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            error_result(
+                "worker_response_invalid",
+                "A atualização não retornou uma revisão de projeto válida.",
+            )
+        })?;
+    if project_id != expected.project_id {
+        return Err(error_result(
+            "project_identity_changed",
+            "A atualização encontrou uma identidade de projeto diferente da autorizada.",
+        ));
+    }
+    let mut current = state.write().map_err(|_| {
+        error_result(
+            "internal_error",
+            "O estado da sessão do projeto está indisponível.",
+        )
+    })?;
+    if current.project_id != expected.project_id {
+        return Err(error_result(
+            "project_identity_changed",
+            "A identidade autorizada do projeto mudou durante a atualização.",
+        ));
+    }
+    if current.project_revision != expected.project_revision
+        && current.project_revision != project_revision
+    {
+        return Err(error_result(
+            "project_refresh_superseded",
+            "Outra atualização mais recente já substituiu a revisão em memória.",
+        ));
+    }
+    current.project_revision = project_revision.to_owned();
+    Ok(())
 }
 
 fn run_internal_worker() {
@@ -305,8 +385,16 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
         Ok(project) => project,
         Err(error) => return core_error_result(error),
     };
-    if request.tool != "project_refresh" && project.project_revision() != request.expected_revision
-    {
+    if project.project_id() != request.expected_project_id {
+        return error_result(
+            "project_identity_changed",
+            "O diretório autorizado agora aponta para outra identidade de projeto.",
+        );
+    }
+    if request.tool == "project_refresh" {
+        return refresh_project_report(&project, &request.expected_revision, request.arguments);
+    }
+    if project.project_revision() != request.expected_revision {
         return error_result(
             "snapshot_inconsistent",
             "A revisão do projeto mudou antes do processo isolado iniciar.",
@@ -347,6 +435,39 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
         );
     }
     dispatch(&project, &request.tool, request.arguments)
+}
+
+fn refresh_project_report(
+    project: &ProjectSession,
+    previous_revision: &str,
+    arguments: Value,
+) -> CallToolResult {
+    if let Err(message) = parse_empty(arguments) {
+        return error_result("invalid_arguments", &message);
+    }
+    let revision_changed = project.project_revision() != previous_revision;
+    let mut report = match project.project_inspect() {
+        Ok(report) => report,
+        Err(error) => return core_error_result(error),
+    };
+    let Some(data) = report
+        .as_object_mut()
+        .and_then(|envelope| envelope.get_mut("data"))
+        .and_then(Value::as_object_mut)
+    else {
+        return error_result(
+            "internal_error",
+            "A resposta de atualização não corresponde ao contrato do Project Core.",
+        );
+    };
+    data.insert(
+        "refresh".to_owned(),
+        json!({
+            "previous_revision": previous_revision,
+            "revision_changed": revision_changed,
+        }),
+    );
+    success_result(report)
 }
 
 fn tool_catalog(staging_enabled: bool) -> Vec<Tool> {
@@ -1196,63 +1317,6 @@ fn map_position_context_errors(
     errors
 }
 
-fn refresh_project(
-    project: &RwLock<Arc<ProjectSession>>,
-    arguments: Value,
-    cancellation: &AtomicBool,
-) -> CallToolResult {
-    if cancellation.load(Ordering::Acquire) {
-        return cancelled_tool_result();
-    }
-    if let Err(message) = parse_empty(arguments) {
-        return error_result("invalid_arguments", &message);
-    }
-    let mut current = match project.write() {
-        Ok(current) => current,
-        Err(_) => {
-            return error_result(
-                "internal_error",
-                "O estado da sessão do projeto está indisponível.",
-            );
-        }
-    };
-    let previous_revision = current.project_revision().to_string();
-    let refreshed = match current.refresh() {
-        Ok(refreshed) => refreshed,
-        Err(error) => return core_error_result(error),
-    };
-    if cancellation.load(Ordering::Acquire) {
-        return cancelled_tool_result();
-    }
-    let revision_changed = refreshed.project_revision() != previous_revision;
-    let mut report = match refreshed.project_inspect() {
-        Ok(report) => report,
-        Err(error) => return core_error_result(error),
-    };
-    let Some(data) = report
-        .as_object_mut()
-        .and_then(|envelope| envelope.get_mut("data"))
-        .and_then(Value::as_object_mut)
-    else {
-        return error_result(
-            "internal_error",
-            "A resposta de atualização não corresponde ao contrato do Project Core.",
-        );
-    };
-    data.insert(
-        "refresh".to_string(),
-        json!({
-            "previous_revision": previous_revision,
-            "revision_changed": revision_changed,
-        }),
-    );
-    if cancellation.load(Ordering::Acquire) {
-        return cancelled_tool_result();
-    }
-    *current = Arc::new(refreshed);
-    success_result(report)
-}
-
 fn parse<T: for<'de> Deserialize<'de>>(arguments: Value) -> Result<T, String> {
     serde_json::from_value(arguments)
         .map_err(|_| "Os argumentos não correspondem ao schema da ferramenta.".to_string())
@@ -1400,7 +1464,7 @@ async fn main() {
         }
     };
     let project = match ProjectSession::open(&project_root) {
-        Ok(project) => Arc::new(RwLock::new(Arc::new(project))),
+        Ok(project) => Arc::new(RwLock::new(AuthorizedProject::from(&project))),
         Err(error) => {
             eprintln!("{}", error.code);
             std::process::exit(1);
@@ -2230,50 +2294,158 @@ mod tests {
     }
 
     #[test]
-    fn refresh_reauthorizes_only_the_same_project_and_returns_the_new_revision() {
-        let path =
-            std::env::temp_dir().join(format!("sgd-maker-mcp-refresh-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).unwrap();
-        std::fs::write(path.join("RPG_RT.ldb"), b"test database").unwrap();
-        std::fs::write(path.join("RPG_RT.lmt"), b"test tree").unwrap();
-        let session = ProjectSession::open(&path).unwrap();
-        let previous_revision = session.project_revision().to_string();
+    fn refresh_worker_reauthorizes_identity_and_reports_the_new_revision() {
+        let (path, session) = temporary_project_on_disk();
+        let project_id = session.project_id().to_owned();
+        let previous_revision = session.project_revision().to_owned();
         std::fs::write(path.join("RPG_RT.ldb"), b"saved database").unwrap();
-        let state = RwLock::new(Arc::new(session));
 
-        let cancellation = AtomicBool::new(false);
-        let result = refresh_project(&state, json!({}), &cancellation);
+        let result = execute_worker_request(WorkerRequest {
+            project_root: path.clone(),
+            staging_root: None,
+            expected_project_id: project_id.clone(),
+            expected_revision: previous_revision.clone(),
+            tool: "project_refresh".to_owned(),
+            arguments: json!({}),
+        });
 
         assert_eq!(result.is_error, Some(false));
         let response = result.structured_content.unwrap();
+        assert_eq!(response["project_id"], project_id);
+        assert_ne!(response["project_revision"], previous_revision);
         assert_eq!(
             response["data"]["refresh"]["previous_revision"],
             previous_revision
         );
         assert_eq!(response["data"]["refresh"]["revision_changed"], true);
-        assert_eq!(
-            response["project_revision"],
-            state.read().unwrap().project_revision()
-        );
-        assert!(state.read().unwrap().project_inspect().is_ok());
         std::fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
-    fn refresh_rejects_project_selection_arguments() {
-        let state = RwLock::new(Arc::new(temporary_project()));
-        let cancellation = AtomicBool::new(false);
-        let result = refresh_project(
-            &state,
-            json!({ "path": "/tmp/other-project" }),
-            &cancellation,
-        );
+    fn refresh_worker_rejects_project_selection_arguments() {
+        let (path, session) = temporary_project_on_disk();
+        let result = execute_worker_request(WorkerRequest {
+            project_root: path.clone(),
+            staging_root: None,
+            expected_project_id: session.project_id().to_owned(),
+            expected_revision: session.project_revision().to_owned(),
+            tool: "project_refresh".to_owned(),
+            arguments: json!({ "path": "/tmp/other-project" }),
+        });
         assert_eq!(result.is_error, Some(true));
         assert_eq!(
             result.structured_content.unwrap()["error"]["code"],
             "invalid_arguments"
         );
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn worker_rejects_a_changed_project_identity_before_dispatch() {
+        let (path, session) = temporary_project_on_disk();
+        let result = execute_worker_request(WorkerRequest {
+            project_root: path.clone(),
+            staging_root: None,
+            expected_project_id: format!("sha256:{}", "0".repeat(64)),
+            expected_revision: session.project_revision().to_owned(),
+            tool: "project_inspect".to_owned(),
+            arguments: json!({}),
+        });
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(
+            result.structured_content.unwrap()["error"]["code"],
+            "project_identity_changed"
+        );
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn refresh_commit_accepts_the_expected_revision_and_rejects_stale_results() {
+        let current = AuthorizedProject {
+            project_id: format!("sha256:{}", "a".repeat(64)),
+            project_revision: format!("sha256:{}", "b".repeat(64)),
+        };
+        let expected = current.clone();
+        let state = RwLock::new(current);
+        let result = success_result(json!({
+            "project_id": expected.project_id,
+            "project_revision": format!("sha256:{}", "c".repeat(64)),
+        }));
+        commit_refreshed_project(&state, &expected, &result).unwrap();
+        assert_eq!(
+            state.read().unwrap().project_revision,
+            format!("sha256:{}", "c".repeat(64))
+        );
+
+        let stale_expected = expected;
+        let stale_result = success_result(json!({
+            "project_id": stale_expected.project_id,
+            "project_revision": format!("sha256:{}", "d".repeat(64)),
+        }));
+        let error = commit_refreshed_project(&state, &stale_expected, &stale_result).unwrap_err();
+        assert_eq!(
+            error.structured_content.unwrap()["error"]["code"],
+            "project_refresh_superseded"
+        );
+        assert_eq!(
+            state.read().unwrap().project_revision,
+            format!("sha256:{}", "c".repeat(64))
+        );
+    }
+
+    #[tokio::test]
+    async fn worker_timeout_terminates_the_child_process() {
+        let root = std::env::temp_dir().join(format!(
+            "sgd-maker-worker-timeout-{}-{}",
+            std::process::id(),
+            NEXT_TEMPORARY_PROJECT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let started = root.join("started");
+        let finished = root.join("finished");
+        let executable = std::env::current_exe().unwrap();
+        let child = TokioCommand::new(executable)
+            .args([
+                "--exact",
+                "tests::worker_timeout_child_fixture",
+                "--nocapture",
+            ])
+            .env("SGD_MCP_TIMEOUT_CHILD_STARTED", &started)
+            .env("SGD_MCP_TIMEOUT_CHILD_FINISHED", &finished)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !started.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("timeout fixture child did not start");
+        assert!(matches!(
+            wait_for_worker_output(child, Vec::new(), Duration::from_millis(60)).await,
+            Err(WorkerWaitError::Timeout)
+        ));
+        tokio::time::sleep(Duration::from_millis(450)).await;
+        assert!(!finished.exists(), "timed-out worker kept running");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn worker_timeout_child_fixture() {
+        let (Ok(started), Ok(finished)) = (
+            std::env::var("SGD_MCP_TIMEOUT_CHILD_STARTED"),
+            std::env::var("SGD_MCP_TIMEOUT_CHILD_FINISHED"),
+        ) else {
+            return;
+        };
+        std::fs::write(started, b"started").unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::write(finished, b"finished").unwrap();
     }
 
     fn temporary_project() -> ProjectSession {
