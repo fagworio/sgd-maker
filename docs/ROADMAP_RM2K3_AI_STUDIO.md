@@ -111,16 +111,16 @@ O roteiro manual e os comandos de hash estão em [QA_FIXTURE_R01.md](QA_FIXTURE_
 
 **Gate:** fixture reabre no RPG Maker sem perda e executa comportamento esperado. Fixtures negativas incluem arquivo truncado, versão não suportada, comando/field desconhecido e texto não representável. Nenhuma exceção cruza ABI.
 
-**Evidência experimental atual:** o Project Core transforma uma linha `ShowMessage_2` em buffer LMU e pode clonar um evento com gráfico como um novo NPC, alterando nome, posição e uma linha de diálogo. A fixture sintética verifica preservação dos chunks desconhecidos/opaque e dos registros existentes; um buffer derivado do sample Steam foi relido por liblcf 0.8.1 em diretório temporário e o hash da origem permaneceu igual. As dimensões precisam vir dos metadados do projeto e coincidir com as duas camadas do LMU. A posição só foi conferida contra limites e eventos ocupados; passabilidade não foi homologada. A prova continua somente em memória e não é exposta pelo CLI/MCP/bridge. R03 segue pendente de fixture jogável e editor/Test Play, sem liberar escrita em projeto.
+**Evidência experimental atual:** o Project Core transforma uma linha `ShowMessage_2` em buffer LMU e pode clonar um evento com gráfico como um novo NPC, alterando nome, posição e uma linha de diálogo. A fixture sintética verifica preservação dos chunks desconhecidos/opaque e dos registros existentes; um buffer derivado do sample Steam foi relido por liblcf 0.8.1 em diretório temporário e o hash da origem permaneceu igual. As dimensões precisam vir dos metadados do projeto e coincidir com as duas camadas do LMU. A posição só foi conferida contra limites e eventos ocupados; passabilidade não foi homologada. A prova continua somente em memória. O MCP `change_set_preview` usa o Project Core autorizado, revalida a proposta e retorna hashes/diff limitado, sem expor os bytes planejados. R03 segue pendente de fixture jogável e editor/Test Play, sem liberar escrita em projeto.
 
-### R04 — Edição transacional de eventos | P0 | depende de R03
+### R04 — Edição transacional de eventos | P0 | preview read-only avança; apply depende de R03
 - Comandos mínimos: criar evento e página de diálogo, editar texto, posição e referência a CharSet já existente. Identificar evento por ID estável; alocar IDs sem colisão. Validar posição, mapa, referências e condições.
 - Pipeline `snapshot -> propose -> validate -> diff -> approve -> apply -> readback -> undo`. Aprovação humana vinculada à revisão/hash, idempotência, cópia staging, backup e journal. Projetos fechados na escrita até integração de lifecycle comprovada. Hashes antes/depois; rejeitar mudanças concorrentes ou paths externos/symlinks escapando da raiz.
 - CLI de prova sem IA: `sgd-maker plan`, `diff`, `apply`, `undo` (nomes propostos).
 
 **Gate:** criar NPC e diálogo, abrir no editor e executar; desfazer e recuperar original. Negativos: aprovação ausente, hash antigo, ID duplicado, mapa inexistente, projeto aberto/estado não verificável, falha de escrita/queda simulada, repetição de apply e tentativa fora da raiz. Nenhum arquivo não afetado é alterado.
 
-O contrato v1 separado e o planejador em memória estão em `changeset-v1.schema.json` e `project-core::change_set`. Eles vinculam identidade, revisão e hash da proposta e geram hashes/diff com `write_applied=false`. Staging, aprovação, apply, journal, recuperação e undo ainda não estão implementados; R04 continua bloqueada para mutação até R03 passar.
+O contrato v1 separado e o planejador em memória estão em `changeset-v1.schema.json` e `project-core::change_set`. A ferramenta MCP `change_set_preview` valida a proposta e o ChangeSet e os vincula à identidade/revisão autorizadas, retornando hashes/diff com `write_applied=false`. O preview pode avançar sem o gate de escrita R03; staging, aprovação, apply, journal, recuperação e undo ainda não estão implementados e continuam bloqueados até R03 passar.
 
 ## 5. Fase B — IA e produto integrado
 
@@ -330,3 +330,12 @@ Evidências operacionais, verificações e limites estão em [DEVLOG.md](DEVLOG.
 - **R07-A2 — validação read-only.** Propostas conceituais conservam schema v1. IDs u32, referências, diagnóstico do projeto, limites/ocupação de NPC e referências de evidência são verificados com um índice de snapshot. Camadas/ChipSets foram investigados, mas tiles/passabilidade e texto de observação da evidência não são inferidos até implementar e conferir a semântica no RPG Maker original.
 - **Integração:** Codex Desktop permanece o cliente-base já exercitado pelo usuário. O servidor anuncia nome, versão e capacidade MCP; o setup permite configurar Codex sozinho. Hermes acompanha em segundo plano e não é requisito desta trilha.
 - **Verificações locais:** 54 testes Rust, 3 Python, formatação, Clippy, build e validação do schema passaram; o DEVLOG registra os comandos e escopo. Test Play, escrita real e undo seguem pendentes.
+
+## Extensão do preview R04 pelo MCP — 2026-12-11
+
+- **Codex Desktop segue prioritário.** O smoke que o usuário executou com `project_inspect` e `map_list` confirmou projeto/revisão reais, snapshot consistente e dois nós de mapa. Não é necessário repetir setup nem homologação de leitura.
+- **R04 — preview read-only disponível no código.** O catálogo preserva as 13 capacidades existentes e acrescenta `change_set_preview` (14 no total). Essa ferramenta valida proposta e ChangeSet, limita acesso ao LMU do mapa autorizado e retorna somente diff/hashes/status; nenhuma escrita ou staging ocorre. Aprovação/aplicação/undo continuam pendentes de R03 e R01.
+- **Codex Desktop:** a nova ferramenta ainda precisa ser descoberta por um processo MCP atualizado e exercitada numa conversa do desktop. Não interrompi os processos ativos do Codex/Hermes nem o RPG Maker para atualizar essa sessão.
+- **Hermes:** permanece em segundo plano, sem atualização/homologação desta capacidade nova. Isso não bloqueia o fluxo Codex.
+- **R01/R03/R07-B:** a fixture no editor e Test Play ainda não foram homologados; o LMU do projeto privado aberto não foi alterado. Não há staging, escrita no projeto, readback pelo editor ou undo.
+- **Verificações locais desta evolução:** 59 testes Rust (40 Project Core, 16 MCP, 3 bridge), 3 testes Python, fmt, Clippy, build workspace, build release MCP, validação dos schemas e sintaxe do script passaram. A CI será registrada depois do push.

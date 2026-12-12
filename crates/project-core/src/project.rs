@@ -1,3 +1,4 @@
+use crate::change_set::{self, ChangeSet, ChangeSetContext, ExecutableOperation};
 use crate::{inspect, lcf_audit};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -12,6 +13,7 @@ const MAX_SOURCE_FILE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_SOURCE_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_SOURCE_FILES: usize = 4096;
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+const MAX_CHANGESET_BYTES: usize = 64 * 1024;
 const DEFAULT_PAGE_SIZE: usize = 50;
 const MAX_PAGE_SIZE: usize = 100;
 
@@ -302,6 +304,197 @@ impl ProjectSession {
             }),
         });
         self.bounded_envelope(json!({ "path": relative_path, "audit": summary }))
+    }
+
+    /// Plans a single ChangeSet against the authorized map bytes without staging or writing.
+    /// The response contains hashes and a bounded diff summary, never the planned LMU bytes.
+    pub fn change_set_preview(
+        &self,
+        proposal: &Value,
+        change_set_json: &[u8],
+    ) -> Result<Value, CoreError> {
+        let proposal_bytes = serde_json::to_vec(proposal).map_err(|_| {
+            CoreError::new("proposal_invalid", "A proposta não pôde ser serializada.")
+        })?;
+        if proposal_bytes.len() > MAX_CHANGESET_BYTES {
+            return Err(CoreError::new(
+                "proposal_too_large",
+                "A proposta excede o limite de 64 KiB do preview.",
+            ));
+        }
+        if change_set_json.len() > MAX_CHANGESET_BYTES {
+            return Err(CoreError::new(
+                "changeset_too_large",
+                "O ChangeSet excede o limite de 64 KiB do preview.",
+            ));
+        }
+        self.ensure_unchanged()?;
+
+        let change_set: ChangeSet = serde_json::from_slice(change_set_json).map_err(|_| {
+            CoreError::new(
+                "changeset_invalid",
+                "O ChangeSet não corresponde ao contrato executável suportado.",
+            )
+        })?;
+        let map_id = change_set::target_map_id(change_set_json)
+            .map_err(|error| CoreError::new(error.code, error.message))?;
+        let proposal_map_id = proposal
+            .pointer("/proposal/map_id")
+            .and_then(Value::as_u64)
+            .and_then(|id| u32::try_from(id).ok())
+            .ok_or_else(|| {
+                CoreError::new(
+                    "proposal_map_id_invalid",
+                    "A proposta precisa identificar um mapa jogável com ID u32.",
+                )
+            })?;
+        if proposal_map_id != map_id {
+            return Err(CoreError::new(
+                "proposal_map_mismatch",
+                "O ChangeSet não aponta para o mapa declarado na proposta validada.",
+            ));
+        }
+        match change_set.operations.first() {
+            Some(ExecutableOperation::CreateNpcFromTemplate { name, x, y, .. }) => {
+                if proposal.get("kind").and_then(Value::as_str) != Some("npc")
+                    || proposal.pointer("/proposal/name").and_then(Value::as_str)
+                        != Some(name.as_str())
+                    || proposal.pointer("/proposal/x").and_then(Value::as_u64)
+                        != Some(u64::from(*x))
+                    || proposal.pointer("/proposal/y").and_then(Value::as_u64)
+                        != Some(u64::from(*y))
+                {
+                    return Err(CoreError::new(
+                        "proposal_operation_mismatch",
+                        "Nome e posição do NPC no ChangeSet devem corresponder à proposta validada.",
+                    ));
+                }
+            }
+            Some(ExecutableOperation::ReplaceEventMessageLine { .. }) => {
+                if !matches!(
+                    proposal.get("kind").and_then(Value::as_str),
+                    Some("npc" | "event")
+                ) {
+                    return Err(CoreError::new(
+                        "proposal_operation_mismatch",
+                        "A operação de diálogo requer uma proposta NPC ou evento.",
+                    ));
+                }
+            }
+            None => {
+                return Err(CoreError::new(
+                    "operation_count_unsupported",
+                    "O preview aceita exatamente uma operação.",
+                ));
+            }
+        }
+
+        let report = self.inspection_report()?;
+        let map = report
+            .get("maps")
+            .and_then(Value::as_array)
+            .and_then(|maps| {
+                maps.iter()
+                    .find(|map| map.get("id").and_then(Value::as_u64) == Some(u64::from(map_id)))
+            })
+            .ok_or_else(|| {
+                CoreError::new(
+                    "map_not_found",
+                    "O mapa do ChangeSet não existe no projeto.",
+                )
+            })?;
+        if map.get("node_type").and_then(Value::as_str) != Some("map") {
+            return Err(CoreError::new(
+                "map_not_playable",
+                "O ID informado não corresponde a um mapa jogável.",
+            ));
+        }
+        let map_width = map
+            .get("width")
+            .and_then(Value::as_u64)
+            .and_then(|width| u32::try_from(width).ok())
+            .ok_or_else(|| {
+                CoreError::new(
+                    "map_dimensions_unavailable",
+                    "A largura do mapa não está disponível no snapshot semântico.",
+                )
+            })?;
+        let map_height = map
+            .get("height")
+            .and_then(Value::as_u64)
+            .and_then(|height| u32::try_from(height).ok())
+            .ok_or_else(|| {
+                CoreError::new(
+                    "map_dimensions_unavailable",
+                    "A altura do mapa não está disponível no snapshot semântico.",
+                )
+            })?;
+
+        let source_file = format!("Map{map_id:04}.lmu");
+        let mut matching_sources = self
+            .sources
+            .iter()
+            .filter(|source| source.relative_path.eq_ignore_ascii_case(&source_file));
+        let source = matching_sources.next().ok_or_else(|| {
+            CoreError::new(
+                "map_file_not_found",
+                "O arquivo LMU do mapa não está autorizado nesta sessão.",
+            )
+        })?;
+        if matching_sources.next().is_some() {
+            return Err(CoreError::new(
+                "map_file_ambiguous",
+                "Mais de um arquivo corresponde ao ID deste mapa.",
+            ));
+        }
+        let path = self.authorized_lcf_path(&source.relative_path)?;
+        let source_lmu = fs::read(&path).map_err(|_| {
+            CoreError::new(
+                "file_unavailable",
+                "O arquivo LMU autorizado não está acessível para preview.",
+            )
+        })?;
+        if source_lmu.len() as u64 != source.size || sha256(&source_lmu) != source.sha256 {
+            return Err(CoreError::new(
+                "snapshot_inconsistent",
+                "O arquivo LMU mudou durante a preparação do preview.",
+            ));
+        }
+
+        let preview = change_set::plan_change_set(
+            change_set_json,
+            &ChangeSetContext {
+                project_id: &self.project_id,
+                project_revision: &self.revision,
+                proposal,
+                map_id,
+                source_file: &source.relative_path,
+                map_width,
+                map_height,
+                source_lmu: &source_lmu,
+            },
+        )
+        .map_err(|error| CoreError::new(error.code, error.message))?;
+        self.ensure_unchanged()?;
+        self.bounded_envelope(json!({
+            "project_id": preview.project_id,
+            "project_revision": preview.project_revision,
+            "proposal_sha256": preview.proposal_sha256,
+            "source_file": preview.source_file,
+            "operation": preview.operation,
+            "before_sha256": preview.before_sha256,
+            "after_sha256": preview.after_sha256,
+            "diff": {
+                "first_changed_offset": preview.diff.first_changed_offset,
+                "bytes_removed": preview.diff.bytes_removed,
+                "bytes_added": preview.diff.bytes_added,
+            },
+            "readback_status": preview.readback_status,
+            "staging_status": preview.staging_status,
+            "write_applied": preview.write_applied,
+            "human_approval_required": preview.human_approval_required,
+            "passability_verified": false,
+        }))
     }
 
     pub fn project_validate(&self) -> Result<Value, CoreError> {

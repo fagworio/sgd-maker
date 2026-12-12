@@ -3,9 +3,12 @@
 //! Planning is performed on caller-provided bytes and returns a new buffer in memory.
 //! This module has no filesystem, MCP, CLI, staging, approval, or apply operation.
 
-use crate::lcf_lossless::{LosslessEditError, replace_event_message_line};
+use crate::lcf_lossless::{
+    LosslessEditError, NpcCloneSpec, NpcMessageEdit, create_npc_from_event,
+    replace_event_message_line,
+};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const CONTRACT_VERSION: &str = "1.0";
@@ -35,6 +38,30 @@ pub enum ExecutableOperation {
         text: String,
         encoding: String,
     },
+    #[serde(rename = "event.npc.create_from_template")]
+    CreateNpcFromTemplate {
+        map_id: u32,
+        source_event_id: u32,
+        new_event_id: u32,
+        name: String,
+        x: u32,
+        y: u32,
+        page_id: u32,
+        command_index: usize,
+        dialogue_line: String,
+        encoding: String,
+    },
+}
+
+pub struct ChangeSetContext<'a> {
+    pub project_id: &'a str,
+    pub project_revision: &'a str,
+    pub proposal: &'a Value,
+    pub map_id: u32,
+    pub source_file: &'a str,
+    pub map_width: u32,
+    pub map_height: u32,
+    pub source_lmu: &'a [u8],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +77,7 @@ pub struct ChangePreview {
     pub project_revision: String,
     pub proposal_sha256: String,
     pub source_file: String,
+    pub operation: Value,
     pub before_sha256: String,
     pub after_sha256: String,
     pub diff: DiffSummary,
@@ -91,11 +119,7 @@ impl From<LosslessEditError> for ChangeSetError {
 /// The source filename is resolved by the caller from the authorized map record.
 pub fn plan_change_set(
     change_set_json: &[u8],
-    authorized_project_id: &str,
-    authorized_project_revision: &str,
-    proposal: &Value,
-    source_file: &str,
-    source_lmu: &[u8],
+    context: &ChangeSetContext<'_>,
 ) -> Result<ChangePreview, ChangeSetError> {
     if change_set_json.len() > MAX_CHANGESET_BYTES {
         return Err(error(
@@ -115,13 +139,13 @@ pub fn plan_change_set(
             "The ChangeSet contract version is not supported.",
         ));
     }
-    if change_set.project_id != authorized_project_id {
+    if change_set.project_id != context.project_id {
         return Err(error(
             "project_identity_mismatch",
             "The ChangeSet belongs to a different authorized project.",
         ));
     }
-    if change_set.project_revision != authorized_project_revision {
+    if change_set.project_revision != context.project_revision {
         return Err(error(
             "project_revision_mismatch",
             "The ChangeSet does not match the current authorized project revision.",
@@ -139,7 +163,7 @@ pub fn plan_change_set(
             "The experimental planner accepts exactly one operation.",
         ));
     }
-    let proposal_sha256 = proposal_sha256(proposal)?;
+    let proposal_sha256 = proposal_sha256(context.proposal)?;
     if change_set.proposal_sha256 != proposal_sha256 {
         return Err(error(
             "proposal_hash_mismatch",
@@ -153,50 +177,113 @@ pub fn plan_change_set(
             "The experimental planner accepts exactly one operation.",
         )
     })?;
-    let (map_id, event_id, page_id, command_index, text, encoding) = match operation {
-        ExecutableOperation::ReplaceEventMessageLine {
-            map_id,
-            event_id,
-            page_id,
-            command_index,
-            text,
-            encoding,
-        } => (map_id, event_id, page_id, command_index, text, encoding),
+    let operation_map_id = match &operation {
+        ExecutableOperation::ReplaceEventMessageLine { map_id, .. }
+        | ExecutableOperation::CreateNpcFromTemplate { map_id, .. } => *map_id,
     };
-    if command_index > u32::MAX as usize {
+    if context.map_id != operation_map_id {
         return Err(error(
-            "command_index_out_of_range",
-            "The event command index exceeds the supported u32 range.",
+            "map_identity_mismatch",
+            "The ChangeSet map ID does not match the authorized map snapshot.",
         ));
     }
-    let expected_file = format!("Map{map_id:04}.lmu");
-    if source_file
+    let expected_file = format!("Map{operation_map_id:04}.lmu");
+    if context
+        .source_file
         .chars()
         .any(|character| matches!(character, '/' | '\\'))
-        || !source_file.eq_ignore_ascii_case(&expected_file)
+        || !context.source_file.eq_ignore_ascii_case(&expected_file)
     {
         return Err(error(
             "map_file_mismatch",
             "The supplied authorized LMU filename does not match the ChangeSet map ID.",
         ));
     }
-
-    let before_sha256 = sha256(source_lmu);
-    let planned_bytes = replace_event_message_line(
-        source_lmu,
-        event_id,
-        page_id,
-        command_index,
-        &text,
-        &encoding,
-    )?;
+    let (planned_bytes, operation_summary) = match operation {
+        ExecutableOperation::ReplaceEventMessageLine {
+            event_id,
+            page_id,
+            command_index,
+            text,
+            encoding,
+            ..
+        } => {
+            validate_command_index(command_index)?;
+            let planned = replace_event_message_line(
+                context.source_lmu,
+                event_id,
+                page_id,
+                command_index,
+                &text,
+                &encoding,
+            )?;
+            (
+                planned,
+                json!({
+                    "operation": "event.message_line.replace",
+                    "event_id": event_id,
+                    "page_id": page_id,
+                    "command_index": command_index,
+                    "text": text,
+                    "encoding": encoding,
+                }),
+            )
+        }
+        ExecutableOperation::CreateNpcFromTemplate {
+            source_event_id,
+            new_event_id,
+            name,
+            x,
+            y,
+            page_id,
+            command_index,
+            dialogue_line,
+            encoding,
+            ..
+        } => {
+            validate_command_index(command_index)?;
+            let clone_spec = NpcCloneSpec {
+                source_event_id,
+                new_event_id,
+                new_name: name.clone(),
+                map_width: context.map_width,
+                map_height: context.map_height,
+                x,
+                y,
+                encoding: encoding.clone(),
+            };
+            let message_edit = NpcMessageEdit {
+                page_id,
+                command_index,
+                line: dialogue_line.clone(),
+            };
+            let planned = create_npc_from_event(context.source_lmu, &clone_spec, &message_edit)?;
+            (
+                planned,
+                json!({
+                    "operation": "event.npc.create_from_template",
+                    "source_event_id": source_event_id,
+                    "new_event_id": new_event_id,
+                    "name": name,
+                    "x": x,
+                    "y": y,
+                    "page_id": page_id,
+                    "command_index": command_index,
+                    "dialogue_line": dialogue_line,
+                    "encoding": encoding,
+                }),
+            )
+        }
+    };
+    let before_sha256 = sha256(context.source_lmu);
     let after_sha256 = sha256(&planned_bytes);
-    let diff = binary_diff_summary(source_lmu, &planned_bytes);
+    let diff = binary_diff_summary(context.source_lmu, &planned_bytes);
     Ok(ChangePreview {
         project_id: change_set.project_id,
         project_revision: change_set.project_revision,
         proposal_sha256,
-        source_file: source_file.to_string(),
+        source_file: context.source_file.to_string(),
+        operation: operation_summary,
         before_sha256,
         after_sha256,
         diff,
@@ -206,6 +293,45 @@ pub fn plan_change_set(
         human_approval_required: true,
         planned_bytes,
     })
+}
+
+pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
+    if change_set_json.len() > MAX_CHANGESET_BYTES {
+        return Err(error(
+            "changeset_too_large",
+            "The ChangeSet exceeds the 64 KiB experimental limit.",
+        ));
+    }
+    let change_set: ChangeSet = serde_json::from_slice(change_set_json).map_err(|_| {
+        error(
+            "changeset_invalid",
+            "The ChangeSet does not match the executable contract.",
+        )
+    })?;
+    if change_set.operations.len() != MAX_CHANGESET_OPERATIONS {
+        return Err(error(
+            "operation_count_unsupported",
+            "The experimental planner accepts exactly one operation.",
+        ));
+    }
+    match change_set.operations.into_iter().next() {
+        Some(ExecutableOperation::ReplaceEventMessageLine { map_id, .. })
+        | Some(ExecutableOperation::CreateNpcFromTemplate { map_id, .. }) => Ok(map_id),
+        None => Err(error(
+            "operation_count_unsupported",
+            "The experimental planner accepts exactly one operation.",
+        )),
+    }
+}
+
+fn validate_command_index(command_index: usize) -> Result<(), ChangeSetError> {
+    if command_index > u32::MAX as usize {
+        return Err(error(
+            "command_index_out_of_range",
+            "The event command index exceeds the supported u32 range.",
+        ));
+    }
+    Ok(())
 }
 
 pub fn proposal_sha256(proposal: &Value) -> Result<String, ChangeSetError> {
@@ -286,18 +412,25 @@ mod tests {
         .unwrap()
     }
 
+    fn planning_context<'a>(proposal: &'a Value, source_lmu: &'a [u8]) -> ChangeSetContext<'a> {
+        ChangeSetContext {
+            project_id: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            project_revision: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            proposal,
+            map_id: 1,
+            source_file: "Map0001.lmu",
+            map_width: 10,
+            map_height: 10,
+            source_lmu,
+        }
+    }
+
     #[test]
     fn plan_is_bound_to_project_revision_and_proposal_and_has_no_write_effect() {
         let proposal = proposal();
-        let planned = plan_change_set(
-            &change_set(&proposal),
-            "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            &proposal,
-            "MAP0001.lmu",
-            &fixture_lmu_for_changeset(),
-        )
-        .unwrap();
+        let source = fixture_lmu_for_changeset();
+        let context = planning_context(&proposal, &source);
+        let planned = plan_change_set(&change_set(&proposal), &context).unwrap();
 
         assert_ne!(planned.before_sha256, planned.after_sha256);
         assert!(planned.diff.bytes_added > 0);
@@ -305,7 +438,8 @@ mod tests {
         assert_eq!(planned.staging_status, "not_staged");
         assert!(!planned.write_applied);
         assert!(planned.human_approval_required);
-        assert_eq!(planned.source_file, "MAP0001.lmu");
+        assert_eq!(planned.source_file, "Map0001.lmu");
+        assert_eq!(planned.operation["operation"], "event.message_line.replace");
     }
 
     #[test]
@@ -313,52 +447,32 @@ mod tests {
         let proposal = proposal();
         let base = change_set(&proposal);
         let source = fixture_lmu_for_changeset();
-        let identity_error = plan_change_set(
-            &base,
-            "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            &proposal,
-            "Map0001.lmu",
-            &source,
-        )
-        .unwrap_err();
+        let mut context = planning_context(&proposal, &source);
+        context.project_id =
+            "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+        let identity_error = plan_change_set(&base, &context).unwrap_err();
         assert_eq!(identity_error.code, "project_identity_mismatch");
 
-        let stale_revision = plan_change_set(
-            &base,
-            "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-            &proposal,
-            "Map0001.lmu",
-            &source,
-        )
-        .unwrap_err();
+        context.project_id =
+            "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        context.project_revision =
+            "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+        let stale_revision = plan_change_set(&base, &context).unwrap_err();
         assert_eq!(stale_revision.code, "project_revision_mismatch");
 
-        let hash_error = plan_change_set(
-            &base,
-            "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            &json!({ "different": true }),
-            "Map0001.lmu",
-            &source,
-        )
-        .unwrap_err();
+        context.project_revision =
+            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let different_proposal = json!({ "different": true });
+        context.proposal = &different_proposal;
+        let hash_error = plan_change_set(&base, &context).unwrap_err();
         assert_eq!(hash_error.code, "proposal_hash_mismatch");
 
+        context.proposal = &proposal;
         let unapproved = String::from_utf8(base).unwrap().replace(
             "\"human_approval_required\":true",
             "\"human_approval_required\":false",
         );
-        let approval_error = plan_change_set(
-            unapproved.as_bytes(),
-            "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            &proposal,
-            "Map0001.lmu",
-            &source,
-        )
-        .unwrap_err();
+        let approval_error = plan_change_set(unapproved.as_bytes(), &context).unwrap_err();
         assert_eq!(approval_error.code, "human_approval_required");
     }
 
@@ -366,30 +480,77 @@ mod tests {
     fn rejects_another_map_path_and_multi_operation_batch() {
         let proposal = proposal();
         let base = change_set(&proposal);
-        let path_error = plan_change_set(
-            &base,
-            "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            &proposal,
-            "../Map0001.lmu",
-            &fixture_lmu_for_changeset(),
-        )
-        .unwrap_err();
+        let source = fixture_lmu_for_changeset();
+        let mut context = planning_context(&proposal, &source);
+        context.source_file = "../Map0001.lmu";
+        let path_error = plan_change_set(&base, &context).unwrap_err();
         assert_eq!(path_error.code, "map_file_mismatch");
 
         let mut multiple: Value = serde_json::from_slice(&base).unwrap();
         let first = multiple["operations"][0].clone();
         multiple["operations"].as_array_mut().unwrap().push(first);
         let multiple = serde_json::to_vec(&multiple).unwrap();
-        let count_error = plan_change_set(
-            &multiple,
-            "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            &proposal,
-            "Map0001.lmu",
-            &fixture_lmu_for_changeset(),
-        )
-        .unwrap_err();
+        let count_error =
+            plan_change_set(&multiple, &planning_context(&proposal, &source)).unwrap_err();
         assert_eq!(count_error.code, "operation_count_unsupported");
+    }
+
+    #[test]
+    fn create_npc_change_set_plans_only_in_memory_and_uses_authorized_dimensions() {
+        let proposal = json!({
+            "contract_version": "1.0",
+            "kind": "npc",
+            "title": "Create QA NPC",
+            "proposal": { "name": "Guardiao QA", "map_id": 1, "x": 4, "y": 5 }
+        });
+        let mut changeset: Value = serde_json::from_slice(&change_set(&proposal)).unwrap();
+        changeset["operations"][0] = json!({
+            "operation": "event.npc.create_from_template",
+            "map_id": 1,
+            "source_event_id": 7,
+            "new_event_id": 8,
+            "name": "Guardiao QA",
+            "x": 4,
+            "y": 5,
+            "page_id": 1,
+            "command_index": 1,
+            "dialogue_line": "Bem-vindo, viajante!",
+            "encoding": "windows-1252"
+        });
+        let changeset = serde_json::to_vec(&changeset).unwrap();
+        let source = fixture_lmu_for_changeset();
+        let context = planning_context(&proposal, &source);
+        let planned = plan_change_set(&changeset, &context).unwrap();
+
+        assert_ne!(planned.before_sha256, planned.after_sha256);
+        assert_eq!(
+            planned.operation["operation"],
+            "event.npc.create_from_template"
+        );
+        assert_eq!(planned.operation["new_event_id"], 8);
+        assert!(
+            planned
+                .planned_bytes
+                .windows(b"Guardiao QA".len())
+                .any(|part| part == b"Guardiao QA")
+        );
+        assert!(!planned.write_applied);
+        assert_eq!(planned.staging_status, "not_staged");
+
+        let mut wrong_map = planning_context(&proposal, &source);
+        wrong_map.map_id = 2;
+        assert_eq!(
+            plan_change_set(&changeset, &wrong_map).unwrap_err().code,
+            "map_identity_mismatch"
+        );
+
+        let mut wrong_dimensions = planning_context(&proposal, &source);
+        wrong_dimensions.map_width = 9;
+        assert_eq!(
+            plan_change_set(&changeset, &wrong_dimensions)
+                .unwrap_err()
+                .code,
+            "map_dimensions_mismatch"
+        );
     }
 }
