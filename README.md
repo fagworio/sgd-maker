@@ -86,6 +86,8 @@ O servidor normal permanece read-only e expõe 14 ferramentas. Com `--staging-ro
 
 `sgd-maker-project-core` transforma em memória apenas uma linha `ShowMessage_2` existente (`20110`). O comando de abertura `Show Message` (`10110`) contém a primeira linha e é preservado; selecionar essa linha é rejeitado. Opções de mensagem (`10120`), face (`10130`), escolhas (`10140`, opções `20140` e fim `20141`) e entrada numérica (`10150`) ainda não têm edição tipada. O readback confere os chunks fora do comando e dos arrays reconstruídos; Windows-1252 e Shift_JIS têm testes. A clonagem experimental de NPC foi removida por herdar comandos/condições não pedidos. O fluxo novo permite somente uma linha de diálogo numa cópia QA descartável, com aprovação separada, backup, journal, gravação atômica e undo condicionado à revisão completa. Isso ainda não libera projetos reais. Uma conversa real do Codex Desktop já consultou, planejou, staged e recuperou a substituição em uma cópia descartável; aprovação, apply, undo e conferência visual no editor continuam pendentes. Integridade textual LCF e passabilidade são gates distintos: conferir a fala no arquivo/editor não demonstra movimento; o gate de Test Play continua obrigatório.
 
+Na abertura de teste da cópia R03, o RPG Maker regravou `RPG_RT.lmt` e normalizou o nome do `.r3proj` no ciclo de abertura/fechamento. O inventário foi restaurado e conferido. Depois da aprovação, a checagem visual e o Test Play devem usar uma cópia isolada do estado aplicado, mantendo a raiz transacional fechada para que o Undo valide a revisão completa. Essa estratégia ainda precisa ser exercitada; ela não reduz os gates de abertura, diálogo, Test Play ou Undo.
+
 Para repetir um smoke MCP stdio contra a fixture R01 descartável:
 
 ```sh
