@@ -103,7 +103,8 @@ pub fn replace_event_message_line(
     let event_prefix = format!("Map.events[id={event_id}].Event");
     let page_prefix = format!("{event_prefix}.pages[id={page_id}].EventPage");
     let events_chunk = unique_chunk(&before, "Map.events")?;
-    let pages_chunk = unique_chunk(&before, &format!("{event_prefix}.pages"))?;
+    let pages_path = format!("{event_prefix}.pages");
+    let pages_chunk = unique_chunk(&before, &pages_path)?;
     let command_chunk = unique_chunk(&before, &format!("{page_prefix}.event_commands"))?;
     let command_size_chunk = unique_chunk(&before, &format!("{page_prefix}.event_commands_size"))?;
 
@@ -202,22 +203,16 @@ pub fn replace_event_message_line(
             "The rewritten LMU failed structural readback.",
         ));
     }
-    if opaque_payloads(
-        &before,
-        Some((
-            &command_chunk.logical_path,
-            &command_size_chunk.logical_path,
-        )),
-    ) != opaque_payloads(
-        &after,
-        Some((
-            &command_chunk.logical_path,
-            &command_size_chunk.logical_path,
-        )),
-    ) {
+    let changed_paths = [
+        events_chunk.logical_path.as_str(),
+        pages_chunk.logical_path.as_str(),
+        command_chunk.logical_path.as_str(),
+        command_size_chunk.logical_path.as_str(),
+    ];
+    if !unmodified_chunks_preserved(&before, &after, &changed_paths) {
         return Err(error(
-            "opaque_payload_changed",
-            "An opaque or unknown payload outside the selected dialogue line changed.",
+            "unmodified_chunk_changed",
+            "An LCF chunk outside the selected dialogue and its enclosing arrays changed.",
         ));
     }
     Ok(rewritten)
@@ -665,38 +660,46 @@ fn encode_chunk(id: u32, payload: &[u8]) -> Vec<u8> {
 }
 
 fn all_existing_chunks_preserved(before: &AuditReport, after: &AuditReport) -> bool {
-    let mut available = BTreeMap::new();
-    for chunk in &after.chunks {
-        if chunk.logical_path == "Map.events" {
+    let mut available = chunk_fingerprints(after, &["Map.events"]);
+    for (fingerprint, expected_count) in chunk_fingerprints(before, &["Map.events"]) {
+        let Some(available_count) = available.get_mut(&fingerprint) else {
+            return false;
+        };
+        if *available_count < expected_count {
+            return false;
+        }
+        *available_count -= expected_count;
+    }
+    true
+}
+
+fn unmodified_chunks_preserved(
+    before: &AuditReport,
+    after: &AuditReport,
+    changed_paths: &[&str],
+) -> bool {
+    chunk_fingerprints(before, changed_paths) == chunk_fingerprints(after, changed_paths)
+}
+
+fn chunk_fingerprints(
+    report: &AuditReport,
+    excluded_paths: &[&str],
+) -> BTreeMap<(String, u32, usize, String), usize> {
+    let mut fingerprints = BTreeMap::new();
+    for chunk in &report.chunks {
+        if excluded_paths.contains(&chunk.logical_path.as_str()) {
             continue;
         }
-        *available
+        *fingerprints
             .entry((
                 chunk.logical_path.clone(),
                 chunk.id,
                 chunk.size,
                 chunk.payload_sha256.clone(),
             ))
-            .or_insert(0_usize) += 1;
+            .or_insert(0) += 1;
     }
-    for chunk in &before.chunks {
-        if chunk.logical_path == "Map.events" {
-            continue;
-        }
-        let Some(count) = available.get_mut(&(
-            chunk.logical_path.clone(),
-            chunk.id,
-            chunk.size,
-            chunk.payload_sha256.clone(),
-        )) else {
-            return false;
-        };
-        if *count == 0 {
-            return false;
-        }
-        *count -= 1;
-    }
-    true
+    fingerprints
 }
 
 fn replace_command_text(
@@ -902,32 +905,6 @@ fn apply_replacements(
     Ok(output)
 }
 
-fn opaque_payloads(
-    report: &AuditReport,
-    changed: Option<(&str, &str)>,
-) -> BTreeMap<(String, u32, usize, String), usize> {
-    let mut payloads = BTreeMap::new();
-    for chunk in &report.chunks {
-        if !matches!(chunk.payload_shape.as_str(), "opaque" | "unknown") {
-            continue;
-        }
-        if changed.is_some_and(|(command, size)| {
-            chunk.logical_path == command || chunk.logical_path == size
-        }) {
-            continue;
-        }
-        *payloads
-            .entry((
-                chunk.logical_path.clone(),
-                chunk.id,
-                chunk.size,
-                chunk.payload_sha256.clone(),
-            ))
-            .or_insert(0) += 1;
-    }
-    payloads
-}
-
 fn error(code: &'static str, message: &'static str) -> LosslessEditError {
     LosslessEditError { code, message }
 }
@@ -970,6 +947,13 @@ pub(crate) mod tests {
         commands.extend(EVENT_COMMAND_TERMINATOR);
 
         let page = object(&[
+            chunk(
+                0x02,
+                &object(&[
+                    chunk(0x01, &encode_varint(0)),
+                    chunk(0x07, &encode_varint(1)),
+                ]),
+            ),
             chunk(0x15, b"Hero1"),
             chunk(0x16, &encode_varint(0)),
             chunk(0x17, &encode_varint(2)),
@@ -1067,14 +1051,90 @@ pub(crate) mod tests {
         let page_path = "Map.events[id=7].Event.pages[id=1].EventPage";
         let command_path = format!("{page_path}.event_commands");
         let size_path = format!("{page_path}.event_commands_size");
-        assert_eq!(
-            opaque_payloads(&before, Some((&command_path, &size_path))),
-            opaque_payloads(&after, Some((&command_path, &size_path))),
-        );
+        let pages_path = "Map.events[id=7].Event.pages";
+        let changed_paths = [
+            "Map.events",
+            pages_path,
+            command_path.as_str(),
+            size_path.as_str(),
+        ];
+        assert!(unmodified_chunks_preserved(&before, &after, &changed_paths,));
         assert!(after.chunks.iter().any(|chunk| {
             chunk.logical_path == "Map.events[id=7].Event.pages[id=1].EventPage.unknown_0x7b"
                 && !chunk.recognized
         }));
+    }
+
+    #[test]
+    fn message_edit_detects_reordered_known_fields_in_an_unmodified_object() {
+        let original = lmu_fixture(b"Hello");
+        let before = lcf_audit::audit_bytes(&original);
+        let rewritten =
+            replace_event_message_line(&original, 7, 1, 1, "Welcome", "windows-1252").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        let page_path = "Map.events[id=7].Event.pages[id=1].EventPage";
+        let condition_path = format!("{page_path}.condition");
+        let flags_path = format!("{condition_path}.EventPageCondition.flags");
+        let actor_path = format!("{condition_path}.EventPageCondition.actor_id");
+        let condition = unique_chunk(&after, &condition_path).unwrap();
+        let flags = unique_chunk(&after, &flags_path).unwrap();
+        let actor = unique_chunk(&after, &actor_path).unwrap();
+        let flags_end = flags.payload_offset + flags.size;
+        let actor_end = actor.payload_offset + actor.size;
+        assert_eq!(flags_end, actor.offset);
+
+        let condition_end = condition.payload_offset + condition.size;
+        let mut reordered_payload = Vec::new();
+        reordered_payload.extend_from_slice(&rewritten[condition.payload_offset..flags.offset]);
+        reordered_payload.extend_from_slice(&rewritten[actor.offset..actor_end]);
+        reordered_payload.extend_from_slice(&rewritten[flags.offset..flags_end]);
+        reordered_payload.extend_from_slice(&rewritten[actor_end..condition_end]);
+        let reordered_chunk = rebuild_chunk(&rewritten, condition, &reordered_payload).unwrap();
+        let reordered = apply_replacements(
+            &rewritten,
+            0,
+            rewritten.len(),
+            &[Replacement {
+                start: condition.offset,
+                end: condition_end,
+                bytes: reordered_chunk,
+            }],
+        )
+        .unwrap();
+        let reordered_report = lcf_audit::audit_bytes(&reordered);
+        assert_eq!(reordered_report.status, "ok");
+        assert_ne!(
+            condition.payload_sha256,
+            unique_chunk(&reordered_report, &condition_path)
+                .unwrap()
+                .payload_sha256
+        );
+        assert_eq!(
+            flags.payload_sha256,
+            unique_chunk(&reordered_report, &flags_path)
+                .unwrap()
+                .payload_sha256
+        );
+        assert_eq!(
+            actor.payload_sha256,
+            unique_chunk(&reordered_report, &actor_path)
+                .unwrap()
+                .payload_sha256
+        );
+
+        let command_path = format!("{page_path}.event_commands");
+        let size_path = format!("{page_path}.event_commands_size");
+        let changed_paths = [
+            "Map.events",
+            "Map.events[id=7].Event.pages",
+            command_path.as_str(),
+            size_path.as_str(),
+        ];
+        assert!(!unmodified_chunks_preserved(
+            &before,
+            &reordered_report,
+            &changed_paths,
+        ));
     }
 
     #[test]
