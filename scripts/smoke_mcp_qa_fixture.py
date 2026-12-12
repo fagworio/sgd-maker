@@ -18,6 +18,25 @@ MAP_ID = 1
 SOURCE_EVENT_ID = 9
 PAGE_ID = 1
 COMMAND_INDEX = 2
+# The fixture INI does not declare a text encoding. Keep this probe ASCII-safe
+# instead of assigning an unverified encoding to non-ASCII bytes.
+DIALOGUE_TEXT = "Hello, Codex!"
+
+
+def project_input_hashes(project_root: Path) -> dict[str, str]:
+    inputs = [
+        path
+        for path in project_root.iterdir()
+        if path.is_file()
+        and (
+            path.name.lower() in {"rpg_rt.ldb", "rpg_rt.lmt", "rpg_rt.ini", "rpg_rt.exe"}
+            or (path.name.lower().startswith("map") and path.name.lower().endswith(".lmu"))
+        )
+    ]
+    return {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(inputs, key=lambda item: item.name.lower())
+    }
 
 
 def run_rpgsync_changeset_poc(
@@ -202,16 +221,24 @@ def run(
     project_root: Path,
     with_staging: bool = False,
     with_rpgsync_poc: bool = False,
+    with_write: bool = False,
 ) -> dict[str, Any]:
     project_root = project_root.resolve(strict=True)
     if project_root.name != "SGD Maker QA Fixture":
         raise RuntimeError("O caminho informado não é a fixture 'SGD Maker QA Fixture'.")
     source_lmu = project_root / "Map0001.lmu"
     before_hash = hashlib.sha256(source_lmu.read_bytes()).hexdigest()
+    if with_write and not (project_root / ".sgd-maker-disposable.json").is_file():
+        raise RuntimeError("--write-check exige o marcador local de cópia descartável.")
+    if with_write and not with_staging:
+        raise RuntimeError("--write-check exige também --stage.")
+    original_project_hashes = project_input_hashes(project_root)
     staging_temp = tempfile.TemporaryDirectory(prefix="sgd-maker-smoke-staging-") if with_staging else None
     command = [str(mcp_binary.resolve(strict=True)), "--project", str(project_root)]
     if staging_temp is not None:
         command.extend(["--staging-root", staging_temp.name])
+    if with_write:
+        command.extend(["--write-root", str(project_root)])
     process = subprocess.Popen(
         command,
         stdin=subprocess.PIPE,
@@ -261,6 +288,9 @@ def run(
             "change_set_recover" in tool_names
         ) != with_staging:
             raise RuntimeError("A ferramenta de staging não respeitou o opt-in de startup.")
+        write_tools = {"change_set_approve", "change_set_apply", "change_set_undo"}
+        if (write_tools.issubset(tool_names)) != with_write:
+            raise RuntimeError("As ferramentas de transação não respeitaram o opt-in de startup.")
         if not with_staging:
             for request_id, name, arguments in [
                 (90, "change_set_stage", {"proposal": {}, "change_set": {}}),
@@ -274,6 +304,26 @@ def run(
                 )
                 if denied.get("isError") is not True:
                     raise RuntimeError(f"O servidor sem staging habilitado aceitou {name}.")
+        if with_write:
+            for request_id, name in [(92, "change_set_approve"), (93, "change_set_apply"), (94, "change_set_undo")]:
+                denied = rpc_request(
+                    process,
+                    request_id,
+                    "tools/call",
+                    {"name": name, "arguments": {}},
+                )
+                if denied.get("isError") is not True:
+                    raise RuntimeError(f"A ferramenta {name} aceitou argumentos incompletos.")
+        else:
+            for request_id, name in [(92, "change_set_approve"), (93, "change_set_apply"), (94, "change_set_undo")]:
+                denied = rpc_request(
+                    process,
+                    request_id,
+                    "tools/call",
+                    {"name": name, "arguments": {}},
+                )
+                if denied.get("isError") is not True:
+                    raise RuntimeError(f"O servidor sem raiz de escrita aceitou {name}.")
 
         inspect = call_tool(process, 3, "project_inspect", {})
         if inspect.get("snapshot_consistent") is not True:
@@ -303,13 +353,25 @@ def run(
         )["data"]["event"]
         if event.get("name") != "Inti":
             raise RuntimeError("O evento 9 não corresponde ao evento Inti da fixture QA.")
+        page = next(
+            (item for item in event.get("page_details", []) if item.get("id") == PAGE_ID),
+            None,
+        )
+        if page is None:
+            raise RuntimeError("A página alvo do diálogo não existe no evento Inti.")
+        commands = page.get("commands", [])
+        if not 0 <= COMMAND_INDEX < len(commands) or commands[COMMAND_INDEX].get("code") != 20110:
+            raise RuntimeError("O índice alvo não aponta para uma linha ShowMessage_2 suportada.")
+        before_dialogue = commands[COMMAND_INDEX].get("text")
+        if not isinstance(before_dialogue, str) or not before_dialogue:
+            raise RuntimeError("A linha de diálogo original não contém texto para substituir.")
         proposal = {
             "contract_version": "1.0",
             "project_id": project_id,
             "project_revision": revision,
             "kind": "event",
             "title": "Dialogue preview smoke",
-            "summary": "Read-only replacement of one reviewed dialogue line.",
+            "summary": "Replace one reviewed dialogue line with an accented Portuguese greeting.",
             "evidence": [
                 {
                     "tool": "project_inspect",
@@ -335,7 +397,7 @@ def run(
                 "target_event_id": SOURCE_EVENT_ID,
                 "target_page_id": PAGE_ID,
                 "target_command_index": COMMAND_INDEX,
-                "dialogue_text": "Hello, traveler!",
+                "dialogue_text": DIALOGUE_TEXT,
             },
             "assumptions": [],
             "open_questions": [],
@@ -388,6 +450,9 @@ def run(
         )
         inspect_after = call_tool(process, 8, "project_inspect", {})
         after_hash = hashlib.sha256(source_lmu.read_bytes()).hexdigest()
+        after_project_hashes = project_input_hashes(project_root)
+        if after_project_hashes != original_project_hashes:
+            raise RuntimeError("Um arquivo de entrada do projeto mudou durante o smoke MCP.")
         if after_hash != before_hash:
             raise RuntimeError("Map0001.lmu mudou durante o smoke read-only.")
         if inspect_after.get("project_revision") != revision:
@@ -460,6 +525,25 @@ def run(
             readback_dir.mkdir()
             readback_map = readback_dir / "Map0001.lmu"
             readback_map.write_bytes((bundle_dir / "after.lmu").read_bytes())
+            cli_binary = Path(
+                os.environ.get("SGD_MAKER_CLI", str(mcp_binary.resolve().with_name("sgd-maker")))
+            )
+            audit = subprocess.run(
+                [str(cli_binary.resolve(strict=True)), "audit-lcf", str(readback_map), "--json"],
+                cwd=readback_dir,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            if audit.returncode != 0:
+                raise RuntimeError("O auditor estrutural rejeitou o LMU staged: " + audit.stderr[:1000])
+            try:
+                audit_report = json.loads(audit.stdout)
+            except json.JSONDecodeError as error:
+                raise RuntimeError("O auditor estrutural não retornou JSON válido.") from error
+            if audit_report.get("status") != "ok" or audit_report.get("diagnostics"):
+                raise RuntimeError("O auditor estrutural retornou status/diagnósticos inesperados.")
             readback = subprocess.run(
                 [converter, "--2k3", "--encoding", "windows-1252", str(readback_map)],
                 cwd=readback_dir,
@@ -472,7 +556,7 @@ def run(
                     "A liblcf rejeitou o LMU staged: " + readback.stderr[:1000]
                 )
             readback_xml = (readback_dir / "Map0001.emu").read_text(encoding="utf-8")
-            if event["name"] not in readback_xml or "Hello, traveler!" not in readback_xml:
+            if event["name"] not in readback_xml or DIALOGUE_TEXT not in readback_xml:
                 raise RuntimeError("A liblcf não releu a fala e o evento staged.")
 
         return {
@@ -482,6 +566,8 @@ def run(
             "project_revision": revision,
             "snapshot_consistent": inspect["snapshot_consistent"],
             "source_event": {"id": event["id"], "name": event.get("name")},
+            "dialogue_before": before_dialogue,
+            "dialogue_after": DIALOGUE_TEXT,
             "proposal_valid": validation["data"]["valid"],
             "operation": preview["operation"]["operation"],
             "target_event": {"id": SOURCE_EVENT_ID, "page_id": PAGE_ID, "command_index": COMMAND_INDEX},
@@ -490,9 +576,11 @@ def run(
             "staging_status": preview["staging_status"],
             "staged": staged_data,
             "recovery": recovery_data,
+            "structural_audit": "ok" if with_staging else None,
             "liblcf_readback": "verified" if with_staging else None,
             "rpgsync_poc": rpgsync_poc,
             "source_lmu_sha256": after_hash,
+            "project_input_hashes_unchanged": True,
         }
     finally:
         process.terminate()
@@ -529,11 +617,16 @@ def main() -> int:
         action="store_true",
         help="Adapta o ChangeSet validado pelo MCP com rpgsync em staging descartável.",
     )
+    parser.add_argument(
+        "--write-check",
+        action="store_true",
+        help="Confirma opt-in e rejeição de argumentos inválidos; não aprova nem aplica alterações.",
+    )
     args = parser.parse_args()
     try:
         print(
             json.dumps(
-                run(args.mcp, args.project, args.stage, args.rpgsync_poc),
+                run(args.mcp, args.project, args.stage, args.rpgsync_poc, args.write_check),
                 ensure_ascii=False,
                 indent=2,
             )

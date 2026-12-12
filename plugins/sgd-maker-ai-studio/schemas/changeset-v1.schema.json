@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/fagworio/sgd-maker/blob/main/plugins/sgd-maker-ai-studio/schemas/changeset-v1.schema.json",
   "title": "SGD Maker experimental executable ChangeSet v1",
-  "description": "Preview-only contract for one bounded operation. It cannot stage, authorize, or perform project writes.",
+  "description": "Typed contract for one bounded dialogue operation. The ChangeSet itself grants no authorization; the MCP server validates it before preview, staging, separate human approval, and any enabled write transaction.",
   "type": "object",
   "additionalProperties": false,
   "required": [
