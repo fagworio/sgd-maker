@@ -271,6 +271,7 @@ Referências R02: [site Maniacs](https://bingshan1024.github.io/steam2003_maniac
 - `stage_preview` e `verify_staged_preview` reabrem `ProjectSession` e comparam a revisão completa do projeto, além do hash do LMU-alvo. Alterações em LDB/LMT/INI/runtime ou em outro mapa tornam o plano obsoleto. A verificação final da etapa de staging repete a revisão depois de gravar as cópias. A implementação rejeita identidade divergente, nome fora do padrão `MapNNNN.lmu`, symlinks, staging dentro/contendo o projeto, hash inválido, output adulterado e snapshot obsoleto. Limite de arquivo staged: 256 MiB; arquivos usam criação exclusiva, modo `0600` em Unix e sincronização antes de publicar o manifesto.
 - O novo crate não é dependência do CLI, MCP ou bridge; não existe rota de escrita ou staging pública. Testes usaram projetos temporários e confirmaram que o LMU original permanece idêntico. Aprovação, aplicação atômica, recuperação de crash e undo continuam pendentes dos gates manuais R01/R03.
 - **Verificações locais:** `cargo fmt --all -- --check`, `cargo test --workspace` (67 testes: 40 Project Core, 17 MCP, 3 bridge e 7 transaction store), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo build --workspace`, `cargo build --release -p sgd-maker-mcp`, 3 testes Python, `bash -n scripts/configure-agent-project.sh` e `git diff --check` passaram.
+- **CI remota:** GitHub Actions [Rust CI #33](https://github.com/fagworio/sgd-maker/actions/runs/48915036667) passou para `05eb312` em `main`.
 
 ## 2026-12-11 — R01: fixture técnica criada e lida via MCP
 
