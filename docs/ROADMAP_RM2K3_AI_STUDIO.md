@@ -409,3 +409,10 @@ Evidências operacionais, verificações e limites estão em [DEVLOG.md](DEVLOG.
 - **H05/H06 — PENDENTES:** preservar a transação aplicada. Executar Undo somente após H04 e nova confirmação humana individual; depois validar o segundo Test Play.
 - **H07 — PASS nesta conferência, repetir ao final:** os 7/7 hashes do projeto original coincidem com o inventário inicial. A raiz QA aplicada contém 48/48 arquivos e só `Map0001.lmu` diverge do baseline pelo hash planejado.
 - O RPG Maker foi fechado normalmente. A transação continua aplicada somente na cópia descartável; R03 não está homologada e projetos reais continuam bloqueados.
+
+
+### R03 — tentativa de automação Wayland — 2026-12-12
+
+- **H03/H04 seguem incompletos.** O desktop está em Wayland e AT-SPI não expõe os controles do RPG Maker via Proton. A sessão oficial RemoteDesktop aceitou criar/selecionar dispositivos, mas `Start` continua sem resposta mesmo associado à janela X11 do clone; nenhum input foi enviado.
+- Foi detectado um diálogo GNOME sobre apps ocupados/trabalho não salvo e outros usuários. Codex não interagiu com ele. O pedido de controle foi encerrado para não enviar eventos à janela incorreta. O usuário precisa resolver o diálogo do GNOME e aceitar o pedido de controle remoto na interface do sistema para que a automação prossiga.
+- O projeto original continua 7/7 hashes iguais; a transação permanece aplicada apenas na cópia descartável.
