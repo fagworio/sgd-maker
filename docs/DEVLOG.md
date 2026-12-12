@@ -294,6 +294,7 @@ Referências R02: [site Maniacs](https://bingshan1024.github.io/steam2003_maniac
 - A API interna `recover_staging` examina apenas o bucket da identidade do projeto dentro da pasta de staging. Remove diretórios vazios interrompidos e bundles incompletos com marcador válido; verifica e preserva bundles `staged`. Se existir um marcador residual junto de um bundle completo, só o remove depois de verificar manifesto, hashes e revisão de origem.
 - A recuperação falha sem apagar symlinks, arquivos desconhecidos, marcadores malformados/incompatíveis ou bundles completos que não possam ser verificados. Ela nunca escreve no diretório do projeto. Continua sem existir aprovação, aplicação, journal de escrita no projeto, recuperação de uma aplicação interrompida ou undo; o crate não está ligado ao CLI, MCP ou bridge.
 - Testes cobrem remoção de bundle incompleto sem mudar o projeto, preservação de bundle verificado e falha segura diante de entradas desconhecidas no bucket/transaction e de marcador inválido. O crate de staging passa a ter 11 testes; o workspace passa a ter 71 (40 Project Core, 17 MCP, 3 bridge e 11 transaction store).
+- **CI remota:** GitHub Actions [Rust CI #36](https://github.com/fagworio/sgd-maker/actions/runs/48917845696) passou para o commit `196c2ef` em `main`.
 - **Gate:** essa recuperação cobre somente preparação em staging. Não promove R03/R04 ou R07-B e não libera escrita em projeto real.
 
 ## 2026-12-11 — R01: conferência MCP detalhada da fixture
