@@ -75,5 +75,7 @@ Além do LMU sintético dos testes Rust, existe agora um projeto local completo 
 do Sample Steam. `project_inspect`/MCP retornou snapshot consistente e leu os três
 mapas; `event_read` retornou o evento 11 e a fala acentuada. `inspect` e `audit-lcf`
 foram executados sem diagnósticos, e os hashes antes/depois da inspeção coincidiram.
-Isso comprova leitura técnica da cópia, não passabilidade, abertura no editor,
-comportamento ou Test Play. Esses gates e a comparação visual permanecem pendentes.
+Uma cópia temporária de `Map0001.lmu` também foi relida pelo `lcf2xml` 0.8.1; a saída
+XML contém o NPC e o diálogo. Isso comprova leitura técnica, não passabilidade,
+abertura no editor, comportamento ou Test Play. Esses gates e a comparação visual
+permanecem pendentes.
