@@ -7,6 +7,7 @@ import json
 import select
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -76,14 +77,18 @@ def first_unoccupied_position(
     raise RuntimeError("O mapa não tem uma coordenada desocupada para o preview.")
 
 
-def run(mcp_binary: Path, project_root: Path) -> dict[str, Any]:
+def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dict[str, Any]:
     project_root = project_root.resolve(strict=True)
     if project_root.name != "SGD Maker QA Fixture":
         raise RuntimeError("O caminho informado não é a fixture 'SGD Maker QA Fixture'.")
     source_lmu = project_root / "Map0001.lmu"
     before_hash = hashlib.sha256(source_lmu.read_bytes()).hexdigest()
+    staging_temp = tempfile.TemporaryDirectory(prefix="sgd-maker-smoke-staging-") if with_staging else None
+    command = [str(mcp_binary.resolve(strict=True)), "--project", str(project_root)]
+    if staging_temp is not None:
+        command.extend(["--staging-root", staging_temp.name])
     process = subprocess.Popen(
-        [str(mcp_binary.resolve(strict=True)), "--project", str(project_root)],
+        command,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -126,6 +131,20 @@ def run(mcp_binary: Path, project_root: Path) -> dict[str, Any]:
         if not required_tools.issubset(tool_names):
             missing = sorted(required_tools - tool_names)
             raise RuntimeError(f"Ferramentas MCP necessárias não anunciadas: {missing}")
+        if ("change_set_stage" in tool_names) != with_staging:
+            raise RuntimeError("A ferramenta de staging não respeitou o opt-in de startup.")
+        if not with_staging:
+            denied = rpc_request(
+                process,
+                90,
+                "tools/call",
+                {
+                    "name": "change_set_stage",
+                    "arguments": {"proposal": {}, "change_set": {}},
+                },
+            )
+            if denied.get("isError") is not True:
+                raise RuntimeError("O servidor sem staging habilitado aceitou a ferramenta.")
 
         inspect = call_tool(process, 3, "project_inspect", {})
         if inspect.get("snapshot_consistent") is not True:
@@ -248,6 +267,44 @@ def run(mcp_binary: Path, project_root: Path) -> dict[str, Any]:
         if preview.get("after_sha256") == preview.get("before_sha256"):
             raise RuntimeError("O preview não produziu uma transformação binária.")
 
+        staged_data = None
+        if with_staging:
+            staged_data = call_tool(
+                process,
+                9,
+                "change_set_stage",
+                {"proposal": proposal, "change_set": change_set},
+            )["data"]
+            if (
+                staged_data.get("staging_verified") is not True
+                or staged_data.get("write_applied") is not False
+                or staged_data.get("project_source_modified") is not False
+                or staged_data.get("passability_verified") is not False
+                or staged_data.get("state") != "staged"
+                or str(staging_temp.name) in json.dumps(staged_data)
+            ):
+                raise RuntimeError("O staging não confirmou o estado esperado sem apply.")
+            staging_root = Path(staging_temp.name)
+            manifests = list(staging_root.glob("*/tx-*/manifest.json"))
+            if len(manifests) != 1:
+                raise RuntimeError("O staging não criou exatamente um manifesto de transação.")
+            manifest_path = manifests[0]
+            bundle_dir = manifest_path.parent
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if (
+                manifest.get("state") != "staged"
+                or hashlib.sha256((bundle_dir / "before.lmu").read_bytes()).hexdigest()
+                != before_hash
+                or hashlib.sha256((bundle_dir / "after.lmu").read_bytes()).hexdigest()
+                != preview["after_sha256"].removeprefix("sha256:")
+            ):
+                raise RuntimeError("Os bytes staged não correspondem aos hashes verificados.")
+            inspect_after_stage = call_tool(process, 10, "project_inspect", {})
+            if inspect_after_stage.get("project_revision") != revision:
+                raise RuntimeError("A revisão do projeto mudou após staging.")
+            if hashlib.sha256(source_lmu.read_bytes()).hexdigest() != before_hash:
+                raise RuntimeError("Map0001.lmu mudou após staging.")
+
         return {
             "protocol_version": initialize["protocolVersion"],
             "tools": len(tool_names),
@@ -262,6 +319,7 @@ def run(mcp_binary: Path, project_root: Path) -> dict[str, Any]:
             "readback_status": preview["readback_status"],
             "write_applied": preview["write_applied"],
             "staging_status": preview["staging_status"],
+            "staged": staged_data,
             "source_lmu_sha256": after_hash,
         }
     finally:
@@ -271,6 +329,8 @@ def run(mcp_binary: Path, project_root: Path) -> dict[str, Any]:
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=5)
+        if staging_temp is not None:
+            staging_temp.cleanup()
 
 
 def main() -> int:
@@ -287,9 +347,14 @@ def main() -> int:
         default=Path("target/release/sgd-maker-mcp"),
         help="Caminho do binário sgd-maker-mcp.",
     )
+    parser.add_argument(
+        "--stage",
+        action="store_true",
+        help="Testa staging readback apenas em diretório temporário descartável.",
+    )
     args = parser.parse_args()
     try:
-        print(json.dumps(run(args.mcp, args.project), ensure_ascii=False, indent=2))
+        print(json.dumps(run(args.mcp, args.project, args.stage), ensure_ascii=False, indent=2))
     except (OSError, KeyError, TypeError, ValueError, RuntimeError, TimeoutError) as error:
         print(f"Falha no smoke da fixture MCP: {error}", file=sys.stderr)
         return 1

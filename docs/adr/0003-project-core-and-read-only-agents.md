@@ -31,7 +31,7 @@ O CLI já continha o leitor semântico `inspect` e o auditor estrutural `audit-l
 
 `proposal_validate` rejeita IDs além de u32, referências ausentes de ator/switch/variável, eventos existentes na mesma coordenada de NPC, citações cujo ID não resolve e snapshots com diagnósticos semânticos de erro. Coordenadas precisam caber nas dimensões; passabilidade segue desconhecida. O contrato `proposal-v1` ganhou limites u32 compatíveis sem mudar a versão conceitual. A resposta lista diagnósticos e distingue referência verificada de observação não verificada. O MCP continua com as mesmas 13 ferramentas e sem operações de escrita. A configuração Codex pode ser feita com o script sem instalar Hermes; Hermes só é acessado quando explicitamente selecionado.
 
-O preview `ChangeSet` em Project Core é exposto pelo MCP como `change_set_preview`, com anotação read-only. A proposta precisa passar pela validação conceitual; o planejador confere identidade/revisão/hash, mapa e arquivo dentro do snapshot autorizado. A resposta traz operação, hashes, diff limitado, `not_staged`, `write_applied=false` e aprovação humana requerida, sem retornar os bytes planejados. Staging, apply, readback de editor e undo continuam indisponíveis até a homologação de escrita no ADR 0002.
+O preview `ChangeSet` em Project Core é exposto pelo MCP como `change_set_preview`, com anotação read-only. A proposta precisa passar pela validação conceitual; o planejador confere identidade/revisão/hash, mapa e arquivo dentro do snapshot autorizado. A resposta traz operação, hashes, diff limitado, `not_staged`, `write_applied=false` e aprovação humana requerida, sem retornar os bytes planejados. O staging MCP é separado e opt-in por `--staging-root`; sem esse argumento, o catálogo read-only de 14 ferramentas não muda. Quando habilitada, `change_set_stage` grava e verifica bundle somente na raiz externa configurada, sem aplicar ao projeto, aprovar ou permitir undo. Readback no editor e escrita no projeto continuam indisponíveis até a homologação descrita no ADR 0002.
 
 ## Estado das referências de evidência — 2026-12-11
 
@@ -40,11 +40,11 @@ O preview `ChangeSet` em Project Core é exposto pelo MCP como `change_set_previ
 
 ## Expansão do catálogo para preview read-only — 2026-12-11
 
-O MCP agora anuncia 14 ferramentas: as 13 capacidades de consulta/validação continuam preservadas e `change_set_preview` é acrescentada. Treze ferramentas são read-only; `project_refresh` é stateful e apenas substitui o snapshot em memória da mesma raiz. A bridge continua GET-only. Codex Desktop permanece o cliente principal e precisa iniciar uma versão atualizada do processo MCP para descobrir o novo catálogo. Hermes fica em segundo plano; a validação de sua sessão com o contrato novo não é requisito deste marco.
+O MCP anuncia 14 ferramentas no startup padrão: as 13 capacidades de consulta/validação continuam preservadas e `change_set_preview` é acrescentada. Treze ferramentas são read-only; `project_refresh` é stateful e apenas substitui o snapshot em memória da mesma raiz. A bridge continua GET-only. Codex Desktop permanece o cliente principal e precisa iniciar uma versão atualizada do processo MCP para descobrir o catálogo. Hermes fica em segundo plano; a validação de sua sessão com o contrato novo não é requisito deste marco.
 
 ## Separação do staging R04 — 2026-12-11
 
-O crate `sgd-maker-transaction-store` continua fora das dependências do CLI, MCP e bridge. Sua recuperação só limpa bundles incompletos marcados na pasta de staging e valida bundles completos; não concede ao agente capacidade de escrita, recuperação de aplicação ou acesso a outro projeto. O servidor MCP permanece sem ferramentas de staging, apply ou undo.
+O MCP depende do crate `sgd-maker-transaction-store` somente para a capacidade explícita `change_set_stage`. Essa ferramenta só entra no catálogo se o startup receber `--staging-root` apontando para um diretório existente e separado do projeto. Por padrão, o MCP não tem essa rota; quando habilitada, só escreve bundle de revisão fora do projeto e verifica readback, sem aprovação, apply, recuperação de aplicação, undo ou acesso a outro projeto. A ferramenta não aceita caminho em seus argumentos. `recover_staging` permanece fora do catálogo MCP.
 
 ## Smoke do preview na fixture descartável — 2026-12-12
 

@@ -1128,6 +1128,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sgd-maker-project-core",
+ "sgd-maker-transaction-store",
  "tokio",
 ]
 

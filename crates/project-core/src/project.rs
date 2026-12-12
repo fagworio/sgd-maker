@@ -313,6 +313,35 @@ impl ProjectSession {
         proposal: &Value,
         change_set_json: &[u8],
     ) -> Result<Value, CoreError> {
+        let preview = self.change_set_plan(proposal, change_set_json)?;
+        self.bounded_envelope(json!({
+            "project_id": preview.project_id,
+            "project_revision": preview.project_revision,
+            "proposal_sha256": preview.proposal_sha256,
+            "source_file": preview.source_file,
+            "operation": preview.operation,
+            "before_sha256": preview.before_sha256,
+            "after_sha256": preview.after_sha256,
+            "diff": {
+                "first_changed_offset": preview.diff.first_changed_offset,
+                "bytes_removed": preview.diff.bytes_removed,
+                "bytes_added": preview.diff.bytes_added,
+            },
+            "readback_status": preview.readback_status,
+            "staging_status": preview.staging_status,
+            "write_applied": preview.write_applied,
+            "human_approval_required": preview.human_approval_required,
+            "passability_verified": false,
+        }))
+    }
+
+    /// Builds the verified in-memory bytes consumed by the separate transaction store.
+    /// Callers must validate the conceptual proposal before requesting this executable plan.
+    pub fn change_set_plan(
+        &self,
+        proposal: &Value,
+        change_set_json: &[u8],
+    ) -> Result<change_set::ChangePreview, CoreError> {
         let proposal_bytes = serde_json::to_vec(proposal).map_err(|_| {
             CoreError::new("proposal_invalid", "A proposta não pôde ser serializada.")
         })?;
@@ -476,25 +505,7 @@ impl ProjectSession {
         )
         .map_err(|error| CoreError::new(error.code, error.message))?;
         self.ensure_unchanged()?;
-        self.bounded_envelope(json!({
-            "project_id": preview.project_id,
-            "project_revision": preview.project_revision,
-            "proposal_sha256": preview.proposal_sha256,
-            "source_file": preview.source_file,
-            "operation": preview.operation,
-            "before_sha256": preview.before_sha256,
-            "after_sha256": preview.after_sha256,
-            "diff": {
-                "first_changed_offset": preview.diff.first_changed_offset,
-                "bytes_removed": preview.diff.bytes_removed,
-                "bytes_added": preview.diff.bytes_added,
-            },
-            "readback_status": preview.readback_status,
-            "staging_status": preview.staging_status,
-            "write_applied": preview.write_applied,
-            "human_approval_required": preview.human_approval_required,
-            "passability_verified": false,
-        }))
+        Ok(preview)
     }
 
     pub fn project_validate(&self) -> Result<Value, CoreError> {
