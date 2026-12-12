@@ -3,10 +3,7 @@
 //! Planning is performed on caller-provided bytes and returns a new buffer in memory.
 //! This module has no filesystem, MCP, CLI, staging, approval, or apply operation.
 
-use crate::lcf_lossless::{
-    LosslessEditError, NpcCloneSpec, NpcMessageEdit, create_npc_from_event,
-    replace_event_message_line,
-};
+use crate::lcf_lossless::{LosslessEditError, replace_event_message_line};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -59,8 +56,7 @@ pub struct ChangeSetContext<'a> {
     pub proposal: &'a Value,
     pub map_id: u32,
     pub source_file: &'a str,
-    pub map_width: u32,
-    pub map_height: u32,
+    pub effective_encoding: Option<&'a str>,
     pub source_lmu: &'a [u8],
 }
 
@@ -209,6 +205,8 @@ pub fn plan_change_set(
             ..
         } => {
             validate_command_index(command_index)?;
+            let encoding_validation =
+                validate_project_encoding(&text, &encoding, context.effective_encoding)?;
             let planned = replace_event_message_line(
                 context.source_lmu,
                 event_id,
@@ -226,53 +224,15 @@ pub fn plan_change_set(
                     "command_index": command_index,
                     "text": text,
                     "encoding": encoding,
+                    "encoding_validation": encoding_validation,
                 }),
             )
         }
-        ExecutableOperation::CreateNpcFromTemplate {
-            source_event_id,
-            new_event_id,
-            name,
-            x,
-            y,
-            page_id,
-            command_index,
-            dialogue_line,
-            encoding,
-            ..
-        } => {
-            validate_command_index(command_index)?;
-            let clone_spec = NpcCloneSpec {
-                source_event_id,
-                new_event_id,
-                new_name: name.clone(),
-                map_width: context.map_width,
-                map_height: context.map_height,
-                x,
-                y,
-                encoding: encoding.clone(),
-            };
-            let message_edit = NpcMessageEdit {
-                page_id,
-                command_index,
-                line: dialogue_line.clone(),
-            };
-            let planned = create_npc_from_event(context.source_lmu, &clone_spec, &message_edit)?;
-            (
-                planned,
-                json!({
-                    "operation": "event.npc.create_from_template",
-                    "source_event_id": source_event_id,
-                    "new_event_id": new_event_id,
-                    "name": name,
-                    "x": x,
-                    "y": y,
-                    "page_id": page_id,
-                    "command_index": command_index,
-                    "dialogue_line": dialogue_line,
-                    "encoding": encoding,
-                }),
-            )
+        ExecutableOperation::CreateNpcFromTemplate { .. } => {
+            return Err(error(
+                "npc_template_behavior_inheritance_unsupported",
+                "Creating an NPC by cloning an existing event is disabled because the source pages and commands would carry unrequested behavior.",
+            ));
         }
     };
     let before_sha256 = sha256(context.source_lmu);
@@ -342,6 +302,40 @@ pub fn proposal_sha256(proposal: &Value) -> Result<String, ChangeSetError> {
         )
     })?;
     Ok(sha256(&bytes))
+}
+
+fn validate_project_encoding(
+    text: &str,
+    requested_encoding: &str,
+    effective_encoding: Option<&str>,
+) -> Result<&'static str, ChangeSetError> {
+    let requested = encoding_rs::Encoding::for_label(requested_encoding.trim().as_bytes())
+        .ok_or_else(|| {
+            error(
+                "encoding_unsupported",
+                "The requested text encoding is unsupported.",
+            )
+        })?;
+    match effective_encoding {
+        Some("ambiguous") => Err(error(
+            "project_encoding_ambiguous",
+            "RPG_RT.ini declares conflicting project encodings.",
+        )),
+        Some(value) if value.starts_with("unsupported:") => Err(error(
+            "project_encoding_unsupported",
+            "RPG_RT.ini declares an encoding unsupported by this build.",
+        )),
+        Some(value) if value.eq_ignore_ascii_case(requested.name()) => Ok("declared_and_matched"),
+        Some(_) => Err(error(
+            "project_encoding_mismatch",
+            "The ChangeSet encoding does not match the project encoding declared in RPG_RT.ini.",
+        )),
+        None if text.is_ascii() => Ok("ascii_safe_encoding_unverified"),
+        None => Err(error(
+            "project_encoding_unverified",
+            "Non-ASCII dialogue is blocked because RPG_RT.ini does not declare the effective project encoding.",
+        )),
+    }
 }
 
 fn binary_diff_summary(before: &[u8], after: &[u8]) -> DiffSummary {
@@ -419,10 +413,45 @@ mod tests {
             proposal,
             map_id: 1,
             source_file: "Map0001.lmu",
-            map_width: 10,
-            map_height: 10,
+            effective_encoding: None,
             source_lmu,
         }
+    }
+
+    #[test]
+    fn project_encoding_requires_a_declared_match_for_non_ascii_text() {
+        assert_eq!(
+            validate_project_encoding("Hello", "windows-1252", None).unwrap(),
+            "ascii_safe_encoding_unverified"
+        );
+        assert_eq!(
+            validate_project_encoding("Olá", "windows-1252", None)
+                .unwrap_err()
+                .code,
+            "project_encoding_unverified"
+        );
+        assert_eq!(
+            validate_project_encoding("Olá", "windows-1252", Some("windows-1252")).unwrap(),
+            "declared_and_matched"
+        );
+        assert_eq!(
+            validate_project_encoding("Olá", "windows-1252", Some("Shift_JIS"))
+                .unwrap_err()
+                .code,
+            "project_encoding_mismatch"
+        );
+        assert_eq!(
+            validate_project_encoding("Olá", "windows-1252", Some("unsupported:cp9999"))
+                .unwrap_err()
+                .code,
+            "project_encoding_unsupported"
+        );
+        assert_eq!(
+            validate_project_encoding("Olá", "windows-1252", Some("ambiguous"))
+                .unwrap_err()
+                .code,
+            "project_encoding_ambiguous"
+        );
     }
 
     #[test]
@@ -496,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn create_npc_change_set_plans_only_in_memory_and_uses_authorized_dimensions() {
+    fn npc_template_clone_is_rejected_until_unrequested_behavior_can_be_removed() {
         let proposal = json!({
             "contract_version": "1.0",
             "kind": "npc",
@@ -520,37 +549,9 @@ mod tests {
         let changeset = serde_json::to_vec(&changeset).unwrap();
         let source = fixture_lmu_for_changeset();
         let context = planning_context(&proposal, &source);
-        let planned = plan_change_set(&changeset, &context).unwrap();
-
-        assert_ne!(planned.before_sha256, planned.after_sha256);
         assert_eq!(
-            planned.operation["operation"],
-            "event.npc.create_from_template"
-        );
-        assert_eq!(planned.operation["new_event_id"], 8);
-        assert!(
-            planned
-                .planned_bytes
-                .windows(b"Guardiao QA".len())
-                .any(|part| part == b"Guardiao QA")
-        );
-        assert!(!planned.write_applied);
-        assert_eq!(planned.staging_status, "not_staged");
-
-        let mut wrong_map = planning_context(&proposal, &source);
-        wrong_map.map_id = 2;
-        assert_eq!(
-            plan_change_set(&changeset, &wrong_map).unwrap_err().code,
-            "map_identity_mismatch"
-        );
-
-        let mut wrong_dimensions = planning_context(&proposal, &source);
-        wrong_dimensions.map_width = 9;
-        assert_eq!(
-            plan_change_set(&changeset, &wrong_dimensions)
-                .unwrap_err()
-                .code,
-            "map_dimensions_mismatch"
+            plan_change_set(&changeset, &context).unwrap_err().code,
+            "npc_template_behavior_inheritance_unsupported"
         );
     }
 }

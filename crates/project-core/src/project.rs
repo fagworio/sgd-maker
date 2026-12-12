@@ -70,6 +70,94 @@ impl std::fmt::Display for CoreError {
 
 impl std::error::Error for CoreError {}
 
+fn bind_proposal_to_change_set(
+    proposal: &Value,
+    change_set: &ChangeSet,
+    project_id: &str,
+    project_revision: &str,
+) -> Result<(), CoreError> {
+    if proposal.get("project_id").and_then(Value::as_str) != Some(project_id) {
+        return Err(CoreError::new(
+            "proposal_project_mismatch",
+            "A proposta não pertence ao projeto autorizado desta sessão.",
+        ));
+    }
+    if proposal.get("project_revision").and_then(Value::as_str) != Some(project_revision) {
+        return Err(CoreError::new(
+            "proposal_revision_mismatch",
+            "A proposta não corresponde à revisão atual do projeto autorizado.",
+        ));
+    }
+
+    let [operation] = change_set.operations.as_slice() else {
+        return Err(CoreError::new(
+            "operation_count_unsupported",
+            "O preview aceita exatamente uma operação.",
+        ));
+    };
+    let payload = proposal.get("proposal").ok_or_else(|| {
+        CoreError::new(
+            "proposal_invalid",
+            "A proposta não contém o objeto proposal.",
+        )
+    })?;
+    let proposal_map_id = payload
+        .get("map_id")
+        .and_then(Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok());
+
+    let matches = match operation {
+        ExecutableOperation::CreateNpcFromTemplate {
+            map_id,
+            source_event_id,
+            name,
+            x,
+            y,
+            dialogue_line,
+            ..
+        } => {
+            proposal.get("kind").and_then(Value::as_str) == Some("npc")
+                && proposal_map_id == Some(*map_id)
+                && payload.get("template_event_id").and_then(Value::as_u64)
+                    == Some(u64::from(*source_event_id))
+                && payload.get("name").and_then(Value::as_str) == Some(name.as_str())
+                && payload.get("x").and_then(Value::as_u64) == Some(u64::from(*x))
+                && payload.get("y").and_then(Value::as_u64) == Some(u64::from(*y))
+                && payload.get("dialogue_text").and_then(Value::as_str)
+                    == Some(dialogue_line.as_str())
+        }
+        ExecutableOperation::ReplaceEventMessageLine {
+            map_id,
+            event_id,
+            page_id,
+            command_index,
+            text,
+            ..
+        } => {
+            let kind = proposal.get("kind").and_then(Value::as_str);
+            matches!(kind, Some("npc" | "event"))
+                && proposal_map_id == Some(*map_id)
+                && payload.get("target_event_id").and_then(Value::as_u64)
+                    == Some(u64::from(*event_id))
+                && payload.get("target_page_id").and_then(Value::as_u64)
+                    == Some(u64::from(*page_id))
+                && u32::try_from(*command_index).ok().is_some_and(|expected| {
+                    payload.get("target_command_index").and_then(Value::as_u64)
+                        == Some(u64::from(expected))
+                })
+                && payload.get("dialogue_text").and_then(Value::as_str) == Some(text.as_str())
+        }
+    };
+
+    if !matches {
+        return Err(CoreError::new(
+            "proposal_operation_mismatch",
+            "Mapa, alvo, texto e dados de criação do ChangeSet precisam corresponder aos campos executáveis explicitamente revisados na proposta.",
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 struct SourceFile {
     relative_path: String,
@@ -82,6 +170,7 @@ pub struct ProjectSession {
     root: PathBuf,
     project_id: String,
     revision: String,
+    effective_encoding: Option<String>,
     sources: Vec<SourceFile>,
     inspection: OnceLock<Value>,
 }
@@ -111,11 +200,13 @@ impl ProjectSession {
             ));
         }
         let revision = revision_hash(&sources);
+        let effective_encoding = project_encoding_from_ini(&root);
         let project_id = format!("sha256:{}", sha256(root.to_string_lossy().as_bytes()));
         Ok(Self {
             root,
             project_id,
             revision,
+            effective_encoding,
             sources,
             inspection: OnceLock::new(),
         })
@@ -365,6 +456,7 @@ impl ProjectSession {
                 "O ChangeSet não corresponde ao contrato executável suportado.",
             )
         })?;
+        bind_proposal_to_change_set(proposal, &change_set, &self.project_id, &self.revision)?;
         let map_id = change_set::target_map_id(change_set_json)
             .map_err(|error| CoreError::new(error.code, error.message))?;
         let proposal_map_id = proposal
@@ -383,41 +475,6 @@ impl ProjectSession {
                 "O ChangeSet não aponta para o mapa declarado na proposta validada.",
             ));
         }
-        match change_set.operations.first() {
-            Some(ExecutableOperation::CreateNpcFromTemplate { name, x, y, .. }) => {
-                if proposal.get("kind").and_then(Value::as_str) != Some("npc")
-                    || proposal.pointer("/proposal/name").and_then(Value::as_str)
-                        != Some(name.as_str())
-                    || proposal.pointer("/proposal/x").and_then(Value::as_u64)
-                        != Some(u64::from(*x))
-                    || proposal.pointer("/proposal/y").and_then(Value::as_u64)
-                        != Some(u64::from(*y))
-                {
-                    return Err(CoreError::new(
-                        "proposal_operation_mismatch",
-                        "Nome e posição do NPC no ChangeSet devem corresponder à proposta validada.",
-                    ));
-                }
-            }
-            Some(ExecutableOperation::ReplaceEventMessageLine { .. }) => {
-                if !matches!(
-                    proposal.get("kind").and_then(Value::as_str),
-                    Some("npc" | "event")
-                ) {
-                    return Err(CoreError::new(
-                        "proposal_operation_mismatch",
-                        "A operação de diálogo requer uma proposta NPC ou evento.",
-                    ));
-                }
-            }
-            None => {
-                return Err(CoreError::new(
-                    "operation_count_unsupported",
-                    "O preview aceita exatamente uma operação.",
-                ));
-            }
-        }
-
         let report = self.inspection_report()?;
         let map = report
             .get("maps")
@@ -438,27 +495,6 @@ impl ProjectSession {
                 "O ID informado não corresponde a um mapa jogável.",
             ));
         }
-        let map_width = map
-            .get("width")
-            .and_then(Value::as_u64)
-            .and_then(|width| u32::try_from(width).ok())
-            .ok_or_else(|| {
-                CoreError::new(
-                    "map_dimensions_unavailable",
-                    "A largura do mapa não está disponível no snapshot semântico.",
-                )
-            })?;
-        let map_height = map
-            .get("height")
-            .and_then(Value::as_u64)
-            .and_then(|height| u32::try_from(height).ok())
-            .ok_or_else(|| {
-                CoreError::new(
-                    "map_dimensions_unavailable",
-                    "A altura do mapa não está disponível no snapshot semântico.",
-                )
-            })?;
-
         let source_file = format!("Map{map_id:04}.lmu");
         let mut matching_sources = self
             .sources
@@ -498,8 +534,7 @@ impl ProjectSession {
                 proposal,
                 map_id,
                 source_file: &source.relative_path,
-                map_width,
-                map_height,
+                effective_encoding: self.effective_encoding.as_deref(),
                 source_lmu: &source_lmu,
             },
         )
@@ -1068,6 +1103,58 @@ fn revision_hash(files: &[SourceFile]) -> String {
     format!("sha256:{}", hex(&hasher.finalize()))
 }
 
+fn project_encoding_from_ini(root: &Path) -> Option<String> {
+    let bytes = fs::read(root.join("RPG_RT.ini")).ok()?;
+    let contents =
+        std::str::from_utf8(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes)).ok()?;
+    let mut section = String::new();
+    let mut declarations = BTreeSet::new();
+    for line in contents.lines() {
+        let line = line.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].trim().to_ascii_lowercase();
+            continue;
+        }
+        if !matches!(section.as_str(), "easy rpg" | "easyrpg" | "rpg_rt") {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if !key.trim().eq_ignore_ascii_case("encoding") {
+            continue;
+        }
+        let value = value.trim().trim_matches(['"', '\'']);
+        let label = match value.to_ascii_lowercase().as_str() {
+            "65001" => "utf-8",
+            "932" => "windows-31j",
+            "936" => "gbk",
+            "949" => "euc-kr",
+            "950" => "big5",
+            "874" => "windows-874",
+            "1250" => "windows-1250",
+            "1251" => "windows-1251",
+            "1252" => "windows-1252",
+            "1253" => "windows-1253",
+            "1254" => "windows-1254",
+            "1255" => "windows-1255",
+            "1256" => "windows-1256",
+            "1257" => "windows-1257",
+            "1258" => "windows-1258",
+            _ => value,
+        };
+        let canonical = encoding_rs::Encoding::for_label(label.as_bytes())
+            .map(|encoding| encoding.name().to_owned())
+            .unwrap_or_else(|| format!("unsupported:{value}"));
+        declarations.insert(canonical);
+    }
+    match declarations.len() {
+        0 => None,
+        1 => declarations.into_iter().next(),
+        _ => Some("ambiguous".to_owned()),
+    }
+}
+
 fn sha256(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
@@ -1211,6 +1298,38 @@ mod tests {
         assert!(session.authorized_lcf_path("Map0001.lmu").is_ok());
     }
 
+    #[test]
+    fn project_encoding_is_read_only_from_supported_ini_sections() {
+        let temp = fixture();
+        assert_eq!(project_encoding_from_ini(&temp.0), None);
+
+        fs::write(
+            temp.0.join("RPG_RT.ini"),
+            b"[RPG_RT]\nGameTitle=Test\nEncoding=1252\n",
+        )
+        .unwrap();
+        assert_eq!(
+            project_encoding_from_ini(&temp.0).as_deref(),
+            Some("windows-1252")
+        );
+
+        fs::write(
+            temp.0.join("RPG_RT.ini"),
+            b"[RPG_RT]\nEncoding=1252\n[EasyRPG]\nEncoding=UTF-8\n",
+        )
+        .unwrap();
+        assert_eq!(
+            project_encoding_from_ini(&temp.0).as_deref(),
+            Some("ambiguous")
+        );
+
+        fs::write(temp.0.join("RPG_RT.ini"), b"[RPG_RT]\nEncoding=unknown\n").unwrap();
+        assert_eq!(
+            project_encoding_from_ini(&temp.0).as_deref(),
+            Some("unsupported:unknown")
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn project_session_rejects_symlinked_source_files() {
@@ -1234,6 +1353,121 @@ mod tests {
             !session
                 .project_id()
                 .contains(temp.0.to_string_lossy().as_ref())
+        );
+    }
+
+    #[test]
+    fn executable_npc_change_set_must_match_reviewed_targets_and_text() {
+        let project_id = format!("sha256:{}", "a".repeat(64));
+        let revision = format!("sha256:{}", "b".repeat(64));
+        let proposal = json!({
+            "project_id": project_id,
+            "project_revision": revision,
+            "kind": "npc",
+            "proposal": {
+                "map_id": 3,
+                "name": "Guardiã",
+                "x": 7,
+                "y": 9,
+                "template_event_id": 12,
+                "dialogue_text": "Olá, viajante!"
+            }
+        });
+        let change_set: ChangeSet = serde_json::from_value(json!({
+            "contract_version": "1.0",
+            "project_id": format!("sha256:{}", "a".repeat(64)),
+            "project_revision": format!("sha256:{}", "b".repeat(64)),
+            "proposal_sha256": format!("sha256:{}", "c".repeat(64)),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "event.npc.create_from_template",
+                "map_id": 3,
+                "source_event_id": 12,
+                "new_event_id": 13,
+                "name": "Guardiã",
+                "x": 7,
+                "y": 9,
+                "page_id": 1,
+                "command_index": 2,
+                "dialogue_line": "Olá, viajante!",
+                "encoding": "windows-1252"
+            }]
+        }))
+        .unwrap();
+
+        bind_proposal_to_change_set(&proposal, &change_set, &project_id, &revision).unwrap();
+
+        let mut changed_text = proposal.clone();
+        changed_text["proposal"]["dialogue_text"] = json!("Outra fala");
+        assert_eq!(
+            bind_proposal_to_change_set(&changed_text, &change_set, &project_id, &revision)
+                .unwrap_err()
+                .code,
+            "proposal_operation_mismatch"
+        );
+
+        let mut changed_template = proposal.clone();
+        changed_template["proposal"]["template_event_id"] = json!(11);
+        assert_eq!(
+            bind_proposal_to_change_set(&changed_template, &change_set, &project_id, &revision)
+                .unwrap_err()
+                .code,
+            "proposal_operation_mismatch"
+        );
+
+        let mut stale_proposal = proposal.clone();
+        stale_proposal["project_revision"] = json!(format!("sha256:{}", "d".repeat(64)));
+        assert_eq!(
+            bind_proposal_to_change_set(&stale_proposal, &change_set, &project_id, &revision)
+                .unwrap_err()
+                .code,
+            "proposal_revision_mismatch"
+        );
+    }
+
+    #[test]
+    fn executable_dialogue_change_set_must_match_exact_target_and_text() {
+        let project_id = format!("sha256:{}", "a".repeat(64));
+        let revision = format!("sha256:{}", "b".repeat(64));
+        let proposal = json!({
+            "project_id": project_id,
+            "project_revision": revision,
+            "kind": "event",
+            "proposal": {
+                "map_id": 3,
+                "target_event_id": 12,
+                "target_page_id": 2,
+                "target_command_index": 5,
+                "dialogue_text": "A porta se abriu."
+            }
+        });
+        let change_set: ChangeSet = serde_json::from_value(json!({
+            "contract_version": "1.0",
+            "project_id": format!("sha256:{}", "a".repeat(64)),
+            "project_revision": format!("sha256:{}", "b".repeat(64)),
+            "proposal_sha256": format!("sha256:{}", "c".repeat(64)),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "event.message_line.replace",
+                "map_id": 3,
+                "event_id": 12,
+                "page_id": 2,
+                "command_index": 5,
+                "text": "A porta se abriu.",
+                "encoding": "windows-1252"
+            }]
+        }))
+        .unwrap();
+
+        bind_proposal_to_change_set(&proposal, &change_set, &project_id, &revision).unwrap();
+
+        let mut changed_target = proposal.clone();
+        changed_target["proposal"]["target_command_index"] = json!(4);
+        assert_eq!(
+            bind_proposal_to_change_set(&changed_target, &change_set, &project_id, &revision)
+                .unwrap_err()
+                .code,
+            "proposal_operation_mismatch"
         );
     }
 }

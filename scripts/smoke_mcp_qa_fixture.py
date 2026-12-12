@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Exercise proposal validation and NPC preview against a disposable RM2K3 fixture."""
+"""Exercise proposal validation and dialogue preview against a disposable RM2K3 fixture."""
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -17,6 +18,139 @@ MAP_ID = 1
 SOURCE_EVENT_ID = 9
 PAGE_ID = 1
 COMMAND_INDEX = 2
+
+
+def run_rpgsync_changeset_poc(
+    source_lmu: Path, change_set: dict[str, Any], rust_preview: dict[str, Any]
+) -> dict[str, Any]:
+    """Adapt a validated dialogue ChangeSet with rpgsync in temporary staging."""
+    try:
+        from rpgsync.lcf import CommandList, LcfFile, write_struct
+    except ImportError as error:
+        raise RuntimeError(
+            "A POC requer rpgsync instalado e disponível em PYTHONPATH."
+        ) from error
+
+    operations = change_set.get("operations")
+    if not isinstance(operations, list) or len(operations) != 1:
+        raise RuntimeError("A POC aceita exatamente uma operação tipada.")
+    operation = operations[0]
+    if operation.get("operation") != "event.message_line.replace":
+        raise RuntimeError("A POC só adapta event.message_line.replace.")
+    text = operation.get("text")
+    if not isinstance(text, str) or not text or "\n" in text or "\r" in text:
+        raise RuntimeError("A POC exige uma única linha de diálogo já validada pelo MCP.")
+    encodings = {
+        "utf-8": "utf-8",
+        "windows-1252": "cp1252",
+        "shift_jis": "shift_jis",
+        "windows-31j": "cp932",
+    }
+    encoding = encodings.get(operation.get("encoding"))
+    if encoding is None:
+        raise RuntimeError("A POC recebeu um encoding fora da allowlist do ChangeSet.")
+    try:
+        encoded_text = text.encode(encoding, errors="strict")
+    except UnicodeEncodeError as error:
+        raise RuntimeError("O texto não cabe no encoding declarado.") from error
+
+    before_bytes = source_lmu.read_bytes()
+    before_hash = hashlib.sha256(before_bytes).hexdigest()
+    expected_before = str(rust_preview.get("before_sha256", "")).removeprefix("sha256:")
+    if before_hash != expected_before:
+        raise RuntimeError("O LMU mudou depois da validação MCP; POC cancelada.")
+
+    source = LcfFile.parse(before_bytes)
+    event = next(
+        (item for item in source.root.get("events") if item.id == operation.get("event_id")),
+        None,
+    )
+    if event is None:
+        raise RuntimeError("O evento alvo não existe no LMU atual.")
+    page = next(
+        (item for item in event.struct.get("pages") if item.id == operation.get("page_id")),
+        None,
+    )
+    if page is None:
+        raise RuntimeError("A página alvo não existe no evento atual.")
+    commands = page.struct.get("event_commands")
+    command_index = operation.get("command_index")
+    if not isinstance(command_index, int) or not 0 <= command_index < len(commands):
+        raise RuntimeError("O índice de comando está fora da página alvo.")
+    if commands[command_index].code not in (10110, 20110):
+        raise RuntimeError("O comando alvo não é uma linha ShowMessage reconhecida.")
+
+    changed_commands = copy.deepcopy(list(commands))
+    changed_commands[command_index].string = encoded_text
+    page.struct.set("event_commands", CommandList(changed_commands, trailer=commands.trailer))
+    after_bytes = source.to_bytes()
+    after_hash = hashlib.sha256(after_bytes).hexdigest()
+    expected_after = str(rust_preview.get("after_sha256", "")).removeprefix("sha256:")
+    if after_hash != expected_after:
+        raise RuntimeError(
+            "A saída rpgsync divergiu do Project Core; nenhum arquivo foi publicado."
+        )
+
+    unchanged_events = 0
+    reread = LcfFile.parse(after_bytes)
+    result_events = {item.id: item for item in reread.root.get("events")}
+    original_events = LcfFile.parse(before_bytes).root.get("events")
+    for original in original_events:
+        if original.id == event.id:
+            continue
+        if original.id not in result_events or write_struct(original.struct) != write_struct(
+            result_events[original.id].struct
+        ):
+            raise RuntimeError(f"O evento não afetado {original.id} foi alterado.")
+        unchanged_events += 1
+    result_page = next(
+        item for item in result_events[event.id].struct.get("pages") if item.id == operation["page_id"]
+    )
+    if result_page.struct.get("event_commands")[command_index].string != encoded_text:
+        raise RuntimeError("O readback rpgsync não confirmou o texto proposto.")
+
+    with tempfile.TemporaryDirectory(prefix="sgd-rpgsync-changeset-poc-") as temporary:
+        staging = Path(temporary).resolve(strict=True)
+        project_root = source_lmu.parent.resolve(strict=True)
+        if (
+            staging == project_root
+            or staging.is_relative_to(project_root)
+            or project_root.is_relative_to(staging)
+        ):
+            raise RuntimeError("A pasta POC precisa ficar fora e sem sobreposição com o projeto.")
+        staged_lmu = staging / source_lmu.name
+        with staged_lmu.open("xb") as output:
+            output.write(after_bytes)
+            output.flush()
+            os.fsync(output.fileno())
+        if hashlib.sha256(staged_lmu.read_bytes()).hexdigest() != expected_after:
+            raise RuntimeError("O arquivo de staging não corresponde ao preview Rust.")
+        converter = os.environ.get("SGD_MAKER_LCF2XML")
+        if converter:
+            readback = subprocess.run(
+                [converter, "--2k3", "--encoding", "windows-1252", str(staged_lmu)],
+                cwd=staging,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            xml_path = staging / "Map0001.emu"
+            if readback.returncode != 0 or not xml_path.is_file():
+                raise RuntimeError("A liblcf não releu o LMU da POC: " + readback.stderr[:1000])
+            if text not in xml_path.read_text(encoding="utf-8"):
+                raise RuntimeError("O readback da liblcf não contém o diálogo proposto.")
+    if hashlib.sha256(source_lmu.read_bytes()).hexdigest() != before_hash:
+        raise RuntimeError("A POC alterou o LMU de origem.")
+    return {
+        "status": "passed",
+        "output_sha256": "sha256:" + after_hash,
+        "matches_project_core_preview": True,
+        "unchanged_events": unchanged_events,
+        "liblcf_readback": bool(os.environ.get("SGD_MAKER_LCF2XML")),
+        "project_source_modified": False,
+        "staging_removed": True,
+    }
 
 
 def rpc_request(
@@ -63,22 +197,12 @@ def call_tool(
     return structured
 
 
-def first_unoccupied_position(
-    width: int, height: int, events: list[dict[str, Any]]
-) -> tuple[int, int]:
-    occupied = {
-        (event.get("x"), event.get("y"))
-        for event in events
-        if isinstance(event.get("x"), int) and isinstance(event.get("y"), int)
-    }
-    for y in range(height):
-        for x in range(width):
-            if (x, y) not in occupied:
-                return x, y
-    raise RuntimeError("O mapa não tem uma coordenada desocupada para o preview.")
-
-
-def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dict[str, Any]:
+def run(
+    mcp_binary: Path,
+    project_root: Path,
+    with_staging: bool = False,
+    with_rpgsync_poc: bool = False,
+) -> dict[str, Any]:
     project_root = project_root.resolve(strict=True)
     if project_root.name != "SGD Maker QA Fixture":
         raise RuntimeError("O caminho informado não é a fixture 'SGD Maker QA Fixture'.")
@@ -161,7 +285,6 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
         width, height = map_data["width"], map_data["height"]
         if (width, height) != (20, 15):
             raise RuntimeError("O mapa 1 não corresponde às dimensões esperadas da fixture QA.")
-        events = map_result["events"]
         event = call_tool(
             process,
             5,
@@ -169,17 +292,14 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
             {"map_id": MAP_ID, "event_id": SOURCE_EVENT_ID},
         )["data"]["event"]
         if event.get("name") != "Inti":
-            raise RuntimeError("O evento 9 não corresponde ao template Inti da fixture QA.")
-        x, y = first_unoccupied_position(width, height, events)
-        new_event_id = max(item["id"] for item in events) + 1
-
+            raise RuntimeError("O evento 9 não corresponde ao evento Inti da fixture QA.")
         proposal = {
             "contract_version": "1.0",
             "project_id": project_id,
             "project_revision": revision,
-            "kind": "npc",
-            "title": "NPC preview smoke",
-            "summary": "Read-only preview against the disposable QA fixture.",
+            "kind": "event",
+            "title": "Dialogue preview smoke",
+            "summary": "Read-only replacement of one reviewed dialogue line.",
             "evidence": [
                 {
                     "tool": "project_inspect",
@@ -194,16 +314,18 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
                 {
                     "tool": "event_read",
                     "record_id": f"{MAP_ID}:{SOURCE_EVENT_ID}",
-                    "observation": "The existing event supplies the NPC template.",
+                    "observation": "The existing event and target page were read.",
                 },
             ],
             "proposal": {
-                "name": "Guardiao MCP Preview",
-                "role": "Temporary preview for MCP verification.",
+                "name": event["name"],
                 "map_id": MAP_ID,
-                "x": x,
-                "y": y,
-                "dialogue_concept": "Welcome, traveler.",
+                "trigger": "action button",
+                "steps": [{"intent": "Replace one existing dialogue line.", "evidence": [f"{MAP_ID}:{SOURCE_EVENT_ID}"]}],
+                "target_event_id": SOURCE_EVENT_ID,
+                "target_page_id": PAGE_ID,
+                "target_command_index": COMMAND_INDEX,
+                "dialogue_text": "Hello, traveler!",
             },
             "assumptions": [],
             "open_questions": [],
@@ -224,16 +346,12 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
             "human_approval_required": True,
             "operations": [
                 {
-                    "operation": "event.npc.create_from_template",
+                    "operation": "event.message_line.replace",
                     "map_id": MAP_ID,
-                    "source_event_id": SOURCE_EVENT_ID,
-                    "new_event_id": new_event_id,
-                    "name": proposal["proposal"]["name"],
-                    "x": x,
-                    "y": y,
+                    "event_id": SOURCE_EVENT_ID,
                     "page_id": PAGE_ID,
                     "command_index": COMMAND_INDEX,
-                    "dialogue_line": "Olá, viajante!",
+                    "text": proposal["proposal"]["dialogue_text"],
                     "encoding": "windows-1252",
                 }
             ],
@@ -253,6 +371,11 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
             "change_set_preview",
             {"proposal": proposal, "change_set": change_set},
         )["data"]
+        rpgsync_poc = (
+            run_rpgsync_changeset_poc(source_lmu, change_set, preview)
+            if with_rpgsync_poc
+            else None
+        )
         inspect_after = call_tool(process, 8, "project_inspect", {})
         after_hash = hashlib.sha256(source_lmu.read_bytes()).hexdigest()
         if after_hash != before_hash:
@@ -339,11 +462,8 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
                     "A liblcf rejeitou o LMU staged: " + readback.stderr[:1000]
                 )
             readback_xml = (readback_dir / "Map0001.emu").read_text(encoding="utf-8")
-            if (
-                proposal["proposal"]["name"] not in readback_xml
-                or "Olá, viajante!" not in readback_xml
-            ):
-                raise RuntimeError("A liblcf não leu o nome e a fala do NPC staged.")
+            if event["name"] not in readback_xml or "Hello, traveler!" not in readback_xml:
+                raise RuntimeError("A liblcf não releu a fala e o evento staged.")
 
         return {
             "protocol_version": initialize["protocolVersion"],
@@ -354,14 +474,14 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
             "source_event": {"id": event["id"], "name": event.get("name")},
             "proposal_valid": validation["data"]["valid"],
             "operation": preview["operation"]["operation"],
-            "new_event_id": new_event_id,
-            "position": {"x": x, "y": y, "passability_verified": False},
+            "target_event": {"id": SOURCE_EVENT_ID, "page_id": PAGE_ID, "command_index": COMMAND_INDEX},
             "readback_status": preview["readback_status"],
             "write_applied": preview["write_applied"],
             "staging_status": preview["staging_status"],
             "staged": staged_data,
             "recovery": recovery_data,
             "liblcf_readback": "verified" if with_staging else None,
+            "rpgsync_poc": rpgsync_poc,
             "source_lmu_sha256": after_hash,
         }
     finally:
@@ -394,9 +514,20 @@ def main() -> int:
         action="store_true",
         help="Testa staging readback apenas em diretório temporário descartável.",
     )
+    parser.add_argument(
+        "--rpgsync-poc",
+        action="store_true",
+        help="Adapta o ChangeSet validado pelo MCP com rpgsync em staging descartável.",
+    )
     args = parser.parse_args()
     try:
-        print(json.dumps(run(args.mcp, args.project, args.stage), ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                run(args.mcp, args.project, args.stage, args.rpgsync_poc),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
     except (OSError, KeyError, TypeError, ValueError, RuntimeError, TimeoutError) as error:
         print(f"Falha no smoke da fixture MCP: {error}", file=sys.stderr)
         return 1

@@ -79,6 +79,10 @@
               "y": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
               "actor_id": { "type": ["integer", "null"], "minimum": 1, "maximum": 4294967295 },
               "dialogue_concept": { "type": "string", "maxLength": 2000 },
+              "dialogue_text": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Exact proposed dialogue text; the user must review it before any later application." },
+              "target_event_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "target_page_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "target_command_index": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
               "event_flow_concept": { "type": "string", "maxLength": 2000 }
             },
             "additionalProperties": false
@@ -122,6 +126,10 @@
               "name": { "type": "string", "minLength": 1, "maxLength": 120 },
               "map_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
               "trigger": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "target_event_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "target_page_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "target_command_index": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              "dialogue_text": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Exact proposed dialogue text; the user must review it before any later application." },
               "steps": {
                 "type": "array",
                 "items": {
