@@ -95,7 +95,7 @@ LD_LIBRARY_PATH="$HOME/.local/lib" SGD_MAKER_LCF2XML="$HOME/.local/bin/lcf2xml" 
   --project "$HOME/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture"
 ```
 
-Para exercitar também `change_set_stage` e `change_set_recover`, acrescente `--stage`. O smoke cria uma raiz temporária externa, verifica o manifesto e os hashes `before`/`after`, confirma que a recuperação preserva o bundle completo e remove a raiz ao terminar. Essa chamada de teste nunca habilita staging persistente no Codex Desktop.
+Para exercitar também `change_set_stage` e `change_set_recover`, acrescente `--stage`. O smoke cria uma raiz temporária externa, verifica o manifesto e os hashes `before`/`after`, confirma que a recuperação preserva o bundle completo e pede ao `lcf2xml` local para ler o `after.lmu`, conferindo nome e fala do NPC. Para esse modo, `SGD_MAKER_LCF2XML` deve apontar para o conversor. A raiz temporária é removida ao terminar; esse teste nunca habilita staging persistente no Codex Desktop.
 
 No modo padrão, o script chama `project_inspect`, `map_read`, `event_read`, `proposal_validate` e `change_set_preview`, confirma a revisão e o hash do LMU antes/depois e não grava nem faz staging. Com `--stage`, também chama `change_set_stage` e `change_set_recover` em raiz temporária, verifica que o bundle completo foi preservado e remove a raiz ao terminar. É um cliente JSON-RPC de teste independente; não equivale a uma chamada pelo Codex Desktop. O resultado local mais recente está no [DEVLOG](docs/DEVLOG.md#2026-12-12--staging-r04-recovery-mcp).
 

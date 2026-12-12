@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 import select
 import subprocess
 import sys
@@ -317,6 +318,32 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
                 or not manifest_path.exists()
             ):
                 raise RuntimeError("A recuperação não preservou o bundle staged verificado.")
+            converter = os.environ.get("SGD_MAKER_LCF2XML")
+            if not converter:
+                raise RuntimeError(
+                    "Defina SGD_MAKER_LCF2XML para reler os bytes staged pela liblcf."
+                )
+            readback_dir = Path(staging_temp.name) / "liblcf-readback"
+            readback_dir.mkdir()
+            readback_map = readback_dir / "Map0001.lmu"
+            readback_map.write_bytes((bundle_dir / "after.lmu").read_bytes())
+            readback = subprocess.run(
+                [converter, "--2k3", "--encoding", "windows-1252", str(readback_map)],
+                cwd=readback_dir,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if readback.returncode != 0:
+                raise RuntimeError(
+                    "A liblcf rejeitou o LMU staged: " + readback.stderr[:1000]
+                )
+            readback_xml = (readback_dir / "Map0001.emu").read_text(encoding="utf-8")
+            if (
+                proposal["proposal"]["name"] not in readback_xml
+                or "Olá, viajante!" not in readback_xml
+            ):
+                raise RuntimeError("A liblcf não leu o nome e a fala do NPC staged.")
 
         return {
             "protocol_version": initialize["protocolVersion"],
@@ -334,6 +361,7 @@ def run(mcp_binary: Path, project_root: Path, with_staging: bool = False) -> dic
             "staging_status": preview["staging_status"],
             "staged": staged_data,
             "recovery": recovery_data,
+            "liblcf_readback": "verified" if with_staging else None,
             "source_lmu_sha256": after_hash,
         }
     finally:
