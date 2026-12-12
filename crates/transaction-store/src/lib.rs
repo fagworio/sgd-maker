@@ -48,6 +48,7 @@ pub struct StagingReceipt {
     pub source_file: String,
     pub before_sha256: String,
     pub after_sha256: String,
+    pub operation: serde_json::Value,
     pub state: String,
 }
 
@@ -195,21 +196,16 @@ pub fn stage_preview(
     Ok(receipt(&manifest))
 }
 
-/// Reads and verifies a staged bundle and confirms that the source project still has
-/// the exact before bytes. No project file or staging artifact is modified.
+/// Reads and verifies a staged bundle against the receipt returned by `stage_preview`
+/// and confirms that the source project still has the exact before bytes. The caller
+/// must retain that receipt separately rather than reconstructing it from the bundle.
+/// No project file or staging artifact is modified.
 pub fn verify_staged_preview(
     project_root: impl AsRef<Path>,
     staging_root: impl AsRef<Path>,
-    project_id: &str,
-    transaction_id: &str,
+    expected_receipt: &StagingReceipt,
 ) -> Result<StagingReceipt, StagingError> {
-    validate_digest(project_id, "project_identity_invalid")?;
-    if !valid_transaction_id(transaction_id) {
-        return Err(error(
-            "transaction_id_invalid",
-            "The staging transaction identifier has an invalid format.",
-        ));
-    }
+    validate_receipt(expected_receipt)?;
     let project_root = canonical_directory(project_root.as_ref(), "project_unavailable")?;
     let staging_root = canonical_directory(staging_root.as_ref(), "staging_root_invalid")?;
     if paths_overlap(&project_root, &staging_root) {
@@ -219,16 +215,17 @@ pub fn verify_staged_preview(
         ));
     }
     let session = open_project_session(&project_root)?;
-    if session.project_id() != project_id {
+    if session.project_id() != expected_receipt.project_id {
         return Err(error(
             "project_identity_mismatch",
             "The staging transaction belongs to a different canonical project directory.",
         ));
     }
 
-    let project_bucket = staging_root.join(project_id.trim_start_matches("sha256:"));
+    let project_bucket =
+        staging_root.join(expected_receipt.project_id.trim_start_matches("sha256:"));
     validate_child_directory(&staging_root, &project_bucket)?;
-    let transaction_dir = project_bucket.join(transaction_id);
+    let transaction_dir = project_bucket.join(&expected_receipt.transaction_id);
     ensure_plain_directory(&transaction_dir)?;
     let manifest_path = transaction_dir.join(MANIFEST_FILE);
     let manifest_bytes = read_regular_file(&manifest_path, "staging_manifest_invalid")?;
@@ -239,20 +236,18 @@ pub fn verify_staged_preview(
         )
     })?;
 
-    if manifest.manifest_version != MANIFEST_VERSION
-        || manifest.transaction_id != transaction_id
-        || manifest.project_id != project_id
-        || manifest.state != "staged"
-    {
+    validate_manifest_identity(
+        &manifest,
+        &expected_receipt.project_id,
+        &expected_receipt.transaction_id,
+        "staged",
+    )?;
+    if receipt(&manifest) != *expected_receipt {
         return Err(error(
             "staging_manifest_mismatch",
-            "The staging manifest does not match the requested project and transaction.",
+            "The staged manifest no longer matches the receipt returned when it was created.",
         ));
     }
-    validate_digest(&manifest.project_revision, "staging_manifest_invalid")?;
-    validate_digest(&manifest.proposal_sha256, "staging_manifest_invalid")?;
-    validate_digest(&manifest.before_sha256, "staging_manifest_invalid")?;
-    validate_digest(&manifest.after_sha256, "staging_manifest_invalid")?;
 
     let before_bytes =
         read_regular_file(&transaction_dir.join(BEFORE_FILE), "staging_file_invalid")?;
@@ -281,9 +276,11 @@ pub fn verify_staged_preview(
 }
 
 /// Removes only incomplete bundles in the selected project's staging bucket and
-/// leaves every verified `staged` bundle available for review. It never writes the
-/// project directory. Unknown files, symlinks, malformed markers, and unverifiable
-/// completed bundles cause a fail-closed error and remain untouched.
+/// leaves complete `staged` bundles available for review after checking their stored
+/// manifest, file hashes, and source revision. This cleanup is not an approval check;
+/// `verify_staged_preview` additionally requires the receipt retained by its caller.
+/// It never writes the project directory. Unknown files, symlinks, malformed markers,
+/// and unverifiable completed bundles cause a fail-closed error and remain untouched.
 pub fn recover_staging(
     project_root: impl AsRef<Path>,
     staging_root: impl AsRef<Path>,
@@ -378,8 +375,12 @@ pub fn recover_staging(
         let contents = transaction_contents(&transaction_dir)?;
 
         if contents.contains(&MANIFEST_FILE.to_string()) {
-            let verified =
-                verify_staged_preview(&project_root, &staging_root, &project_id, &transaction_id)?;
+            let staged_manifest = read_manifest(
+                &transaction_dir.join(MANIFEST_FILE),
+                "staging_manifest_invalid",
+            )?;
+            let expected_receipt = receipt(&staged_manifest);
+            let verified = verify_staged_preview(&project_root, &staging_root, &expected_receipt)?;
             if contents.contains(&PENDING_FILE.to_string()) {
                 let pending = read_manifest(
                     &transaction_dir.join(PENDING_FILE),
@@ -492,6 +493,28 @@ fn validate_manifest_identity(
     Ok(())
 }
 
+fn validate_receipt(receipt: &StagingReceipt) -> Result<(), StagingError> {
+    if receipt.manifest_version != MANIFEST_VERSION || receipt.state != "staged" {
+        return Err(error(
+            "staging_receipt_invalid",
+            "The expected staging receipt has an unsupported version or state.",
+        ));
+    }
+    if !valid_transaction_id(&receipt.transaction_id) {
+        return Err(error(
+            "transaction_id_invalid",
+            "The staging transaction identifier has an invalid format.",
+        ));
+    }
+    validate_digest(&receipt.project_id, "project_identity_invalid")?;
+    validate_digest(&receipt.project_revision, "staging_receipt_invalid")?;
+    validate_digest(&receipt.proposal_sha256, "staging_receipt_invalid")?;
+    validate_digest(&receipt.before_sha256, "staging_receipt_invalid")?;
+    validate_digest(&receipt.after_sha256, "staging_receipt_invalid")?;
+    validate_map_filename(&receipt.source_file)?;
+    Ok(())
+}
+
 fn pending_matches_receipt(manifest: &StagingManifest, receipt: &StagingReceipt) -> bool {
     manifest.manifest_version == receipt.manifest_version
         && manifest.transaction_id == receipt.transaction_id
@@ -501,6 +524,7 @@ fn pending_matches_receipt(manifest: &StagingManifest, receipt: &StagingReceipt)
         && manifest.source_file == receipt.source_file
         && manifest.before_sha256 == receipt.before_sha256
         && manifest.after_sha256 == receipt.after_sha256
+        && manifest.operation == receipt.operation
 }
 
 fn transaction_contents(directory: &Path) -> Result<Vec<String>, StagingError> {
@@ -822,6 +846,7 @@ fn receipt(manifest: &StagingManifest) -> StagingReceipt {
         source_file: manifest.source_file.clone(),
         before_sha256: manifest.before_sha256.clone(),
         after_sha256: manifest.after_sha256.clone(),
+        operation: manifest.operation.clone(),
         state: manifest.state.clone(),
     }
 }
@@ -920,13 +945,7 @@ mod tests {
 
         assert_eq!(receipt.state, "staged");
         assert_eq!(fs::read(project.0.join("Map0001.lmu")).unwrap(), original);
-        let verified = verify_staged_preview(
-            &project.0,
-            &staging.0,
-            &preview.project_id,
-            &receipt.transaction_id,
-        )
-        .unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &receipt).unwrap();
         assert_eq!(verified, receipt);
 
         let transaction_dir = staging
@@ -993,13 +1012,7 @@ mod tests {
         );
         assert!(!transaction_dir.join(PENDING_FILE).exists());
         assert_eq!(
-            verify_staged_preview(
-                &project.0,
-                &staging.0,
-                &preview.project_id,
-                &receipt.transaction_id,
-            )
-            .unwrap(),
+            verify_staged_preview(&project.0, &staging.0, &receipt,).unwrap(),
             receipt
         );
     }
@@ -1084,25 +1097,49 @@ mod tests {
             .join(preview.project_id.trim_start_matches("sha256:"))
             .join(&receipt.transaction_id);
         fs::write(transaction_dir.join(AFTER_FILE), b"tampered").unwrap();
-        let tampered = verify_staged_preview(
-            &project.0,
-            &staging.0,
-            &preview.project_id,
-            &receipt.transaction_id,
-        )
-        .unwrap_err();
+        let tampered = verify_staged_preview(&project.0, &staging.0, &receipt).unwrap_err();
         assert_eq!(tampered.code, "staging_hash_mismatch");
 
         fs::write(transaction_dir.join(AFTER_FILE), &preview.planned_bytes).unwrap();
         fs::write(project.0.join("Map0001.lmu"), b"external edit").unwrap();
-        let changed = verify_staged_preview(
-            &project.0,
-            &staging.0,
-            &preview.project_id,
-            &receipt.transaction_id,
-        )
-        .unwrap_err();
+        let changed = verify_staged_preview(&project.0, &staging.0, &receipt).unwrap_err();
         assert_eq!(changed.code, "source_revision_changed");
+    }
+
+    #[test]
+    fn verification_rejects_coordinated_manifest_and_payload_tampering() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let transaction_dir = staging
+            .0
+            .join(preview.project_id.trim_start_matches("sha256:"))
+            .join(&receipt.transaction_id);
+        let manifest_path = transaction_dir.join(MANIFEST_FILE);
+        let mut manifest = read_manifest(&manifest_path, "staging_manifest_invalid").unwrap();
+        let tampered_bytes = b"tampered planned LMU";
+        manifest.after_sha256 = sha256(tampered_bytes);
+        fs::write(transaction_dir.join(AFTER_FILE), tampered_bytes).unwrap();
+        fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+        let error = verify_staged_preview(&project.0, &staging.0, &receipt).unwrap_err();
+        assert_eq!(error.code, "staging_manifest_mismatch");
+    }
+
+    #[test]
+    fn verification_rejects_manifest_operation_tampering() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let transaction_dir = staging
+            .0
+            .join(preview.project_id.trim_start_matches("sha256:"))
+            .join(&receipt.transaction_id);
+        let manifest_path = transaction_dir.join(MANIFEST_FILE);
+        let mut manifest = read_manifest(&manifest_path, "staging_manifest_invalid").unwrap();
+        manifest.operation = serde_json::json!({"operation":"unauthorized"});
+        fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+        let error = verify_staged_preview(&project.0, &staging.0, &receipt).unwrap_err();
+        assert_eq!(error.code, "staging_manifest_mismatch");
     }
 
     #[test]
@@ -1110,13 +1147,7 @@ mod tests {
         let (project, staging, preview) = fixture(b"changed disposable LMU");
         let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
         fs::write(project.0.join("RPG_RT.lmt"), b"changed map tree").unwrap();
-        let changed = verify_staged_preview(
-            &project.0,
-            &staging.0,
-            &preview.project_id,
-            &receipt.transaction_id,
-        )
-        .unwrap_err();
+        let changed = verify_staged_preview(&project.0, &staging.0, &receipt).unwrap_err();
         assert_eq!(changed.code, "project_revision_changed");
     }
 
@@ -1161,13 +1192,7 @@ mod tests {
         let parked_bucket = staging.0.join("parked-bucket");
         fs::rename(&bucket, &parked_bucket).unwrap();
         symlink(&parked_bucket, &bucket).unwrap();
-        let symlinked_bucket = verify_staged_preview(
-            &project.0,
-            &staging.0,
-            &preview.project_id,
-            &receipt.transaction_id,
-        )
-        .unwrap_err();
+        let symlinked_bucket = verify_staged_preview(&project.0, &staging.0, &receipt).unwrap_err();
         assert_eq!(symlinked_bucket.code, "staging_path_invalid");
     }
 }
