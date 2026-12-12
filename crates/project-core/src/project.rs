@@ -1,7 +1,7 @@
 use crate::{inspect, lcf_audit};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
 use std::path::{Component, Path, PathBuf};
@@ -19,6 +19,36 @@ const MAX_PAGE_SIZE: usize = 100;
 pub struct CoreError {
     pub code: &'static str,
     pub message: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProposalMapContext {
+    pub id: u32,
+    pub node_type: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProposalEventContext {
+    pub map_id: u32,
+    pub id: u32,
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+}
+
+/// Snapshot-bound indexes used by proposal validation to avoid repeated reads and hashing.
+#[derive(Debug, Clone)]
+pub struct ProposalContextIndex {
+    pub status: String,
+    pub diagnostics: Vec<Value>,
+    pub maps: BTreeMap<u32, ProposalMapContext>,
+    pub actor_ids: BTreeSet<u32>,
+    pub switch_ids: BTreeSet<u32>,
+    pub variable_ids: BTreeSet<u32>,
+    pub events: Vec<ProposalEventContext>,
+    pub asset_values: BTreeSet<String>,
+    pub lcf_files: BTreeSet<String>,
 }
 
 impl CoreError {
@@ -195,6 +225,50 @@ impl ProjectSession {
         self.bounded_envelope(json!({ "actor": find_by_id(report, "actors", id)? }))
     }
 
+    /// Checks IDs against the semantic snapshot without exposing collection internals to clients.
+    pub fn record_exists(&self, collection: &str, id: u32) -> Result<bool, CoreError> {
+        let field = match collection {
+            "actors" | "switches" | "variables" => collection,
+            _ => {
+                return Err(CoreError::new(
+                    "unsupported_record_collection",
+                    "A coleção solicitada não pode ser consultada por ID.",
+                ));
+            }
+        };
+        let report = self.inspection_report()?;
+        let exists = record_exists_in(report, field, id);
+        self.ensure_unchanged()?;
+        Ok(exists)
+    }
+
+    pub fn event_occupies_position(&self, map_id: u32, x: u32, y: u32) -> Result<bool, CoreError> {
+        let report = self.inspection_report()?;
+        let occupied = event_occupies_position_in(report, map_id, x, y);
+        self.ensure_unchanged()?;
+        Ok(occupied)
+    }
+
+    pub fn asset_reference_exists(&self, value: &str) -> Result<bool, CoreError> {
+        let report = self.inspection_report()?;
+        let exists = asset_reference_exists_in(report, value);
+        self.ensure_unchanged()?;
+        Ok(exists)
+    }
+
+    pub fn lcf_source_exists(&self, relative_path: &str) -> Result<bool, CoreError> {
+        let exists = self
+            .sources
+            .iter()
+            .any(|source| source.relative_path == relative_path);
+        if !exists {
+            return Ok(false);
+        }
+        let _ = self.authorized_lcf_path(relative_path)?;
+        self.ensure_unchanged()?;
+        Ok(true)
+    }
+
     pub fn switch_list(&self, offset: usize, limit: Option<usize>) -> Result<Value, CoreError> {
         self.list_field("switches", offset, limit)
     }
@@ -282,6 +356,125 @@ impl ProjectSession {
             "lcf_audits": audits,
             "write_capability": "unavailable",
         }))
+    }
+
+    pub fn proposal_context_index(&self) -> Result<ProposalContextIndex, CoreError> {
+        let report = self.inspection_report()?;
+        let maps = report
+            .get("maps")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|map| {
+                let id = map
+                    .get("id")?
+                    .as_u64()
+                    .and_then(|id| u32::try_from(id).ok())?;
+                Some((
+                    id,
+                    ProposalMapContext {
+                        id,
+                        node_type: map
+                            .get("node_type")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unknown")
+                            .to_string(),
+                        width: map
+                            .get("width")
+                            .and_then(Value::as_u64)
+                            .and_then(|width| u32::try_from(width).ok()),
+                        height: map
+                            .get("height")
+                            .and_then(Value::as_u64)
+                            .and_then(|height| u32::try_from(height).ok()),
+                    },
+                ))
+            })
+            .collect();
+        let record_ids = |field: &str| {
+            report
+                .get(field)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|item| {
+                    item.get("id")
+                        .and_then(Value::as_u64)
+                        .and_then(|id| u32::try_from(id).ok())
+                })
+                .collect::<BTreeSet<_>>()
+        };
+        let events = report
+            .get("events")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|event| {
+                Some(ProposalEventContext {
+                    map_id: event
+                        .get("map_id")?
+                        .as_u64()
+                        .and_then(|id| u32::try_from(id).ok())?,
+                    id: event
+                        .get("id")?
+                        .as_u64()
+                        .and_then(|id| u32::try_from(id).ok())?,
+                    x: event
+                        .get("x")
+                        .and_then(Value::as_i64)
+                        .and_then(|x| i32::try_from(x).ok()),
+                    y: event
+                        .get("y")
+                        .and_then(Value::as_i64)
+                        .and_then(|y| i32::try_from(y).ok()),
+                })
+            })
+            .collect();
+        let asset_values = report
+            .get("references")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|reference| reference.get("value")?.as_str().map(str::to_string))
+            .collect();
+        let diagnostics = report
+            .get("diagnostics")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let lcf_files = self
+            .sources
+            .iter()
+            .filter(|source| {
+                Path::new(&source.relative_path)
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| {
+                        matches!(
+                            extension.to_ascii_lowercase().as_str(),
+                            "ldb" | "lmt" | "lmu"
+                        )
+                    })
+            })
+            .map(|source| source.relative_path.clone())
+            .collect();
+        let index = ProposalContextIndex {
+            status: report
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string(),
+            diagnostics,
+            maps,
+            actor_ids: record_ids("actors"),
+            switch_ids: record_ids("switches"),
+            variable_ids: record_ids("variables"),
+            events,
+            asset_values,
+            lcf_files,
+        };
+        self.ensure_unchanged()?;
+        Ok(index)
     }
 
     fn list_field(
@@ -462,6 +655,41 @@ fn actor_summary(actor: &Value) -> Value {
         summary.insert("skill_count".to_owned(), json!(skills.len()));
     }
     Value::Object(summary)
+}
+
+fn record_exists_in(report: &Value, collection: &str, id: u32) -> bool {
+    report
+        .get(collection)
+        .and_then(Value::as_array)
+        .is_some_and(|items| {
+            items
+                .iter()
+                .any(|item| item.get("id").and_then(Value::as_u64) == Some(u64::from(id)))
+        })
+}
+
+fn event_occupies_position_in(report: &Value, map_id: u32, x: u32, y: u32) -> bool {
+    report
+        .get("events")
+        .and_then(Value::as_array)
+        .is_some_and(|events| {
+            events.iter().any(|event| {
+                event.get("map_id").and_then(Value::as_u64) == Some(u64::from(map_id))
+                    && event.get("x").and_then(Value::as_u64) == Some(u64::from(x))
+                    && event.get("y").and_then(Value::as_u64) == Some(u64::from(y))
+            })
+        })
+}
+
+fn asset_reference_exists_in(report: &Value, value: &str) -> bool {
+    report
+        .get("references")
+        .and_then(Value::as_array)
+        .is_some_and(|references| {
+            references
+                .iter()
+                .any(|reference| reference.get("value").and_then(Value::as_str) == Some(value))
+        })
 }
 
 fn find_by_id<'a>(report: &'a Value, field: &str, id: u32) -> Result<&'a Value, CoreError> {
@@ -703,6 +931,27 @@ mod tests {
         assert_eq!(summary["skill_count"], 2);
         assert!(summary.get("parameters").is_none());
         assert!(summary.get("skills").is_none());
+    }
+
+    #[test]
+    fn semantic_reference_helpers_require_exact_existing_records() {
+        let report = json!({
+            "actors": [{ "id": 3 }],
+            "switches": [{ "id": 8 }],
+            "variables": [{ "id": 9 }],
+            "events": [{ "map_id": 2, "id": 4, "x": 5, "y": 6 }],
+            "references": [{ "value": "Hero1", "source": "RPG_RT.ldb" }],
+        });
+
+        assert!(record_exists_in(&report, "actors", 3));
+        assert!(record_exists_in(&report, "switches", 8));
+        assert!(record_exists_in(&report, "variables", 9));
+        assert!(!record_exists_in(&report, "actors", 4));
+        assert!(event_occupies_position_in(&report, 2, 5, 6));
+        assert!(!event_occupies_position_in(&report, 1, 5, 6));
+        assert!(!event_occupies_position_in(&report, 2, 5, 7));
+        assert!(asset_reference_exists_in(&report, "Hero1"));
+        assert!(!asset_reference_exists_in(&report, "missing.png"));
     }
 
     #[test]

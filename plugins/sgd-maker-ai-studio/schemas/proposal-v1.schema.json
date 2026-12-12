@@ -74,10 +74,10 @@
             "properties": {
               "name": { "type": "string", "minLength": 1, "maxLength": 120 },
               "role": { "type": "string", "minLength": 1, "maxLength": 500 },
-              "map_id": { "type": "integer", "minimum": 1 },
-              "x": { "type": "integer", "minimum": 0 },
-              "y": { "type": "integer", "minimum": 0 },
-              "actor_id": { "type": ["integer", "null"], "minimum": 1 },
+              "map_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "x": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              "y": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              "actor_id": { "type": ["integer", "null"], "minimum": 1, "maximum": 4294967295 },
               "dialogue_concept": { "type": "string", "maxLength": 2000 },
               "event_flow_concept": { "type": "string", "maxLength": 2000 }
             },
@@ -99,7 +99,7 @@
             "properties": {
               "name": { "type": "string", "minLength": 1, "maxLength": 120 },
               "role": { "type": "string", "minLength": 1, "maxLength": 500 },
-              "base_actor_id": { "type": ["integer", "null"], "minimum": 1 },
+              "base_actor_id": { "type": ["integer", "null"], "minimum": 1, "maximum": 4294967295 },
               "attributes": { "type": "object", "additionalProperties": true },
               "resource_references": { "type": "array", "items": { "type": "string" } }
             },
@@ -120,7 +120,7 @@
             "required": ["name", "map_id", "trigger", "steps"],
             "properties": {
               "name": { "type": "string", "minLength": 1, "maxLength": 120 },
-              "map_id": { "type": "integer", "minimum": 1 },
+              "map_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
               "trigger": { "type": "string", "minLength": 1, "maxLength": 200 },
               "steps": {
                 "type": "array",
@@ -134,8 +134,8 @@
                   "additionalProperties": false
                 }
               },
-              "switch_references": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
-              "variable_references": { "type": "array", "items": { "type": "integer", "minimum": 1 } }
+              "switch_references": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 4294967295 } },
+              "variable_references": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 4294967295 } }
             },
             "additionalProperties": false
           }

@@ -7,4 +7,7 @@ pub mod pe_version;
 mod lcf_binary;
 mod project;
 
-pub use project::{CONTRACT_VERSION, CoreError, ProjectSession};
+pub use project::{
+    CONTRACT_VERSION, CoreError, ProjectSession, ProposalContextIndex, ProposalEventContext,
+    ProposalMapContext,
+};
