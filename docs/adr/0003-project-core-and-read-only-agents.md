@@ -46,6 +46,8 @@ O MCP anuncia 14 ferramentas no startup padrão: as 13 capacidades de consulta/v
 
 O MCP depende do crate `sgd-maker-transaction-store` somente para as capacidades explícitas `change_set_stage` e `change_set_recover`. Elas só entram no catálogo se o startup receber `--staging-root` apontando para um diretório existente e separado do projeto. Por padrão, o MCP não tem essas rotas; quando habilitadas, gravam/revalidam bundles fora do projeto e recuperam apenas staging incompleto, sem aprovação, apply, recuperação de aplicação, undo ou acesso a outro projeto. As ferramentas não aceitam caminho em seus argumentos. `change_set_recover` sinaliza anotação destrutiva e limita sua resposta a 100 IDs por lista.
 
-## Smoke do preview na fixture descartável — 2026-12-12
+## Smoke histórico do preview NPC na fixture descartável — 2026-12-12
 
 O cliente `scripts/smoke_mcp_qa_fixture.py` confirmou o handshake stdio, a validação de uma proposta e o preview de criação de NPC contra a fixture R01. A revisão completa e o hash de `Map0001.lmu` coincidiram antes e depois. A chamada foi feita por um cliente JSON-RPC de teste; não é evidência de uma conversa Codex Desktop nem altera o limite read-only do servidor.
+
+**Correção em 2026-12-12:** o preview de clonagem de NPC foi removido após identificar herança de condições e comandos não solicitados. O smoke atual cobre somente substituição de fala em evento existente; veja [ADR 0005](0005-rpgsync-reuse.md) e o registro mais recente do [DEVLOG](../DEVLOG.md).
