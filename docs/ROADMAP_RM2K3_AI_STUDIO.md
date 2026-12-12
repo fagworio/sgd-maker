@@ -335,6 +335,7 @@ Evidências operacionais, verificações e limites estão em [DEVLOG.md](DEVLOG.
 
 - `scripts/smoke_mcp_qa_fixture.py` consultou a fixture por JSON-RPC stdio com 14 ferramentas anunciadas, validou proposta contextual e fez preview de um NPC derivado de `Inti`. Snapshot consistente, revisão igual antes/depois e `Map0001.lmu` sem alteração (`e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04`). O preview reportou `structural_pass`, `write_applied=false`, `not_staged` e `passability_verified=false`.
 - Esse smoke confirma o servidor MCP contra dados reais da fixture, não a conversa Codex Desktop. A posição desocupada usada não foi homologada como caminhável. R01 ainda aguarda editor/Test Play; R03 não libera escrita de projeto e R04 não oferece apply/undo.
+- GitHub Actions [Rust CI #47](https://github.com/fagworio/sgd-maker/actions/runs/48923353305) passou para o commit `1ec3f8b`.
 
 ## Extensão do preview R04 pelo MCP — 2026-12-11
 

@@ -336,3 +336,4 @@ Referências R02: [site Maniacs](https://bingshan1024.github.io/steam2003_maniac
 - O SHA-256 de `Map0001.lmu` antes e depois ficou `e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04`, e uma segunda inspeção retornou a mesma revisão. Nenhum arquivo da fixture ou projeto do usuário foi escrito.
 - O smoke foi executado por um cliente JSON-RPC independente, não pela conversa Codex Desktop; portanto, não altera o status de homologação de cliente. Fixture no editor/Test Play, escrita LCF em arquivo, apply e undo seguem pendentes.
 - **Verificações locais:** smoke MCP da fixture, 3 testes Python, `bash -n scripts/configure-agent-project.sh` e `git diff --check` — passaram. Não houve mudança em código Rust nesta atualização.
+- **CI remota:** GitHub Actions [Rust CI #47](https://github.com/fagworio/sgd-maker/actions/runs/48923353305) passou para `1ec3f8b428bdd3f812ff33a86228c2ecab40911c` no evento `push`.
