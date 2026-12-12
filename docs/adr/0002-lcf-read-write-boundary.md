@@ -51,3 +51,11 @@ Uma fixture LDB programática com chunks desconhecidos no banco e dentro de Acto
 Teste local da fixture sintética confirmou chunks desconhecidos na raiz, em `Event` e em `EventPage` com os mesmos hashes depois da transformação. O `lcf2xml`/liblcf 0.8.1 instalado releu o LMU transformado e retornou o texto acentuado esperado. O teste não abriu o arquivo no editor nem executou Test Play; a fixture não tem camadas RTP navegáveis. O transformador recebe/devolve buffers em memória e não é chamado por CLI, MCP ou bridge. `ChangeSet` v1 valida ID/revisão/hash da proposta e produz preview/diff em memória; não há staging, approval/apply ou undo.
 
 **Decisão:** aceitar essa prova apenas como R03 experimental e localizada. Não liberar mutação em projeto real, promoção de R03/R04 ou R07-B. O gate continua exigindo a fixture própria completa, conferência no RPG Maker, Test Play, preservação do original e recuperação/undo antes de qualquer rota de escrita.
+
+## Leitura de camadas e passabilidade
+
+Em 2026-12-11, `lcf2xml --2k3` foi executado apenas sobre cópias temporárias do sample incluído na instalação Steam. A saída XML contém `chipset_id`, dimensões e vetores `lower_layer`/`upper_layer`; o banco convertido contém `passable_data_lower` e `passable_data_upper`. O cabeçalho de liblcf 0.8.1 modela esses vetores como 162 e 144 bytes, respectivamente. Nenhum arquivo do sample ou do projeto do usuário foi alterado.
+
+A leitura do código aberto do EasyRPG Player mostrou uma regra mais rica que um booleano por tile: o movimento consulta máscaras direcionais, prioridades da camada superior, passagem da camada inferior, classes de tile/autotile e, em certos casos, eventos ativos e gráficos de evento. Referências de implementação: [`game_map.cpp`](https://raw.githubusercontent.com/EasyRPG/Player/master/src/game_map.cpp) e [`map_data.h`](https://raw.githubusercontent.com/EasyRPG/Player/master/src/map_data.h). EasyRPG é um interpretador independente; seu código não substitui o teste do RPG_RT original.
+
+**Decisão:** não inferir passabilidade a partir apenas de dimensões ou IDs crus. `project_validate`/`proposal_validate` continuam sem afirmar que uma coordenada é caminhável. Um futuro analisador deve manter estado `unknown` para casos sem semântica comprovada e passar pelo teste da fixture no editor original antes de ser usado como gate de escrita.

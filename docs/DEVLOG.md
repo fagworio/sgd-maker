@@ -228,3 +228,10 @@ Referências R02: [site Maniacs](https://bingshan1024.github.io/steam2003_maniac
 - GitHub Actions **Rust CI #25** para `8aa789c` — passou em formatação, Clippy, testes Rust e política de aprovação do QA semântico.
 
 **Gates:** R00/R01 aguardam conferência no RPG Maker/Test Play. R03 foi demonstrado somente para uma transformação LMU experimental em memória, não para escrita segura de projeto. R04 permanece sem staging/apply/undo. R07-B (NPC criado e interativo pelo Codex com undo comprovado) não foi iniciado. R02 permanece uma trilha separada de integração interna com o editor. Hermes continua secundário e não bloqueia o trabalho Codex.
+
+## 2026-12-11 — Investigação de camadas e passabilidade
+
+- `lcf2xml` 0.8.1 leu cópias temporárias do sample `ArcheiaPictureTutorial` fornecido com a instalação Steam. Os XMLs mostraram mapas com `chipset_id`, largura/altura, vetores de tiles inferiores/superiores e ChipSets com vetores `passable_data_lower` e `passable_data_upper`. O schema gerado de liblcf modela 162 flags inferiores e 144 superiores. O sample instalado foi apenas lido; conversão e XML ficaram em `TemporaryDirectory` e nenhum recurso foi copiado para o repositório.
+- A implementação de movimento consultada no EasyRPG Player usa máscaras direcionais e combina a camada superior com a inferior; também trata grupos distintos de IDs, autotiles, prioridades e eventos ativos com tile gráfico. Isso confirma que dimensões e coordenadas dentro dos limites não bastam para dizer que uma posição é caminhável. Como EasyRPG é um runtime independente, essa leitura não prova o comportamento do RPG_RT Steam.
+- **Estado:** investigação concluída; análise de passabilidade pelo SGD Maker continua **não implementada** e sem homologação. `map_read`/`proposal_validate` não anunciam esse suporte. Para qualquer futura validação, a fixture R01 e o Test Play no editor original continuam sendo o critério de homologação.
+- Referências consultadas: [EasyRPG Player `game_map.cpp`](https://raw.githubusercontent.com/EasyRPG/Player/master/src/game_map.cpp), [EasyRPG Player `map_data.h`](https://raw.githubusercontent.com/EasyRPG/Player/master/src/map_data.h).
