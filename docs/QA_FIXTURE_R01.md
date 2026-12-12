@@ -1,31 +1,42 @@
 # R01 — Fixture descartável e homologação manual
 
-**Estado:** especificação pronta; fixture no editor e Test Play ainda não homologados.
+**Estado:** fixture técnica descartável preparada; abertura no editor, conferência visual e Test Play ainda não homologados.
 
-O projeto `SegaMegaDriveMaker` aberto no editor é dado do usuário e não deve ser usado
-como fixture. Crie um projeto separado fora deste checkout e não copie recursos RTP ou
-executáveis para o Git.
+**Caminho local:** `~/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture`
 
-## Montagem no RPG Maker 2003
+Esta fixture foi preparada pelo SGD Maker a partir de uma cópia do projeto
+`ArcheiaPictureTutorial` que acompanha a instalação Steam do RPG Maker 2003. O
+Sample original não foi alterado. A cópia tem três mapas de 20×15, banco de dados,
+assets/runtime locais e título `SGD Maker QA Fixture`. Foi acrescentado ao mapa 1
+(`Basement`) o evento 11 `Guardião QA`, com gráfico `People2`, posição (11,4) e fala
+`Olá, viajante!`. O evento foi gerado sobre uma cópia descartável e relido pelo
+Project Core/MCP.
 
-1. Em `Project → New Project`, crie `SGD Maker QA Fixture` numa pasta descartável
-   fora do repositório. Use apenas RTP já instalado localmente ou recursos próprios.
-2. Crie dois mapas pequenos. No primeiro, use o chipset RTP disponível para desenhar
-   uma faixa de grama navegável, uma rota de chão e uma barreira de água/parede. No
-   segundo, desenhe uma pequena área de destino. Deixe o caminho inicial livre.
-3. Defina a posição inicial do grupo no caminho do primeiro mapa.
-4. No mapa inicial, crie `Guardiao` com um gráfico RTP local e duas páginas:
-   - Página 1 sem condição: mostrar `Olá, viajante!`, ligar o switch 0001 e somar 1 à
-     variável 0001.
-   - Página 2 condicionada ao switch 0001: mostrar `O caminho está aberto.`
-5. Crie um segundo NPC em uma posição distinta com um diálogo de acentos. Crie eventos
-   de transferência nos dois mapas para permitir ida e volta.
-6. Registre pelo editor os IDs efetivos de mapas, eventos, páginas, ator, switch e
-   variável. Não presuma IDs além dos que o editor mostrar.
-7. Para cobrir a checklist histórica completa de R01, acrescente um inimigo e uma
-   habilidade existentes na base de dados e uma batalha lateral simples. Se o RTP local
-   não oferecer um recurso utilizável, registre essa limitação e deixe esse subteste
-   pendente; não copie arquivos RTP para o repositório.
+Não é necessário criar outra fixture. Os recursos e executáveis ficam somente no
+diretório local; nada deles deve ser copiado para o repositório. O nó raiz da árvore
+LMT ainda preserva o título de origem `Picture Tutorial`.
+
+O projeto `SegaMegaDriveMaker` aberto no editor é dado do usuário e não foi usado como
+fixture. Abra a cópia indicada acima quando for possível conferir o editor; não crie
+outra fixture nem copie recursos RTP ou executáveis para o Git.
+
+## Abertura e homologação no RPG Maker 2003
+
+1. Abra `SGD Maker QA Fixture.r3proj` no diretório indicado. Confirme a árvore importada
+   (`Basement`, `Brian's House`, `World Map`) e as dimensões de 20×15.
+2. Confira no LMT a posição inicial registrada para `Brian's House` (mapa 2) e registre
+   os IDs/condições efetivamente mostrados pelo editor. Não presuma que o leitor já
+   interpreta passabilidade.
+3. Pelo caminho e eventos de transferência já existentes no Sample, tente chegar ao
+   `Basement` e interagir com `Guardião QA` no evento 11, posição (11,4). Registre a
+   rota realmente percorrida, o gráfico e o texto exibido.
+4. Verifique páginas, comandos, switches, variáveis e diálogos do Sample no editor; use
+   os IDs observados, sem inventar uma página ou condição para o NPC novo.
+5. Execute `Test Play`, observe movimento, bloqueios, interação e transferências. Anote
+   cada resultado; a leitura LCF e o teste MCP não substituem essa execução.
+6. Se quiser cobrir a checklist opcional de batalha, use inimigos/habilidades já
+   existentes na base local. Registre eventual limitação do RTP sem copiar recursos
+   para o repositório.
 
 ## Verificação e hashes
 
@@ -60,8 +71,9 @@ executáveis para o Git.
 
 ## Estado da evidência técnica
 
-Os testes Rust usam um LMU sintético isolado em memória/temporário para exercitar a
-edição experimental de uma linha, preservar chunks desconhecidos e fazer readback pela
-liblcf instalada. Essa fixture técnica não contém camadas navegáveis, RTP ou um projeto
-completo, portanto não substitui esta homologação no editor. Até anexar o manifesto,
-comparação visual e resultado de Test Play, R00/R01 permanecem pendentes.
+Além do LMU sintético dos testes Rust, existe agora um projeto local completo derivado
+do Sample Steam. `project_inspect`/MCP retornou snapshot consistente e leu os três
+mapas; `event_read` retornou o evento 11 e a fala acentuada. `inspect` e `audit-lcf`
+foram executados sem diagnósticos, e os hashes antes/depois da inspeção coincidiram.
+Isso comprova leitura técnica da cópia, não passabilidade, abertura no editor,
+comportamento ou Test Play. Esses gates e a comparação visual permanecem pendentes.

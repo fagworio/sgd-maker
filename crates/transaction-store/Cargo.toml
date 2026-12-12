@@ -1,0 +1,11 @@
+[package]
+name = "sgd-maker-transaction-store"
+version = "0.1.0"
+edition = "2024"
+description = "Staging isolado e verificável para alterações LCF experimentais"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+sgd-maker-project-core = { path = "../project-core" }
