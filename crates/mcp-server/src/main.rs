@@ -449,9 +449,12 @@ fn validate_proposal(project: &ProjectSession, proposal: Value) -> CallToolResul
         return core_error_result(error);
     }
 
-    let evidence_records_resolved = !context_errors.iter().any(|error| {
-        error.get("code").and_then(Value::as_str) == Some("evidence_record_not_found")
-    });
+    let evidence_reference_status = evidence_reference_status(
+        &proposal,
+        &schema_errors,
+        schema_errors_truncated,
+        &context_errors,
+    );
     let valid = schema_errors.is_empty() && context_errors.is_empty();
     let context_errors_truncated = context_errors.len() > MAX_CONTEXT_DIAGNOSTICS;
     context_errors.truncate(MAX_CONTEXT_DIAGNOSTICS);
@@ -479,7 +482,7 @@ fn validate_proposal(project: &ProjectSession, proposal: Value) -> CallToolResul
                 "truncated": project_diagnostics_truncated,
             },
             "evidence_verification": {
-                "record_references": if evidence_records_resolved { "all_resolved" } else { "some_unresolved" },
+                "record_references": evidence_reference_status,
                 "observations": "not_verified",
             },
             "write_applied": false,
@@ -731,6 +734,46 @@ fn validate_evidence_references(
         }
     }
     errors
+}
+
+fn evidence_reference_status(
+    proposal: &Value,
+    schema_errors: &[Value],
+    schema_errors_truncated: bool,
+    context_errors: &[Value],
+) -> &'static str {
+    if context_errors
+        .iter()
+        .any(|error| error.get("code").and_then(Value::as_str) == Some("evidence_record_not_found"))
+    {
+        return "some_unresolved";
+    }
+
+    let Some(evidence) = proposal.get("evidence").and_then(Value::as_array) else {
+        return "not_verified";
+    };
+    let evidence_schema_errors = schema_errors.iter().any(|error| {
+        error
+            .get("instance_path")
+            .and_then(Value::as_str)
+            .is_some_and(|path| path == "/evidence" || path.starts_with("/evidence/"))
+    });
+    if schema_errors_truncated
+        || evidence_schema_errors
+        || evidence.iter().any(|item| {
+            item.get("tool")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+                || item
+                    .get("record_id")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+        })
+    {
+        return "not_verified";
+    }
+
+    "all_resolved"
 }
 
 fn map_position_context_errors(
@@ -996,6 +1039,10 @@ mod tests {
         assert_eq!(response["snapshot_consistent"], true);
         assert_eq!(response["data"]["valid"], false);
         assert_eq!(
+            response["data"]["evidence_verification"]["record_references"],
+            "all_resolved"
+        );
+        assert_eq!(
             response["data"]["context_errors"][0]["code"],
             "project_diagnostics_unresolved"
         );
@@ -1004,6 +1051,56 @@ mod tests {
         assert_eq!(
             response["data"]["evidence_verification"]["observations"],
             "not_verified"
+        );
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn proposal_validation_does_not_claim_malformed_evidence_is_resolved() {
+        let (path, project) = temporary_project_on_disk();
+        let mut proposal = valid_character_proposal(&project);
+        proposal["evidence"] = json!([{
+            "tool": "map_read",
+            "observation": "Consultei o mapa de teste."
+        }]);
+
+        let result = dispatch(
+            &project,
+            "proposal_validate",
+            json!({ "proposal": proposal }),
+        );
+
+        assert_eq!(result.is_error, Some(false));
+        let response = result.structured_content.unwrap();
+        assert_eq!(response["data"]["valid"], false);
+        assert_eq!(
+            response["data"]["evidence_verification"]["record_references"],
+            "not_verified"
+        );
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn proposal_validation_marks_missing_evidence_records_unresolved() {
+        let (path, project) = temporary_project_on_disk();
+        let mut proposal = valid_character_proposal(&project);
+        proposal["evidence"] = json!([{
+            "tool": "map_read",
+            "record_id": "999",
+            "observation": "Consultei um mapa inexistente."
+        }]);
+
+        let result = dispatch(
+            &project,
+            "proposal_validate",
+            json!({ "proposal": proposal }),
+        );
+
+        assert_eq!(result.is_error, Some(false));
+        let response = result.structured_content.unwrap();
+        assert_eq!(
+            response["data"]["evidence_verification"]["record_references"],
+            "some_unresolved"
         );
         std::fs::remove_dir_all(path).unwrap();
     }
@@ -1363,7 +1460,11 @@ mod tests {
         let mut proposal = valid_character_proposal(&project);
         proposal["evidence"] = json!(
             (0..30)
-                .map(|_| json!({ "tool": "unknown", "record_id": "x", "observation": "y" }))
+                .map(|_| json!({
+                    "tool": "project_inspect",
+                    "record_id": project.project_id(),
+                    "observation": ""
+                }))
                 .collect::<Vec<_>>()
         );
 
@@ -1381,6 +1482,10 @@ mod tests {
             MAX_SCHEMA_DIAGNOSTICS
         );
         assert_eq!(response["data"]["schema_errors_truncated"], true);
+        assert_eq!(
+            response["data"]["evidence_verification"]["record_references"],
+            "not_verified"
+        );
         std::fs::remove_dir_all(path).unwrap();
     }
 
