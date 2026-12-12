@@ -331,6 +331,11 @@ Evidências operacionais, verificações e limites estão em [DEVLOG.md](DEVLOG.
 - **Integração:** Codex Desktop permanece o cliente-base já exercitado pelo usuário. O servidor anuncia nome, versão e capacidade MCP; o setup permite configurar Codex sozinho. Hermes acompanha em segundo plano e não é requisito desta trilha.
 - **Verificações locais atualizadas:** 78 testes Rust (43 Project Core, 19 MCP, 3 bridge e 13 transaction store), 3 Python, formatação, Clippy, build workspace e build release MCP passaram. GitHub Actions [Rust CI #45](https://github.com/fagworio/sgd-maker/actions/runs/48922074632) passou para `dad48c0`; comandos e escopo estão no DEVLOG. Test Play, escrita real e undo seguem pendentes.
 
+## Smoke MCP do preview NPC na fixture R01 — 2026-12-12
+
+- `scripts/smoke_mcp_qa_fixture.py` consultou a fixture por JSON-RPC stdio com 14 ferramentas anunciadas, validou proposta contextual e fez preview de um NPC derivado de `Inti`. Snapshot consistente, revisão igual antes/depois e `Map0001.lmu` sem alteração (`e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04`). O preview reportou `structural_pass`, `write_applied=false`, `not_staged` e `passability_verified=false`.
+- Esse smoke confirma o servidor MCP contra dados reais da fixture, não a conversa Codex Desktop. A posição desocupada usada não foi homologada como caminhável. R01 ainda aguarda editor/Test Play; R03 não libera escrita de projeto e R04 não oferece apply/undo.
+
 ## Extensão do preview R04 pelo MCP — 2026-12-11
 
 - **Codex Desktop segue prioritário.** O smoke que o usuário executou com `project_inspect` e `map_list` confirmou projeto/revisão reais, snapshot consistente e dois nós de mapa. Não é necessário repetir setup nem homologação de leitura.

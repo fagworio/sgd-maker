@@ -84,6 +84,17 @@ Como preparação interna do R04, `sgd-maker-transaction-store` guarda cópias `
 
 `sgd-maker-project-core` contém transformações experimentais em memória para substituir uma linha `ShowMessage_2` e clonar um evento com gráfico existente como um novo NPC, alterando nome, coordenadas e uma linha de diálogo. As dimensões vêm dos metadados do projeto e precisam corresponder aos dois payloads das camadas do LMU. Na troca de diálogo, o readback compara caminho, ID, tamanho e hash de cada chunk fora do comando alterado e dos arrays que o contêm; isso inclui containers reconhecidos, cuja reordenação poderia manter os hashes dos campos-folha. O encoding é explícito, com casos positivos para Windows-1252 e Shift_JIS. Um caso com texto japonês foi relido por liblcf 0.8.1 em diretório temporário, confirmando o comprimento binário do comando. Outro probe altera em memória a fala existente de `Inti` (evento 9, página 1, comando 2) da fixture local, grava somente o resultado em diretório temporário e confirma a releitura por liblcf e a igualdade byte a byte do arquivo-fonte. A posição do NPC continua apenas validada contra limites e eventos ocupados; passabilidade e Test Play não foram verificados. O contrato executável separado está em [`changeset-v1.schema.json`](plugins/sgd-maker-ai-studio/schemas/changeset-v1.schema.json). `plan_change_set` vincula identidade/revisão e hash da proposta e calcula hashes/diff. O MCP `change_set_preview` valida primeiro a proposta e usa apenas o mapa da sessão autorizada; retorna um diff limitado sem expor bytes planejados. Nenhuma dessas rotas grava ou faz staging. Aprovação, aplicação, recuperação de escrita no projeto e undo seguem indisponíveis; escrita real depende dos gates R01/R03/R04.
 
+Para repetir um smoke MCP stdio contra a fixture R01 descartável:
+
+```sh
+cargo build --release -p sgd-maker-mcp
+LD_LIBRARY_PATH="$HOME/.local/lib" SGD_MAKER_LCF2XML="$HOME/.local/bin/lcf2xml" \
+  python3 scripts/smoke_mcp_qa_fixture.py \
+  --project "$HOME/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture"
+```
+
+O script chama `project_inspect`, `map_read`, `event_read`, `proposal_validate` e `change_set_preview`, confirma a revisão e o hash do LMU antes/depois e não grava nem faz staging. É um cliente JSON-RPC de teste independente; não equivale a uma chamada pelo Codex Desktop. O resultado local mais recente está no [DEVLOG](docs/DEVLOG.md#2026-12-12--smoke-mcp-do-preview-npc-na-fixture-r01).
+
 ## Leitura por agentes — R05
 
 O workspace também oferece `sgd-maker-project-core`, reutilizado pelo MCP e pela bridge. Ele não grava nos projetos. Cada sessão é vinculada a uma única pasta de projeto informada explicitamente no startup. A revisão SHA-256 cobre `RPG_RT.ldb`, `RPG_RT.lmt`, `RPG_RT.ini`, `RPG_RT.exe` e `Map*.lmu` presentes na raiz; assets gráficos/sonoros não entram nesse manifesto. Se um arquivo coberto mudar, a sessão recusa novas leituras até que `project_refresh` recapture uma revisão estável da mesma pasta.

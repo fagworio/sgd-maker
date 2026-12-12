@@ -45,3 +45,7 @@ O MCP agora anuncia 14 ferramentas: as 13 capacidades de consulta/validação co
 ## Separação do staging R04 — 2026-12-11
 
 O crate `sgd-maker-transaction-store` continua fora das dependências do CLI, MCP e bridge. Sua recuperação só limpa bundles incompletos marcados na pasta de staging e valida bundles completos; não concede ao agente capacidade de escrita, recuperação de aplicação ou acesso a outro projeto. O servidor MCP permanece sem ferramentas de staging, apply ou undo.
+
+## Smoke do preview na fixture descartável — 2026-12-12
+
+O cliente `scripts/smoke_mcp_qa_fixture.py` confirmou o handshake stdio, a validação de uma proposta e o preview de criação de NPC contra a fixture R01. A revisão completa e o hash de `Map0001.lmu` coincidiram antes e depois. A chamada foi feita por um cliente JSON-RPC de teste; não é evidência de uma conversa Codex Desktop nem altera o limite read-only do servidor.
