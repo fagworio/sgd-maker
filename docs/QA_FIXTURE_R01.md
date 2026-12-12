@@ -158,3 +158,12 @@ Separadamente, a operação R03 de uma linha de diálogo foi conferida no editor
 Test Play; após o Undo oficial, um segundo Test Play mostrou a fala original
 restaurada. H03–H07 passaram para esse caso delimitado. As respectivas capturas
 continuam fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r03-dialogue/evidence/`.
+
+Na rechecagem CUA posterior, `get_window_state` identificou as janelas RPG Maker
+`Open Project` e `RPG Maker 2003`, mas não forneceu pixels de janela verificáveis. A
+tentativa `bring_to_front` com o ID exato foi recusada porque o Wayland não oferece
+um adaptador de ativação direcionado seguro. A captura CUA da área inteira também
+não mostrou o RPG Maker; nenhum teclado ou mouse foi enviado nesta tentativa, e não
+confirmamos que a cópia estivesse aberta no editor. Isso mantém pendentes os testes
+gráficos de ALEX página 2, `Auto Process`, retorno da transferência, colisões com
+coordenadas e batalha.
