@@ -96,6 +96,8 @@ Approval e apply recalculam proposta e ChangeSet no Project Core; o bundle só p
 
 O apply guarda o backup no staging, registra journal antes do rename atômico, exige o editor e Test Play fechados e verifica o readback/hash/revisão completa. O journal guarda também a revisão completa esperada após substituir somente o mapa; recovery falha fechada se outros arquivos mudaram. Undo só repõe o backup quando a revisão completa ainda é exatamente a revisão aplicada e o mapa ainda tem o hash planejado.
 
+No Linux, cada worker MCP é iniciado por `/proc/self/exe`, preservando a imagem de código já mapeada pelo servidor mesmo se um release substituir atomicamente o caminho de instalação. Um teste de subprocesso confirma que, após a troca, worker e grandchild ainda executam o binário antigo; a imagem nova no caminho recebe um script sentinela e não pode ser iniciada pelo worker antigo.
+
 **Escopo aprovado:** a operação textual pode ser inspecionada estruturalmente e relida pela liblcf sem fazer alegação de passabilidade. Homologação de comportamento continua exigindo abrir/salvar/reabrir e Test Play para conferir a fala no RPG Maker; movimento/rota é um gate relacionado mas separado. Projetos reais seguem bloqueados até a fixture/Test Play e os demais gates previstos. A implementação e seus testes unitários não comprovam uma chamada MCP real do Codex Desktop, uma confirmação humana real nem comportamento no editor.
 
 

@@ -248,23 +248,16 @@ impl ServerHandler for SgdMakerMcp {
 }
 
 fn worker_executable() -> std::io::Result<PathBuf> {
-    let current_executable = std::env::current_exe();
-    if let Ok(path) = &current_executable
-        && path.exists()
-    {
-        return Ok(path.clone());
-    }
-
     #[cfg(target_os = "linux")]
     {
-        // `/proc/self/exe` still refers to the mapped image after an atomic
-        // release replacement unlinks the path the MCP server was started from.
-        // Using it keeps the worker on the same binary/protocol version.
+        // The executable path may now name a newer image after an atomic
+        // release replacement. `/proc/self/exe` keeps workers on this
+        // process's mapped image and therefore on the same MCP protocol.
         Ok(PathBuf::from("/proc/self/exe"))
     }
     #[cfg(not(target_os = "linux"))]
     {
-        current_executable
+        std::env::current_exe()
     }
 }
 
@@ -4576,25 +4569,52 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn worker_restarts_from_mapped_image_after_release_replacement() {
+        use std::os::unix::fs::PermissionsExt;
+
         let root = std::env::temp_dir().join(format!(
-            "sgd-maker-worker-unlinked-{}-{}",
+            "sgd-maker-worker-replaced-{}-{}",
             std::process::id(),
             NEXT_TEMPORARY_PROJECT.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&root).unwrap();
         let copied_executable = root.join("mcp-test-binary");
         std::fs::copy(std::env::current_exe().unwrap(), &copied_executable).unwrap();
+        let replacement = root.join("replacement.sh");
+        std::fs::write(
+            &replacement,
+            b"#!/bin/sh\nprintf 'REPLACEMENT_EXECUTED\\n'\n",
+        )
+        .unwrap();
+        let mut permissions = std::fs::metadata(&replacement).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&replacement, permissions).unwrap();
 
-        let output = std::process::Command::new(&copied_executable)
+        let mut command = std::process::Command::new(&copied_executable);
+        command
             .args([
                 "--exact",
-                "tests::worker_unlinked_executable_child_fixture",
+                "tests::worker_replaced_executable_child_fixture",
                 "--nocapture",
             ])
-            .env("SGD_MCP_WORKER_UNLINKED_CHILD", "1")
-            .output();
-        std::fs::remove_dir_all(&root).unwrap();
+            .env("SGD_MCP_WORKER_REPLACEMENT_CHILD", "1")
+            .env("SGD_MCP_WORKER_REPLACEMENT_PATH", &replacement);
+        let mut output = None;
+        for attempt in 0..5 {
+            match command.output() {
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 4 =>
+                {
+                    std::thread::sleep(Duration::from_millis(10 * (attempt + 1)));
+                }
+                result => {
+                    output = Some(result);
+                    break;
+                }
+            }
+        }
+        let output = output.expect("worker process launch retry did not finish");
         let output = output.unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
 
         assert!(
             output.status.success(),
@@ -4610,23 +4630,24 @@ mod tests {
     }
 
     #[test]
-    fn worker_unlinked_executable_child_fixture() {
-        if std::env::var_os("SGD_MCP_WORKER_UNLINKED_CHILD").is_none() {
+    fn worker_replaced_executable_child_fixture() {
+        if std::env::var_os("SGD_MCP_WORKER_REPLACEMENT_CHILD").is_none() {
             return;
         }
 
         let executable = std::env::current_exe().unwrap();
-        std::fs::remove_file(executable).unwrap();
+        let replacement = std::env::var_os("SGD_MCP_WORKER_REPLACEMENT_PATH").unwrap();
+        std::fs::rename(replacement, &executable).unwrap();
         let worker = worker_executable().unwrap();
         assert_eq!(worker, PathBuf::from("/proc/self/exe"));
 
         let nested = std::process::Command::new(worker)
             .args([
                 "--exact",
-                "tests::worker_unlinked_executable_grandchild_fixture",
+                "tests::worker_mapped_image_grandchild_fixture",
                 "--nocapture",
             ])
-            .env("SGD_MCP_WORKER_UNLINKED_GRANDCHILD", "1")
+            .env("SGD_MCP_WORKER_MAPPED_IMAGE_GRANDCHILD", "1")
             .output()
             .unwrap();
         assert!(
@@ -4644,8 +4665,8 @@ mod tests {
     }
 
     #[test]
-    fn worker_unlinked_executable_grandchild_fixture() {
-        if std::env::var_os("SGD_MCP_WORKER_UNLINKED_GRANDCHILD").is_some() {
+    fn worker_mapped_image_grandchild_fixture() {
+        if std::env::var_os("SGD_MCP_WORKER_MAPPED_IMAGE_GRANDCHILD").is_some() {
             println!("GRANDCHILD_OK");
         }
     }

@@ -705,6 +705,7 @@ fn route_unknown_edge_example(
                 "reason": diagnostic.get("reason"),
                 "status": diagnostic.get("status"),
                 "trigger": diagnostic.get("trigger"),
+                "tile_id": diagnostic.get("tile_id"),
             })
         })
         .collect::<Vec<_>>();
@@ -2223,6 +2224,48 @@ mod tests {
             result["unknown_edge_examples"]
         );
         assert_eq!(fallback["unknown_edge_examples_truncated"], false);
+    }
+
+    #[test]
+    fn route_with_unmodeled_event_tile_graphic_stays_unknown() {
+        let data = open_project_data(3, 1);
+        let query = MapPassabilityQuery {
+            map_id: 1,
+            mode: QueryMode::Route,
+            from: None,
+            to: None,
+            start: Some(Position { x: 0, y: 0 }),
+            goal: Some(Position { x: 2, y: 0 }),
+            center: None,
+            origin: None,
+            radius: None,
+            candidate_limit: None,
+            hypothetical_blocked_positions: vec![],
+            runtime_state: RuntimeState::default(),
+            max_nodes: Some(10),
+        };
+        let report = json!({"events": [{
+            "map_id": 1,
+            "id": 18,
+            "x": 1,
+            "y": 0,
+            "page_details": [{
+                "condition": null,
+                "trigger": {"code": 0},
+                "layer": {"code": 0},
+                "graphic": {"tile_id": 75},
+                "movement": {"move_type": {"code": 0}}
+            }]
+        }]});
+
+        let result = analyze(&data, &report, &query).unwrap();
+        assert_eq!(result["status"], "UNKNOWN");
+        assert_eq!(result["reachable"], Value::Null);
+        assert_eq!(result["unknown_edges_seen"], 1);
+        let example = &result["unknown_edge_examples"][0];
+        assert_eq!(example["reason"], "event_tile_graphic_collision_unmodeled");
+        assert_eq!(example["event_collision"]["diagnostics"][0]["event_id"], 18);
+        assert_eq!(example["event_collision"]["diagnostics"][0]["tile_id"], 75);
     }
 
     #[test]
