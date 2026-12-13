@@ -140,6 +140,8 @@ O Project Core reutiliza o mesmo snapshot LMU/LDB para `move`, `route` e `candid
 
 No Test Play posterior, a rota oeste no clone `(10,6)→(9,6)→(8,6)` também concordou com `map_passability`; essa amostra não altera os limites de cobertura nem a semântica conservadora de `UNKNOWN`.
 
+Sondagens read-only adicionais deixaram explícito que mapas com estado Auto Start/Parallel ou movimento dinâmico ainda não modelado retornam `UNKNOWN`. A busca candidata conserva o tile sugerido como bloqueado durante a rota e relata acesso adjacente somente como diagnóstico; nenhum NPC ou arquivo foi criado. Esses limites não alteram o contrato somente leitura.
+
 #### Diagnóstico de rotas inconclusivas
 
 O BFS mantém `UNKNOWN` quando arestas desconhecidas podem afetar a conclusão. A resposta route inclui até 16 exemplos observados, com coordenadas, direção e motivos resumidos; diagnósticos de evento são limitados a quatro por exemplo, com indicadores de truncamento. A amostra melhora a rastreabilidade, mas não prova rota nem impossibilidade e não avalia efeitos do evento. Na fixture R01, duas arestas em direção ao tile touch `Basement` ID 18 explicaram a rota `UNKNOWN` para `(5,1)`. O status e a leitura permanecem conservadores.

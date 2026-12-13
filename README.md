@@ -127,6 +127,8 @@ O analisador cobre somente as regras listadas em [ROADMAP_R07_PASSABILITY](docs/
 
 No clone R01, o Test Play também percorreu a rota oeste `(10,6)→(9,6)→(8,6)`, que `map_passability` retornou como `PASSABLE`. É uma amostra cardinal adicional; o escopo geral de passabilidade continua parcial.
 
+A busca candidata no ponto `(8,6)`, com origem `(10,6)`, manteve o candidato bloqueado durante a rota e encontrou acesso adjacente consultivo `PASSABLE`. Nas sondagens read-only de Basement e World Map, páginas Auto Start/Parallel ou movimento dinâmico sem estado suficiente continuam `UNKNOWN`; isso não foi tratado como homologação de Test Play nesses mapas.
+
 `actor_list` retorna resumos compactos (identidade, nível, classe e referências visuais/equipamento); use `actor_read` para consultar a progressão completa de atributos e habilidades de um ator.
 
 Compile e inicie o servidor para uma pasta explicitamente autorizada:
