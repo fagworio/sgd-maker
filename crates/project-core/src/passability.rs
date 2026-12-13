@@ -518,6 +518,7 @@ fn analyze_route(
             "nodes_visited": 1,
             "max_nodes": max_nodes,
             "path": [{"x": start.x, "y": start.y}],
+            "step_directions": [],
             "hypothetical_blocked_positions": hypothetical_blocked_positions,
             "unknown_edges_seen": 0,
             "unknown_edge_examples": [],
@@ -530,6 +531,7 @@ fn analyze_route(
     let start_index = index(start, width);
     let goal_index = index(goal, width);
     let mut parents = vec![usize::MAX; cell_count];
+    let mut parent_directions = vec![None; cell_count];
     parents[start_index] = start_index;
     let mut queue = VecDeque::from([start_index]);
     let mut nodes_visited = 0usize;
@@ -552,6 +554,43 @@ fn analyze_route(
             let direction = direction_name(dx, dy);
             let next_x = i64::from(current.x) + i64::from(dx);
             let next_y = i64::from(current.y) + i64::from(dy);
+            if (next_x < 0 || next_x >= i64::from(width)) && map.scroll_type == Some(2) && width > 1
+            {
+                let next = Position {
+                    x: if next_x < 0 { width - 1 } else { 0 },
+                    y: current.y,
+                };
+                let next_index = index(next, width);
+                if parents[next_index] != usize::MAX {
+                    continue;
+                }
+                let movement = check_move_directed(
+                    map,
+                    chipset,
+                    event_index,
+                    current,
+                    next,
+                    hypothetical_blocked_positions,
+                    direction,
+                );
+                match movement.verdict {
+                    Verdict::Passable => {
+                        parents[next_index] = current_index;
+                        parent_directions[next_index] = Some(direction);
+                        queue.push_back(next_index);
+                    }
+                    Verdict::Blocked => {}
+                    Verdict::Unknown => {
+                        unknown_edges = unknown_edges.saturating_add(1);
+                        record_route_unknown_edge(
+                            &mut unknown_edge_examples,
+                            &mut unknown_edge_examples_truncated,
+                            route_unknown_edge_example(current, next, direction, &movement.detail),
+                        );
+                    }
+                }
+                continue;
+            }
             if next_x < 0 || next_y < 0 || next_x >= i64::from(width) || next_y >= i64::from(height)
             {
                 let edge = check_map_edge(map.scroll_type, direction);
@@ -590,6 +629,7 @@ fn analyze_route(
             match movement.verdict {
                 Verdict::Passable => {
                     parents[next_index] = current_index;
+                    parent_directions[next_index] = Some(direction);
                     queue.push_back(next_index);
                 }
                 Verdict::Blocked => {}
@@ -628,6 +668,11 @@ fn analyze_route(
             path.push(cursor);
         }
         path.reverse();
+        let steps = path
+            .iter()
+            .skip(1)
+            .map(|index| parent_directions[*index])
+            .collect::<Vec<_>>();
         let path = path
             .into_iter()
             .map(|index| {
@@ -646,6 +691,7 @@ fn analyze_route(
             "nodes_visited": nodes_visited,
             "max_nodes": max_nodes,
             "path": path,
+            "step_directions": steps,
             "hypothetical_blocked_positions": hypothetical_blocked_positions,
             "unknown_edges_seen": unknown_edges,
             "unknown_edge_examples": unknown_edge_examples,
@@ -905,7 +951,7 @@ fn candidate_entry_status(
     dimensions: MapDimensions,
 ) -> Value {
     let adjacent = adjacent_positions(position, dimensions);
-    let mut unknown = false;
+    let mut unknown = has_unmodeled_adjacent_edge(map, position, dimensions);
     for neighbor in adjacent {
         match check_events(event_index, neighbor, "entry_origin")["status"].as_str() {
             Some("BLOCKED") => continue,
@@ -940,7 +986,7 @@ fn interaction_access(
     if origin == candidate {
         return json!({"status": "BLOCKED", "reason": "origin_would_be_occupied_by_candidate"});
     }
-    let mut unknown = false;
+    let mut unknown = has_unmodeled_adjacent_edge(context.map, candidate, context.dimensions);
     let mut nodes_visited = 0usize;
     for interaction_position in adjacent_positions(candidate, context.dimensions) {
         match check_events(context.event_index, interaction_position, "interaction")["status"]
@@ -998,6 +1044,23 @@ fn interaction_access(
     }
 }
 
+fn has_unmodeled_adjacent_edge(
+    map: &MapGeometry,
+    position: Position,
+    dimensions: MapDimensions,
+) -> bool {
+    [
+        (position.x == 0, "left"),
+        (position.x + 1 == dimensions.width, "right"),
+        (position.y == 0, "up"),
+        (position.y + 1 == dimensions.height, "down"),
+    ]
+    .into_iter()
+    .any(|(at_edge, direction)| {
+        at_edge && check_map_edge(map.scroll_type, direction).verdict == Verdict::Unknown
+    })
+}
+
 fn adjacent_positions(position: Position, dimensions: MapDimensions) -> Vec<Position> {
     [
         position
@@ -1032,18 +1095,47 @@ fn check_move(
     to: Position,
     hypothetical_blocked_positions: &[Position],
 ) -> MoveCheck {
-    let (direction, from_bit, to_bit) = match (
-        to.x as i64 - from.x as i64,
-        to.y as i64 - from.y as i64,
-    ) {
-        (0, -1) => ("up", PASS_UP, PASS_DOWN),
-        (1, 0) => ("right", PASS_RIGHT, PASS_LEFT),
-        (0, 1) => ("down", PASS_DOWN, PASS_UP),
-        (-1, 0) => ("left", PASS_LEFT, PASS_RIGHT),
+    let direction = match (to.x as i64 - from.x as i64, to.y as i64 - from.y as i64) {
+        (0, -1) => "up",
+        (1, 0) => "right",
+        (0, 1) => "down",
+        (-1, 0) => "left",
         _ => {
             return MoveCheck {
                 verdict: Verdict::Unknown,
                 detail: json!({"reason": "movement_must_be_one_cardinal_tile", "direction": null}),
+            };
+        }
+    };
+    check_move_directed(
+        map,
+        chipset,
+        event_index,
+        from,
+        to,
+        hypothetical_blocked_positions,
+        direction,
+    )
+}
+
+fn check_move_directed(
+    map: &MapGeometry,
+    chipset: &ChipsetPassability,
+    event_index: &EventCollisionIndex,
+    from: Position,
+    to: Position,
+    hypothetical_blocked_positions: &[Position],
+    direction: &str,
+) -> MoveCheck {
+    let (from_bit, to_bit) = match direction {
+        "up" => (PASS_UP, PASS_DOWN),
+        "right" => (PASS_RIGHT, PASS_LEFT),
+        "down" => (PASS_DOWN, PASS_UP),
+        "left" => (PASS_LEFT, PASS_RIGHT),
+        _ => {
+            return MoveCheck {
+                verdict: Verdict::Unknown,
+                detail: json!({"reason": "invalid_direction"}),
             };
         }
     };
@@ -2468,6 +2560,67 @@ mod tests {
         let result = analyze(&data, &json!({"events":[]}), &query).unwrap();
         assert_eq!(result["status"], "UNKNOWN");
         assert_eq!(result["reachable"], Value::Null);
+    }
+
+    #[test]
+    fn horizontal_loop_route_retains_direction_on_a_two_tile_map() {
+        let mut data = open_project_data(2, 1);
+        let map = data.maps.get_mut(&1).unwrap();
+        map.scroll_type = Some(2);
+        map.upper_layer = Some(vec![10000, 10001]);
+        let masks = data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap();
+        masks[0] = PASS_LEFT;
+        masks[1] = PASS_RIGHT;
+        let query: MapPassabilityQuery = serde_json::from_value(json!({
+            "map_id": 1, "mode": "route", "start": {"x": 0, "y": 0},
+            "goal": {"x": 1, "y": 0}, "max_nodes": 10
+        }))
+        .unwrap();
+        let result = analyze(&data, &json!({"events": []}), &query).unwrap();
+        assert_eq!(result["status"], "PASSABLE");
+        assert_eq!(result["path"], json!([{"x": 0, "y": 0}, {"x": 1, "y": 0}]));
+        assert_eq!(result["step_directions"], json!(["left"]));
+
+        let blocked_query: MapPassabilityQuery = serde_json::from_value(json!({
+            "map_id": 1, "mode": "route", "start": {"x": 0, "y": 0},
+            "goal": {"x": 1, "y": 0}, "hypothetical_blocked_positions": [{"x": 1, "y": 0}]
+        }))
+        .unwrap();
+        assert_eq!(
+            analyze(&data, &json!({"events": []}), &blocked_query).unwrap()["status"],
+            "BLOCKED"
+        );
+
+        let masks = data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap();
+        masks[0] = 0;
+        let blocked = analyze(&data, &json!({"events": []}), &query).unwrap();
+        assert_eq!(blocked["status"], "BLOCKED");
+    }
+
+    #[test]
+    fn horizontal_loop_route_preserves_unknown_event_at_wrapped_destination() {
+        let mut data = open_project_data(3, 1);
+        let map = data.maps.get_mut(&1).unwrap();
+        map.scroll_type = Some(2);
+        map.upper_layer = Some(vec![10000, 10001, 10000]);
+        data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap()[1] = 0;
+        let query: MapPassabilityQuery = serde_json::from_value(json!({
+            "map_id": 1, "mode": "route", "start": {"x": 0, "y": 0},
+            "goal": {"x": 2, "y": 0}, "max_nodes": 10
+        }))
+        .unwrap();
+        let report = json!({"events": [{"map_id": 1, "id": 4, "x": 2, "y": 0,
+            "page_details": [{"condition": null, "layer": {"code": 0},
+                "trigger": {"code": 0}, "movement": {"move_type": {"code": 0}},
+                "graphic": {"character_name": null, "character_index": 2}}]}]});
+        let result = analyze(&data, &report, &query).unwrap();
+        assert_eq!(result["status"], "UNKNOWN");
+        assert_eq!(result["analysis_complete"], false);
+        assert_eq!(result["unknown_edge_examples"][0]["direction"], "left");
+        assert_eq!(
+            result["unknown_edge_examples"][0]["to"],
+            json!({"x": 2, "y": 0})
+        );
     }
 
     #[test]
