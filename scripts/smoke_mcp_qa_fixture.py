@@ -219,12 +219,15 @@ def call_tool(
 def run_passability_samples(
     process: subprocess.Popen[str], project_id: str, revision: str
 ) -> list[dict[str, Any]]:
-    """Recheck only the four movement cases already observed in the R01 Test Play."""
+    """Recheck R01 movement and the RPG_RT-observed autotile/layer edges."""
     samples = [
         ({"x": 10, "y": 6}, {"x": 10, "y": 7}, 0, "PASSABLE", "open_floor"),
+        ({"x": 10, "y": 6}, {"x": 9, "y": 6}, 0, "PASSABLE", "west_open_floor"),
         ({"x": 10, "y": 6}, {"x": 10, "y": 5}, 0, "BLOCKED", "alex_page_1"),
         ({"x": 10, "y": 6}, {"x": 10, "y": 5}, 1, "PASSABLE", "alex_page_2"),
         ({"x": 5, "y": 6}, {"x": 4, "y": 6}, 0, "BLOCKED", "west_wall"),
+        ({"x": 5, "y": 1}, {"x": 4, "y": 1}, 0, "PASSABLE", "autotile_35_west"),
+        ({"x": 4, "y": 1}, {"x": 3, "y": 1}, 0, "BLOCKED", "upper_layer_wall"),
     ]
     results = []
     for request_id, (origin, destination, variable_100, expected, case) in enumerate(
