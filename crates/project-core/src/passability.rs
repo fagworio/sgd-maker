@@ -142,6 +142,7 @@ enum IndexedEventPage {
     Active {
         layer: Option<i64>,
         trigger: Option<i64>,
+        tile_graphic_id: Option<i64>,
     },
     Unknown(String),
 }
@@ -1281,6 +1282,10 @@ fn event_collision_index(
                     .get("trigger")
                     .and_then(|value| value.get("code"))
                     .and_then(Value::as_i64),
+                tile_graphic_id: page
+                    .get("graphic")
+                    .and_then(|value| value.get("tile_id"))
+                    .and_then(Value::as_i64),
             },
             Ok(None) => continue,
             Err(reason) => IndexedEventPage::Unknown(reason),
@@ -1314,7 +1319,11 @@ fn check_events(event_index: &EventCollisionIndex, to: Position, direction: &str
                     diagnostics
                         .push(json!({"event_id": event.id, "reason": reason, "status": "UNKNOWN"}));
                 }
-                IndexedEventPage::Active { layer, trigger } => {
+                IndexedEventPage::Active {
+                    layer,
+                    trigger,
+                    tile_graphic_id,
+                } => {
                     if matches!(*trigger, Some(1 | 2)) {
                         diagnostics.push(json!({"event_id": event.id, "reason": "event_trigger_effect_unmodeled", "trigger": trigger, "status": "UNKNOWN"}));
                         continue;
@@ -1327,7 +1336,13 @@ fn check_events(event_index: &EventCollisionIndex, to: Position, direction: &str
                         blocked.push(
                             json!({"event_id": event.id, "reason": "active_same_layer_event"}),
                         );
-                    } else if !matches!(*layer, Some(0..=2)) {
+                        continue;
+                    }
+                    if tile_graphic_id.is_some_and(|tile_id| tile_id != 0) {
+                        diagnostics.push(json!({"event_id": event.id, "reason": "event_tile_graphic_collision_unmodeled", "tile_id": tile_graphic_id, "status": "UNKNOWN"}));
+                        continue;
+                    }
+                    if !matches!(*layer, Some(0..=2)) {
                         diagnostics.push(json!({"event_id": event.id, "reason": "event_layer_unknown", "layer": layer, "status": "UNKNOWN"}));
                     }
                 }
@@ -1971,7 +1986,7 @@ mod tests {
 
     #[test]
     fn event_layers_and_triggers_are_not_overclaimed() {
-        let event = |layer: i64, trigger: i64| {
+        let event = |layer: i64, trigger: i64, tile_id: i64| {
             json!({
                 "map_id": 1, "id": 9, "x": 1, "y": 0,
                 "page_details": [{
@@ -1979,29 +1994,39 @@ mod tests {
                     "layer": {"code": layer},
                     "trigger": {"code": trigger},
                     "movement": {"move_type": {"code": 0}},
-                    "graphic": {"tile_id": 75}
+                    "graphic": {"tile_id": tile_id}
                 }]
             })
         };
         let to = Position { x: 1, y: 0 };
         let runtime = RuntimeState::default();
         let same_layer_index =
-            event_collision_index(&json!({"events": [event(1, 0)]}), 1, &runtime);
+            event_collision_index(&json!({"events": [event(1, 0, 75)]}), 1, &runtime);
         let same_layer = check_events(&same_layer_index, to, "right");
         assert_eq!(same_layer["status"], "BLOCKED");
 
         let below_layer_index =
-            event_collision_index(&json!({"events": [event(0, 0)]}), 1, &runtime);
+            event_collision_index(&json!({"events": [event(0, 0, 0)]}), 1, &runtime);
         let below_layer = check_events(&below_layer_index, to, "right");
         assert_eq!(below_layer["status"], "PASSABLE");
 
-        let touch_index = event_collision_index(&json!({"events": [event(0, 1)]}), 1, &runtime);
+        let touch_index = event_collision_index(&json!({"events": [event(0, 1, 0)]}), 1, &runtime);
         let touch_trigger = check_events(&touch_index, to, "right");
         assert_eq!(touch_trigger["status"], "UNKNOWN");
         assert_eq!(
             touch_trigger["diagnostics"][0]["reason"],
             "event_trigger_effect_unmodeled"
         );
+
+        let tile_graphic_index =
+            event_collision_index(&json!({"events": [event(0, 0, 75)]}), 1, &runtime);
+        let tile_graphic = check_events(&tile_graphic_index, to, "right");
+        assert_eq!(tile_graphic["status"], "UNKNOWN");
+        assert_eq!(
+            tile_graphic["diagnostics"][0]["reason"],
+            "event_tile_graphic_collision_unmodeled"
+        );
+        assert_eq!(tile_graphic["diagnostics"][0]["tile_id"], 75);
     }
 
     #[test]
