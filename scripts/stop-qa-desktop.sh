@@ -30,18 +30,48 @@ for state_path in "$auth_file" "$xephyr_pid_file" "$openbox_pid_file"; do
   [[ ! -L "$state_path" ]] || fail "managed state path must not be a symbolic link: $state_path"
 done
 
-xephyr_pid="$(cat "$xephyr_pid_file")"
-openbox_pid="$(cat "$openbox_pid_file")"
-[[ "$xephyr_pid" =~ ^[0-9]+$ && "$openbox_pid" =~ ^[0-9]+$ ]] || fail 'managed PID file is malformed'
-
 process_command() {
   tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null || true
 }
 
-xephyr_command="$(process_command "$xephyr_pid")"
-openbox_command="$(process_command "$openbox_pid")"
-[[ "$xephyr_command" == *"Xephyr $qa_display "* && "$xephyr_command" == *"-auth $auth_file"* ]] || fail 'recorded Xephyr PID no longer matches the managed display'
-[[ "$openbox_command" == *'openbox --sm-disable'* ]] || fail 'recorded Openbox PID no longer matches the managed window manager'
+process_start_ticks() {
+  awk '{ sub(/^.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null || true
+}
+
+process_env_value() {
+  tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null |
+    awk -v key="$2" 'index($0, key "=") == 1 { sub(/^[^=]*=/, ""); print; exit }'
+}
+
+current_uid="$(id -u)"
+read -r xephyr_pid xephyr_start_ticks < "$xephyr_pid_file"
+read -r openbox_pid openbox_start_ticks < "$openbox_pid_file"
+[[ "$xephyr_pid" =~ ^[0-9]+$ && "$openbox_pid" =~ ^[0-9]+$ && "$xephyr_pid" != "$openbox_pid" ]] || fail 'managed PID file is malformed'
+
+validate_process_identity() {
+  local pid="$1"
+  local expected_ticks="$2"
+  local label="$3"
+  local command actual_ticks owner
+  owner="$(stat -c %u "/proc/$pid" 2>/dev/null || true)"
+  [[ "$owner" == "$current_uid" ]] || fail "$label PID is not owned by the current desktop user"
+  actual_ticks="$(process_start_ticks "$pid")"
+  [[ -n "$actual_ticks" ]] || fail "$label process is no longer running"
+  if [[ -n "$expected_ticks" && "$actual_ticks" != "$expected_ticks" ]]; then
+    fail "$label PID was reused; leaving the process untouched"
+  fi
+  command="$(process_command "$pid")"
+  if [[ "$label" == Xephyr ]]; then
+    [[ "$command" == *"Xephyr $qa_display "* && "$command" == *"-auth $auth_file"* ]] || fail 'recorded Xephyr PID no longer matches the managed display'
+  else
+    [[ "$command" == *'openbox --sm-disable'* ]] || fail 'recorded Openbox PID no longer matches the managed window manager'
+    [[ "$(process_env_value "$pid" DISPLAY)" == "$qa_display" ]] || fail 'recorded Openbox process has a different DISPLAY'
+    [[ "$(process_env_value "$pid" XAUTHORITY)" == "$auth_file" ]] || fail 'recorded Openbox process has a different Xauthority file'
+  fi
+}
+
+validate_process_identity "$xephyr_pid" "${xephyr_start_ticks:-}" Xephyr
+validate_process_identity "$openbox_pid" "${openbox_start_ticks:-}" Openbox
 DISPLAY="$qa_display" XAUTHORITY="$auth_file" xdpyinfo >/dev/null 2>&1 || fail "managed display $qa_display is not reachable"
 
 if ! windows="$(DISPLAY="$qa_display" XAUTHORITY="$auth_file" wmctrl -l 2>/dev/null)"; then
@@ -49,6 +79,38 @@ if ! windows="$(DISPLAY="$qa_display" XAUTHORITY="$auth_file" wmctrl -l 2>/dev/n
 fi
 if [[ -n "$windows" ]]; then
   printf 'QA display still has open windows; close them normally before stopping:\n%s\n' "$windows" >&2
+  exit 1
+fi
+
+qa_application_processes() {
+  local proc_path pid owner command comm lowered app_display
+  for proc_path in /proc/[0-9]*; do
+    [[ -d "$proc_path" ]] || continue
+    pid="${proc_path##*/}"
+    owner="$(stat -c %u "$proc_path" 2>/dev/null || true)"
+    [[ "$owner" == "$current_uid" ]] || continue
+    command="$(process_command "$pid")"
+    comm="$(cat "$proc_path/comm" 2>/dev/null || true)"
+    lowered="${command,,} ${comm,,}"
+    [[ "$lowered" == *rpg2003.exe* || "$lowered" == *rpg_rt.exe* ]] || continue
+    if [[ ! -r "$proc_path/environ" ]]; then
+      printf 'PID %s: RPG Maker process DISPLAY could not be verified\n' "$pid"
+      continue
+    fi
+    app_display="$(process_env_value "$pid" DISPLAY)"
+    if [[ "$app_display" == "$qa_display" || "$app_display" == "$qa_display".* || "$app_display" == "unix$qa_display" || "$app_display" == "unix$qa_display".* ]]; then
+      printf 'PID %s DISPLAY=%s %s\n' "$pid" "$app_display" "$command"
+    elif [[ -z "$app_display" ]]; then
+      printf 'PID %s: RPG Maker process DISPLAY is missing\n' "$pid"
+    fi
+  done
+}
+
+if ! qa_apps="$(qa_application_processes)"; then
+  fail 'could not inspect RPG Maker process identities; leaving the QA desktop running'
+fi
+if [[ -n "$qa_apps" ]]; then
+  printf 'RPG Maker/Test Play processes still reference the QA desktop; close them normally before stopping:\n%s\n' "$qa_apps" >&2
   exit 1
 fi
 
