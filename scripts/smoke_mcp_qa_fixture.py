@@ -219,7 +219,7 @@ def call_tool(
 def run_passability_samples(
     process: subprocess.Popen[str], project_id: str, revision: str
 ) -> list[dict[str, Any]]:
-    """Recheck R01 movement and the RPG_RT-observed autotile/layer edges."""
+    """Recheck R01 moves, runtime-tested edges, and an unresolved fixture route."""
     samples = [
         ({"x": 10, "y": 6}, {"x": 10, "y": 7}, 0, "PASSABLE", "open_floor"),
         ({"x": 10, "y": 6}, {"x": 9, "y": 6}, 0, "PASSABLE", "west_open_floor"),
@@ -267,6 +267,44 @@ def run_passability_samples(
                 "actual": data["status"],
             }
         )
+    route_response = call_tool(
+        process,
+        37,
+        "map_passability",
+        {
+            "map_id": 2,
+            "mode": "route",
+            "start": {"x": 10, "y": 6},
+            "goal": {"x": 5, "y": 1},
+            "runtime_state": {"variables": {"100": 1}},
+        },
+    )
+    route = route_response.get("data", {})
+    if (
+        route_response.get("project_id") != project_id
+        or route_response.get("project_revision") != revision
+        or route_response.get("snapshot_consistent") is not True
+        or route.get("map_id") != 2
+        or route.get("status") != "UNKNOWN"
+        or route.get("reachable") is not None
+        or route.get("reason") != "unknown_edges_prevented_conclusion"
+        or route.get("unknown_edges_seen") != 2
+    ):
+        raise RuntimeError(
+            "A rota do início original ao autotile 35 deve permanecer UNKNOWN por arestas não modeladas: "
+            f"{route}."
+        )
+    results.append(
+        {
+            "case": "basement_route_unknown",
+            "from": {"x": 10, "y": 6},
+            "to": {"x": 5, "y": 1},
+            "expected": "UNKNOWN",
+            "actual": route["status"],
+            "reason": route["reason"],
+            "unknown_edges_seen": route["unknown_edges_seen"],
+        }
+    )
     return results
 
 

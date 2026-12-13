@@ -1590,6 +1590,10 @@ mod tests {
             "PASSABLE"
         );
         assert_eq!(
+            move_status(Position { x: 10, y: 6 }, Position { x: 9, y: 6 }, 0),
+            "PASSABLE"
+        );
+        assert_eq!(
             move_status(Position { x: 10, y: 6 }, Position { x: 10, y: 5 }, 0),
             "BLOCKED"
         );
@@ -1601,5 +1605,41 @@ mod tests {
             move_status(Position { x: 5, y: 6 }, Position { x: 4, y: 6 }, 0),
             "BLOCKED"
         );
+        assert_eq!(
+            move_status(Position { x: 5, y: 1 }, Position { x: 4, y: 1 }, 0),
+            "PASSABLE"
+        );
+        assert_eq!(
+            move_status(Position { x: 4, y: 1 }, Position { x: 3, y: 1 }, 0),
+            "BLOCKED"
+        );
+
+        let route_query = MapPassabilityQuery {
+            map_id: 2,
+            mode: QueryMode::Route,
+            from: None,
+            to: None,
+            start: Some(Position { x: 10, y: 6 }),
+            goal: Some(Position { x: 5, y: 1 }),
+            center: None,
+            origin: None,
+            radius: None,
+            candidate_limit: None,
+            hypothetical_blocked_positions: vec![],
+            runtime_state: RuntimeState {
+                switches: BTreeMap::new(),
+                variables: BTreeMap::from([(100, 1)]),
+            },
+            max_nodes: None,
+        };
+        let route = project.map_passability(&route_query).unwrap();
+        assert_eq!(route["snapshot_consistent"], true);
+        assert_eq!(route["data"]["status"], "UNKNOWN");
+        assert_eq!(route["data"]["reachable"], serde_json::Value::Null);
+        assert_eq!(
+            route["data"]["reason"],
+            "unknown_edges_prevented_conclusion"
+        );
+        assert_eq!(route["data"]["unknown_edges_seen"], 2);
     }
 }
