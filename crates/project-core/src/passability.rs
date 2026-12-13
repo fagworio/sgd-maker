@@ -1091,8 +1091,16 @@ fn check_move(
             }),
         };
     }
-    let source = check_cell(map, lower, upper, lower_masks, upper_masks, from, from_bit);
-    let destination = check_cell(map, lower, upper, lower_masks, upper_masks, to, to_bit);
+    let source = check_cell_with_event_override(
+        event_index,
+        from,
+        check_cell(map, lower, upper, lower_masks, upper_masks, from, from_bit),
+    );
+    let destination = check_cell_with_event_override(
+        event_index,
+        to,
+        check_cell(map, lower, upper, lower_masks, upper_masks, to, to_bit),
+    );
     if source.verdict == Verdict::Blocked || destination.verdict == Verdict::Blocked {
         return MoveCheck {
             verdict: Verdict::Blocked,
@@ -1112,6 +1120,7 @@ fn check_move(
                 "source": source.detail,
                 "destination": destination.detail,
                 "reason": "terrain_data_incomplete",
+                "event_collision": check_events(event_index, to, direction),
             }),
         };
     }
@@ -1131,6 +1140,47 @@ fn check_move(
             "event_collision": events,
         }),
     }
+}
+
+// A below-layer event with a tile graphic can override the map's terrain
+// passage on either end of a movement. Its priority and tile flags are not
+// modeled yet, so neither a terrain allow nor block proves that cell's result.
+fn check_cell_with_event_override(
+    event_index: &EventCollisionIndex,
+    position: Position,
+    mut terrain: TileCheck,
+) -> TileCheck {
+    let uncertain = !event_index.available
+        || event_index.unknown_locations
+        || event_index
+            .by_position
+            .get(&(position.x, position.y))
+            .is_some_and(|events| {
+                events.iter().any(|event| match &event.page {
+                    IndexedEventPage::Unknown(_) => true,
+                    IndexedEventPage::Active {
+                        layer,
+                        tile_graphic_id,
+                        tile_graphic_index,
+                        ..
+                    } => {
+                        !matches!(layer, Some(0..=2))
+                            || (*layer == Some(0)
+                                && (tile_graphic_id.is_some_and(|id| id != 0)
+                                    || tile_graphic_index.is_some_and(|id| id != 0)))
+                    }
+                })
+            });
+    if uncertain {
+        terrain.verdict = Verdict::Unknown;
+        terrain.detail = json!({
+            "x": position.x,
+            "y": position.y,
+            "reason": "event_tile_override_unmodeled",
+            "terrain_without_event_override": terrain.detail,
+        });
+    }
+    terrain
 }
 
 struct MapEdgeCheck {
@@ -2233,6 +2283,61 @@ mod tests {
         assert_eq!(
             check_events(&empty_graphic_index, to, "right")["status"],
             "PASSABLE"
+        );
+    }
+
+    #[test]
+    fn below_tile_events_make_terrain_checks_inconclusive_at_both_ends() {
+        let mut data = open_project_data(2, 1);
+        let map = data.maps.get_mut(&1).unwrap();
+        map.upper_layer = Some(vec![10000, 10001]);
+        let chipset = data.chipsets.get_mut(&1).unwrap();
+        chipset.upper.as_mut().unwrap()[1] = 0;
+        let map = data.maps.get(&1).unwrap();
+        let chipset = data.chipsets.get(&1).unwrap();
+        let report_for = |x| {
+            json!({"events": [{
+                "map_id": 1, "id": 9, "x": x, "y": 0,
+                "page_details": [{"condition": null, "layer": {"code": 0},
+                    "trigger": {"code": 0}, "graphic": {"character_name": null, "character_index": 2}}]
+            }]})
+        };
+        let from = Position { x: 0, y: 0 };
+        let to = Position { x: 1, y: 0 };
+        let runtime = RuntimeState::default();
+        let destination_index = event_collision_index(&report_for(1), 1, &runtime);
+        let destination = check_move(map, chipset, &destination_index, from, to, &[]);
+        assert_eq!(destination.verdict, Verdict::Unknown);
+        assert_eq!(
+            destination.detail["destination"]["reason"],
+            "event_tile_override_unmodeled"
+        );
+        let source_index = event_collision_index(&report_for(1), 1, &runtime);
+        let source = check_move(map, chipset, &source_index, to, from, &[]);
+        assert_eq!(source.verdict, Verdict::Unknown);
+        assert_eq!(
+            source.detail["source"]["reason"],
+            "event_tile_override_unmodeled"
+        );
+        let no_event = event_collision_index(&json!({"events": []}), 1, &runtime);
+        assert_eq!(
+            check_move(map, chipset, &no_event, from, to, &[]).verdict,
+            Verdict::Blocked
+        );
+        let missing_location = event_collision_index(
+            &json!({"events": [{"map_id": 1, "id": 7, "x": null, "y": null}]}),
+            1,
+            &runtime,
+        );
+        assert_eq!(
+            check_move(map, chipset, &missing_location, from, to, &[]).verdict,
+            Verdict::Unknown
+        );
+        // An unrelated tile event does not erase a definite block on the other end.
+        let source_only_index = event_collision_index(&report_for(0), 1, &runtime);
+        assert_eq!(
+            check_move(map, chipset, &source_only_index, from, to, &[]).verdict,
+            Verdict::Blocked
         );
     }
 

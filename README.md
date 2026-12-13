@@ -129,6 +129,8 @@ As bordas agora respeitam o eixo do `scroll_type` LCF: eixo sem loop retorna `BL
 
 Em cópia experimental, o RPG Maker confirmou uma travessia horizontal `(0,4)→(19,4)` e retorno; a rota MCP permanece `UNKNOWN` até o wrapping ser implementado. Uma rota com arestas desconhecidas e sem caminho comprovado informa `analysis_complete=false`.
 
+Um evento abaixo do jogador com gráfico de tile pode influenciar a passagem na origem e no destino. Enquanto essa interação não estiver modelada, o cálculo retorna `UNKNOWN` na célula afetada; uma obstrução independente na outra célula continua podendo bloquear o movimento.
+
 No clone R01, o Test Play também percorreu a rota oeste `(10,6)→(9,6)→(8,6)`, que `map_passability` retornou como `PASSABLE`. É uma amostra cardinal adicional; o escopo geral de passabilidade continua parcial.
 
 A busca candidata no ponto `(8,6)`, com origem `(10,6)`, manteve o candidato bloqueado durante a rota e encontrou acesso adjacente consultivo `PASSABLE`. Nas sondagens read-only de Basement e World Map, páginas Auto Start/Parallel ou movimento dinâmico sem estado suficiente continuam `UNKNOWN`; isso não foi tratado como homologação de Test Play nesses mapas.
