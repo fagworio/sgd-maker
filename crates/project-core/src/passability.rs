@@ -159,6 +159,13 @@ struct RouteEndpoints {
     goal: Position,
 }
 
+#[derive(Clone, Copy)]
+struct RouteUnknownEdges<'a> {
+    seen: usize,
+    examples: &'a [Value],
+    truncated: bool,
+}
+
 struct AnalysisContext<'a> {
     map: &'a MapGeometry,
     chipset: &'a ChipsetPassability,
@@ -602,11 +609,15 @@ fn analyze_route(
             if cursor == usize::MAX || path.len() > max_nodes {
                 return route_unknown(
                     query,
-                    start,
-                    goal,
+                    RouteEndpoints { start, goal },
                     nodes_visited,
                     max_nodes,
                     hypothetical_blocked_positions,
+                    RouteUnknownEdges {
+                        seen: unknown_edges,
+                        examples: &unknown_edge_examples,
+                        truncated: unknown_edge_examples_truncated,
+                    },
                     "route_reconstruction_failed",
                 );
             }
@@ -1680,13 +1691,14 @@ fn query_mode_name(mode: QueryMode) -> &'static str {
 
 fn route_unknown(
     query: &MapPassabilityQuery,
-    start: Position,
-    goal: Position,
+    endpoints: RouteEndpoints,
     nodes_visited: usize,
     max_nodes: usize,
     hypothetical_blocked_positions: &[Position],
+    unknown_edges: RouteUnknownEdges<'_>,
     reason: &str,
 ) -> Value {
+    let RouteEndpoints { start, goal } = endpoints;
     json!({
         "map_id": query.map_id,
         "mode": "route",
@@ -1699,6 +1711,9 @@ fn route_unknown(
         "max_nodes": max_nodes,
         "path": [],
         "hypothetical_blocked_positions": hypothetical_blocked_positions,
+        "unknown_edges_seen": unknown_edges.seen,
+        "unknown_edge_examples": unknown_edges.examples,
+        "unknown_edge_examples_truncated": unknown_edges.truncated,
         "reason": reason,
     })
 }
@@ -2160,6 +2175,29 @@ mod tests {
         assert_eq!(example["to"], json!({"x": 1, "y": 0}));
         assert_eq!(example["reason"], "event_trigger_effect_unmodeled");
         assert_eq!(example["event_collision"]["diagnostics"][0]["event_id"], 18);
+
+        let fallback = route_unknown(
+            &query,
+            RouteEndpoints {
+                start: Position { x: 0, y: 0 },
+                goal: Position { x: 2, y: 0 },
+            },
+            1,
+            10,
+            &[],
+            RouteUnknownEdges {
+                seen: result["unknown_edges_seen"].as_u64().unwrap() as usize,
+                examples: result["unknown_edge_examples"].as_array().unwrap(),
+                truncated: result["unknown_edge_examples_truncated"].as_bool().unwrap(),
+            },
+            "route_reconstruction_failed",
+        );
+        assert_eq!(fallback["unknown_edges_seen"], 1);
+        assert_eq!(
+            fallback["unknown_edge_examples"],
+            result["unknown_edge_examples"]
+        );
+        assert_eq!(fallback["unknown_edge_examples_truncated"], false);
     }
 
     #[test]
