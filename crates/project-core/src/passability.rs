@@ -1771,6 +1771,39 @@ mod tests {
     }
 
     #[test]
+    fn only_supported_wall_autotile_shapes_open_the_lower_layer() {
+        let (mut map, mut chipset) = map_and_chipset(4533, 10000, 0, 0x1f);
+        chipset.lower.as_mut().unwrap()[16] = PASS_WALL | PASS_ABOVE;
+
+        let opening = check_cell(
+            &map,
+            map.lower_layer.as_ref().unwrap(),
+            map.upper_layer.as_ref().unwrap(),
+            chipset.lower.as_ref().unwrap(),
+            chipset.upper.as_ref().unwrap(),
+            Position { x: 0, y: 0 },
+            PASS_DOWN,
+        );
+        assert_eq!(opening.verdict, Verdict::Passable);
+        assert_eq!(opening.detail["lower_autotile_id"], 33);
+        assert_eq!(opening.detail["rule"], "lower_wall_autotile_opening");
+
+        map.lower_layer.as_mut().unwrap()[0] = 4541;
+        let solid_wall = check_cell(
+            &map,
+            map.lower_layer.as_ref().unwrap(),
+            map.upper_layer.as_ref().unwrap(),
+            chipset.lower.as_ref().unwrap(),
+            chipset.upper.as_ref().unwrap(),
+            Position { x: 0, y: 0 },
+            PASS_DOWN,
+        );
+        assert_eq!(solid_wall.verdict, Verdict::Blocked);
+        assert_eq!(solid_wall.detail["lower_autotile_id"], 41);
+        assert_eq!(solid_wall.detail["rule"], "lower_layer_direction_block");
+    }
+
+    #[test]
     fn incomplete_or_unknown_tile_data_returns_unknown() {
         let (map, chipset) = map_and_chipset(3150, 10000, 0x0f, 0x1f);
         let check = check_cell(

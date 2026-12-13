@@ -232,3 +232,11 @@ A limitação histórica da ativação CUA/Wayland foi resolvida para QA por mei
 - O evento 18 `Basement` em `Brian's House` (mapa 2, `(12,4)`) tem trigger `touched` e camada `same`. O MCP leu os comandos e identificou a pergunta “Do you want to go down the basement?”; a opção “Yes” transfere de mapa, portanto o Test Play foi encerrado pelo ramo “No”.
 - Pela rota MCP `PASSABLE` de `(10,6)` a `(12,5)`, o Test Play chegou ao tile adjacente e a tentativa para `(12,4)` exibiu a pergunta. A consulta de movimento e a rota que terminam no tile do evento ficaram `UNKNOWN` (`event_trigger_effect_unmodeled`); a posição candidata `(12,4)` foi `BLOCKED` por ocupação. O analisador não simula o efeito do evento nem a transferência.
 - Só o clone operacional R01 foi usado; o projeto não foi salvo. Os 47 arquivos do clone e os 7 do projeto original coincidiram com o preflight. Editor, Test Play e Xephyr foram fechados. Capturas, consultas e manifestos estão fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/evidence/r07-touch-event-2026-12-13/`.
+
+
+## Continuação R07 — autotile de parede sólido — 2026-12-13
+
+- No clone operacional R01, mapa 2 `Brian's House`, a consulta MCP confirmou `BLOCKED` para `(5,9)→(4,9)` no lower tile `4541` (autotile ID 41, máscara 48); a origem `(5,9)` usa lower tile `4533`/ID 33, cuja abertura é passável. Não havia evento nas duas coordenadas.
+- No Test Play, a rota MCP de `(10,6)` a `(5,9)` foi percorrida; a tentativa para oeste não moveu o jogador. Resultado em acordo com MCP. RPG Maker 2003 Steam 1.1.2.1 rodou via Wine 10.0 no Xephyr `:100`; o projeto não foi salvo.
+- Clone 47/47 e projeto original 7/7 coincidiram com o preflight, sem symlinks. Editor, Test Play, Xephyr e Openbox foram encerrados. Evidências fora do Git: `~/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/evidence/r07-autotile-wallblock-2026-12-13/`.
+- O teste unitário `only_supported_wall_autotile_shapes_open_the_lower_layer` fixa o contraste dos IDs 33 e 41. A matriz continua amostral e R07 permanece `IN_PROGRESS`.
