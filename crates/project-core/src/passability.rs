@@ -664,7 +664,7 @@ fn analyze_route(
         "goal": {"x": goal.x, "y": goal.y},
         "status": if unresolved { "UNKNOWN" } else { "BLOCKED" },
         "reachable": if unresolved { Value::Null } else { json!(false) },
-        "analysis_complete": !truncated,
+        "analysis_complete": !unresolved,
         "nodes_visited": nodes_visited,
         "max_nodes": max_nodes,
         "unknown_edges_seen": unknown_edges,
@@ -2389,6 +2389,7 @@ mod tests {
 
         let result = analyze(&data, &json!({"events": []}), &query).unwrap();
         assert_eq!(result["status"], "UNKNOWN");
+        assert_eq!(result["analysis_complete"], false);
         assert_eq!(result["unknown_edges_seen"], 3);
         let examples = result["unknown_edge_examples"].as_array().unwrap();
         assert_eq!(examples.len(), 3);
