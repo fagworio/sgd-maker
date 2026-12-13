@@ -227,6 +227,7 @@ def run_passability_samples(
         ({"x": 10, "y": 6}, {"x": 10, "y": 5}, 1, "PASSABLE", "alex_page_2"),
         ({"x": 5, "y": 6}, {"x": 4, "y": 6}, 0, "BLOCKED", "west_wall"),
         ({"x": 5, "y": 1}, {"x": 4, "y": 1}, 0, "PASSABLE", "autotile_35_west"),
+        ({"x": 4, "y": 1}, {"x": 5, "y": 1}, 0, "PASSABLE", "autotile_35_reverse_east"),
         ({"x": 4, "y": 1}, {"x": 3, "y": 1}, 0, "BLOCKED", "upper_layer_wall"),
     ]
     results = []

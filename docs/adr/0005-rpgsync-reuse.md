@@ -75,14 +75,14 @@ A POC não está conectada ao MCP normal e não persiste nem aplica staging. A c
 - Os testes de criação de NPC/páginas e Actor exercitam rpgsync diretamente, não uma nova capacidade MCP de produção.
 - A POC é deliberadamente de escopo único (uma linha existente, uma página/comando e quatro encodings allowlisted); não valida NPC novo nem grava LDB/LMT.
 - Os testes upstream de DB requerem fixtures que não puderam ser executadas. Completar essas fixtures é pré-requisito para reconsiderar rpgsync como dependência de runtime.
-- Nenhum teste diferencial substitui abrir/salvar/reabrir a fixture, movimentar/interagir e executar Test Play no RPG Maker Steam. R01 geral continua `IN_PROGRESS`, embora o clone descartável já tenha sido aberto/salvo/reaberto e os diálogos de ALEX, Inti, Lenne e Guardião QA tenham sido vistos em Test Play; ver o adendo de status atual abaixo.
+- Nenhum teste diferencial substitui abrir/salvar/reabrir a fixture, movimentar/interagir e executar Test Play no RPG Maker Steam. No registro de 2026-12-12, R01 ainda estava `IN_PROGRESS`; o resultado final R01-QA-FINAL foi atualizado abaixo e não declara passabilidade integral.
 - R02/editor interno permanece bloqueado: o Maniacs Patch 241028 anuncia formato de plugin de editor, mas as fontes estudadas não definem ABI geral, seleção de projeto/evento e ciclo de save/reload. DynRPG é um SDK do runtime RPG_RT v1.08 patchado; não prova ABI do editor Steam. Não instalar patch nem modificar executáveis.
 - Estado histórico desta auditoria: naquele momento a escrita não estava homologada. A atualização posterior limita a homologação R03/R04 a uma substituição de uma linha de diálogo em cópia descartável; isso não valida o rpgsync como dependência operacional nem libera escrita em projeto real.
 
-## Estado atual — 2026-12-12
+## Estado atual — 2026-12-13
 
 - O ensaio diferencial continua sendo referência de QA; Rust/Project Core permanece canônico e rpgsync não foi adicionado como dependência do produto.
-- H01–H07 foram concluídos para a operação única `event.message_line.replace` em cópias descartáveis. R01 geral continua `IN_PROGRESS`: Auto Process/ALEX página 2, passabilidade ampla e batalha permanecem pendentes.
+- H01–H07 foram concluídos para a operação única `event.message_line.replace` em cópias descartáveis. R01-QA-FINAL está `PASS` no escopo de `docs/QA_FIXTURE_R01.md`; a matriz ampla de passabilidade permanece parcial na trilha R07. A aba Troops ainda apresenta a diferença histórica entre Proton e Wine, sem causa raiz confirmada, mas isso não invalida o Battle Test básico concluído sob Wine 10.0.
 - A autoria externa pelo Codex usando MCP não depende de R02. R02 continua `BLOCKED` somente para plugin integrado ao editor, contexto selecionado e callbacks de save/reload.
 
 ## Referências

@@ -1560,7 +1560,7 @@ mod tests {
             .expect("SGD_MAKER_R07_QA_FIXTURE deve apontar ao clone R01 descartável");
         let project = ProjectSession::open(root).unwrap();
 
-        let move_status = |from, to, variable_100| {
+        let move_data = |from, to, variable_100| {
             let query = MapPassabilityQuery {
                 map_id: 2,
                 mode: QueryMode::Move,
@@ -1579,7 +1579,10 @@ mod tests {
                 },
                 max_nodes: None,
             };
-            project.map_passability(&query).unwrap()["data"]["status"]
+            project.map_passability(&query).unwrap()
+        };
+        let move_status = |from, to, variable_100| {
+            move_data(from, to, variable_100)["data"]["status"]
                 .as_str()
                 .unwrap()
                 .to_owned()
@@ -1608,6 +1611,37 @@ mod tests {
         assert_eq!(
             move_status(Position { x: 5, y: 1 }, Position { x: 4, y: 1 }, 0),
             "PASSABLE"
+        );
+        let reverse_autotile_opening =
+            move_data(Position { x: 4, y: 1 }, Position { x: 5, y: 1 }, 0);
+        assert_eq!(
+            reverse_autotile_opening["data"]["status"].as_str(),
+            Some("PASSABLE")
+        );
+        assert_eq!(
+            reverse_autotile_opening["data"]["details"]["source"]["lower_tile_id"].as_u64(),
+            Some(4535)
+        );
+        assert_eq!(
+            reverse_autotile_opening["data"]["details"]["source"]["lower_autotile_id"].as_u64(),
+            Some(35)
+        );
+        assert_eq!(
+            reverse_autotile_opening["data"]["details"]["source"]["lower_mask"].as_u64(),
+            Some(48)
+        );
+        assert_eq!(
+            reverse_autotile_opening["data"]["details"]["destination"]["lower_tile_id"].as_u64(),
+            Some(4533)
+        );
+        assert_eq!(
+            reverse_autotile_opening["data"]["details"]["destination"]["lower_autotile_id"]
+                .as_u64(),
+            Some(33)
+        );
+        assert_eq!(
+            reverse_autotile_opening["data"]["details"]["destination"]["lower_mask"].as_u64(),
+            Some(48)
         );
         assert_eq!(
             move_status(Position { x: 4, y: 1 }, Position { x: 3, y: 1 }, 0),
