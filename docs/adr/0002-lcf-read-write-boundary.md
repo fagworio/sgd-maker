@@ -80,7 +80,9 @@ Em 2026-12-11, `lcf2xml --2k3` foi executado apenas sobre cópias temporárias d
 
 A leitura do código aberto do EasyRPG Player mostrou uma regra mais rica que um booleano por tile: o movimento consulta máscaras direcionais, prioridades da camada superior, passagem da camada inferior, classes de tile/autotile e, em certos casos, eventos ativos e gráficos de evento. Referências de implementação: [`game_map.cpp`](https://raw.githubusercontent.com/EasyRPG/Player/master/src/game_map.cpp) e [`map_data.h`](https://raw.githubusercontent.com/EasyRPG/Player/master/src/map_data.h). EasyRPG é um interpretador independente; seu código não substitui o teste do RPG_RT original.
 
-**Decisão:** não inferir passabilidade a partir apenas de dimensões ou IDs crus. `project_validate`/`proposal_validate` continuam sem afirmar que uma coordenada é caminhável. Um futuro analisador deve manter estado `unknown` para casos sem semântica comprovada e passar pelo teste da fixture no editor original antes de ser usado como gate de escrita.
+**Decisão:** não inferir passabilidade a partir apenas de dimensões ou IDs crus. `project_validate`/`proposal_validate` continuam sem afirmar que uma coordenada é caminhável. O analisador R07 mantém `UNKNOWN` para casos sem semântica comprovada e exige evidência no editor original antes de qualquer regra ser promovida a gate de escrita.
+
+**Evidência adicional — 2026-12-13:** o analisador R07 continua somente leitura. No clone QA, o movimento `(10,5)→(10,4)` retornou `BLOCKED` por `lower_layer_direction_block` (lower tile `3078`, máscara `0`) com variável 100=1; no Test Play do RPG Maker 2003, o jogador entrou em ALEX `(10,5)` e permaneceu ali ao tentar subir. A consulta MCP e o comportamento do editor concordaram. A evidência amplia uma amostra direcional, mas não certifica as demais máscaras, camadas, prioridades, autotiles ou eventos, nem autoriza escrita; veja [ROADMAP R07-PASSABILITY](../ROADMAP_R07_PASSABILITY.md).
 
 ## R03/R04 — transação experimental de uma linha de diálogo — 2026-12-12
 
