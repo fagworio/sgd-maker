@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise proposal validation and dialogue preview against a disposable RM2K3 fixture."""
+"""Exercise read-only proposals, passability, and dialogue preview on a disposable RM2K3 fixture."""
 
 import argparse
 import copy
@@ -267,6 +267,165 @@ def run_passability_samples(
     return results
 
 
+def run_passability_position_check(
+    process: subprocess.Popen[str], project_id: str, revision: str
+) -> dict[str, Any]:
+    """Verify candidate search and advisory NPC proposal diagnostics on the QA clone."""
+    map_id = 2  # Brian's House, used by the existing R01 movement observations.
+    map_response = call_tool(process, 40, "map_read", {"id": map_id})
+    map_data = map_response["data"]["map"]
+    if map_response.get("project_id") != project_id or map_response.get("project_revision") != revision:
+        raise RuntimeError("A leitura do mapa de passabilidade divergiu do snapshot autorizado.")
+    width = map_data.get("width")
+    height = map_data.get("height")
+    if not isinstance(width, int) or not isinstance(height, int):
+        raise RuntimeError("O mapa 2 não retornou dimensões para validar candidatos.")
+
+    occupied = {
+        (event.get("x"), event.get("y"))
+        for event in map_response["data"].get("events", [])
+        if isinstance(event.get("x"), int) and isinstance(event.get("y"), int)
+    }
+    candidates = call_tool(
+        process,
+        41,
+        "map_passability",
+        {
+            "map_id": map_id,
+            "mode": "candidates",
+            "center": {"x": 10, "y": 6},
+            "radius": 2,
+            "candidate_limit": 20,
+        },
+    )
+    data = candidates.get("data", {})
+    if (
+        candidates.get("project_id") != project_id
+        or candidates.get("project_revision") != revision
+        or candidates.get("snapshot_consistent") is not True
+        or data.get("mode") != "candidates"
+    ):
+        raise RuntimeError("A busca de candidatos não manteve identidade e revisão do snapshot.")
+    selected = next(
+        (
+            item
+            for item in data.get("candidates", [])
+            if item.get("occupancy", {}).get("status") == "PASSABLE"
+            and item.get("entry_status", {}).get("status") == "PASSABLE"
+            and (item.get("position", {}).get("x"), item.get("position", {}).get("y")) not in occupied
+        ),
+        None,
+    )
+    if selected is None:
+        raise RuntimeError("A busca não encontrou uma coordenada livre com entrada conhecida na área R01.")
+    position = selected["position"]
+    if not (0 <= position["x"] < width and 0 <= position["y"] < height):
+        raise RuntimeError("O MCP retornou uma coordenada candidata fora dos limites do mapa.")
+
+    hypothetical_route = call_tool(
+        process,
+        43,
+        "map_passability",
+        {
+            "map_id": map_id,
+            "mode": "route",
+            "start": {"x": 10, "y": 6},
+            "goal": {"x": 10, "y": 7},
+            "hypothetical_blocked_positions": [{"x": 10, "y": 7}],
+        },
+    )
+    route_data = hypothetical_route.get("data", {})
+    if (
+        hypothetical_route.get("project_id") != project_id
+        or hypothetical_route.get("project_revision") != revision
+        or route_data.get("mode") != "route"
+        or route_data.get("status") != "BLOCKED"
+        or route_data.get("reason") != "route_endpoint_occupied_by_hypothetical_event"
+    ):
+        raise RuntimeError("A rota não simulou o tile do NPC como ocupado.")
+
+    adjacent_access = call_tool(
+        process,
+        44,
+        "map_passability",
+        {
+            "map_id": map_id,
+            "mode": "candidates",
+            "center": {"x": 10, "y": 7},
+            "origin": {"x": 10, "y": 6},
+            "radius": 0,
+            "candidate_limit": 1,
+        },
+    )
+    access_data = adjacent_access.get("data", {})
+    if (
+        adjacent_access.get("project_id") != project_id
+        or adjacent_access.get("project_revision") != revision
+        or adjacent_access.get("snapshot_consistent") is not True
+        or access_data.get("mode") != "candidates"
+        or access_data.get("status") != "PASSABLE"
+        or access_data.get("candidates", [{}])[0]
+        .get("interaction_access", {})
+        .get("candidate_blocked_during_route")
+        is not True
+    ):
+        raise RuntimeError("O acesso adjacente explícito não foi confirmado pelo MCP.")
+
+    proposal = {
+        "contract_version": "1.0",
+        "project_id": project_id,
+        "project_revision": revision,
+        "kind": "npc",
+        "title": "Advisory passability smoke",
+        "summary": "Validate the read-only NPC placement diagnostic without creating an event.",
+        "evidence": [
+            {
+                "tool": "map_read",
+                "record_id": str(map_id),
+                "observation": "Map dimensions and occupied event coordinates were read.",
+            }
+        ],
+        "proposal": {
+            "name": "QA candidate",
+            "role": "Read-only passability smoke proposal",
+            "map_id": map_id,
+            "x": position["x"],
+            "y": position["y"],
+            "dialogue_concept": "No event is created by this proposal.",
+        },
+        "assumptions": [],
+        "open_questions": [],
+        "status": "draft",
+        "human_review_required": True,
+    }
+    validation = call_tool(process, 42, "proposal_validate", {"proposal": proposal})
+    validation_data = validation.get("data", {})
+    diagnostic = validation_data.get("passability_diagnostic", {})
+    if (
+        validation.get("project_id") != project_id
+        or validation.get("project_revision") != revision
+        or validation.get("snapshot_consistent") is not True
+        or validation_data.get("valid") is not True
+        or diagnostic.get("status") != "UNKNOWN"
+        or diagnostic.get("scope") != "advisory"
+        or diagnostic.get("affects_structural_validity") is not False
+        or diagnostic.get("analysis", {}).get("mode") != "candidates"
+        or diagnostic.get("analysis", {}).get("origin") is not None
+    ):
+        raise RuntimeError("O diagnóstico NPC desconhecido afetou a validação estrutural ou perdeu o vínculo do snapshot.")
+    return {
+        "map_id": map_id,
+        "candidate_search_status": data.get("status"),
+        "candidate_search_complete": data.get("analysis_complete"),
+        "selected_position": position,
+        "hypothetical_route_status": route_data.get("status"),
+        "explicit_origin_adjacent_access_status": access_data.get("status"),
+        "proposal_valid": validation_data["valid"],
+        "proposal_passability_status": diagnostic["status"],
+        "unknown_access_due_to_missing_origin": diagnostic["analysis"]["candidates"][0]["interaction_access"]["reason"],
+    }
+
+
 def run(
     mcp_binary: Path,
     project_root: Path,
@@ -405,6 +564,9 @@ def run(
         revision = inspect["project_revision"]
         passability_samples = (
             run_passability_samples(process, project_id, revision) if with_passability else None
+        )
+        passability_position_check = (
+            run_passability_position_check(process, project_id, revision) if with_passability else None
         )
         refreshed = call_tool(process, 12, "project_refresh", {})
         refresh_metadata = refreshed.get("data", {}).get("refresh", {})
@@ -659,6 +821,7 @@ def run(
             "liblcf_readback": "verified" if with_staging else None,
             "rpgsync_poc": rpgsync_poc,
             "passability_samples": passability_samples,
+            "passability_position_check": passability_position_check,
             "source_lmu_sha256": after_hash,
             "project_input_hashes_unchanged": True,
         }
@@ -705,7 +868,7 @@ def main() -> int:
     parser.add_argument(
         "--passability-check",
         action="store_true",
-        help="Testa as quatro amostras de movimento R01 já observadas no RPG Maker, sem escrita.",
+        help="Testa as quatro amostras R01 e o diagnóstico read-only de candidatos/proposta NPC.",
     )
     args = parser.parse_args()
     try:

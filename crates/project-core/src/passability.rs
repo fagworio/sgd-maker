@@ -1,9 +1,12 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const MAP_TILE_LIMIT: usize = 1_000_000;
 const MAX_ROUTE_NODES: usize = 10_000;
+const MAX_CANDIDATE_RADIUS: u32 = 4;
+const MAX_CANDIDATES: usize = 20;
+const MAX_HYPOTHETICAL_BLOCKED_POSITIONS: usize = 32;
 const MAX_RUNTIME_STATE_ENTRIES: usize = 10_000;
 const PASS_DOWN: u8 = 0x01;
 const PASS_LEFT: u8 = 0x02;
@@ -37,7 +40,7 @@ pub(crate) struct ChipsetPassability {
     pub diagnostics: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
 pub struct Position {
     pub x: u32,
@@ -49,6 +52,7 @@ pub struct Position {
 pub enum QueryMode {
     Move,
     Route,
+    Candidates,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -69,6 +73,16 @@ pub struct MapPassabilityQuery {
     pub to: Option<Position>,
     pub start: Option<Position>,
     pub goal: Option<Position>,
+    #[serde(default)]
+    pub center: Option<Position>,
+    #[serde(default)]
+    pub origin: Option<Position>,
+    #[serde(default)]
+    pub radius: Option<u32>,
+    #[serde(default)]
+    pub candidate_limit: Option<usize>,
+    #[serde(default)]
+    pub hypothetical_blocked_positions: Vec<Position>,
     #[serde(default)]
     pub runtime_state: RuntimeState,
     pub max_nodes: Option<usize>,
@@ -115,6 +129,7 @@ struct EventCollisionIndex {
     available: bool,
     unknown_locations: bool,
     by_position: BTreeMap<(u32, u32), Vec<IndexedEvent>>,
+    occupied_positions: BTreeSet<(u32, u32)>,
 }
 
 struct IndexedEvent {
@@ -143,6 +158,14 @@ struct RouteEndpoints {
     goal: Position,
 }
 
+struct AnalysisContext<'a> {
+    map: &'a MapGeometry,
+    chipset: &'a ChipsetPassability,
+    event_index: &'a EventCollisionIndex,
+    query: &'a MapPassabilityQuery,
+    dimensions: MapDimensions,
+}
+
 pub(crate) fn analyze(
     data: &PassabilityProjectData,
     report: &Value,
@@ -154,9 +177,16 @@ pub(crate) fn analyze(
                 || query.to.is_none()
                 || query.start.is_some()
                 || query.goal.is_some()
+                || query.center.is_some()
+                || query.origin.is_some()
+                || query.radius.is_some()
+                || query.candidate_limit.is_some()
+                || !query.hypothetical_blocked_positions.is_empty()
                 || query.max_nodes.is_some()
             {
-                Some("mode=move exige from e to e não aceita start/goal/max_nodes.")
+                Some(
+                    "mode=move exige from/to e não aceita campos de rota, busca de candidatos ou ocupação hipotética.",
+                )
             } else {
                 None
             }
@@ -166,8 +196,29 @@ pub(crate) fn analyze(
                 || query.goal.is_none()
                 || query.from.is_some()
                 || query.to.is_some()
+                || query.center.is_some()
+                || query.origin.is_some()
+                || query.radius.is_some()
+                || query.candidate_limit.is_some()
             {
-                Some("mode=route exige start e goal e não aceita from/to.")
+                Some(
+                    "mode=route exige start/goal e não aceita campos de movimento ou busca de candidatos.",
+                )
+            } else {
+                None
+            }
+        }
+        QueryMode::Candidates => {
+            if query.center.is_none()
+                || query.from.is_some()
+                || query.to.is_some()
+                || query.start.is_some()
+                || query.goal.is_some()
+                || !query.hypothetical_blocked_positions.is_empty()
+            {
+                Some(
+                    "mode=candidates exige center e não aceita campos de movimento, rota ou ocupação hipotética.",
+                )
             } else {
                 None
             }
@@ -186,6 +237,25 @@ pub(crate) fn analyze(
             ),
         ));
     }
+    if query.hypothetical_blocked_positions.len() > MAX_HYPOTHETICAL_BLOCKED_POSITIONS {
+        return Err((
+            "too_many_hypothetical_positions",
+            format!(
+                "hypothetical_blocked_positions aceita no máximo {MAX_HYPOTHETICAL_BLOCKED_POSITIONS} posições."
+            ),
+        ));
+    }
+    let mut unique_blocked_positions = BTreeSet::new();
+    if query
+        .hypothetical_blocked_positions
+        .iter()
+        .any(|position| !unique_blocked_positions.insert(*position))
+    {
+        return Err((
+            "duplicate_hypothetical_position",
+            "hypothetical_blocked_positions não pode conter coordenadas duplicadas.".to_owned(),
+        ));
+    }
 
     let map = data.maps.get(&query.map_id);
     let (Some(map), Some(width), Some(height)) = (
@@ -194,7 +264,7 @@ pub(crate) fn analyze(
         map.and_then(|map| map.height),
     ) else {
         return Ok(unknown_result(
-            query.map_id,
+            query,
             "map_geometry_unavailable",
             "O LMU não forneceu dimensões e camadas válidas para este mapa.",
         ));
@@ -206,7 +276,7 @@ pub(crate) fn analyze(
         Some(count) if count > 0 && count <= MAP_TILE_LIMIT => count,
         _ => {
             return Ok(unknown_result(
-                query.map_id,
+                query,
                 "map_dimensions_unsupported",
                 "As dimensões do mapa excedem o limite seguro de células.",
             ));
@@ -214,21 +284,21 @@ pub(crate) fn analyze(
     };
     let Some(chipset_id) = map.chipset_id else {
         return Ok(unknown_result(
-            query.map_id,
+            query,
             "chipset_id_unavailable",
             "O LMU não contém um ID de ChipSet válido.",
         ));
     };
     if chipset_id == 0 {
         return Ok(unknown_result(
-            query.map_id,
+            query,
             "default_chipset_unresolved",
             "O mapa usa o ChipSet padrão (ID 0); a seleção efetiva não é resolvida por este snapshot.",
         ));
     }
     let Some(chipset) = data.chipsets.get(&chipset_id) else {
         return Ok(unknown_result(
-            query.map_id,
+            query,
             "chipset_unavailable",
             &format!("O ChipSet {chipset_id} não está disponível no banco convertido."),
         ));
@@ -236,7 +306,7 @@ pub(crate) fn analyze(
     if chipset.lower.is_none() || chipset.upper.is_none() {
         let details = chipset.diagnostics.join("; ");
         return Ok(unknown_result(
-            query.map_id,
+            query,
             "chipset_masks_unavailable",
             &if details.is_empty() {
                 format!("As máscaras de passagem do ChipSet {chipset_id} estão incompletas.")
@@ -248,7 +318,7 @@ pub(crate) fn analyze(
     let (Some(lower_layer), Some(upper_layer)) = (&map.lower_layer, &map.upper_layer) else {
         let details = map.diagnostics.join("; ");
         return Ok(unknown_result(
-            query.map_id,
+            query,
             "map_layers_unavailable",
             &if details.is_empty() {
                 "As camadas do LMU estão incompletas.".to_owned()
@@ -259,10 +329,13 @@ pub(crate) fn analyze(
     };
     if lower_layer.len() != cell_count || upper_layer.len() != cell_count {
         return Ok(unknown_result(
-            query.map_id,
+            query,
             "map_layer_length_mismatch",
             "O comprimento das camadas não corresponde a largura × altura.",
         ));
+    }
+    for position in &query.hypothetical_blocked_positions {
+        validate_position(*position, width, height)?;
     }
     if let Some((code, reason)) =
         unsupported_map_runtime(report, query.map_id, &query.runtime_state)
@@ -270,13 +343,31 @@ pub(crate) fn analyze(
         return Ok(runtime_unknown_result(query, map, chipset, code, &reason));
     }
     let event_index = event_collision_index(report, query.map_id, &query.runtime_state);
+    let context = AnalysisContext {
+        map,
+        chipset,
+        event_index: &event_index,
+        query,
+        dimensions: MapDimensions {
+            width,
+            height,
+            cell_count,
+        },
+    };
 
     match query.mode {
         QueryMode::Move => {
             let from = query.from.expect("validated move query");
             let to = query.to.expect("validated move query");
             validate_position(from, width, height)?;
-            let check = check_move(map, chipset, &event_index, from, to);
+            let check = check_move(
+                context.map,
+                context.chipset,
+                context.event_index,
+                from,
+                to,
+                &[],
+            );
             Ok(json!({
                 "map_id": query.map_id,
                 "mode": "move",
@@ -287,7 +378,7 @@ pub(crate) fn analyze(
                 "runtime_state": runtime_state_summary(&query.runtime_state),
                 "chipset": {"id": chipset_id, "name": chipset.name},
                 "details": check.detail,
-                "diagnostics": data_diagnostics(map, chipset),
+                "diagnostics": data_diagnostics(context.map, context.chipset),
             }))
         }
         QueryMode::Route => {
@@ -303,17 +394,45 @@ pub(crate) fn analyze(
                 ));
             }
             Ok(analyze_route(
-                map,
-                chipset,
-                &event_index,
-                query,
+                &context,
+                &query.hypothetical_blocked_positions,
                 RouteEndpoints { start, goal },
                 requested_nodes,
-                MapDimensions {
-                    width,
-                    height,
-                    cell_count,
-                },
+            ))
+        }
+        QueryMode::Candidates => {
+            let center = query.center.expect("validated candidate query");
+            validate_position(center, width, height)?;
+            if let Some(origin) = query.origin {
+                validate_position(origin, width, height)?;
+            }
+            let radius = query.radius.unwrap_or(2);
+            if radius > MAX_CANDIDATE_RADIUS {
+                return Err((
+                    "invalid_candidate_radius",
+                    format!("radius deve estar entre 0 e {MAX_CANDIDATE_RADIUS}."),
+                ));
+            }
+            let candidate_limit = query.candidate_limit.unwrap_or(MAX_CANDIDATES);
+            if candidate_limit == 0 || candidate_limit > MAX_CANDIDATES {
+                return Err((
+                    "invalid_candidate_limit",
+                    format!("candidate_limit deve estar entre 1 e {MAX_CANDIDATES}."),
+                ));
+            }
+            let requested_nodes = query.max_nodes.unwrap_or(2_500);
+            if requested_nodes == 0 || requested_nodes > MAX_ROUTE_NODES {
+                return Err((
+                    "invalid_max_nodes",
+                    format!("max_nodes deve estar entre 1 e {MAX_ROUTE_NODES}."),
+                ));
+            }
+            Ok(analyze_candidates(
+                &context,
+                center,
+                radius,
+                candidate_limit,
+                requested_nodes,
             ))
         }
     }
@@ -337,20 +456,43 @@ fn validate_position(
 }
 
 fn analyze_route(
-    map: &MapGeometry,
-    chipset: &ChipsetPassability,
-    event_index: &EventCollisionIndex,
-    query: &MapPassabilityQuery,
+    context: &AnalysisContext<'_>,
+    hypothetical_blocked_positions: &[Position],
     endpoints: RouteEndpoints,
     max_nodes: usize,
-    dimensions: MapDimensions,
 ) -> Value {
+    let AnalysisContext {
+        map,
+        chipset,
+        event_index,
+        query,
+        dimensions,
+    } = context;
     let RouteEndpoints { start, goal } = endpoints;
     let MapDimensions {
         width,
         height,
         cell_count,
-    } = dimensions;
+    } = *dimensions;
+    if hypothetical_blocked_positions.contains(&start)
+        || hypothetical_blocked_positions.contains(&goal)
+    {
+        return json!({
+            "map_id": query.map_id,
+            "mode": "route",
+            "start": {"x": start.x, "y": start.y},
+            "goal": {"x": goal.x, "y": goal.y},
+            "status": "BLOCKED",
+            "reachable": false,
+            "analysis_complete": true,
+            "nodes_visited": 0,
+            "max_nodes": max_nodes,
+            "path": [],
+            "hypothetical_blocked_positions": hypothetical_blocked_positions,
+            "reason": "route_endpoint_occupied_by_hypothetical_event",
+            "diagnostics": data_diagnostics(map, chipset),
+        });
+    }
     if start.x == goal.x && start.y == goal.y {
         return json!({
             "map_id": query.map_id,
@@ -363,6 +505,7 @@ fn analyze_route(
             "nodes_visited": 1,
             "max_nodes": max_nodes,
             "path": [{"x": start.x, "y": start.y}],
+            "hypothetical_blocked_positions": hypothetical_blocked_positions,
             "runtime_state": runtime_state_summary(&query.runtime_state),
             "diagnostics": data_diagnostics(map, chipset),
         });
@@ -405,7 +548,14 @@ fn analyze_route(
             if parents[next_index] != usize::MAX {
                 continue;
             }
-            let movement = check_move(map, chipset, event_index, current, next);
+            let movement = check_move(
+                map,
+                chipset,
+                event_index,
+                current,
+                next,
+                hypothetical_blocked_positions,
+            );
             match movement.verdict {
                 Verdict::Passable => {
                     parents[next_index] = current_index;
@@ -429,6 +579,7 @@ fn analyze_route(
                     goal,
                     nodes_visited,
                     max_nodes,
+                    hypothetical_blocked_positions,
                     "route_reconstruction_failed",
                 );
             }
@@ -453,6 +604,7 @@ fn analyze_route(
             "nodes_visited": nodes_visited,
             "max_nodes": max_nodes,
             "path": path,
+            "hypothetical_blocked_positions": hypothetical_blocked_positions,
             "unknown_edges_seen": unknown_edges,
             "runtime_state": runtime_state_summary(&query.runtime_state),
             "diagnostics": data_diagnostics(map, chipset),
@@ -474,9 +626,288 @@ fn analyze_route(
         "unknown_edges_seen": unknown_edges,
         "runtime_state": runtime_state_summary(&query.runtime_state),
         "path": [],
+        "hypothetical_blocked_positions": hypothetical_blocked_positions,
         "diagnostics": data_diagnostics(map, chipset),
         "reason": if truncated { "node_limit_reached" } else if unknown_edges > 0 { "unknown_edges_prevented_conclusion" } else { "all_reachable_edges_blocked" },
     })
+}
+
+fn analyze_candidates(
+    context: &AnalysisContext<'_>,
+    center: Position,
+    radius: u32,
+    candidate_limit: usize,
+    max_nodes: usize,
+) -> Value {
+    let MapDimensions { width, height, .. } = context.dimensions;
+    let mut positions = Vec::new();
+    let min_x = center.x.saturating_sub(radius);
+    let min_y = center.y.saturating_sub(radius);
+    let max_x = center.x.saturating_add(radius).min(width - 1);
+    let max_y = center.y.saturating_add(radius).min(height - 1);
+    for y in min_y..=max_y {
+        for x in min_x..=max_x {
+            let distance = center.x.abs_diff(x).saturating_add(center.y.abs_diff(y));
+            if distance <= radius {
+                positions.push((distance, Position { x, y }));
+            }
+        }
+    }
+    positions.sort_by_key(|(distance, position)| (*distance, position.y, position.x));
+
+    let mut candidates = Vec::new();
+    let mut blocked_candidates = Vec::new();
+    let mut tested_positions = 0usize;
+    let mut blocked_positions = 0usize;
+    let mut unknown_positions = 0usize;
+    let mut truncated = false;
+    for (index, (_, position)) in positions.iter().enumerate() {
+        tested_positions += 1;
+        let candidate = analyze_candidate(context, *position, max_nodes);
+        match candidate["status"].as_str() {
+            Some("BLOCKED") => {
+                blocked_positions += 1;
+                if blocked_candidates.len() < MAX_CANDIDATES {
+                    blocked_candidates.push(candidate);
+                }
+            }
+            Some("UNKNOWN") => {
+                unknown_positions += 1;
+                candidates.push(candidate);
+            }
+            Some("PASSABLE") => candidates.push(candidate),
+            _ => unknown_positions += 1,
+        }
+        if candidates.len() >= candidate_limit {
+            truncated = index + 1 < positions.len();
+            break;
+        }
+    }
+
+    let passable_candidates = candidates
+        .iter()
+        .filter(|candidate| candidate["status"] == "PASSABLE")
+        .count();
+    let has_unknown = unknown_positions > 0
+        || candidates
+            .iter()
+            .any(|candidate| candidate["status"] == "UNKNOWN");
+    let status = if passable_candidates > 0 {
+        "PASSABLE"
+    } else if has_unknown || truncated {
+        "UNKNOWN"
+    } else {
+        "BLOCKED"
+    };
+    json!({
+        "map_id": context.query.map_id,
+        "mode": "candidates",
+        "center": {"x": center.x, "y": center.y},
+        "origin": context
+            .query
+            .origin
+            .map(|position| json!({"x": position.x, "y": position.y})),
+        "radius": radius,
+        "candidate_limit": candidate_limit,
+        "status": status,
+        "analysis_complete": !truncated && !has_unknown,
+        "search_truncated": truncated,
+        "tested_positions": tested_positions,
+        "blocked_positions": blocked_positions,
+        "blocked_candidates": blocked_candidates,
+        "blocked_candidates_truncated": blocked_positions > MAX_CANDIDATES,
+        "unknown_positions": unknown_positions,
+        "runtime_state": runtime_state_summary(&context.query.runtime_state),
+        "candidates": candidates,
+        "diagnostics": data_diagnostics(context.map, context.chipset),
+    })
+}
+
+fn analyze_candidate(context: &AnalysisContext<'_>, position: Position, max_nodes: usize) -> Value {
+    let event_index = context.event_index;
+    let occupancy = if !event_index.available {
+        json!({"status": "UNKNOWN", "reason": "event_index_unavailable"})
+    } else if event_index.unknown_locations {
+        json!({"status": "UNKNOWN", "reason": "event_position_unavailable"})
+    } else if event_index
+        .occupied_positions
+        .contains(&(position.x, position.y))
+    {
+        json!({"status": "BLOCKED", "reason": "event_occupies_candidate_position"})
+    } else {
+        json!({"status": "PASSABLE", "reason": "no_existing_event_at_position"})
+    };
+
+    let entry = if occupancy["status"] == "PASSABLE" {
+        candidate_entry_status(
+            context.map,
+            context.chipset,
+            event_index,
+            position,
+            context.dimensions,
+        )
+    } else {
+        json!({"status": "UNKNOWN", "reason": "candidate_occupancy_not_clear"})
+    };
+
+    let interaction = match (occupancy["status"].as_str(), context.query.origin) {
+        (Some("BLOCKED"), _) => {
+            json!({"status": "BLOCKED", "reason": "candidate_position_occupied"})
+        }
+        (Some("UNKNOWN"), _) => {
+            json!({"status": "UNKNOWN", "reason": "candidate_occupancy_unknown"})
+        }
+        (_, None) => json!({"status": "UNKNOWN", "reason": "player_origin_required"}),
+        (_, Some(origin)) => interaction_access(context, origin, position, max_nodes),
+    };
+
+    let component_statuses = [
+        occupancy["status"].as_str(),
+        entry["status"].as_str(),
+        interaction["status"].as_str(),
+    ];
+    let status = if component_statuses.contains(&Some("BLOCKED")) {
+        "BLOCKED"
+    } else if component_statuses.contains(&Some("UNKNOWN")) {
+        "UNKNOWN"
+    } else {
+        "PASSABLE"
+    };
+    json!({
+        "position": {"x": position.x, "y": position.y},
+        "status": status,
+        "occupancy": occupancy,
+        "entry_status": entry,
+        "interaction_access": interaction,
+        "occupies_player_tile_after_creation": true,
+    })
+}
+
+fn candidate_entry_status(
+    map: &MapGeometry,
+    chipset: &ChipsetPassability,
+    event_index: &EventCollisionIndex,
+    position: Position,
+    dimensions: MapDimensions,
+) -> Value {
+    let adjacent = adjacent_positions(position, dimensions);
+    let mut unknown = false;
+    for neighbor in adjacent {
+        match check_events(event_index, neighbor, "entry_origin")["status"].as_str() {
+            Some("BLOCKED") => continue,
+            Some("UNKNOWN") => {
+                unknown = true;
+                continue;
+            }
+            _ => {}
+        }
+        let movement = check_move(map, chipset, event_index, neighbor, position, &[]);
+        match movement.verdict {
+            Verdict::Passable => {
+                return json!({"status": "PASSABLE", "from": {"x": neighbor.x, "y": neighbor.y}});
+            }
+            Verdict::Unknown => unknown = true,
+            Verdict::Blocked => {}
+        }
+    }
+    if unknown {
+        json!({"status": "UNKNOWN", "reason": "entry_edges_incomplete"})
+    } else {
+        json!({"status": "BLOCKED", "reason": "no_passable_incoming_edge"})
+    }
+}
+
+fn interaction_access(
+    context: &AnalysisContext<'_>,
+    origin: Position,
+    candidate: Position,
+    max_nodes: usize,
+) -> Value {
+    if origin == candidate {
+        return json!({"status": "BLOCKED", "reason": "origin_would_be_occupied_by_candidate"});
+    }
+    let mut unknown = false;
+    let mut nodes_visited = 0usize;
+    for interaction_position in adjacent_positions(candidate, context.dimensions) {
+        match check_events(context.event_index, interaction_position, "interaction")["status"]
+            .as_str()
+        {
+            Some("BLOCKED") => continue,
+            Some("UNKNOWN") => {
+                unknown = true;
+                continue;
+            }
+            _ => {}
+        }
+        let route = analyze_route(
+            context,
+            &[candidate],
+            RouteEndpoints {
+                start: origin,
+                goal: interaction_position,
+            },
+            max_nodes,
+        );
+        nodes_visited = nodes_visited.saturating_add(
+            route["nodes_visited"]
+                .as_u64()
+                .and_then(|value| usize::try_from(value).ok())
+                .unwrap_or(0),
+        );
+        match route["status"].as_str() {
+            Some("PASSABLE") => {
+                return json!({
+                    "status": "PASSABLE",
+                    "reachable_interaction_position": {"x": interaction_position.x, "y": interaction_position.y},
+                    "nodes_visited": nodes_visited,
+                    "candidate_blocked_during_route": true,
+                });
+            }
+            Some("UNKNOWN") => unknown = true,
+            _ => {}
+        }
+    }
+    if unknown {
+        json!({
+            "status": "UNKNOWN",
+            "reason": "adjacent_routes_incomplete",
+            "nodes_visited": nodes_visited,
+            "candidate_blocked_during_route": true,
+        })
+    } else {
+        json!({
+            "status": "BLOCKED",
+            "reason": "no_reachable_adjacent_interaction_position",
+            "nodes_visited": nodes_visited,
+            "candidate_blocked_during_route": true,
+        })
+    }
+}
+
+fn adjacent_positions(position: Position, dimensions: MapDimensions) -> Vec<Position> {
+    [
+        position
+            .y
+            .checked_sub(1)
+            .map(|y| Position { x: position.x, y }),
+        position
+            .x
+            .checked_add(1)
+            .filter(|x| *x < dimensions.width)
+            .map(|x| Position { x, y: position.y }),
+        position
+            .y
+            .checked_add(1)
+            .filter(|y| *y < dimensions.height)
+            .map(|y| Position { x: position.x, y }),
+        position
+            .x
+            .checked_sub(1)
+            .map(|x| Position { x, y: position.y }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 fn check_move(
@@ -485,6 +916,7 @@ fn check_move(
     event_index: &EventCollisionIndex,
     from: Position,
     to: Position,
+    hypothetical_blocked_positions: &[Position],
 ) -> MoveCheck {
     let (direction, from_bit, to_bit) = match (
         to.x as i64 - from.x as i64,
@@ -536,6 +968,17 @@ fn check_move(
         return MoveCheck {
             verdict: Verdict::Unknown,
             detail: json!({"direction": direction, "reason": "origin_out_of_bounds"}),
+        };
+    }
+    if hypothetical_blocked_positions.contains(&to) {
+        return MoveCheck {
+            verdict: Verdict::Blocked,
+            detail: json!({
+                "direction": direction,
+                "reason": "hypothetical_event_occupancy",
+                "to": {"x": to.x, "y": to.y},
+                "event_collision": {"status": "BLOCKED", "reason": "hypothetical_stationary_event"},
+            }),
         };
     }
     let source = check_cell(map, lower, upper, lower_masks, upper_masks, from, from_bit);
@@ -719,6 +1162,7 @@ fn event_collision_index(
             index.unknown_locations = true;
             continue;
         };
+        index.occupied_positions.insert((x, y));
         let page = match select_active_page(event, runtime) {
             Ok(Some(page)) => IndexedEventPage::Active {
                 layer: page
@@ -880,7 +1324,11 @@ fn runtime_unknown_result(
 ) -> Value {
     let mut result = json!({
         "map_id": query.map_id,
-        "mode": match query.mode { QueryMode::Move => "move", QueryMode::Route => "route" },
+        "mode": match query.mode {
+            QueryMode::Move => "move",
+            QueryMode::Route => "route",
+            QueryMode::Candidates => "candidates",
+        },
         "status": "UNKNOWN",
         "analysis_complete": false,
         "diagnostics": data_diagnostics(map, chipset),
@@ -905,6 +1353,27 @@ fn runtime_unknown_result(
                     object.insert("goal".to_owned(), json!({"x": goal.x, "y": goal.y}));
                 }
                 object.insert("path".to_owned(), json!([]));
+            }
+            QueryMode::Candidates => {
+                object.insert("candidates".to_owned(), json!([]));
+                object.insert("blocked_candidates".to_owned(), json!([]));
+                object.insert("tested_positions".to_owned(), json!(0));
+                object.insert("blocked_positions".to_owned(), json!(0));
+                object.insert("blocked_candidates_truncated".to_owned(), json!(false));
+                object.insert("unknown_positions".to_owned(), json!(0));
+                object.insert("search_truncated".to_owned(), json!(false));
+                if let Some(center) = query.center {
+                    object.insert("center".to_owned(), json!({"x": center.x, "y": center.y}));
+                }
+                if let Some(origin) = query.origin {
+                    object.insert("origin".to_owned(), json!({"x": origin.x, "y": origin.y}));
+                }
+                if let Some(radius) = query.radius {
+                    object.insert("radius".to_owned(), json!(radius));
+                }
+                if let Some(limit) = query.candidate_limit {
+                    object.insert("candidate_limit".to_owned(), json!(limit));
+                }
             }
         }
     }
@@ -1049,15 +1518,67 @@ fn data_diagnostics(map: &MapGeometry, chipset: &ChipsetPassability) -> Vec<Valu
         .collect()
 }
 
-fn unknown_result(map_id: u32, code: &str, message: &str) -> Value {
-    json!({
-        "map_id": map_id,
-        "mode": "unknown",
+fn unknown_result(query: &MapPassabilityQuery, code: &str, message: &str) -> Value {
+    let mut result = json!({
+        "map_id": query.map_id,
+        "mode": query_mode_name(query.mode),
         "status": "UNKNOWN",
         "analysis_complete": false,
         "diagnostics": [{"code": code, "message": message}],
-        "path": [],
-    })
+        "runtime_state": runtime_state_summary(&query.runtime_state),
+    });
+    if let Some(object) = result.as_object_mut() {
+        match query.mode {
+            QueryMode::Move => {
+                if let Some(from) = query.from {
+                    object.insert("from".to_owned(), json!({"x": from.x, "y": from.y}));
+                }
+                if let Some(to) = query.to {
+                    object.insert("to".to_owned(), json!({"x": to.x, "y": to.y}));
+                }
+            }
+            QueryMode::Route => {
+                object.insert("reachable".to_owned(), Value::Null);
+                object.insert("path".to_owned(), json!([]));
+                if let Some(start) = query.start {
+                    object.insert("start".to_owned(), json!({"x": start.x, "y": start.y}));
+                }
+                if let Some(goal) = query.goal {
+                    object.insert("goal".to_owned(), json!({"x": goal.x, "y": goal.y}));
+                }
+            }
+            QueryMode::Candidates => {
+                object.insert("candidates".to_owned(), json!([]));
+                object.insert("blocked_candidates".to_owned(), json!([]));
+                object.insert("tested_positions".to_owned(), json!(0));
+                object.insert("blocked_positions".to_owned(), json!(0));
+                object.insert("blocked_candidates_truncated".to_owned(), json!(false));
+                object.insert("unknown_positions".to_owned(), json!(0));
+                object.insert("search_truncated".to_owned(), json!(false));
+                if let Some(center) = query.center {
+                    object.insert("center".to_owned(), json!({"x": center.x, "y": center.y}));
+                }
+                if let Some(origin) = query.origin {
+                    object.insert("origin".to_owned(), json!({"x": origin.x, "y": origin.y}));
+                }
+                if let Some(radius) = query.radius {
+                    object.insert("radius".to_owned(), json!(radius));
+                }
+                if let Some(limit) = query.candidate_limit {
+                    object.insert("candidate_limit".to_owned(), json!(limit));
+                }
+            }
+        }
+    }
+    result
+}
+
+fn query_mode_name(mode: QueryMode) -> &'static str {
+    match mode {
+        QueryMode::Move => "move",
+        QueryMode::Route => "route",
+        QueryMode::Candidates => "candidates",
+    }
 }
 
 fn route_unknown(
@@ -1066,6 +1587,7 @@ fn route_unknown(
     goal: Position,
     nodes_visited: usize,
     max_nodes: usize,
+    hypothetical_blocked_positions: &[Position],
     reason: &str,
 ) -> Value {
     json!({
@@ -1079,6 +1601,7 @@ fn route_unknown(
         "nodes_visited": nodes_visited,
         "max_nodes": max_nodes,
         "path": [],
+        "hypothetical_blocked_positions": hypothetical_blocked_positions,
         "reason": reason,
     })
 }
@@ -1133,6 +1656,55 @@ mod tests {
                 diagnostics: vec![],
             },
         )
+    }
+
+    fn open_project_data(width: u32, height: u32) -> PassabilityProjectData {
+        let cell_count = (width * height) as usize;
+        let mut data = PassabilityProjectData::default();
+        data.maps.insert(
+            1,
+            MapGeometry {
+                width: Some(width),
+                height: Some(height),
+                chipset_id: Some(1),
+                scroll_type: Some(0),
+                lower_layer: Some(vec![0; cell_count]),
+                upper_layer: Some(vec![10_000; cell_count]),
+                diagnostics: vec![],
+            },
+        );
+        data.chipsets.insert(
+            1,
+            ChipsetPassability {
+                name: Some("test".into()),
+                lower: Some(vec![0x0f; 162]),
+                upper: Some(vec![0x0f; 144]),
+                diagnostics: vec![],
+            },
+        );
+        data
+    }
+
+    fn candidate_query(
+        center: Position,
+        radius: u32,
+        origin: Option<Position>,
+    ) -> MapPassabilityQuery {
+        MapPassabilityQuery {
+            map_id: 1,
+            mode: QueryMode::Candidates,
+            from: None,
+            to: None,
+            start: None,
+            goal: None,
+            center: Some(center),
+            origin,
+            radius: Some(radius),
+            candidate_limit: Some(20),
+            hypothetical_blocked_positions: vec![],
+            runtime_state: RuntimeState::default(),
+            max_nodes: Some(100),
+        }
     }
 
     #[test]
@@ -1403,6 +1975,11 @@ mod tests {
             to: None,
             start: Some(Position { x: 0, y: 0 }),
             goal: Some(Position { x: 2, y: 0 }),
+            center: None,
+            origin: None,
+            radius: None,
+            candidate_limit: None,
+            hypothetical_blocked_positions: vec![],
             runtime_state: RuntimeState::default(),
             max_nodes: Some(1),
         };
@@ -1442,6 +2019,11 @@ mod tests {
             to: None,
             start: Some(Position { x: 0, y: 0 }),
             goal: Some(Position { x: 2, y: 0 }),
+            center: None,
+            origin: None,
+            radius: None,
+            candidate_limit: None,
+            hypothetical_blocked_positions: vec![],
             runtime_state: RuntimeState::default(),
             max_nodes: Some(3),
         };
@@ -1449,5 +2031,157 @@ mod tests {
         assert_eq!(result["status"], "PASSABLE");
         assert_eq!(result["reachable"], true);
         assert_eq!(result["path"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn route_simulates_hypothetical_npc_occupancy_without_replaying_events() {
+        let data = open_project_data(3, 1);
+        let query = MapPassabilityQuery {
+            map_id: 1,
+            mode: QueryMode::Route,
+            from: None,
+            to: None,
+            start: Some(Position { x: 0, y: 0 }),
+            goal: Some(Position { x: 2, y: 0 }),
+            center: None,
+            origin: None,
+            radius: None,
+            candidate_limit: None,
+            hypothetical_blocked_positions: vec![Position { x: 1, y: 0 }],
+            runtime_state: RuntimeState::default(),
+            max_nodes: Some(10),
+        };
+        let result = analyze(&data, &json!({"events": []}), &query).unwrap();
+        assert_eq!(result["status"], "BLOCKED");
+        assert_eq!(result["reachable"], false);
+        assert_eq!(result["hypothetical_blocked_positions"][0]["x"], 1);
+        assert_eq!(result["path"], json!([]));
+    }
+
+    #[test]
+    fn candidate_reachability_uses_an_adjacent_tile_and_keeps_the_npc_tile_blocked() {
+        let data = open_project_data(5, 5);
+        let query = candidate_query(Position { x: 2, y: 2 }, 0, Some(Position { x: 0, y: 2 }));
+        let result = analyze(&data, &json!({"events": []}), &query).unwrap();
+        assert_eq!(result["status"], "PASSABLE");
+        assert_eq!(result["candidates"][0]["status"], "PASSABLE");
+        assert_eq!(
+            result["candidates"][0]["interaction_access"]["status"],
+            "PASSABLE"
+        );
+        assert_eq!(
+            result["candidates"][0]["interaction_access"]["candidate_blocked_during_route"],
+            true
+        );
+        assert_ne!(
+            result["candidates"][0]["interaction_access"]["reachable_interaction_position"],
+            json!({"x": 2, "y": 2})
+        );
+        assert_eq!(
+            result["candidates"][0]["occupies_player_tile_after_creation"],
+            true
+        );
+    }
+
+    #[test]
+    fn blocked_entry_terrain_prevents_a_candidate_even_when_adjacent_access_is_open() {
+        let mut data = open_project_data(5, 5);
+        let candidate = Position { x: 2, y: 2 };
+        let cell = candidate.y as usize * 5 + candidate.x as usize;
+        data.maps.get_mut(&1).unwrap().lower_layer.as_mut().unwrap()[cell] = 2000;
+        data.chipsets.get_mut(&1).unwrap().lower.as_mut().unwrap()[2] = 0;
+        data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap()[0] |= PASS_ABOVE;
+
+        let query = candidate_query(candidate, 0, Some(Position { x: 0, y: 2 }));
+        let result = analyze(&data, &json!({"events": []}), &query).unwrap();
+
+        assert_eq!(
+            result["blocked_candidates"][0]["entry_status"]["status"],
+            "BLOCKED"
+        );
+        assert_eq!(
+            result["blocked_candidates"][0]["interaction_access"]["status"],
+            "PASSABLE"
+        );
+        assert_eq!(result["blocked_candidates"][0]["status"], "BLOCKED");
+        assert_eq!(result["status"], "BLOCKED");
+    }
+
+    #[test]
+    fn unknown_candidate_origin_does_not_invalidate_position_or_claim_access() {
+        let data = open_project_data(5, 5);
+        let query = candidate_query(Position { x: 2, y: 2 }, 0, None);
+        let result = analyze(&data, &json!({"events": []}), &query).unwrap();
+        assert_eq!(result["status"], "UNKNOWN");
+        assert_eq!(result["candidates"][0]["occupancy"]["status"], "PASSABLE");
+        assert_eq!(
+            result["candidates"][0]["interaction_access"]["status"],
+            "UNKNOWN"
+        );
+        assert_eq!(
+            result["candidates"][0]["interaction_access"]["reason"],
+            "player_origin_required"
+        );
+    }
+
+    #[test]
+    fn candidate_search_excludes_occupied_coordinates_and_keeps_unknown_occupancy_unknown() {
+        let data = open_project_data(5, 5);
+        let query = candidate_query(Position { x: 2, y: 2 }, 0, None);
+        let occupied = analyze(
+            &data,
+            &json!({"events": [{"map_id": 1, "id": 7, "x": 2, "y": 2, "page_details": []}]}),
+            &query,
+        )
+        .unwrap();
+        assert_eq!(occupied["status"], "BLOCKED");
+        assert_eq!(occupied["blocked_positions"], 1);
+        assert!(occupied["candidates"].as_array().unwrap().is_empty());
+
+        let unknown = analyze(
+            &data,
+            &json!({"events": [{"map_id": 1, "id": 8, "page_details": []}]}),
+            &query,
+        )
+        .unwrap();
+        assert_eq!(unknown["status"], "UNKNOWN");
+        assert_eq!(
+            unknown["candidates"][0]["occupancy"]["reason"],
+            "event_position_unavailable"
+        );
+    }
+
+    #[test]
+    fn candidate_and_hypothetical_position_limits_fail_closed() {
+        let data = open_project_data(5, 5);
+        let mut query = candidate_query(Position { x: 2, y: 2 }, 5, None);
+        assert_eq!(
+            analyze(&data, &json!({"events": []}), &query)
+                .unwrap_err()
+                .0,
+            "invalid_candidate_radius"
+        );
+        query.radius = Some(0);
+        query.candidate_limit = Some(MAX_CANDIDATES + 1);
+        assert_eq!(
+            analyze(&data, &json!({"events": []}), &query)
+                .unwrap_err()
+                .0,
+            "invalid_candidate_limit"
+        );
+        query.mode = QueryMode::Route;
+        query.start = Some(Position { x: 0, y: 0 });
+        query.goal = Some(Position { x: 4, y: 4 });
+        query.center = None;
+        query.radius = None;
+        query.candidate_limit = None;
+        query.hypothetical_blocked_positions =
+            vec![Position { x: 1, y: 1 }; MAX_HYPOTHETICAL_BLOCKED_POSITIONS + 1];
+        assert_eq!(
+            analyze(&data, &json!({"events": []}), &query)
+                .unwrap_err()
+                .0,
+            "too_many_hypothetical_positions"
+        );
     }
 }

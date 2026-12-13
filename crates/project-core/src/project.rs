@@ -1568,6 +1568,11 @@ mod tests {
                 to: Some(to),
                 start: None,
                 goal: None,
+                center: None,
+                origin: None,
+                radius: None,
+                candidate_limit: None,
+                hypothetical_blocked_positions: vec![],
                 runtime_state: RuntimeState {
                     switches: BTreeMap::new(),
                     variables: BTreeMap::from([(100, variable_100)]),
