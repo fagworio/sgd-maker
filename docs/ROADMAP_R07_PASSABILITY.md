@@ -10,7 +10,7 @@
 
 ## Ordem e dependências
 
-R04-HARDEN foi implementada antes desta trilha (`9640aef`, `996e8df`). Sua reconciliação transacional e confirmações humanas continuam obrigatórias antes de qualquer expansão futura de escrita. R04 não é dependência do analisador read-only. R01-QA-FINAL está concluída no escopo registrado em `docs/QA_FIXTURE_R01.md`; os casos funcionais já observados são reutilizados sem repetir Test Play.
+R04-HARDEN foi implementada antes desta trilha (`9640aef`, `996e8df`) e recebeu testes adicionais de interrupção real de subprocessos: approval/journal, apply e undo são encerrados em oito pontos e recovery é exercitado pelo dispatcher MCP. A reconciliação transacional e as confirmações humanas continuam obrigatórias antes de qualquer expansão futura de escrita. R04 não é dependência do analisador read-only. R01-QA-FINAL está concluída no escopo registrado em `docs/QA_FIXTURE_R01.md`; os casos funcionais já observados são reutilizados sem repetir Test Play.
 
 R07 reutiliza o snapshot e o parser do Project Core. Não cria outro parser, não grava LCF, não executa eventos e não habilita ChangeSet de NPC.
 
@@ -41,6 +41,8 @@ R07 reutiliza o snapshot e o parser do Project Core. Não cria outro parser, nã
 - Não há acesso por caminho em argumentos, escrita LCF, mudança de projeto, execução de shell, execução de comandos de evento nem transferência de mapa. Veículos, saltos, loops não homologados e rotas entre mapas estão fora do escopo.
 
 ## Evidência desta evolução
+
+Em 2026-12-13, o release MCP foi reconstruído sem a feature de checkpoints de testes e smokeado novamente no clone QA por stdio JSON-RPC. O catálogo anunciou 15 ferramentas; o snapshot manteve o projeto `sha256:e789f09ae7de68c574065f9713d25f761bffa5460683da647bfbf5ffdc93fd55`, revisão `sha256:1e85576dfea2d62675551ca82b98fc74e9d3ec06f6f3a3a72983b5dab10804cb`, e `snapshot_consistent=true`. As quatro amostras conhecidas repetiram os resultados esperados. A resposta de preview permaneceu `write_applied=false`, `staging_status=not_staged`; `project_input_hashes_unchanged=true` e o LMU conservou SHA-256 `e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04`. A checagem de candidato ainda retorna `UNKNOWN` sem origem explícita e acesso `PASSABLE` quando a origem é informada. É smoke de protocolo/dados read-only, não novo Test Play nem homologação de terreno.
 
 O MCP release foi testado por cliente JSON-RPC stdio contra o clone operacional R01 existente. O smoke confirmou o catálogo de 15 ferramentas e snapshot consistente, repetiu as quatro amostras já observadas — piso `(10,6)→(10,7)` `PASSABLE`, ALEX com variável 100=0 `BLOCKED`, ALEX com 100=1 `PASSABLE`, parede oeste `BLOCKED` — e consultou candidatos em Brian's House.
 
