@@ -57,3 +57,11 @@ O cliente `scripts/smoke_mcp_qa_fixture.py` confirmou o handshake stdio, a valid
 O `map_passability` reutiliza o parser e snapshot interno do Project Core para consultar um movimento cardinal ou uma rota intramapa. Não acrescenta camadas/arrays aos contratos antigos, não aceita caminho em argumento e aparece como ferramenta read-only. O catálogo fica em 15 ferramentas no processo padrão, 16 com `--staging-root` e 20 no processo separado com staging e `--write-root`; a autorização de escrita e suas confirmações humanas não mudam.
 
 **Limite:** a ferramenta ainda não integra `proposal_validate`; busca de posição/candidatos de NPC não está implementada; casos de runtime não representados resultam em `UNKNOWN`. A conexão Codex já ativa nesta sessão anuncia o catálogo antigo, portanto a chamada Desktop da ferramenta nova continua `NOT_RUN`; o smoke stdio local é evidência separada. Consulte [ROADMAP R07-PASSABILITY](../ROADMAP_R07_PASSABILITY.md).
+
+## R07 — candidatos e diagnóstico de proposta — 2026-12-13
+
+`map_passability` acrescentou `mode=candidates` sem novo processo nem capacidade de escrita. Candidatos ocupados/incompatíveis recebem diagnóstico limitado; um candidato só retorna `PASSABLE` quando a ocupação, a entrada no terreno e, se pedida, a rota até um tile adjacente estão comprovadas. A simulação bloqueia a coordenada futura do NPC durante o BFS. Raio, resultados, nós e posições hipotéticas possuem limites explícitos.
+
+`proposal_validate` devolve `data.passability_diagnostic` para drafts NPC, vinculado ao ID/revisão do snapshot. O campo é consultivo e não participa de `data.valid`. Sem origem de jogador, o servidor não declara acesso ao ponto de interação e retorna `UNKNOWN`. Nenhum ChangeSet de NPC foi acrescentado; o MCP default continua read-only e os catálogos continuam em 15/16/20 ferramentas conforme o opt-in de startup.
+
+O teste stdio release confirmou a integração e preservou os hashes do clone e do projeto original. A conexão Codex ativa continua no catálogo antigo de 14 ferramentas e não expõe `map_passability`; essa chamada permanece `NOT_RUN`. A homologação de regras adicionais no editor também está pendente; ver [ROADMAP R07-PASSABILITY](../ROADMAP_R07_PASSABILITY.md).
