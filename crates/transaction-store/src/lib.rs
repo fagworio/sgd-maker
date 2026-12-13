@@ -29,6 +29,24 @@ const COORDINATION_LOCK_FILE: &str = ".coordination.lock";
 static NEXT_TRANSACTION: AtomicU64 = AtomicU64::new(0);
 static PROCESS_STAGING_LOCK: Mutex<()> = Mutex::new(());
 
+#[cfg(any(test, feature = "process-test-hooks"))]
+fn process_test_checkpoint(name: &str) {
+    if std::env::var("SGD_MAKER_TRANSACTION_TEST_FAILPOINT").as_deref() != Ok(name) {
+        return;
+    }
+    let Some(marker) = std::env::var_os("SGD_MAKER_TRANSACTION_TEST_MARKER") else {
+        return;
+    };
+    fs::write(marker, name.as_bytes()).expect("write transaction process failpoint marker");
+    loop {
+        std::thread::park_timeout(std::time::Duration::from_secs(1));
+    }
+}
+
+#[cfg(not(any(test, feature = "process-test-hooks")))]
+#[inline]
+fn process_test_checkpoint(_: &str) {}
+
 struct BucketLock {
     _file: File,
     _process_guard: MutexGuard<'static, ()>,
@@ -575,6 +593,7 @@ pub fn record_human_approval(
             "The approval receipt may have been committed; inspect/reconcile this exact transaction before continuing.",
         )
     })?;
+    process_test_checkpoint("approval_receipt_committed_before_journal");
 
     let manifest = read_manifest(&directory.join(MANIFEST_FILE), "staging_manifest_invalid")?;
     let mut journal = journal_from_manifest(&manifest, &approval, "approved");
@@ -589,6 +608,7 @@ pub fn record_human_approval(
             "The approval receipt is committed, but its journal could not be reconciled; repeat only with a fresh human confirmation or use targeted recovery.",
         )
     })?;
+    process_test_checkpoint("approval_complete_before_response");
     Ok(approval)
 }
 
@@ -777,6 +797,7 @@ fn apply_staged_preview_inner(
             "The apply may have replaced the project LMU; targeted recovery is required and apply must not be replayed.",
         )
     })?;
+    process_test_checkpoint("apply_after_rename_before_readback");
 
     let readback = read_regular_file(&target, "application_indeterminate").map_err(|_| {
         error(
@@ -984,6 +1005,7 @@ fn undo_applied_preview_inner(
             "The undo journal may have changed, but the backup has not been restored; targeted recovery is required.",
         )
     })?;
+    process_test_checkpoint("undo_journal_committed_before_replace");
     atomic_replace_project_file(
         &project_root,
         &target,
@@ -996,6 +1018,7 @@ fn undo_applied_preview_inner(
             "The undo may have restored the project LMU; targeted recovery is required and undo must not be replayed.",
         )
     })?;
+    process_test_checkpoint("undo_after_rename_before_readback");
 
     let readback = read_regular_file(&target, "undo_indeterminate").map_err(|_| {
         error(
@@ -1649,6 +1672,7 @@ fn write_journal(directory: &Path, journal: &TransactionJournal) -> Result<(), S
             "The transaction journal could not be written.",
         )
     })?;
+    process_test_checkpoint("journal_temp_synced_before_rename");
     fs::rename(&temporary, directory.join(JOURNAL_FILE)).map_err(|_| {
         error(
             "transaction_journal_write_failed",
@@ -1795,6 +1819,7 @@ fn atomic_replace_project_file(
                 "The temporary LMU permissions could not be synchronized.",
             )
         })?;
+    process_test_checkpoint("project_temp_synced_before_rename");
     fs::rename(&temporary, target).map_err(|_| {
         error(
             "application_replace_failed",
@@ -2449,6 +2474,7 @@ fn write_atomic_new_synced(
             ));
         }
         write_new_synced(temporary, bytes)?;
+        process_test_checkpoint("approval_temp_synced_before_link");
         fs::hard_link(temporary, target).map_err(|_| {
             error(
                 "approval_write_failed",

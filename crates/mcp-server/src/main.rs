@@ -3273,6 +3273,28 @@ mod tests {
         Vec<u8>,
         Vec<u8>,
     ) {
+        let (project, receipt, before, after, review) =
+            prepare_test_staged_transaction(project_root, staging_root);
+        sgd_maker_transaction_store::record_human_approval(
+            project_root,
+            staging_root,
+            &receipt,
+            &review,
+        )
+        .unwrap();
+        (project, receipt, before, after)
+    }
+
+    fn prepare_test_staged_transaction(
+        project_root: &Path,
+        staging_root: &Path,
+    ) -> (
+        ProjectSession,
+        sgd_maker_transaction_store::StagingReceipt,
+        Vec<u8>,
+        Vec<u8>,
+        sgd_maker_transaction_store::ApprovalReview,
+    ) {
         let before = b"original disposable LMU".to_vec();
         let after = b"planned disposable LMU".to_vec();
         fs::write(project_root.join("Map0001.lmu"), &before).unwrap();
@@ -3303,14 +3325,458 @@ mod tests {
         let review = sgd_maker_transaction_store::ApprovalReview {
             ..approval_review(&project, &receipt, project_root, "sgd-maker-r03-qa").unwrap()
         };
-        sgd_maker_transaction_store::record_human_approval(
-            project_root,
-            staging_root,
-            &receipt,
-            &review,
+        (project, receipt, before, after, review)
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct TransactionOperationProcessRequest {
+        action: String,
+        project_root: PathBuf,
+        staging_root: PathBuf,
+        receipt: sgd_maker_transaction_store::StagingReceipt,
+        review: sgd_maker_transaction_store::ApprovalReview,
+        approval_sha256: String,
+        expected_current_revision: Option<String>,
+    }
+
+    fn transaction_bundle_for_test(
+        staging_root: &Path,
+        receipt: &sgd_maker_transaction_store::StagingReceipt,
+    ) -> PathBuf {
+        staging_root
+            .join(receipt.project_id.trim_start_matches("sha256:"))
+            .join(&receipt.transaction_id)
+    }
+
+    fn stored_approval_for_test(
+        staging_root: &Path,
+        receipt: &sgd_maker_transaction_store::StagingReceipt,
+    ) -> sgd_maker_transaction_store::HumanApprovalReceipt {
+        serde_json::from_slice(
+            &fs::read(transaction_bundle_for_test(staging_root, receipt).join("approval.json"))
+                .unwrap(),
         )
-        .unwrap();
-        (project, receipt, before, after)
+        .unwrap()
+    }
+
+    async fn kill_transaction_operation_at_failpoint(
+        marker_root: &Path,
+        failpoint: &str,
+        request: &TransactionOperationProcessRequest,
+    ) {
+        let marker = marker_root.join(format!("{failpoint}.reached"));
+        let mut child = TokioCommand::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::transaction_operation_process_fixture",
+                "--nocapture",
+            ])
+            .env("SGD_MAKER_TRANSACTION_TEST_FAILPOINT", failpoint)
+            .env("SGD_MAKER_TRANSACTION_TEST_MARKER", &marker)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&serde_json::to_vec(request).unwrap())
+            .await
+            .unwrap();
+
+        let reached = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if marker.exists() {
+                    return;
+                }
+                if let Some(status) = child.try_wait().unwrap() {
+                    panic!("transaction worker exited before failpoint: {status}");
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        if reached.is_err() {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            panic!("transaction worker did not reach failpoint {failpoint}");
+        }
+        assert_eq!(fs::read_to_string(&marker).unwrap(), failpoint);
+        child.kill().await.unwrap();
+        let status = child.wait().await.unwrap();
+        assert!(
+            !status.success(),
+            "failpoint worker did not terminate: {status}"
+        );
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(status.signal(), Some(9), "worker was not force-terminated");
+    }
+
+    async fn recover_test_transaction_via_mcp(
+        project_root: &Path,
+        staging_root: &Path,
+        receipt: &sgd_maker_transaction_store::StagingReceipt,
+    ) -> Value {
+        let project = ProjectSession::open(project_root).unwrap();
+        let confirmation_context =
+            approval_review(&project, receipt, project_root, "sgd-maker-r03-qa").unwrap();
+        let request = WorkerRequest {
+            project_root: project_root.to_path_buf(),
+            staging_root: Some(staging_root.to_path_buf()),
+            write_root: Some(project_root.to_path_buf()),
+            expected_project_id: project.project_id().to_owned(),
+            expected_revision: project.project_revision().to_owned(),
+            connection_name: Some("sgd-maker-r03-qa".to_owned()),
+            tool: "change_set_recover".to_owned(),
+            arguments: json!({ "confirmation_context": confirmation_context }),
+        };
+        let worker_root = project_root.with_extension("mcp-recovery-worker");
+        let _ = fs::remove_dir_all(&worker_root);
+        fs::create_dir_all(&worker_root).unwrap();
+        let result_marker = worker_root.join("result.json");
+        let mut child = TokioCommand::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::mcp_recovery_worker_process_fixture",
+                "--nocapture",
+            ])
+            .env("SGD_MCP_RECOVERY_WORKER_RESULT", &result_marker)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&serde_json::to_vec(&request).unwrap())
+            .await
+            .unwrap();
+        let result_written = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if result_marker.exists() {
+                    return;
+                }
+                if let Some(status) = child.try_wait().unwrap() {
+                    panic!("MCP recovery worker exited without a result: {status}");
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        if result_written.is_err() {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            panic!("MCP recovery worker timed out");
+        }
+        let status = child.wait().await.unwrap();
+        assert!(status.success(), "MCP recovery worker failed: {status}");
+        let result = serde_json::from_slice(&fs::read(&result_marker).unwrap()).unwrap();
+        fs::remove_dir_all(worker_root).unwrap();
+        result
+    }
+
+    #[test]
+    fn transaction_operation_process_fixture() {
+        if std::env::var_os("SGD_MAKER_TRANSACTION_TEST_FAILPOINT").is_none() {
+            return;
+        }
+        let mut input = Vec::new();
+        std::io::stdin().read_to_end(&mut input).unwrap();
+        let request: TransactionOperationProcessRequest = serde_json::from_slice(&input).unwrap();
+        match request.action.as_str() {
+            "approve" => {
+                sgd_maker_transaction_store::record_human_approval(
+                    &request.project_root,
+                    &request.staging_root,
+                    &request.receipt,
+                    &request.review,
+                )
+                .unwrap();
+            }
+            "apply" => {
+                sgd_maker_transaction_store::apply_staged_preview(
+                    &request.project_root,
+                    &request.staging_root,
+                    &request.project_root,
+                    &request.receipt,
+                    &request.review,
+                    &request.approval_sha256,
+                )
+                .unwrap();
+            }
+            "undo" => {
+                sgd_maker_transaction_store::undo_applied_preview(
+                    &request.project_root,
+                    &request.staging_root,
+                    &request.project_root,
+                    &request.review,
+                    &request.approval_sha256,
+                    request.expected_current_revision.as_deref().unwrap(),
+                    &request.review.connection_name,
+                )
+                .unwrap();
+            }
+            other => panic!("unknown transaction operation {other}"),
+        }
+        panic!("transaction operation completed without reaching its failpoint");
+    }
+
+    #[test]
+    fn mcp_recovery_worker_process_fixture() {
+        let Ok(result_marker) = std::env::var("SGD_MCP_RECOVERY_WORKER_RESULT") else {
+            return;
+        };
+        let mut input = Vec::new();
+        std::io::stdin().read_to_end(&mut input).unwrap();
+        let request: WorkerRequest = serde_json::from_slice(&input).unwrap();
+        let result = execute_worker_request(request);
+        let output = json!({
+            "is_error": result.is_error.unwrap_or(false),
+            "structured_content": result.structured_content.unwrap_or_else(|| json!({})),
+        });
+        fs::write(result_marker, serde_json::to_vec(&output).unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn approval_process_interruptions_reconcile_receipt_and_journal() {
+        for failpoint in [
+            "approval_temp_synced_before_link",
+            "approval_receipt_committed_before_journal",
+            "journal_temp_synced_before_rename",
+            "approval_complete_before_response",
+        ] {
+            let (project_root, _) = temporary_project_on_disk();
+            let staging_root = project_root.with_extension("staging");
+            let marker_root = project_root.with_extension("worker-markers");
+            fs::create_dir_all(&staging_root).unwrap();
+            fs::create_dir_all(&marker_root).unwrap();
+            let (_, receipt, before, _, review) =
+                prepare_test_staged_transaction(&project_root, &staging_root);
+            let request = TransactionOperationProcessRequest {
+                action: "approve".to_owned(),
+                project_root: project_root.clone(),
+                staging_root: staging_root.clone(),
+                receipt: receipt.clone(),
+                review: review.clone(),
+                approval_sha256: String::new(),
+                expected_current_revision: None,
+            };
+
+            kill_transaction_operation_at_failpoint(&marker_root, failpoint, &request).await;
+
+            let bundle = transaction_bundle_for_test(&staging_root, &receipt);
+            let prior_approval = if failpoint == "approval_temp_synced_before_link" {
+                assert!(!bundle.join("approval.json").exists());
+                assert!(bundle.join(".approval.tmp").is_file());
+                None
+            } else {
+                assert!(bundle.join("approval.json").is_file());
+                assert!(!bundle.join(".approval.tmp").exists());
+                let prior = stored_approval_for_test(&staging_root, &receipt);
+                if failpoint == "journal_temp_synced_before_rename" {
+                    assert!(!bundle.join("journal.json").exists());
+                    assert!(bundle.join(".journal.tmp").is_file());
+                } else if failpoint == "approval_receipt_committed_before_journal" {
+                    assert!(!bundle.join("journal.json").exists());
+                    assert!(!bundle.join(".journal.tmp").exists());
+                } else {
+                    assert_eq!(failpoint, "approval_complete_before_response");
+                    assert_eq!(
+                        serde_json::from_slice::<Value>(
+                            &fs::read(bundle.join("journal.json")).unwrap()
+                        )
+                        .unwrap()["state"],
+                        "approved"
+                    );
+                    assert!(!bundle.join(".journal.tmp").exists());
+                }
+                Some(prior)
+            };
+            assert_eq!(fs::read(project_root.join("Map0001.lmu")).unwrap(), before);
+
+            let retried = sgd_maker_transaction_store::record_human_approval(
+                &project_root,
+                &staging_root,
+                &receipt,
+                &review,
+            )
+            .unwrap();
+            if let Some(prior) = prior_approval {
+                assert_eq!(retried.approval_sha256, prior.approval_sha256);
+            }
+            let journal: Value =
+                serde_json::from_slice(&fs::read(bundle.join("journal.json")).unwrap()).unwrap();
+            assert_eq!(journal["state"], "approved");
+            assert!(!bundle.join(".approval.tmp").exists());
+            assert!(!bundle.join(".journal.tmp").exists());
+
+            fs::remove_dir_all(marker_root).unwrap();
+            fs::remove_dir_all(staging_root).unwrap();
+            fs::remove_dir_all(project_root).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn apply_process_interruptions_recover_through_mcp_without_replay() {
+        use std::os::unix::fs::MetadataExt;
+
+        for (failpoint, expected_state, expected_bytes, was_applied) in [
+            (
+                "project_temp_synced_before_rename",
+                "approved",
+                b"original disposable LMU".as_slice(),
+                false,
+            ),
+            (
+                "apply_after_rename_before_readback",
+                "applied",
+                b"planned disposable LMU".as_slice(),
+                true,
+            ),
+        ] {
+            let (project_root, _) = temporary_project_on_disk();
+            let staging_root = project_root.with_extension("staging");
+            let marker_root = project_root.with_extension("worker-markers");
+            fs::create_dir_all(&staging_root).unwrap();
+            fs::create_dir_all(&marker_root).unwrap();
+            let (_, receipt, _, _) =
+                prepare_test_recovery_transaction(&project_root, &staging_root);
+            let project = ProjectSession::open(&project_root).unwrap();
+            let review =
+                approval_review(&project, &receipt, &project_root, "sgd-maker-r03-qa").unwrap();
+            let approval = stored_approval_for_test(&staging_root, &receipt);
+            let request = TransactionOperationProcessRequest {
+                action: "apply".to_owned(),
+                project_root: project_root.clone(),
+                staging_root: staging_root.clone(),
+                receipt: receipt.clone(),
+                review,
+                approval_sha256: approval.approval_sha256,
+                expected_current_revision: None,
+            };
+
+            kill_transaction_operation_at_failpoint(&marker_root, failpoint, &request).await;
+
+            let source = project_root.join("Map0001.lmu");
+            let source_inode = fs::metadata(&source).unwrap().ino();
+            let result =
+                recover_test_transaction_via_mcp(&project_root, &staging_root, &receipt).await;
+            assert_eq!(result["is_error"], false, "{result}");
+            let response = result["structured_content"].clone();
+            assert_eq!(response["data"]["project_lcf_files_modified"], false);
+            assert_eq!(fs::read(&source).unwrap(), expected_bytes);
+            assert_eq!(fs::metadata(&source).unwrap().ino(), source_inode);
+            let bundle = transaction_bundle_for_test(&staging_root, &receipt);
+            let journal: Value =
+                serde_json::from_slice(&fs::read(bundle.join("journal.json")).unwrap()).unwrap();
+            assert_eq!(journal["state"], expected_state);
+            assert_eq!(
+                response["data"]["recovered_applications"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                usize::from(was_applied)
+            );
+            assert!(
+                !project_root
+                    .join(format!(".sgd-maker-{}.tmp", receipt.transaction_id))
+                    .exists()
+            );
+
+            fs::remove_dir_all(marker_root).unwrap();
+            fs::remove_dir_all(staging_root).unwrap();
+            fs::remove_dir_all(project_root).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn undo_process_interruptions_recover_through_mcp_without_replay() {
+        use std::os::unix::fs::MetadataExt;
+
+        for (failpoint, expected_state, expected_bytes, was_undone) in [
+            (
+                "undo_journal_committed_before_replace",
+                "applied",
+                b"planned disposable LMU".as_slice(),
+                false,
+            ),
+            (
+                "undo_after_rename_before_readback",
+                "undone",
+                b"original disposable LMU".as_slice(),
+                true,
+            ),
+        ] {
+            let (project_root, _) = temporary_project_on_disk();
+            let staging_root = project_root.with_extension("staging");
+            let marker_root = project_root.with_extension("worker-markers");
+            fs::create_dir_all(&staging_root).unwrap();
+            fs::create_dir_all(&marker_root).unwrap();
+            let (_, receipt, _, _) =
+                prepare_test_recovery_transaction(&project_root, &staging_root);
+            let project = ProjectSession::open(&project_root).unwrap();
+            let review =
+                approval_review(&project, &receipt, &project_root, "sgd-maker-r03-qa").unwrap();
+            let approval = stored_approval_for_test(&staging_root, &receipt);
+            sgd_maker_transaction_store::apply_staged_preview(
+                &project_root,
+                &staging_root,
+                &project_root,
+                &receipt,
+                &review,
+                &approval.approval_sha256,
+            )
+            .unwrap();
+            let applied_revision = ProjectSession::open(&project_root)
+                .unwrap()
+                .project_revision()
+                .to_owned();
+            let request = TransactionOperationProcessRequest {
+                action: "undo".to_owned(),
+                project_root: project_root.clone(),
+                staging_root: staging_root.clone(),
+                receipt: receipt.clone(),
+                review,
+                approval_sha256: approval.approval_sha256,
+                expected_current_revision: Some(applied_revision),
+            };
+
+            kill_transaction_operation_at_failpoint(&marker_root, failpoint, &request).await;
+
+            let source = project_root.join("Map0001.lmu");
+            let source_inode = fs::metadata(&source).unwrap().ino();
+            let result =
+                recover_test_transaction_via_mcp(&project_root, &staging_root, &receipt).await;
+            assert_eq!(result["is_error"], false, "{result}");
+            let response = result["structured_content"].clone();
+            assert_eq!(response["data"]["project_lcf_files_modified"], false);
+            assert_eq!(fs::read(&source).unwrap(), expected_bytes);
+            assert_eq!(fs::metadata(&source).unwrap().ino(), source_inode);
+            let bundle = transaction_bundle_for_test(&staging_root, &receipt);
+            let journal: Value =
+                serde_json::from_slice(&fs::read(bundle.join("journal.json")).unwrap()).unwrap();
+            assert_eq!(journal["state"], expected_state);
+            assert_eq!(
+                response["data"]["recovered_undos"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                usize::from(was_undone)
+            );
+
+            fs::remove_dir_all(marker_root).unwrap();
+            fs::remove_dir_all(staging_root).unwrap();
+            fs::remove_dir_all(project_root).unwrap();
+        }
     }
 
     #[test]
