@@ -8,6 +8,7 @@ const MAX_CANDIDATE_RADIUS: u32 = 4;
 const MAX_CANDIDATES: usize = 20;
 const MAX_HYPOTHETICAL_BLOCKED_POSITIONS: usize = 32;
 const MAX_RUNTIME_STATE_ENTRIES: usize = 10_000;
+const MAX_ROUTE_UNKNOWN_EDGE_EXAMPLES: usize = 16;
 const PASS_DOWN: u8 = 0x01;
 const PASS_LEFT: u8 = 0x02;
 const PASS_RIGHT: u8 = 0x04;
@@ -489,6 +490,9 @@ fn analyze_route(
             "max_nodes": max_nodes,
             "path": [],
             "hypothetical_blocked_positions": hypothetical_blocked_positions,
+            "unknown_edges_seen": 0,
+            "unknown_edge_examples": [],
+            "unknown_edge_examples_truncated": false,
             "reason": "route_endpoint_occupied_by_hypothetical_event",
             "diagnostics": data_diagnostics(map, chipset),
         });
@@ -506,6 +510,9 @@ fn analyze_route(
             "max_nodes": max_nodes,
             "path": [{"x": start.x, "y": start.y}],
             "hypothetical_blocked_positions": hypothetical_blocked_positions,
+            "unknown_edges_seen": 0,
+            "unknown_edge_examples": [],
+            "unknown_edge_examples_truncated": false,
             "runtime_state": runtime_state_summary(&query.runtime_state),
             "diagnostics": data_diagnostics(map, chipset),
         });
@@ -518,6 +525,8 @@ fn analyze_route(
     let mut queue = VecDeque::from([start_index]);
     let mut nodes_visited = 0usize;
     let mut unknown_edges = 0usize;
+    let mut unknown_edge_examples = Vec::new();
+    let mut unknown_edge_examples_truncated = false;
     let mut reached = false;
 
     while let Some(current_index) = queue.pop_front() {
@@ -531,12 +540,23 @@ fn analyze_route(
         }
         let current = position_from_index(current_index, width);
         for (dx, dy) in [(0_i32, -1_i32), (1, 0), (0, 1), (-1, 0)] {
+            let direction = direction_name(dx, dy);
             let next_x = i64::from(current.x) + i64::from(dx);
             let next_y = i64::from(current.y) + i64::from(dy);
             if next_x < 0 || next_y < 0 || next_x >= i64::from(width) || next_y >= i64::from(height)
             {
                 if map.scroll_type != Some(0) {
                     unknown_edges = unknown_edges.saturating_add(1);
+                    record_route_unknown_edge(
+                        &mut unknown_edge_examples,
+                        &mut unknown_edge_examples_truncated,
+                        json!({
+                            "from": {"x": current.x, "y": current.y},
+                            "to": null,
+                            "direction": direction,
+                            "reason": "map_looping_edge_unmodeled",
+                        }),
+                    );
                 }
                 continue;
             }
@@ -562,7 +582,14 @@ fn analyze_route(
                     queue.push_back(next_index);
                 }
                 Verdict::Blocked => {}
-                Verdict::Unknown => unknown_edges = unknown_edges.saturating_add(1),
+                Verdict::Unknown => {
+                    unknown_edges = unknown_edges.saturating_add(1);
+                    record_route_unknown_edge(
+                        &mut unknown_edge_examples,
+                        &mut unknown_edge_examples_truncated,
+                        route_unknown_edge_example(current, next, direction, &movement.detail),
+                    );
+                }
             }
         }
     }
@@ -606,6 +633,8 @@ fn analyze_route(
             "path": path,
             "hypothetical_blocked_positions": hypothetical_blocked_positions,
             "unknown_edges_seen": unknown_edges,
+            "unknown_edge_examples": unknown_edge_examples,
+            "unknown_edge_examples_truncated": unknown_edge_examples_truncated,
             "runtime_state": runtime_state_summary(&query.runtime_state),
             "diagnostics": data_diagnostics(map, chipset),
         });
@@ -624,12 +653,80 @@ fn analyze_route(
         "nodes_visited": nodes_visited,
         "max_nodes": max_nodes,
         "unknown_edges_seen": unknown_edges,
+        "unknown_edge_examples": unknown_edge_examples,
+        "unknown_edge_examples_truncated": unknown_edge_examples_truncated,
         "runtime_state": runtime_state_summary(&query.runtime_state),
         "path": [],
         "hypothetical_blocked_positions": hypothetical_blocked_positions,
         "diagnostics": data_diagnostics(map, chipset),
         "reason": if truncated { "node_limit_reached" } else if unknown_edges > 0 { "unknown_edges_prevented_conclusion" } else { "all_reachable_edges_blocked" },
     })
+}
+
+fn direction_name(dx: i32, dy: i32) -> &'static str {
+    match (dx, dy) {
+        (0, -1) => "up",
+        (1, 0) => "right",
+        (0, 1) => "down",
+        (-1, 0) => "left",
+        _ => "unknown",
+    }
+}
+
+fn route_unknown_edge_example(
+    from: Position,
+    to: Position,
+    direction: &str,
+    detail: &Value,
+) -> Value {
+    let event_collision = detail.get("event_collision");
+    let diagnostics = event_collision
+        .and_then(|collision| collision.get("diagnostics"))
+        .and_then(Value::as_array);
+    let event_diagnostics = diagnostics
+        .into_iter()
+        .flatten()
+        .take(4)
+        .map(|diagnostic| {
+            json!({
+                "event_id": diagnostic.get("event_id"),
+                "reason": diagnostic.get("reason"),
+                "status": diagnostic.get("status"),
+                "trigger": diagnostic.get("trigger"),
+            })
+        })
+        .collect::<Vec<_>>();
+    let source = detail.get("source").cloned().unwrap_or(Value::Null);
+    let destination = detail.get("destination").cloned().unwrap_or(Value::Null);
+    let reason = event_diagnostics
+        .first()
+        .and_then(|item| item.get("reason"))
+        .or_else(|| source.get("reason"))
+        .or_else(|| destination.get("reason"))
+        .cloned()
+        .unwrap_or_else(|| json!("unknown_move_semantics"));
+
+    json!({
+        "from": {"x": from.x, "y": from.y},
+        "to": {"x": to.x, "y": to.y},
+        "direction": direction,
+        "reason": reason,
+        "source": source,
+        "destination": destination,
+        "event_collision": {
+            "status": event_collision.and_then(|collision| collision.get("status")),
+            "diagnostics": event_diagnostics,
+            "diagnostics_truncated": diagnostics.is_some_and(|items| items.len() > 4),
+        },
+    })
+}
+
+fn record_route_unknown_edge(examples: &mut Vec<Value>, truncated: &mut bool, example: Value) {
+    if examples.len() < MAX_ROUTE_UNKNOWN_EDGE_EXAMPLES {
+        examples.push(example);
+    } else {
+        *truncated = true;
+    }
 }
 
 fn analyze_candidates(
@@ -2019,6 +2116,61 @@ mod tests {
         let result = analyze(&data, &json!({"events":[]}), &query).unwrap();
         assert_eq!(result["status"], "UNKNOWN");
         assert_eq!(result["reachable"], Value::Null);
+    }
+
+    #[test]
+    fn route_unknown_result_explains_unmodeled_event_edges() {
+        let data = open_project_data(3, 1);
+        let query = MapPassabilityQuery {
+            map_id: 1,
+            mode: QueryMode::Route,
+            from: None,
+            to: None,
+            start: Some(Position { x: 0, y: 0 }),
+            goal: Some(Position { x: 2, y: 0 }),
+            center: None,
+            origin: None,
+            radius: None,
+            candidate_limit: None,
+            hypothetical_blocked_positions: vec![],
+            runtime_state: RuntimeState::default(),
+            max_nodes: Some(10),
+        };
+        let report = json!({"events": [{
+            "map_id": 1,
+            "id": 18,
+            "x": 1,
+            "y": 0,
+            "page_details": [{
+                "condition": null,
+                "trigger": {"code": 1},
+                "layer": {"code": 1},
+                "movement": {"move_type": {"code": 0}}
+            }]
+        }]});
+
+        let result = analyze(&data, &report, &query).unwrap();
+        assert_eq!(result["status"], "UNKNOWN");
+        assert_eq!(result["reachable"], Value::Null);
+        assert_eq!(result["unknown_edges_seen"], 1);
+        assert_eq!(result["unknown_edge_examples"].as_array().unwrap().len(), 1);
+        assert_eq!(result["unknown_edge_examples_truncated"], false);
+        let example = &result["unknown_edge_examples"][0];
+        assert_eq!(example["from"], json!({"x": 0, "y": 0}));
+        assert_eq!(example["to"], json!({"x": 1, "y": 0}));
+        assert_eq!(example["reason"], "event_trigger_effect_unmodeled");
+        assert_eq!(example["event_collision"]["diagnostics"][0]["event_id"], 18);
+    }
+
+    #[test]
+    fn route_unknown_edge_examples_have_a_fixed_limit() {
+        let mut examples = Vec::new();
+        let mut truncated = false;
+        for edge in 0..=MAX_ROUTE_UNKNOWN_EDGE_EXAMPLES {
+            record_route_unknown_edge(&mut examples, &mut truncated, json!({"edge": edge}));
+        }
+        assert_eq!(examples.len(), MAX_ROUTE_UNKNOWN_EDGE_EXAMPLES);
+        assert!(truncated);
     }
 
     #[test]
