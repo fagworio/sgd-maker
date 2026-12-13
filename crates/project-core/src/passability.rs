@@ -143,6 +143,7 @@ enum IndexedEventPage {
         layer: Option<i64>,
         trigger: Option<i64>,
         tile_graphic_id: Option<i64>,
+        tile_graphic_index: Option<i64>,
     },
     Unknown(String),
 }
@@ -706,6 +707,7 @@ fn route_unknown_edge_example(
                 "status": diagnostic.get("status"),
                 "trigger": diagnostic.get("trigger"),
                 "tile_id": diagnostic.get("tile_id"),
+                "tile_index": diagnostic.get("tile_index"),
             })
         })
         .collect::<Vec<_>>();
@@ -1274,20 +1276,30 @@ fn event_collision_index(
         };
         index.occupied_positions.insert((x, y));
         let page = match select_active_page(event, runtime) {
-            Ok(Some(page)) => IndexedEventPage::Active {
-                layer: page
-                    .get("layer")
-                    .and_then(|value| value.get("code"))
-                    .and_then(Value::as_i64),
-                trigger: page
-                    .get("trigger")
-                    .and_then(|value| value.get("code"))
-                    .and_then(Value::as_i64),
-                tile_graphic_id: page
-                    .get("graphic")
-                    .and_then(|value| value.get("tile_id"))
-                    .and_then(Value::as_i64),
-            },
+            Ok(Some(page)) => {
+                let graphic = page.get("graphic");
+                let has_empty_character_name = graphic
+                    .and_then(|value| value.get("character_name"))
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty);
+                IndexedEventPage::Active {
+                    layer: page
+                        .get("layer")
+                        .and_then(|value| value.get("code"))
+                        .and_then(Value::as_i64),
+                    trigger: page
+                        .get("trigger")
+                        .and_then(|value| value.get("code"))
+                        .and_then(Value::as_i64),
+                    tile_graphic_id: graphic
+                        .and_then(|value| value.get("tile_id"))
+                        .and_then(Value::as_i64),
+                    tile_graphic_index: has_empty_character_name
+                        .then(|| graphic.and_then(|value| value.get("character_index")))
+                        .flatten()
+                        .and_then(Value::as_i64),
+                }
+            }
             Ok(None) => continue,
             Err(reason) => IndexedEventPage::Unknown(reason),
         };
@@ -1324,6 +1336,7 @@ fn check_events(event_index: &EventCollisionIndex, to: Position, direction: &str
                     layer,
                     trigger,
                     tile_graphic_id,
+                    tile_graphic_index,
                 } => {
                     if matches!(*trigger, Some(1 | 2)) {
                         diagnostics.push(json!({"event_id": event.id, "reason": "event_trigger_effect_unmodeled", "trigger": trigger, "status": "UNKNOWN"}));
@@ -1339,8 +1352,16 @@ fn check_events(event_index: &EventCollisionIndex, to: Position, direction: &str
                         );
                         continue;
                     }
-                    if tile_graphic_id.is_some_and(|tile_id| tile_id != 0) {
-                        diagnostics.push(json!({"event_id": event.id, "reason": "event_tile_graphic_collision_unmodeled", "tile_id": tile_graphic_id, "status": "UNKNOWN"}));
+                    let has_tile_graphic = tile_graphic_id.is_some_and(|tile_id| tile_id != 0)
+                        || tile_graphic_index.is_some_and(|index| index != 0);
+                    if has_tile_graphic {
+                        diagnostics.push(json!({
+                            "event_id": event.id,
+                            "reason": "event_tile_graphic_collision_unmodeled",
+                            "tile_id": tile_graphic_id.filter(|tile_id| *tile_id != 0),
+                            "tile_index": tile_graphic_index.filter(|index| *index != 0),
+                            "status": "UNKNOWN"
+                        }));
                         continue;
                     }
                     if !matches!(*layer, Some(0..=2)) {
@@ -2028,6 +2049,57 @@ mod tests {
             "event_tile_graphic_collision_unmodeled"
         );
         assert_eq!(tile_graphic["diagnostics"][0]["tile_id"], 75);
+
+        let charset_tile_event = json!({
+            "map_id": 1, "id": 10, "x": 1, "y": 0,
+            "page_details": [{
+                "condition": null,
+                "layer": {"code": 0},
+                "trigger": {"code": 0},
+                "graphic": {"tile_id": null, "character_name": null, "character_index": 2}
+            }]
+        });
+        let charset_tile_index =
+            event_collision_index(&json!({"events": [charset_tile_event]}), 1, &runtime);
+        let charset_tile = check_events(&charset_tile_index, to, "right");
+        assert_eq!(charset_tile["status"], "UNKNOWN");
+        assert_eq!(
+            charset_tile["diagnostics"][0]["reason"],
+            "event_tile_graphic_collision_unmodeled"
+        );
+        assert_eq!(charset_tile["diagnostics"][0]["tile_index"], 2);
+
+        let character_sprite_event = json!({
+            "map_id": 1, "id": 11, "x": 1, "y": 0,
+            "page_details": [{
+                "condition": null,
+                "layer": {"code": 0},
+                "trigger": {"code": 0},
+                "graphic": {"tile_id": null, "character_name": "People1", "character_index": 2}
+            }]
+        });
+        let character_sprite_index =
+            event_collision_index(&json!({"events": [character_sprite_event]}), 1, &runtime);
+        assert_eq!(
+            check_events(&character_sprite_index, to, "right")["status"],
+            "PASSABLE"
+        );
+
+        let empty_graphic_event = json!({
+            "map_id": 1, "id": 12, "x": 1, "y": 0,
+            "page_details": [{
+                "condition": null,
+                "layer": {"code": 0},
+                "trigger": {"code": 0},
+                "graphic": {"tile_id": null, "character_name": null, "character_index": 0}
+            }]
+        });
+        let empty_graphic_index =
+            event_collision_index(&json!({"events": [empty_graphic_event]}), 1, &runtime);
+        assert_eq!(
+            check_events(&empty_graphic_index, to, "right")["status"],
+            "PASSABLE"
+        );
     }
 
     #[test]
@@ -2253,7 +2325,7 @@ mod tests {
                 "condition": null,
                 "trigger": {"code": 0},
                 "layer": {"code": 0},
-                "graphic": {"tile_id": 75},
+                "graphic": {"tile_id": null, "character_name": null, "character_index": 2},
                 "movement": {"move_type": {"code": 0}}
             }]
         }]});
@@ -2265,7 +2337,10 @@ mod tests {
         let example = &result["unknown_edge_examples"][0];
         assert_eq!(example["reason"], "event_tile_graphic_collision_unmodeled");
         assert_eq!(example["event_collision"]["diagnostics"][0]["event_id"], 18);
-        assert_eq!(example["event_collision"]["diagnostics"][0]["tile_id"], 75);
+        assert_eq!(
+            example["event_collision"]["diagnostics"][0]["tile_index"],
+            2
+        );
     }
 
     #[test]
