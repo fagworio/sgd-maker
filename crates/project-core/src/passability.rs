@@ -597,11 +597,24 @@ fn analyze_route(
             let direction = direction_name(dx, dy);
             let next_x = i64::from(current.x) + i64::from(dx);
             let next_y = i64::from(current.y) + i64::from(dy);
-            if (next_x < 0 || next_x >= i64::from(width)) && map.scroll_type == Some(2) && width > 1
-            {
+            let horizontal_wrap = (next_x < 0 || next_x >= i64::from(width))
+                && map.scroll_type == Some(2)
+                && width > 1;
+            let vertical_wrap = (next_y < 0 || next_y >= i64::from(height))
+                && map.scroll_type == Some(1)
+                && height > 1;
+            if horizontal_wrap || vertical_wrap {
                 let next = Position {
-                    x: if next_x < 0 { width - 1 } else { 0 },
-                    y: current.y,
+                    x: if horizontal_wrap {
+                        if next_x < 0 { width - 1 } else { 0 }
+                    } else {
+                        current.x
+                    },
+                    y: if vertical_wrap {
+                        if next_y < 0 { height - 1 } else { 0 }
+                    } else {
+                        current.y
+                    },
                 };
                 let next_index = index(next, width);
                 if parents[next_index] != usize::MAX {
@@ -1168,7 +1181,9 @@ fn check_explicit_move(
             "A direção não leva à coordenada de destino informada.".to_owned(),
         ));
     }
-    if dy == 0 && context.map.scroll_type == Some(2) && width > 1 && is_wrapped_target {
+    let horizontal_wrap = dy == 0 && context.map.scroll_type == Some(2) && width > 1;
+    let vertical_wrap = dx == 0 && context.map.scroll_type == Some(1) && height > 1;
+    if (horizontal_wrap || vertical_wrap) && is_wrapped_target {
         return Ok(check_move_directed(
             context.map,
             context.chipset,
@@ -2737,7 +2752,7 @@ mod tests {
     #[test]
     fn explicit_move_remains_unknown_for_unverified_loop_axes_and_single_tile() {
         for (scroll_type, width, height, from, to, direction) in [
-            (1, 2, 3, json!({"x":0,"y":0}), json!({"x":0,"y":2}), "up"),
+            (3, 2, 3, json!({"x":0,"y":0}), json!({"x":0,"y":2}), "up"),
             (3, 3, 2, json!({"x":0,"y":0}), json!({"x":2,"y":0}), "left"),
             (2, 1, 1, json!({"x":0,"y":0}), json!({"x":0,"y":0}), "left"),
         ] {
@@ -2806,10 +2821,46 @@ mod tests {
     }
 
     #[test]
+    fn vertical_loop_direct_and_route_use_the_actual_direction() {
+        let mut data = open_project_data(1, 2);
+        let map = data.maps.get_mut(&1).unwrap();
+        map.scroll_type = Some(1);
+        map.upper_layer = Some(vec![10000, 10001]);
+        let masks = data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap();
+        masks[0] = PASS_UP;
+        masks[1] = PASS_DOWN;
+        let report = json!({"events": []});
+        let direct: MapPassabilityQuery = serde_json::from_value(json!({
+            "map_id":1, "mode":"move", "from":{"x":0,"y":0},
+            "to":{"x":0,"y":1}, "direction":"up"
+        }))
+        .unwrap();
+        let result = analyze(&data, &report, &direct).unwrap();
+        assert_eq!(result["status"], "PASSABLE");
+        assert_eq!(result["details"]["direction"], "up");
+        let wrong_way: MapPassabilityQuery = serde_json::from_value(json!({
+            "map_id":1, "mode":"move", "from":{"x":0,"y":0},
+            "to":{"x":0,"y":1}, "direction":"down"
+        }))
+        .unwrap();
+        assert_eq!(
+            analyze(&data, &report, &wrong_way).unwrap()["status"],
+            "BLOCKED"
+        );
+        let route: MapPassabilityQuery = serde_json::from_value(json!({
+            "map_id":1, "mode":"route", "start":{"x":0,"y":0}, "goal":{"x":0,"y":1}
+        }))
+        .unwrap();
+        let route = analyze(&data, &report, &route).unwrap();
+        assert_eq!(route["status"], "PASSABLE");
+        assert_eq!(route["step_directions"], json!(["up"]));
+    }
+
+    #[test]
     fn route_only_marks_looping_axis_edges_unknown() {
-        let mut data = open_project_data(2, 2);
-        data.maps.get_mut(&1).unwrap().scroll_type = Some(1); // Vertical loop only.
-        data.maps.get_mut(&1).unwrap().upper_layer = Some(vec![10000, 10000, 10000, 10001]);
+        let mut data = open_project_data(2, 1);
+        data.maps.get_mut(&1).unwrap().scroll_type = Some(1); // Single-tile vertical loop is unmodeled.
+        data.maps.get_mut(&1).unwrap().upper_layer = Some(vec![10000, 10001]);
         data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap()[1] = 0;
         let query = MapPassabilityQuery {
             map_id: 1,
@@ -2818,7 +2869,7 @@ mod tests {
             from: None,
             to: None,
             start: Some(Position { x: 0, y: 0 }),
-            goal: Some(Position { x: 1, y: 1 }),
+            goal: Some(Position { x: 1, y: 0 }),
             center: None,
             origin: None,
             radius: None,
@@ -2831,9 +2882,9 @@ mod tests {
         let result = analyze(&data, &json!({"events": []}), &query).unwrap();
         assert_eq!(result["status"], "UNKNOWN");
         assert_eq!(result["analysis_complete"], false);
-        assert_eq!(result["unknown_edges_seen"], 3);
+        assert_eq!(result["unknown_edges_seen"], 2);
         let examples = result["unknown_edge_examples"].as_array().unwrap();
-        assert_eq!(examples.len(), 3);
+        assert_eq!(examples.len(), 2);
         assert!(examples.iter().all(|edge| {
             edge["reason"] == "map_loop_semantics_unavailable"
                 && matches!(edge["direction"].as_str(), Some("up" | "down"))

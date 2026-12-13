@@ -127,7 +127,7 @@ O analisador cobre somente as regras listadas em [ROADMAP_R07_PASSABILITY](docs/
 
 As bordas respeitam o eixo do `scroll_type` LCF: eixo sem loop retorna `BLOCKED`; formas de loop ainda não modeladas permanecem `UNKNOWN`; códigos ausentes ou não reconhecidos também ficam `UNKNOWN`. Os valores documentados são 0 sem loop, 1 loop vertical, 2 loop horizontal e 3 em ambos os eixos.
 
-Em cópia experimental, o RPG Maker confirmou uma travessia horizontal `(0,4)→(19,4)` e retorno. As consultas MCP de rota e movimento direto encontram essas arestas em mapas com `scroll_type=2` e largura maior que um. A rota informa direções em `step_directions`; no movimento, informe `direction` (`left`, `right`, `up` ou `down`) para indicar a direção efetiva. Em um eixo de dois tiles que pode ter loop, movimento sem direção retorna `UNKNOWN` quando há ambiguidade. A adjacência de candidatos, loop vertical e loop nos dois eixos continuam sem wrapping; posições limítrofes de candidatos conservam `UNKNOWN` quando necessário. Uma rota com arestas desconhecidas e sem caminho comprovado informa `analysis_complete=false`.
+Em cópias experimentais, o RPG Maker confirmou travessias horizontais `(0,4)↔(19,4)` e verticais `(11,0)↔(11,14)`. Consultas MCP de rota e movimento direto encontram essas arestas para loop exclusivamente horizontal (`scroll_type=2`) ou vertical (`scroll_type=1`) com dimensão correspondente maior que um. A rota informa direções em `step_directions`; no movimento, informe `direction` (`left`, `right`, `up` ou `down`) para indicar a direção efetiva. Em um eixo de dois tiles que pode ter loop, movimento sem direção retorna `UNKNOWN` quando há ambiguidade. A adjacência de candidatos, loop nos dois eixos e dimensão cíclica igual a um continuam sem wrapping; posições limítrofes de candidatos conservam `UNKNOWN` quando necessário. Uma rota com arestas desconhecidas e sem caminho comprovado informa `analysis_complete=false`.
 
 Um evento abaixo do jogador com gráfico de tile pode influenciar a passagem na origem e no destino. Enquanto essa interação não estiver modelada, o cálculo retorna `UNKNOWN` na célula afetada; uma obstrução independente na outra célula continua podendo bloquear o movimento.
 
@@ -178,7 +178,7 @@ As extensões não fazem chamadas próprias a modelos nem armazenam credenciais.
 
 `OPENAI_API_KEY` não é requisito para esses dois fluxos locais. Essa chave pertence somente à futura integração direta OpenAI Responses API (R06-C), que permanece separada e pendente.
 
-O plugin Codex segue o formato portátil oficial Agent Plugins: `plugins/sgd-maker-ai-studio/plugin.json`, skill de autoria, schemas versionados de proposta/ChangeSet e marketplace local em `.agents/plugins/marketplace.json`. A versão `0.3.1` mantém o caminho default read-only, orienta consultas com direção em bordas de loop e documenta a transação de diálogo somente em cópia descartável, com confirmação Codex por chamada. Instale/atualize a cópia local:
+O plugin Codex segue o formato portátil oficial Agent Plugins: `plugins/sgd-maker-ai-studio/plugin.json`, skill de autoria, schemas versionados de proposta/ChangeSet e marketplace local em `.agents/plugins/marketplace.json`. A versão `0.3.2` mantém o caminho default read-only, orienta consultas com direção em bordas de loop e documenta a transação de diálogo somente em cópia descartável, com confirmação Codex por chamada. Instale/atualize a cópia local:
 
 ```sh
 codex plugin marketplace add /caminho/do/sgd-maker
