@@ -1,6 +1,6 @@
 # R01 — Fixture descartável e homologação manual
 
-**Estado geral: IN_PROGRESS (2026-12-12).** O clone operacional abriu, salvou, fechou e reabriu no RPG Maker 2003 Steam/Proton. Test Play confirmou movimento, diálogo/escolhas de ALEX, a transferência de Brian's House para Basement e interações com Inti, Lenne e Guardião QA. A fixture-base, a raiz transacional R03 e o projeto original permaneceram inalterados. Ainda faltam verificar visualmente ALEX página 2 e as páginas de `Auto Process`, documentar colisões/passabilidade com coordenadas completas e executar a cobertura de batalha.
+**Estado geral: IN_PROGRESS (2026-12-13).** A homologação gráfica agora usa o display Xephyr dedicado. Test Play confirmou a página 2 de ALEX, a transferência de retorno Basement → Brian's House e amostras pontuais de colisão; Battle Test foi executado parcialmente. As páginas de `Auto Process` não foram ativadas porque o F9 de depuração não aceitou entrada nesta sessão. Passabilidade ampla e batalha completa continuam pendentes. Fixture-base, clone operacional após restauração, raiz R03 e projeto original coincidem com os manifestos de preflight.
 
 **Caminho local:** `~/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture`
 
@@ -140,7 +140,7 @@ Lenne, outro Down no limite visível não mudou a posição. A coordenada final 
 não foi registrada; portanto isso é somente uma observação pontual, não um mapa de
 passabilidade nem uma colisão atribuída a um tile específico. Os eventos Interativos
 Inti, Lenne e Guardião QA têm uma página sem condição e comandos de diálogo; não houve
-comando de switch/variável nesses registros. Batalha fica explicitamente `NOT_RUN`.
+comando de switch/variável nesses registros. Naquela etapa, a batalha ainda não havia sido executada.
 
 Um processo MCP novo foi iniciado sem `--write-root`, apontado somente ao clone. O
 catálogo tinha 14 ferramentas sem operações de escrita; `project_refresh` retornou
@@ -159,11 +159,17 @@ Test Play; após o Undo oficial, um segundo Test Play mostrou a fala original
 restaurada. H03–H07 passaram para esse caso delimitado. As respectivas capturas
 continuam fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r03-dialogue/evidence/`.
 
-Na rechecagem CUA posterior, `get_window_state` identificou as janelas RPG Maker
-`Open Project` e `RPG Maker 2003`, mas não forneceu pixels de janela verificáveis. A
-tentativa `bring_to_front` com o ID exato foi recusada porque o Wayland não oferece
-um adaptador de ativação direcionado seguro. A captura CUA da área inteira também
-não mostrou o RPG Maker; nenhum teclado ou mouse foi enviado nesta tentativa, e não
-confirmamos que a cópia estivesse aberta no editor. Isso mantém pendentes os testes
-gráficos de ALEX página 2, `Auto Process`, retorno da transferência, colisões com
-coordenadas e batalha.
+A limitação histórica da ativação CUA/Wayland foi resolvida para QA por meio do display Xephyr descrito abaixo; os resultados posteriores substituem as pendências gráficas daquele parágrafo.
+
+
+## Ambiente Xephyr e continuação da verificação — 2026-12-13
+
+- Xephyr `:100`, 1280×900, `-nolisten tcp`, autenticação Xauthority privada e Openbox no mesmo display. O RPG Maker e o Test Play rodaram via Steam/Proton contra o clone operacional `~/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/SGD Maker QA Fixture`. As capturas e manifestos ficam fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/evidence/`.
+- **ALEX página 2 — PASS observado:** em um Test Play descartável, `EVENT_TRIGGER`/variável 100 foi alterada para 1 pelo F9. O jogador caminhou de `(10,6)` para a posição do evento `(10,5)`; a página 2 ficou ativa sem gráfico, conforme a condição lida (`variable 100 = 1`). A mudança existiu somente no runtime e não foi salva no projeto. Captura: `alex-approach.png`.
+- **Transferência de retorno — PASS observado:** do Basement, subir dois passos acionou o evento de toque na saída e retornou a Brian's House. Captura: `basement-return-after-up2.png`.
+- **Colisões — amostras, não PASS geral:** com variável 100 em 0, o movimento norte de `(10,6)` foi bloqueado pelo evento ALEX em `(10,5)`. Em outra sequência, o jogador andou a oeste de `(10,6)` até `(5,6)` e o passo seguinte a oeste foi bloqueado. Isso não é uma varredura de passabilidade dos mapas. Capturas: `passability-start.png`, `passability-blocked-at-alex.png`, `passability-walk-left.png` e `passability-west-wall.png`.
+- **Battle Test — PARCIAL:** a tropa `Grassland 1` iniciou com Brian nível 1 contra dois Slimes e dois Mantis; Fight/Attack e um turno inimigo foram observados. O HP de Brian caiu de 514 para 445 durante a amostra. A batalha foi encerrada antes do resultado final; não conta como batalha homologada.
+- **Auto Process — PENDENTE:** para alcançar o mapa `World Map` (ID 3), o início foi temporariamente movido no clone para `(10,10)` e salvo pelo editor. Test Play abriu esse mapa sem erro, mas não foi possível alterar a variável 100 pelo F9 nessa sessão e nenhuma página automática foi confirmada. O início foi restaurado pelo editor a Brian's House `(10,6)` e o projeto foi fechado normalmente. `RPG_RT.lmt` voltou ao hash de preflight `245b5f914dc85cd1a56d0b3ff0ed47c80a18bbc2a90bffb6e62ef83432c60ee5`.
+- A comparação SHA-256 final confirmou zero arquivos adicionados/removidos/alterados e zero symlinks nos quatro conjuntos: fixture-base (47), clone operacional (47), raiz transacional R03 (48) e projeto original (7). O salvamento temporário reserializou `Map0002.lmu` e `Map0003.lmu` além do LMT no clone; os dois LMUs foram restaurados a partir de cópias com hashes idênticos ao preflight, e o LMT foi restaurado pelo editor.
+- Scripts reutilizáveis: `scripts/start-qa-desktop.sh` cria o display QA com Xauthority e sem TCP; `scripts/stop-qa-desktop.sh` recusa parar enquanto existirem janelas no display. `xev` em `:100` registrou a tecla enviada e `xeyes`/capturas confirmaram o display. Ao ativar a janela de QA, porém, o ponteiro e o foco do display principal também mudaram para acompanhar Xephyr. Portanto, Xephyr provê separação de janelas X11, não uma fronteira de isolamento completa; o requisito estrito de não afetar o foco/ponteiro principal não está homologado.
+- Evidência visual relevante fora do repositório inclui `r01-autoprocess-map3-start.png` (SHA-256 `a5e36e1430098f2945be6800b8a3348c1706f776549d0f3e7ac5967818ce9cfd`) e os arquivos de ALEX, retorno, colisões e Battle Test listados acima. R01 continua `IN_PROGRESS`: faltam ativar as páginas `Auto Process`, ampliar a checagem de passabilidade e concluir a batalha.
