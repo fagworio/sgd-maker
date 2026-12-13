@@ -1564,6 +1564,7 @@ mod tests {
             let query = MapPassabilityQuery {
                 map_id: 2,
                 mode: QueryMode::Move,
+                direction: None,
                 from: Some(from),
                 to: Some(to),
                 start: None,
@@ -1651,6 +1652,7 @@ mod tests {
         let route_query = MapPassabilityQuery {
             map_id: 2,
             mode: QueryMode::Route,
+            direction: None,
             from: None,
             to: None,
             start: Some(Position { x: 10, y: 6 }),
@@ -1722,6 +1724,7 @@ mod tests {
                         let query = MapPassabilityQuery {
                             map_id,
                             mode: QueryMode::Move,
+                            direction: None,
                             from: Some(from),
                             to: Some(to),
                             start: None,

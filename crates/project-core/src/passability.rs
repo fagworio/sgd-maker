@@ -56,6 +56,26 @@ pub enum QueryMode {
     Candidates,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveDirection {
+    Up,
+    Right,
+    Down,
+    Left,
+}
+
+impl MoveDirection {
+    fn parts(self) -> (&'static str, i64, i64) {
+        match self {
+            Self::Up => ("up", 0, -1),
+            Self::Right => ("right", 1, 0),
+            Self::Down => ("down", 0, 1),
+            Self::Left => ("left", -1, 0),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimeState {
@@ -70,6 +90,8 @@ pub struct RuntimeState {
 pub struct MapPassabilityQuery {
     pub map_id: u32,
     pub mode: QueryMode,
+    #[serde(default)]
+    pub direction: Option<MoveDirection>,
     pub from: Option<Position>,
     pub to: Option<Position>,
     pub start: Option<Position>,
@@ -204,6 +226,7 @@ pub(crate) fn analyze(
         QueryMode::Route => {
             if query.start.is_none()
                 || query.goal.is_none()
+                || query.direction.is_some()
                 || query.from.is_some()
                 || query.to.is_some()
                 || query.center.is_some()
@@ -220,6 +243,7 @@ pub(crate) fn analyze(
         }
         QueryMode::Candidates => {
             if query.center.is_none()
+                || query.direction.is_some()
                 || query.from.is_some()
                 || query.to.is_some()
                 || query.start.is_some()
@@ -370,14 +394,33 @@ pub(crate) fn analyze(
             let from = query.from.expect("validated move query");
             let to = query.to.expect("validated move query");
             validate_position(from, width, height)?;
-            let check = check_move(
-                context.map,
-                context.chipset,
-                context.event_index,
-                from,
-                to,
-                &[],
-            );
+            let check = if let Some(direction) = query.direction {
+                check_explicit_move(&context, from, to, direction)?
+            } else if (width == 2
+                && from.y == to.y
+                && from.x != to.x
+                && to.x < width
+                && check_map_edge(map.scroll_type, "left").verdict == Verdict::Unknown)
+                || (height == 2
+                    && from.x == to.x
+                    && from.y != to.y
+                    && to.y < height
+                    && check_map_edge(map.scroll_type, "up").verdict == Verdict::Unknown)
+            {
+                MoveCheck {
+                    verdict: Verdict::Unknown,
+                    detail: json!({"reason": "direction_required_for_ambiguous_loop"}),
+                }
+            } else {
+                check_move(
+                    context.map,
+                    context.chipset,
+                    context.event_index,
+                    from,
+                    to,
+                    &[],
+                )
+            };
             Ok(json!({
                 "map_id": query.map_id,
                 "mode": "move",
@@ -1085,6 +1128,62 @@ fn adjacent_positions(position: Position, dimensions: MapDimensions) -> Vec<Posi
     .into_iter()
     .flatten()
     .collect()
+}
+
+fn check_explicit_move(
+    context: &AnalysisContext<'_>,
+    from: Position,
+    to: Position,
+    direction: MoveDirection,
+) -> Result<MoveCheck, (&'static str, String)> {
+    let (name, dx, dy) = direction.parts();
+    let width = i64::from(context.dimensions.width);
+    let height = i64::from(context.dimensions.height);
+    let x = i64::from(from.x) + dx;
+    let y = i64::from(from.y) + dy;
+    if (0..width).contains(&x) && (0..height).contains(&y) {
+        if i64::from(to.x) != x || i64::from(to.y) != y {
+            return Err((
+                "direction_destination_mismatch",
+                "A direção não leva à coordenada de destino informada.".to_owned(),
+            ));
+        }
+        return Ok(check_move_directed(
+            context.map,
+            context.chipset,
+            context.event_index,
+            from,
+            to,
+            &[],
+            name,
+        ));
+    }
+    let wrapped_x = x.rem_euclid(width);
+    let wrapped_y = y.rem_euclid(height);
+    let is_wrapped_target = i64::from(to.x) == wrapped_x && i64::from(to.y) == wrapped_y;
+    let is_unwrapped_target = i64::from(to.x) == x && i64::from(to.y) == y;
+    if !is_wrapped_target && !is_unwrapped_target {
+        return Err((
+            "direction_destination_mismatch",
+            "A direção não leva à coordenada de destino informada.".to_owned(),
+        ));
+    }
+    if dy == 0 && context.map.scroll_type == Some(2) && width > 1 && is_wrapped_target {
+        return Ok(check_move_directed(
+            context.map,
+            context.chipset,
+            context.event_index,
+            from,
+            to,
+            &[],
+            name,
+        ));
+    }
+    let edge = check_map_edge(context.map.scroll_type, name);
+    Ok(MoveCheck {
+        verdict: edge.verdict,
+        detail: json!({"direction": name, "reason": edge.reason, "scroll_type": context.map.scroll_type}),
+    })
 }
 
 fn check_move(
@@ -2015,6 +2114,7 @@ mod tests {
         MapPassabilityQuery {
             map_id: 1,
             mode: QueryMode::Candidates,
+            direction: None,
             from: None,
             to: None,
             start: None,
@@ -2545,6 +2645,7 @@ mod tests {
         let query = MapPassabilityQuery {
             map_id: 1,
             mode: QueryMode::Route,
+            direction: None,
             from: None,
             to: None,
             start: Some(Position { x: 0, y: 0 }),
@@ -2598,6 +2699,87 @@ mod tests {
     }
 
     #[test]
+    fn direct_move_requires_direction_when_horizontal_loop_is_ambiguous() {
+        let mut data = open_project_data(2, 1);
+        let map = data.maps.get_mut(&1).unwrap();
+        map.scroll_type = Some(2);
+        map.upper_layer = Some(vec![10000, 10001]);
+        let masks = data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap();
+        masks[0] = PASS_LEFT;
+        masks[1] = PASS_RIGHT;
+        let query = |direction: Option<&str>| -> MapPassabilityQuery {
+            let mut v = json!({"map_id": 1, "mode": "move", "from": {"x": 0, "y": 0}, "to": {"x": 1, "y": 0}});
+            if let Some(direction) = direction {
+                v["direction"] = json!(direction);
+            }
+            serde_json::from_value(v).unwrap()
+        };
+        let report = json!({"events": []});
+        let unknown = analyze(&data, &report, &query(None)).unwrap();
+        assert_eq!(unknown["status"], "UNKNOWN");
+        assert_eq!(
+            unknown["details"]["reason"],
+            "direction_required_for_ambiguous_loop"
+        );
+        let west = analyze(&data, &report, &query(Some("left"))).unwrap();
+        assert_eq!(west["status"], "PASSABLE");
+        assert_eq!(west["details"]["direction"], "left");
+        let east = analyze(&data, &report, &query(Some("right"))).unwrap();
+        assert_eq!(east["status"], "BLOCKED");
+        assert_eq!(
+            analyze(&data, &report, &query(Some("up"))).unwrap_err().0,
+            "direction_destination_mismatch"
+        );
+        let invalid = json!({"map_id":1,"mode":"move","from":{"x":0,"y":0},"to":{"x":1,"y":0},"direction":"shell"});
+        assert!(serde_json::from_value::<MapPassabilityQuery>(invalid).is_err());
+    }
+
+    #[test]
+    fn explicit_move_remains_unknown_for_unverified_loop_axes_and_single_tile() {
+        for (scroll_type, width, height, from, to, direction) in [
+            (1, 2, 3, json!({"x":0,"y":0}), json!({"x":0,"y":2}), "up"),
+            (3, 3, 2, json!({"x":0,"y":0}), json!({"x":2,"y":0}), "left"),
+            (2, 1, 1, json!({"x":0,"y":0}), json!({"x":0,"y":0}), "left"),
+        ] {
+            let mut data = open_project_data(width, height);
+            data.maps.get_mut(&1).unwrap().scroll_type = Some(scroll_type);
+            let query: MapPassabilityQuery = serde_json::from_value(json!({
+                "map_id":1,"mode":"move","from":from,"to":to,"direction":direction
+            }))
+            .unwrap();
+            let result = analyze(&data, &json!({"events":[]}), &query).unwrap();
+            assert_eq!(result["status"], "UNKNOWN");
+            assert_eq!(
+                result["details"]["reason"],
+                "map_loop_semantics_unavailable"
+            );
+        }
+    }
+
+    #[test]
+    fn direct_move_with_two_tile_axis_requires_direction_when_it_might_loop() {
+        for (scroll_type, from, to) in [
+            (Some(1), json!({"x":0,"y":0}), json!({"x":0,"y":1})),
+            (Some(3), json!({"x":0,"y":0}), json!({"x":1,"y":0})),
+            (None, json!({"x":0,"y":0}), json!({"x":1,"y":0})),
+            (Some(99), json!({"x":0,"y":0}), json!({"x":0,"y":1})),
+        ] {
+            let mut data = open_project_data(2, 2);
+            data.maps.get_mut(&1).unwrap().scroll_type = scroll_type;
+            let query: MapPassabilityQuery = serde_json::from_value(json!({
+                "map_id": 1, "mode": "move", "from": from, "to": to
+            }))
+            .unwrap();
+            let result = analyze(&data, &json!({"events": []}), &query).unwrap();
+            assert_eq!(result["status"], "UNKNOWN");
+            assert_eq!(
+                result["details"]["reason"],
+                "direction_required_for_ambiguous_loop"
+            );
+        }
+    }
+
+    #[test]
     fn horizontal_loop_route_preserves_unknown_event_at_wrapped_destination() {
         let mut data = open_project_data(3, 1);
         let map = data.maps.get_mut(&1).unwrap();
@@ -2632,6 +2814,7 @@ mod tests {
         let query = MapPassabilityQuery {
             map_id: 1,
             mode: QueryMode::Route,
+            direction: None,
             from: None,
             to: None,
             start: Some(Position { x: 0, y: 0 }),
@@ -2663,6 +2846,7 @@ mod tests {
         let query = MapPassabilityQuery {
             map_id: 1,
             mode: QueryMode::Route,
+            direction: None,
             from: None,
             to: None,
             start: Some(Position { x: 0, y: 0 }),
@@ -2730,6 +2914,7 @@ mod tests {
         let query = MapPassabilityQuery {
             map_id: 1,
             mode: QueryMode::Route,
+            direction: None,
             from: None,
             to: None,
             start: Some(Position { x: 0, y: 0 }),
@@ -2807,6 +2992,7 @@ mod tests {
         let query = MapPassabilityQuery {
             map_id: 1,
             mode: QueryMode::Route,
+            direction: None,
             from: None,
             to: None,
             start: Some(Position { x: 0, y: 0 }),
@@ -2831,6 +3017,7 @@ mod tests {
         let query = MapPassabilityQuery {
             map_id: 1,
             mode: QueryMode::Route,
+            direction: None,
             from: None,
             to: None,
             start: Some(Position { x: 0, y: 0 }),

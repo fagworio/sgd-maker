@@ -1026,6 +1026,7 @@ fn map_passability_schema() -> Arc<JsonObject> {
             "properties": {
                 "map_id": { "type": "integer", "minimum": 0 },
                 "mode": { "type": "string", "enum": ["move", "route", "candidates"] },
+                "direction": { "type": "string", "enum": ["up", "right", "down", "left"] },
                 "from": { "$ref": "#/$defs/position" },
                 "to": { "$ref": "#/$defs/position" },
                 "start": { "$ref": "#/$defs/position" },
@@ -1078,7 +1079,7 @@ fn map_passability_schema() -> Arc<JsonObject> {
                         "required": ["start", "goal"],
                         "not": { "anyOf": [
                             { "required": ["from"] }, { "required": ["to"] }, { "required": ["center"] },
-                            { "required": ["origin"] }, { "required": ["radius"] }, { "required": ["candidate_limit"] }
+                            { "required": ["origin"] }, { "required": ["radius"] }, { "required": ["candidate_limit"] }, { "required": ["direction"] }
                         ] }
                     }
                 },
@@ -1088,7 +1089,7 @@ fn map_passability_schema() -> Arc<JsonObject> {
                         "required": ["center"],
                         "not": { "anyOf": [
                             { "required": ["from"] }, { "required": ["to"] }, { "required": ["start"] },
-                            { "required": ["goal"] }, { "required": ["hypothetical_blocked_positions"] }
+                            { "required": ["goal"] }, { "required": ["hypothetical_blocked_positions"] }, { "required": ["direction"] }
                         ] }
                     }
                 }
@@ -1395,6 +1396,7 @@ fn proposal_passability_diagnostic(project: &ProjectSession, proposal: &Value) -
     let query = MapPassabilityQuery {
         map_id,
         mode: QueryMode::Candidates,
+        direction: None,
         from: None,
         to: None,
         start: None,
@@ -2611,6 +2613,7 @@ mod tests {
                 .expect("map_passability schema is valid Draft 2020-12");
         for arguments in [
             json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}}),
+            json!({"map_id": 2, "mode": "move", "from": {"x": 0, "y": 2}, "to": {"x": 19, "y": 2}, "direction": "left"}),
             json!({"map_id": 2, "mode": "route", "start": {"x": 1, "y": 2}, "goal": {"x": 4, "y": 5}, "max_nodes": 500}),
             json!({"map_id": 2, "mode": "route", "start": {"x": 1, "y": 2}, "goal": {"x": 4, "y": 5}, "hypothetical_blocked_positions": [{"x": 2, "y": 2}]}),
             json!({"map_id": 2, "mode": "candidates", "center": {"x": 4, "y": 5}, "radius": 2, "origin": {"x": 1, "y": 2}, "candidate_limit": 10}),
@@ -2619,6 +2622,9 @@ mod tests {
         }
         for arguments in [
             json!({"map_id": 2, "mode": "move"}),
+            json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}, "direction": "diagonal"}),
+            json!({"map_id": 2, "mode": "route", "start": {"x": 1, "y": 2}, "goal": {"x": 4, "y": 5}, "direction": "left"}),
+            json!({"map_id": 2, "mode": "candidates", "center": {"x": 1, "y": 2}, "direction": "left"}),
             json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}, "max_nodes": 500}),
             json!({"map_id": 2, "mode": "route", "from": {"x": 1, "y": 2}, "to": {"x": 4, "y": 5}}),
             json!({"map_id": 2, "mode": "candidates"}),
