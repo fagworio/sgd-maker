@@ -247,9 +247,30 @@ impl ServerHandler for SgdMakerMcp {
     }
 }
 
+fn worker_executable() -> std::io::Result<PathBuf> {
+    let current_executable = std::env::current_exe();
+    if let Ok(path) = &current_executable
+        && path.exists()
+    {
+        return Ok(path.clone());
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        // `/proc/self/exe` still refers to the mapped image after an atomic
+        // release replacement unlinks the path the MCP server was started from.
+        // Using it keeps the worker on the same binary/protocol version.
+        Ok(PathBuf::from("/proc/self/exe"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        current_executable
+    }
+}
+
 async fn run_tool_worker(request: WorkerRequest) -> CallToolResult {
     let worker_tool = request.tool.clone();
-    let executable = match std::env::current_exe() {
+    let executable = match worker_executable() {
         Ok(path) => path,
         Err(_) => {
             return error_result(
@@ -4084,6 +4105,83 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(450)).await;
         assert!(!finished.exists(), "timed-out worker kept running");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn worker_restarts_from_mapped_image_after_release_replacement() {
+        let root = std::env::temp_dir().join(format!(
+            "sgd-maker-worker-unlinked-{}-{}",
+            std::process::id(),
+            NEXT_TEMPORARY_PROJECT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let copied_executable = root.join("mcp-test-binary");
+        std::fs::copy(std::env::current_exe().unwrap(), &copied_executable).unwrap();
+
+        let output = std::process::Command::new(&copied_executable)
+            .args([
+                "--exact",
+                "tests::worker_unlinked_executable_child_fixture",
+                "--nocapture",
+            ])
+            .env("SGD_MCP_WORKER_UNLINKED_CHILD", "1")
+            .output();
+        std::fs::remove_dir_all(&root).unwrap();
+        let output = output.unwrap();
+
+        assert!(
+            output.status.success(),
+            "child failed: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("WORKER_RESTART_OK"),
+            "child did not confirm worker restart: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+
+    #[test]
+    fn worker_unlinked_executable_child_fixture() {
+        if std::env::var_os("SGD_MCP_WORKER_UNLINKED_CHILD").is_none() {
+            return;
+        }
+
+        let executable = std::env::current_exe().unwrap();
+        std::fs::remove_file(executable).unwrap();
+        let worker = worker_executable().unwrap();
+        assert_eq!(worker, PathBuf::from("/proc/self/exe"));
+
+        let nested = std::process::Command::new(worker)
+            .args([
+                "--exact",
+                "tests::worker_unlinked_executable_grandchild_fixture",
+                "--nocapture",
+            ])
+            .env("SGD_MCP_WORKER_UNLINKED_GRANDCHILD", "1")
+            .output()
+            .unwrap();
+        assert!(
+            nested.status.success(),
+            "nested worker failed: {}{}",
+            String::from_utf8_lossy(&nested.stdout),
+            String::from_utf8_lossy(&nested.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&nested.stdout).contains("GRANDCHILD_OK"),
+            "nested worker did not run: {}",
+            String::from_utf8_lossy(&nested.stdout)
+        );
+        println!("WORKER_RESTART_OK");
+    }
+
+    #[test]
+    fn worker_unlinked_executable_grandchild_fixture() {
+        if std::env::var_os("SGD_MCP_WORKER_UNLINKED_GRANDCHILD").is_some() {
+            println!("GRANDCHILD_OK");
+        }
     }
 
     #[cfg(unix)]
