@@ -554,7 +554,8 @@ fn analyze_route(
             let next_y = i64::from(current.y) + i64::from(dy);
             if next_x < 0 || next_y < 0 || next_x >= i64::from(width) || next_y >= i64::from(height)
             {
-                if map.scroll_type != Some(0) {
+                let edge = check_map_edge(map.scroll_type, direction);
+                if edge.verdict == Verdict::Unknown {
                     unknown_edges = unknown_edges.saturating_add(1);
                     record_route_unknown_edge(
                         &mut unknown_edge_examples,
@@ -563,7 +564,8 @@ fn analyze_route(
                             "from": {"x": current.x, "y": current.y},
                             "to": null,
                             "direction": direction,
-                            "reason": "map_looping_edge_unmodeled",
+                            "reason": edge.reason,
+                            "scroll_type": map.scroll_type,
                         }),
                     );
                 }
@@ -1058,28 +1060,24 @@ fn check_move(
             detail: json!({"reason": "passability_data_incomplete"}),
         };
     };
-    let out_of_bounds = to.x >= width || to.y >= height;
-    if out_of_bounds {
-        let verdict = if map.scroll_type == Some(0) {
-            Verdict::Blocked
-        } else {
-            Verdict::Unknown
-        };
-        return MoveCheck {
-            verdict,
-            detail: json!({
-                "direction": direction,
-                "reason": if verdict == Verdict::Blocked { "map_edge_no_loop" } else { "map_loop_semantics_unavailable" },
-                "from": {"x": from.x, "y": from.y},
-                "to": {"x": to.x, "y": to.y},
-                "scroll_type": map.scroll_type,
-            }),
-        };
-    }
     if from.x >= width || from.y >= height {
         return MoveCheck {
             verdict: Verdict::Unknown,
             detail: json!({"direction": direction, "reason": "origin_out_of_bounds"}),
+        };
+    }
+    let out_of_bounds = to.x >= width || to.y >= height;
+    if out_of_bounds {
+        let edge = check_map_edge(map.scroll_type, direction);
+        return MoveCheck {
+            verdict: edge.verdict,
+            detail: json!({
+                "direction": direction,
+                "reason": edge.reason,
+                "from": {"x": from.x, "y": from.y},
+                "to": {"x": to.x, "y": to.y},
+                "scroll_type": map.scroll_type,
+            }),
         };
     }
     if hypothetical_blocked_positions.contains(&to) {
@@ -1132,6 +1130,39 @@ fn check_move(
             "destination": destination.detail,
             "event_collision": events,
         }),
+    }
+}
+
+struct MapEdgeCheck {
+    verdict: Verdict,
+    reason: &'static str,
+}
+
+fn check_map_edge(scroll_type: Option<i32>, direction: &str) -> MapEdgeCheck {
+    let horizontal = matches!(direction, "left" | "right");
+    let (looping, unknown_reason) = match (scroll_type, horizontal) {
+        (Some(0), _) => (Some(false), None),
+        (Some(1), true) => (Some(false), None), // Vertical loop only.
+        (Some(1), false) => (Some(true), None),
+        (Some(2), true) => (Some(true), None), // Horizontal loop only.
+        (Some(2), false) => (Some(false), None),
+        (Some(3), _) => (Some(true), None), // Both axes loop.
+        (None, _) => (None, Some("map_scroll_type_unavailable")),
+        (Some(_), _) => (None, Some("map_scroll_type_unsupported")),
+    };
+    match looping {
+        Some(false) => MapEdgeCheck {
+            verdict: Verdict::Blocked,
+            reason: "map_edge_no_loop",
+        },
+        Some(true) => MapEdgeCheck {
+            verdict: Verdict::Unknown,
+            reason: "map_loop_semantics_unavailable",
+        },
+        None => MapEdgeCheck {
+            verdict: Verdict::Unknown,
+            reason: unknown_reason.expect("unknown scroll type has a diagnostic"),
+        },
     }
 }
 
@@ -1869,6 +1900,109 @@ mod tests {
     }
 
     #[test]
+    fn map_edges_distinguish_horizontal_and_vertical_looping() {
+        let cases = [
+            (Some(0), "right", Verdict::Blocked, "map_edge_no_loop"),
+            (Some(0), "down", Verdict::Blocked, "map_edge_no_loop"),
+            (Some(1), "right", Verdict::Blocked, "map_edge_no_loop"),
+            (
+                Some(1),
+                "down",
+                Verdict::Unknown,
+                "map_loop_semantics_unavailable",
+            ),
+            (
+                Some(2),
+                "right",
+                Verdict::Unknown,
+                "map_loop_semantics_unavailable",
+            ),
+            (Some(2), "down", Verdict::Blocked, "map_edge_no_loop"),
+            (
+                Some(3),
+                "right",
+                Verdict::Unknown,
+                "map_loop_semantics_unavailable",
+            ),
+            (
+                Some(3),
+                "down",
+                Verdict::Unknown,
+                "map_loop_semantics_unavailable",
+            ),
+            (
+                None,
+                "right",
+                Verdict::Unknown,
+                "map_scroll_type_unavailable",
+            ),
+            (
+                Some(99),
+                "down",
+                Verdict::Unknown,
+                "map_scroll_type_unsupported",
+            ),
+        ];
+
+        for (scroll_type, direction, expected_verdict, expected_reason) in cases {
+            let edge = check_map_edge(scroll_type, direction);
+            assert_eq!(
+                edge.verdict, expected_verdict,
+                "{scroll_type:?} {direction}"
+            );
+            assert_eq!(edge.reason, expected_reason, "{scroll_type:?} {direction}");
+        }
+    }
+
+    #[test]
+    fn movement_query_uses_the_non_looping_axis_at_map_edges() {
+        let mut data = open_project_data(2, 2);
+        let map = data.maps.get_mut(&1).unwrap();
+        map.scroll_type = Some(1); // Vertical loop only.
+        let chipset = data.chipsets.get(&1).unwrap();
+        let event_index = EventCollisionIndex {
+            available: true,
+            ..EventCollisionIndex::default()
+        };
+
+        let horizontal_edge = check_move(
+            map,
+            chipset,
+            &event_index,
+            Position { x: 1, y: 0 },
+            Position { x: 2, y: 0 },
+            &[],
+        );
+        assert_eq!(horizontal_edge.verdict, Verdict::Blocked);
+        assert_eq!(horizontal_edge.detail["reason"], "map_edge_no_loop");
+
+        let vertical_edge = check_move(
+            map,
+            chipset,
+            &event_index,
+            Position { x: 0, y: 1 },
+            Position { x: 0, y: 2 },
+            &[],
+        );
+        assert_eq!(vertical_edge.verdict, Verdict::Unknown);
+        assert_eq!(
+            vertical_edge.detail["reason"],
+            "map_loop_semantics_unavailable"
+        );
+
+        let invalid_origin = check_move(
+            map,
+            chipset,
+            &event_index,
+            Position { x: 2, y: 0 },
+            Position { x: 3, y: 0 },
+            &[],
+        );
+        assert_eq!(invalid_origin.verdict, Verdict::Unknown);
+        assert_eq!(invalid_origin.detail["reason"], "origin_out_of_bounds");
+    }
+
+    #[test]
     fn upper_layer_direction_and_above_flags_control_lower_layer_check() {
         let (map, mut chipset) = map_and_chipset(0, 10000, PASS_DOWN, PASS_DOWN);
         let check = check_cell(
@@ -2229,6 +2363,39 @@ mod tests {
         let result = analyze(&data, &json!({"events":[]}), &query).unwrap();
         assert_eq!(result["status"], "UNKNOWN");
         assert_eq!(result["reachable"], Value::Null);
+    }
+
+    #[test]
+    fn route_only_marks_looping_axis_edges_unknown() {
+        let mut data = open_project_data(2, 2);
+        data.maps.get_mut(&1).unwrap().scroll_type = Some(1); // Vertical loop only.
+        data.maps.get_mut(&1).unwrap().upper_layer = Some(vec![10000, 10000, 10000, 10001]);
+        data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap()[1] = 0;
+        let query = MapPassabilityQuery {
+            map_id: 1,
+            mode: QueryMode::Route,
+            from: None,
+            to: None,
+            start: Some(Position { x: 0, y: 0 }),
+            goal: Some(Position { x: 1, y: 1 }),
+            center: None,
+            origin: None,
+            radius: None,
+            candidate_limit: None,
+            hypothetical_blocked_positions: vec![],
+            runtime_state: RuntimeState::default(),
+            max_nodes: Some(4),
+        };
+
+        let result = analyze(&data, &json!({"events": []}), &query).unwrap();
+        assert_eq!(result["status"], "UNKNOWN");
+        assert_eq!(result["unknown_edges_seen"], 3);
+        let examples = result["unknown_edge_examples"].as_array().unwrap();
+        assert_eq!(examples.len(), 3);
+        assert!(examples.iter().all(|edge| {
+            edge["reason"] == "map_loop_semantics_unavailable"
+                && matches!(edge["direction"].as_str(), Some("up" | "down"))
+        }));
     }
 
     #[test]
