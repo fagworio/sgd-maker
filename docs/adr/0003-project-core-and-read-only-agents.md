@@ -51,3 +51,9 @@ O MCP depende do crate `sgd-maker-transaction-store` para `change_set_stage` e `
 O cliente `scripts/smoke_mcp_qa_fixture.py` confirmou o handshake stdio, a validação de uma proposta e o preview de criação de NPC contra a fixture R01. A revisão completa e o hash de `Map0001.lmu` coincidiram antes e depois. A chamada foi feita por um cliente JSON-RPC de teste; não é evidência de uma conversa Codex Desktop nem altera o limite read-only do servidor.
 
 **Correção em 2026-12-12:** o preview de clonagem de NPC foi removido após identificar herança de condições e comandos não solicitados. O smoke atual cobre somente substituição de fala em evento existente; veja [ADR 0005](0005-rpgsync-reuse.md) e o registro mais recente do [DEVLOG](../DEVLOG.md).
+
+## Ferramenta read-only de passabilidade — 2026-12-13
+
+O `map_passability` reutiliza o parser e snapshot interno do Project Core para consultar um movimento cardinal ou uma rota intramapa. Não acrescenta camadas/arrays aos contratos antigos, não aceita caminho em argumento e aparece como ferramenta read-only. O catálogo fica em 15 ferramentas no processo padrão, 16 com `--staging-root` e 20 no processo separado com staging e `--write-root`; a autorização de escrita e suas confirmações humanas não mudam.
+
+**Limite:** a ferramenta ainda não integra `proposal_validate`; busca de posição/candidatos de NPC não está implementada; casos de runtime não representados resultam em `UNKNOWN`. A conexão Codex já ativa nesta sessão anuncia o catálogo antigo, portanto a chamada Desktop da ferramenta nova continua `NOT_RUN`; o smoke stdio local é evidência separada. Consulte [ROADMAP R07-PASSABILITY](../ROADMAP_R07_PASSABILITY.md).

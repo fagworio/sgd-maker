@@ -7,7 +7,10 @@ use rmcp::transport::stdio;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, ServiceExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sgd_maker_project_core::{CoreError, ProjectSession, ProposalContextIndex, ProposalMapContext};
+use sgd_maker_project_core::{
+    CoreError, ProjectSession, ProposalContextIndex, ProposalMapContext,
+    passability::MapPassabilityQuery,
+};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{Read, Write};
@@ -733,6 +736,11 @@ fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
             id_schema(),
         ),
         tool(
+            "map_passability",
+            "Analisa uma movimentação cardinal ou uma rota no mesmo mapa usando camadas, máscaras do ChipSet e estado explícito de switches/variáveis. UNKNOWN significa que dados ou semântica são insuficientes; não executa eventos nem transfere entre mapas.",
+            map_passability_schema(),
+        ),
+        tool(
             "event_read",
             "Lê um evento e suas páginas e comandos pelo ID do mapa e evento.",
             object_schema(
@@ -997,6 +1005,63 @@ fn page_schema() -> Arc<JsonObject> {
     )
 }
 
+fn map_passability_schema() -> Arc<JsonObject> {
+    Arc::new(
+        json!({
+            "type": "object",
+            "properties": {
+                "map_id": { "type": "integer", "minimum": 0 },
+                "mode": { "type": "string", "enum": ["move", "route"] },
+                "from": { "$ref": "#/$defs/position" },
+                "to": { "$ref": "#/$defs/position" },
+                "start": { "$ref": "#/$defs/position" },
+                "goal": { "$ref": "#/$defs/position" },
+                "runtime_state": {
+                    "type": "object",
+                    "properties": {
+                        "switches": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "additionalProperties": false },
+                        "variables": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "integer" } }, "additionalProperties": false }
+                    },
+                    "additionalProperties": false
+                },
+                "max_nodes": { "type": "integer", "minimum": 1, "maximum": 10000 }
+            },
+            "$defs": {
+                "position": {
+                    "type": "object",
+                    "properties": {
+                        "x": { "type": "integer", "minimum": 0, "maximum": 4294967295_u64 },
+                        "y": { "type": "integer", "minimum": 0, "maximum": 4294967295_u64 }
+                    },
+                    "required": ["x", "y"],
+                    "additionalProperties": false
+                }
+            },
+            "allOf": [
+                {
+                    "if": { "properties": { "mode": { "const": "move" } }, "required": ["mode"] },
+                    "then": {
+                        "required": ["from", "to"],
+                        "not": { "anyOf": [{ "required": ["start"] }, { "required": ["goal"] }, { "required": ["max_nodes"] }] }
+                    }
+                },
+                {
+                    "if": { "properties": { "mode": { "const": "route" } }, "required": ["mode"] },
+                    "then": {
+                        "required": ["start", "goal"],
+                        "not": { "anyOf": [{ "required": ["from"] }, { "required": ["to"] }] }
+                    }
+                }
+            ],
+            "required": ["map_id", "mode"],
+            "additionalProperties": false
+        })
+        .as_object()
+        .expect("map passability arguments are an object schema")
+        .clone(),
+    )
+}
+
 fn id_schema() -> Arc<JsonObject> {
     object_schema(&[("id", "integer", "ID do registro.")], &["id"])
 }
@@ -1114,6 +1179,9 @@ fn dispatch(project: &ProjectSession, name: &str, arguments: Value) -> CallToolR
                 parse::<PageArgs>(arguments).map(|args| project.map_list(args.offset, args.limit))
             }
             "map_read" => parse::<IdArgs>(arguments).map(|args| project.map_read(args.id)),
+            "map_passability" => {
+                parse::<MapPassabilityQuery>(arguments).map(|query| project.map_passability(&query))
+            }
             "event_read" => parse::<EventArgs>(arguments)
                 .map(|args| project.event_read(args.map_id, args.event_id)),
             "actor_list" => {
@@ -2361,6 +2429,7 @@ mod tests {
                 "event_read",
                 "lcf_audit",
                 "map_list",
+                "map_passability",
                 "map_read",
                 "project_inspect",
                 "project_refresh",
@@ -2370,6 +2439,9 @@ mod tests {
                 "variable_list",
             ]
         );
+        assert_eq!(tools.len(), 15);
+        assert_eq!(tool_catalog(true, false).len(), 16);
+        assert_eq!(tool_catalog(true, true).len(), 20);
         assert!(
             tools
                 .iter()
@@ -2381,6 +2453,14 @@ mod tests {
                             && annotations.open_world_hint == Some(false)
                     })
                 })
+        );
+        let passability = tools
+            .iter()
+            .find(|tool| tool.name.as_ref() == "map_passability")
+            .expect("map_passability should be advertised");
+        assert_eq!(
+            passability.annotations.as_ref().unwrap().read_only_hint,
+            Some(true)
         );
         let refresh = tools
             .iter()
@@ -2397,6 +2477,36 @@ mod tests {
         assert_eq!(
             preview.annotations.as_ref().unwrap().read_only_hint,
             Some(true)
+        );
+    }
+
+    #[test]
+    fn map_passability_schema_requires_arguments_for_the_selected_mode() {
+        let validator =
+            jsonschema::draft202012::new(&Value::Object((*map_passability_schema()).clone()))
+                .expect("map_passability schema is valid Draft 2020-12");
+        for arguments in [
+            json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}}),
+            json!({"map_id": 2, "mode": "route", "start": {"x": 1, "y": 2}, "goal": {"x": 4, "y": 5}, "max_nodes": 500}),
+        ] {
+            assert!(validator.is_valid(&arguments));
+        }
+        for arguments in [
+            json!({"map_id": 2, "mode": "move"}),
+            json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}, "max_nodes": 500}),
+            json!({"map_id": 2, "mode": "route", "from": {"x": 1, "y": 2}, "to": {"x": 4, "y": 5}}),
+        ] {
+            assert!(!validator.is_valid(&arguments));
+        }
+        assert!(
+            parse::<MapPassabilityQuery>(json!({
+                "map_id": 2,
+                "mode": "move",
+                "from": {"x": 1, "y": 2},
+                "to": {"x": 1, "y": 3},
+                "arbitrary_path": "/tmp"
+            }))
+            .is_err()
         );
     }
 

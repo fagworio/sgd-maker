@@ -172,7 +172,7 @@ pub struct ProjectSession {
     revision: String,
     effective_encoding: Option<String>,
     sources: Vec<SourceFile>,
-    inspection: OnceLock<Value>,
+    inspection: OnceLock<inspect::InspectionSnapshot>,
 }
 
 impl ProjectSession {
@@ -339,6 +339,17 @@ impl ProjectSession {
             })
             .collect::<Vec<_>>();
         self.bounded_envelope(json!({ "map": map, "events": events }))
+    }
+
+    pub fn map_passability(
+        &self,
+        query: &crate::passability::MapPassabilityQuery,
+    ) -> Result<Value, CoreError> {
+        let snapshot = self.inspection_snapshot()?;
+        let analysis = crate::passability::analyze(&snapshot.passability, &snapshot.report, query)
+            .map_err(|(code, message)| CoreError::new(code, message))?;
+        self.ensure_unchanged()?;
+        self.bounded_envelope(analysis)
     }
 
     pub fn event_read(&self, map_id: u32, event_id: u32) -> Result<Value, CoreError> {
@@ -809,6 +820,10 @@ impl ProjectSession {
     }
 
     fn inspection_report(&self) -> Result<&Value, CoreError> {
+        self.inspection_snapshot().map(|snapshot| &snapshot.report)
+    }
+
+    fn inspection_snapshot(&self) -> Result<&inspect::InspectionSnapshot, CoreError> {
         self.ensure_unchanged()?;
         if self.inspection.get().is_none() {
             let before = source_manifest(&self.root)?;
@@ -818,7 +833,7 @@ impl ProjectSession {
                     "Os arquivos do projeto mudaram desde a autorização da sessão; reinicie a sessão MCP.",
                 ));
             }
-            let report = inspect::inspect_value(&self.root);
+            let report = inspect::inspect_snapshot(&self.root);
             let after = source_manifest(&self.root)?;
             if revision_hash(&after) != self.revision {
                 return Err(CoreError::new(
@@ -1219,6 +1234,7 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::passability::{MapPassabilityQuery, Position, QueryMode, RuntimeState};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     struct TempDir(PathBuf);
@@ -1534,6 +1550,51 @@ mod tests {
                 .unwrap_err()
                 .code,
             "proposal_operation_mismatch"
+        );
+    }
+
+    #[test]
+    #[ignore = "fixture local R01; defina SGD_MAKER_R07_QA_FIXTURE e execute com --ignored"]
+    fn r01_fixture_passability_matches_the_recorded_movement_samples() {
+        let root = std::env::var_os("SGD_MAKER_R07_QA_FIXTURE")
+            .expect("SGD_MAKER_R07_QA_FIXTURE deve apontar ao clone R01 descartável");
+        let project = ProjectSession::open(root).unwrap();
+
+        let move_status = |from, to, variable_100| {
+            let query = MapPassabilityQuery {
+                map_id: 2,
+                mode: QueryMode::Move,
+                from: Some(from),
+                to: Some(to),
+                start: None,
+                goal: None,
+                runtime_state: RuntimeState {
+                    switches: BTreeMap::new(),
+                    variables: BTreeMap::from([(100, variable_100)]),
+                },
+                max_nodes: None,
+            };
+            project.map_passability(&query).unwrap()["data"]["status"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+
+        assert_eq!(
+            move_status(Position { x: 10, y: 6 }, Position { x: 10, y: 7 }, 0),
+            "PASSABLE"
+        );
+        assert_eq!(
+            move_status(Position { x: 10, y: 6 }, Position { x: 10, y: 5 }, 0),
+            "BLOCKED"
+        );
+        assert_eq!(
+            move_status(Position { x: 10, y: 6 }, Position { x: 10, y: 5 }, 1),
+            "PASSABLE"
+        );
+        assert_eq!(
+            move_status(Position { x: 5, y: 6 }, Position { x: 4, y: 6 }, 0),
+            "BLOCKED"
         );
     }
 }

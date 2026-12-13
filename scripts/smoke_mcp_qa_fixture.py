@@ -216,12 +216,64 @@ def call_tool(
     return structured
 
 
+def run_passability_samples(
+    process: subprocess.Popen[str], project_id: str, revision: str
+) -> list[dict[str, Any]]:
+    """Recheck only the four movement cases already observed in the R01 Test Play."""
+    samples = [
+        ({"x": 10, "y": 6}, {"x": 10, "y": 7}, 0, "PASSABLE", "open_floor"),
+        ({"x": 10, "y": 6}, {"x": 10, "y": 5}, 0, "BLOCKED", "alex_page_1"),
+        ({"x": 10, "y": 6}, {"x": 10, "y": 5}, 1, "PASSABLE", "alex_page_2"),
+        ({"x": 5, "y": 6}, {"x": 4, "y": 6}, 0, "BLOCKED", "west_wall"),
+    ]
+    results = []
+    for request_id, (origin, destination, variable_100, expected, case) in enumerate(
+        samples, start=30
+    ):
+        response = call_tool(
+            process,
+            request_id,
+            "map_passability",
+            {
+                "map_id": 2,
+                "mode": "move",
+                "from": origin,
+                "to": destination,
+                "runtime_state": {"variables": {"100": variable_100}},
+            },
+        )
+        data = response.get("data", {})
+        if (
+            response.get("project_id") != project_id
+            or response.get("project_revision") != revision
+            or response.get("snapshot_consistent") is not True
+            or data.get("map_id") != 2
+            or data.get("status") != expected
+            or data.get("analysis_complete") is not True
+        ):
+            raise RuntimeError(
+                f"A amostra de passabilidade {case} divergiu: esperado {expected}, recebido {data}."
+            )
+        results.append(
+            {
+                "case": case,
+                "from": origin,
+                "to": destination,
+                "variable_100": variable_100,
+                "expected": expected,
+                "actual": data["status"],
+            }
+        )
+    return results
+
+
 def run(
     mcp_binary: Path,
     project_root: Path,
     with_staging: bool = False,
     with_rpgsync_poc: bool = False,
     with_write: bool = False,
+    with_passability: bool = False,
 ) -> dict[str, Any]:
     project_root = project_root.resolve(strict=True)
     if project_root.name != "SGD Maker QA Fixture":
@@ -284,6 +336,8 @@ def run(
         if not required_tools.issubset(tool_names):
             missing = sorted(required_tools - tool_names)
             raise RuntimeError(f"Ferramentas MCP necessárias não anunciadas: {missing}")
+        if with_passability and "map_passability" not in tool_names:
+            raise RuntimeError("O binário MCP não anuncia map_passability; compile a versão atual.")
         if ("change_set_stage" in tool_names) != with_staging or (
             "change_set_recover" in tool_names
         ) != with_write:
@@ -349,6 +403,9 @@ def run(
             raise RuntimeError("O snapshot da fixture não está consistente.")
         project_id = inspect["project_id"]
         revision = inspect["project_revision"]
+        passability_samples = (
+            run_passability_samples(process, project_id, revision) if with_passability else None
+        )
         refreshed = call_tool(process, 12, "project_refresh", {})
         refresh_metadata = refreshed.get("data", {}).get("refresh", {})
         if (
@@ -601,6 +658,7 @@ def run(
             "structural_audit": "ok" if with_staging else None,
             "liblcf_readback": "verified" if with_staging else None,
             "rpgsync_poc": rpgsync_poc,
+            "passability_samples": passability_samples,
             "source_lmu_sha256": after_hash,
             "project_input_hashes_unchanged": True,
         }
@@ -644,11 +702,23 @@ def main() -> int:
         action="store_true",
         help="Confirma opt-in e rejeição de argumentos inválidos; não aprova nem aplica alterações.",
     )
+    parser.add_argument(
+        "--passability-check",
+        action="store_true",
+        help="Testa as quatro amostras de movimento R01 já observadas no RPG Maker, sem escrita.",
+    )
     args = parser.parse_args()
     try:
         print(
             json.dumps(
-                run(args.mcp, args.project, args.stage, args.rpgsync_poc, args.write_check),
+                run(
+                    args.mcp,
+                    args.project,
+                    args.stage,
+                    args.rpgsync_poc,
+                    args.write_check,
+                    args.passability_check,
+                ),
                 ensure_ascii=False,
                 indent=2,
             )

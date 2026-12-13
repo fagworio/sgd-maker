@@ -1,3 +1,4 @@
+use crate::passability::{ChipsetPassability, PassabilityProjectData};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::env;
@@ -28,6 +29,14 @@ struct InspectReport {
     events: Vec<EventInfo>,
     references: Vec<ResourceReference>,
     diagnostics: Vec<Diagnostic>,
+    #[serde(skip)]
+    passability: PassabilityProjectData,
+}
+
+#[derive(Debug)]
+pub(crate) struct InspectionSnapshot {
+    pub report: serde_json::Value,
+    pub passability: PassabilityProjectData,
 }
 
 #[derive(Serialize)]
@@ -135,19 +144,28 @@ struct EventPageInfo {
 
 #[derive(Serialize)]
 struct EventPageConditionInfo {
+    flags_present: bool,
+    switch_a: Option<bool>,
     switch_a_id: Option<u32>,
+    switch_b: Option<bool>,
     switch_b_id: Option<u32>,
+    variable: Option<bool>,
     variable_id: Option<u32>,
     variable_value: Option<i32>,
     variable_comparison: Option<CodedValueInfo>,
+    item: Option<bool>,
     item_id: Option<u32>,
+    actor: Option<bool>,
     actor_id: Option<u32>,
+    timer: Option<bool>,
     timer_sec: Option<i32>,
+    timer2: Option<bool>,
     timer2_sec: Option<i32>,
 }
 
 #[derive(Serialize)]
 struct EventPageGraphicInfo {
+    tile_id: Option<i32>,
     character_name: Option<String>,
     character_index: Option<i32>,
     character_direction: Option<CodedValueInfo>,
@@ -243,7 +261,13 @@ pub fn run(project: &str, json: bool) -> ExitCode {
 }
 
 pub fn inspect_value(project: &Path) -> serde_json::Value {
-    serde_json::to_value(finalized_report(inspect_project(project))).unwrap_or_else(|_| {
+    inspect_snapshot(project).report
+}
+
+pub(crate) fn inspect_snapshot(project: &Path) -> InspectionSnapshot {
+    let report = finalized_report(inspect_project(project));
+    let passability = report.passability.clone();
+    let report = serde_json::to_value(report).unwrap_or_else(|_| {
         serde_json::json!({
             "schema_version": "1.0",
             "status": "error",
@@ -253,7 +277,11 @@ pub fn inspect_value(project: &Path) -> serde_json::Value {
                 "message": "Não foi possível serializar a inspeção do projeto."
             }]
         })
-    })
+    });
+    InspectionSnapshot {
+        report,
+        passability,
+    }
 }
 
 fn finalized_report(mut report: InspectReport) -> InspectReport {
@@ -712,6 +740,7 @@ fn parse_database(path: &Path, report: &mut InspectReport) {
 }
 
 fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut InspectReport) {
+    parse_chipsets(document, report);
     for node in document
         .descendants()
         .filter(|node| node.has_tag_name("Actor"))
@@ -792,6 +821,84 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
     collect_references(document.root_element(), "RPG_RT.ldb", report);
 }
 
+fn parse_chipsets(document: &roxmltree::Document<'_>, report: &mut InspectReport) {
+    for node in document
+        .descendants()
+        .filter(|child| child.has_tag_name("Chipset"))
+    {
+        let Some(id) = node.attribute("id").and_then(parse_id) else {
+            continue;
+        };
+        let mut chipset = ChipsetPassability {
+            name: child_text(node, "chipset_name"),
+            ..ChipsetPassability::default()
+        };
+        chipset.lower =
+            parse_passability_masks(node, "passable_data_lower", 162, &mut chipset.diagnostics);
+        chipset.upper =
+            parse_passability_masks(node, "passable_data_upper", 144, &mut chipset.diagnostics);
+        if report.passability.chipsets.insert(id, chipset).is_some() {
+            // The semantic validator separately reports duplicate IDs. Do not pick a
+            // seemingly authoritative duplicate for passability analysis.
+            if let Some(duplicate) = report.passability.chipsets.get_mut(&id) {
+                duplicate.lower = None;
+                duplicate.upper = None;
+                duplicate
+                    .diagnostics
+                    .push(format!("O ChipSet {id} aparece mais de uma vez."));
+            }
+        }
+    }
+}
+
+fn parse_passability_masks(
+    node: roxmltree::Node<'_, '_>,
+    field: &str,
+    expected_len: usize,
+    diagnostics: &mut Vec<String>,
+) -> Option<Vec<u8>> {
+    let Some(text) = child_text(node, field) else {
+        diagnostics.push(format!("O campo <{field}> não está presente."));
+        return None;
+    };
+    let mut values = Vec::new();
+    for value in text.split_whitespace() {
+        let Ok(value) = value.parse::<u32>() else {
+            diagnostics.push(format!(
+                "O campo <{field}> contém um valor que não é inteiro."
+            ));
+            return None;
+        };
+        let Ok(value) = u8::try_from(value) else {
+            diagnostics.push(format!(
+                "O campo <{field}> contém uma máscara fora do intervalo u8."
+            ));
+            return None;
+        };
+        if value & !0x7f != 0 {
+            diagnostics.push(format!(
+                "O campo <{field}> contém bits de passagem desconhecidos."
+            ));
+            return None;
+        }
+        values.push(value);
+        if values.len() > expected_len {
+            diagnostics.push(format!(
+                "O campo <{field}> contém mais de {expected_len} entradas."
+            ));
+            return None;
+        }
+    }
+    if values.len() != expected_len {
+        diagnostics.push(format!(
+            "O campo <{field}> contém {} entradas; eram esperadas {expected_len}.",
+            values.len()
+        ));
+        return None;
+    }
+    Some(values)
+}
+
 fn parse_map_events(path: &Path, map_id: u32, report: &mut InspectReport) {
     let Some(contents) = read_xml(path, report) else {
         return;
@@ -847,6 +954,7 @@ fn parse_map_events_document(
     map_id: u32,
     report: &mut InspectReport,
 ) {
+    parse_map_passability_document(document, map_id, report);
     collect_references(
         document.root_element(),
         &format!("Map{:04}.lmu", map_id),
@@ -887,6 +995,96 @@ fn parse_map_events_document(
     }
 }
 
+fn parse_map_passability_document(
+    document: &roxmltree::Document<'_>,
+    map_id: u32,
+    report: &mut InspectReport,
+) {
+    const MAX_PASSABILITY_CELLS: usize = 1_000_000;
+    let geometry = report.passability.maps.entry(map_id).or_default();
+    let Some(map_node) = document.descendants().find(|node| node.has_tag_name("Map")) else {
+        geometry
+            .diagnostics
+            .push("O LMU convertido não contém <Map>.".to_owned());
+        return;
+    };
+    geometry.width = child_i32(map_node, "width")
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|value| *value > 0);
+    geometry.height = child_i32(map_node, "height")
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|value| *value > 0);
+    geometry.chipset_id =
+        child_i32(map_node, "chipset_id").and_then(|value| u32::try_from(value).ok());
+    geometry.scroll_type = child_i32(map_node, "scroll_type");
+
+    let cell_count = geometry.width.and_then(|width| {
+        geometry.height.and_then(|height| {
+            usize::try_from(width)
+                .ok()?
+                .checked_mul(usize::try_from(height).ok()?)
+        })
+    });
+    if !cell_count.is_some_and(|count| count > 0 && count <= MAX_PASSABILITY_CELLS) {
+        geometry.diagnostics.push(format!(
+            "As dimensões do mapa não são positivas ou excedem {MAX_PASSABILITY_CELLS} células."
+        ));
+        return;
+    }
+    let cell_count = cell_count.expect("validated cell count");
+    geometry.lower_layer = parse_tile_layer(
+        map_node,
+        "lower_layer",
+        cell_count,
+        &mut geometry.diagnostics,
+    );
+    geometry.upper_layer = parse_tile_layer(
+        map_node,
+        "upper_layer",
+        cell_count,
+        &mut geometry.diagnostics,
+    );
+    if !matches!(geometry.scroll_type, Some(0..=3)) {
+        geometry
+            .diagnostics
+            .push("O scroll_type do mapa está ausente ou fora dos valores conhecidos.".to_owned());
+    }
+}
+
+fn parse_tile_layer(
+    map_node: roxmltree::Node<'_, '_>,
+    field: &str,
+    expected_len: usize,
+    diagnostics: &mut Vec<String>,
+) -> Option<Vec<u32>> {
+    let Some(text) = child_text(map_node, field) else {
+        diagnostics.push(format!("A camada <{field}> não está presente."));
+        return None;
+    };
+    let mut values = Vec::with_capacity(expected_len);
+    for value in text.split_whitespace() {
+        let Ok(value) = value.parse::<u32>() else {
+            diagnostics.push(format!("A camada <{field}> contém um ID inválido."));
+            return None;
+        };
+        values.push(value);
+        if values.len() > expected_len {
+            diagnostics.push(format!(
+                "A camada <{field}> excede a quantidade de {expected_len} células."
+            ));
+            return None;
+        }
+    }
+    if values.len() != expected_len {
+        diagnostics.push(format!(
+            "A camada <{field}> tem {} células; eram esperadas {expected_len}.",
+            values.len()
+        ));
+        return None;
+    }
+    Some(values)
+}
+
 fn parse_actor_parameters(node: roxmltree::Node<'_, '_>) -> ActorParametersInfo {
     ActorParametersInfo {
         max_hp: child_i32_list(node, "maxhp"),
@@ -918,6 +1116,7 @@ fn parse_actor_skill(node: roxmltree::Node<'_, '_>) -> ActorSkillInfo {
 
 fn parse_event_page(page: roxmltree::Node<'_, '_>) -> EventPageInfo {
     let graphic = EventPageGraphicInfo {
+        tile_id: child_i32(page, "tile_id"),
         character_name: child_text(page, "character_name"),
         character_index: child_i32(page, "character_index"),
         character_direction: coded_value(
@@ -990,18 +1189,29 @@ fn parse_event_page_condition(page: roxmltree::Node<'_, '_>) -> Option<EventPage
     let flags = condition
         .descendants()
         .find(|child| child.has_tag_name("EventPageCondition_Flags"));
-    let active = |name| flags.and_then(|flags| child_bool(flags, name)) == Some(true);
-    let variable_active = active("variable");
+    let active = |name| flags.and_then(|flags| child_bool(flags, name));
+    let switch_a = active("switch_a");
+    let switch_b = active("switch_b");
+    let variable = active("variable");
+    let item = active("item");
+    let actor = active("actor");
+    let timer = active("timer");
+    let timer2 = active("timer2");
+    let variable_active = variable == Some(true);
 
     Some(EventPageConditionInfo {
-        switch_a_id: active("switch_a")
+        flags_present: flags.is_some(),
+        switch_a,
+        switch_a_id: (switch_a == Some(true))
             .then(|| child_i32(condition, "switch_a_id"))
             .flatten()
             .and_then(|value| u32::try_from(value).ok()),
-        switch_b_id: active("switch_b")
+        switch_b,
+        switch_b_id: (switch_b == Some(true))
             .then(|| child_i32(condition, "switch_b_id"))
             .flatten()
             .and_then(|value| u32::try_from(value).ok()),
+        variable,
         variable_id: variable_active
             .then(|| child_i32(condition, "variable_id"))
             .flatten()
@@ -1025,18 +1235,22 @@ fn parse_event_page_condition(page: roxmltree::Node<'_, '_>) -> Option<EventPage
                 )
             })
             .flatten(),
-        item_id: active("item")
+        item,
+        item_id: (item == Some(true))
             .then(|| child_i32(condition, "item_id"))
             .flatten()
             .and_then(|value| u32::try_from(value).ok()),
-        actor_id: active("actor")
+        actor,
+        actor_id: (actor == Some(true))
             .then(|| child_i32(condition, "actor_id"))
             .flatten()
             .and_then(|value| u32::try_from(value).ok()),
-        timer_sec: active("timer")
+        timer,
+        timer_sec: (timer == Some(true))
             .then(|| child_i32(condition, "timer_sec"))
             .flatten(),
-        timer2_sec: active("timer2")
+        timer2,
+        timer2_sec: (timer2 == Some(true))
             .then(|| child_i32(condition, "timer2_sec"))
             .flatten(),
     })
@@ -1585,6 +1799,90 @@ fn print_summary(report: &InspectReport) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passability_parser_enforces_the_liblcf_chipset_mask_lengths() {
+        let lower_values = std::iter::repeat_n("15", 162).collect::<Vec<_>>().join(" ");
+        let lower_xml =
+            format!("<Chipset><passable_data_lower>{lower_values}</passable_data_lower></Chipset>");
+        let lower_document = roxmltree::Document::parse(&lower_xml).unwrap();
+        let mut diagnostics = Vec::new();
+        let lower = parse_passability_masks(
+            lower_document.root_element(),
+            "passable_data_lower",
+            162,
+            &mut diagnostics,
+        );
+        assert_eq!(lower.unwrap().len(), 162);
+        assert!(diagnostics.is_empty());
+
+        let upper_values = std::iter::repeat_n("31", 144).collect::<Vec<_>>().join(" ");
+        let upper_xml =
+            format!("<Chipset><passable_data_upper>{upper_values}</passable_data_upper></Chipset>");
+        let upper_document = roxmltree::Document::parse(&upper_xml).unwrap();
+        let upper = parse_passability_masks(
+            upper_document.root_element(),
+            "passable_data_upper",
+            144,
+            &mut diagnostics,
+        );
+        assert_eq!(upper.unwrap().len(), 144);
+
+        let invalid_document = roxmltree::Document::parse(
+            "<Chipset><passable_data_lower>256</passable_data_lower></Chipset>",
+        )
+        .unwrap();
+        assert!(
+            parse_passability_masks(
+                invalid_document.root_element(),
+                "passable_data_lower",
+                162,
+                &mut diagnostics,
+            )
+            .is_none()
+        );
+        assert!(diagnostics.iter().any(|message| message.contains("u8")));
+    }
+
+    #[test]
+    fn passability_parser_checks_map_layer_dimensions_and_does_not_extend_report_json() {
+        let valid_xml = r#"<LMU><Map>
+            <width>2</width><height>2</height><chipset_id>3</chipset_id><scroll_type>0</scroll_type>
+            <lower_layer>0 1 2 3</lower_layer><upper_layer>10000 10001 10002 10003</upper_layer>
+        </Map></LMU>"#;
+        let valid_document = roxmltree::Document::parse(valid_xml).unwrap();
+        let mut report = InspectReport::default();
+        parse_map_passability_document(&valid_document, 7, &mut report);
+        let geometry = &report.passability.maps[&7];
+        assert_eq!(
+            (geometry.width, geometry.height, geometry.chipset_id),
+            (Some(2), Some(2), Some(3))
+        );
+        assert_eq!(geometry.lower_layer.as_ref().unwrap().len(), 4);
+        assert_eq!(geometry.upper_layer.as_ref().unwrap().len(), 4);
+        assert!(geometry.diagnostics.is_empty());
+
+        let invalid_xml = r#"<LMU><Map>
+            <width>2</width><height>2</height><chipset_id>3</chipset_id><scroll_type>0</scroll_type>
+            <lower_layer>0 1 2</lower_layer><upper_layer>10000 10001 10002 10003</upper_layer>
+        </Map></LMU>"#;
+        let invalid_document = roxmltree::Document::parse(invalid_xml).unwrap();
+        let mut invalid_report = InspectReport::default();
+        parse_map_passability_document(&invalid_document, 7, &mut invalid_report);
+        let geometry = &invalid_report.passability.maps[&7];
+        assert!(geometry.lower_layer.is_none());
+        assert!(geometry.upper_layer.is_some());
+        assert!(
+            geometry
+                .diagnostics
+                .iter()
+                .any(|message| message.contains("3 células"))
+        );
+
+        let encoded_report = serde_json::to_value(&report).unwrap();
+        assert!(encoded_report.get("passability").is_none());
+        assert!(encoded_report["maps"].as_array().unwrap().is_empty());
+    }
 
     #[test]
     fn classifies_root_maps_and_area_nodes_without_losing_ids() {

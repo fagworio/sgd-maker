@@ -68,6 +68,12 @@ O probe foi removido após a execução e nenhum sample, RTP ou fixture propriet
 
 **Correção:** essa operação foi removida após a auditoria R03-RPGSYNC identificar que clonava páginas, condições, comandos e fluxo de controle sem que esses comportamentos fossem declarados no ChangeSet. O experimento histórico não representa capacidade ativa; MCP/ChangeSet agora só permitem a substituição tipada de uma linha de diálogo.
 
+## Analisador de movimento somente leitura R07 — 2026-12-13
+
+O Project Core agora guarda, no mesmo snapshot da inspeção, dimensões, `chipset_id`, `scroll_type`, camadas e máscaras de passagem do ChipSet. `map_passability` oferece movimento cardinal e BFS intramapa limitado. A regra direcional usa a origem e o destino; switches e variáveis só são considerados quando informados explicitamente. Eventos same-layer bloqueiam; dados ausentes, coordenadas ilegíveis, triggers touch, condições de runtime não resolvidas, movimento de eventos, efeitos autônomos desconhecidos, ChipSet padrão e looping não homologado mantêm o resultado `UNKNOWN` quando impedem conclusão.
+
+O índice de colisão por coordenada é construído uma vez por consulta de rota, evitando varredura de todos os eventos a cada aresta; eventos com posição ausente impedem resposta positiva. A capacidade não executa scripts/comandos de jogo, não escreve arquivos, não altera `proposal_validate` e não certifica posições de NPC. Os quatro movimentos R01 previamente observados foram reproduzidos no clone por MCP stdio. Isso valida somente esse subconjunto conhecido; regras adicionais, rotas e a chamada da ferramenta pela conexão Codex Desktop ainda não foram homologadas.
+
 ## Leitura de camadas e passabilidade
 
 Em 2026-12-11, `lcf2xml --2k3` foi executado apenas sobre cópias temporárias do sample incluído na instalação Steam. A saída XML contém `chipset_id`, dimensões e vetores `lower_layer`/`upper_layer`; o banco convertido contém `passable_data_lower` e `passable_data_upper`. O cabeçalho de liblcf 0.8.1 modela esses vetores como 162 e 144 bytes, respectivamente. Nenhum arquivo do sample ou do projeto do usuário foi alterado.
