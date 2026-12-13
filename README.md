@@ -212,4 +212,6 @@ A Responses API aceita o tipo de ferramenta MCP. Para um servidor local, a integ
 
 ## Passabilidade somente leitura — R07
 
+Um inventário read-only do clone R01 (36 eventos, 38 páginas) não encontrou nenhum `graphic.tile_id` não zero. Essa interação segue `UNKNOWN` e ainda não tem validação visual no RPG Maker.
+
 `map_passability` analisa movimento cardinal, rotas no mesmo mapa e posições candidatas no snapshot do Project Core. `PASSABLE`, `BLOCKED` e `UNKNOWN` refletem apenas regras suportadas; o analisador não executa eventos nem altera LCF. A R07 segue `IN_PROGRESS`: além das amostras anteriores, o clone R01 confirmou no RPG_RT `(5,1)→(4,1)→(5,1)` como passagem nos dois sentidos entre autotiles inferiores ID 35/33 e `(4,1)→(3,1)` como bloqueio pela camada superior; o smoke compara os dois resultados e protege como `UNKNOWN` a rota até `(5,1)` porque cruza arestas do evento `Basement` não modeladas. Prioridades, autotiles, eventos e acessibilidade geral continuam com cobertura parcial; veja o [roadmap R07](docs/ROADMAP_R07_PASSABILITY.md) e o [DEVLOG](docs/DEVLOG.md).
