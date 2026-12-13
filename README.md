@@ -131,6 +131,8 @@ A busca candidata no ponto `(8,6)`, com origem `(10,6)`, manteve o candidato blo
 
 No clone R01, a página 2 de ALEX requer variável 100 exatamente igual a 1: MCP e Test Play bloquearam a entrada em `(10,5)` com valor 0 e 2, e permitiram com 1; sem estado explícito, MCP retornou `UNKNOWN`. Esse caso específico não completa a cobertura dinâmica; PASS-03/PASS-06 e R07 seguem parciais. Veja o registro e as evidências locais em [DEVLOG](docs/DEVLOG.md) e [ROADMAP R07](docs/ROADMAP_R07_PASSABILITY.md).
 
+O smoke MCP `--passability-check` também confere a fronteira do evento Auto Start no World Map em `(10,6)→(10,7)`: variável 100 ausente resulta em `UNKNOWN`, 0 em `PASSABLE`, 1 em `UNKNOWN` por movimento dinâmico e 2 em `UNKNOWN` por evento autônomo. Esse é um teste read-only do contrato; não substitui Test Play.
+
 `actor_list` retorna resumos compactos (identidade, nível, classe e referências visuais/equipamento); use `actor_read` para consultar a progressão completa de atributos e habilidades de um ator.
 
 Compile e inicie o servidor para uma pasta explicitamente autorizada:

@@ -267,6 +267,54 @@ def run_passability_samples(
     return results
 
 
+def run_dynamic_event_boundary_check(
+    process: subprocess.Popen[str], project_id: str, revision: str
+) -> list[dict[str, Any]]:
+    """Keep incomplete World Map event state conservative in every runtime case."""
+    cases = [
+        ("missing", None, "UNKNOWN", "event_runtime_state_unknown"),
+        ("inactive", 0, "PASSABLE", None),
+        ("moving", 1, "UNKNOWN", "event_movement_unmodeled"),
+        ("autonomous", 2, "UNKNOWN", "autonomous_event_unmodeled"),
+    ]
+    results = []
+    for request_id, (case, variable_100, expected, reason) in enumerate(cases, start=20):
+        arguments: dict[str, Any] = {
+            "map_id": 3,
+            "mode": "move",
+            "from": {"x": 10, "y": 6},
+            "to": {"x": 10, "y": 7},
+        }
+        if variable_100 is not None:
+            arguments["runtime_state"] = {"variables": {"100": variable_100}}
+        response = call_tool(process, request_id, "map_passability", arguments)
+        data = response.get("data", {})
+        reason_data = data.get("reason")
+        actual_reason = reason_data.get("code") if isinstance(reason_data, dict) else None
+        if (
+            response.get("project_id") != project_id
+            or response.get("project_revision") != revision
+            or response.get("snapshot_consistent") is not True
+            or data.get("map_id") != 3
+            or data.get("status") != expected
+            or actual_reason != reason
+        ):
+            raise RuntimeError(
+                f"A fronteira dinâmica {case} divergiu: esperado {expected}/{reason}, "
+                f"recebido {data.get('status')}/{actual_reason}."
+            )
+        results.append(
+            {
+                "case": case,
+                "variable_100": variable_100,
+                "expected": expected,
+                "actual": data["status"],
+                "reason": actual_reason,
+            }
+        )
+    return results
+
+
 def run_passability_position_check(
     process: subprocess.Popen[str], project_id: str, revision: str
 ) -> dict[str, Any]:
@@ -565,6 +613,11 @@ def run(
         passability_samples = (
             run_passability_samples(process, project_id, revision) if with_passability else None
         )
+        dynamic_event_boundaries = (
+            run_dynamic_event_boundary_check(process, project_id, revision)
+            if with_passability
+            else None
+        )
         passability_position_check = (
             run_passability_position_check(process, project_id, revision) if with_passability else None
         )
@@ -821,6 +874,7 @@ def run(
             "liblcf_readback": "verified" if with_staging else None,
             "rpgsync_poc": rpgsync_poc,
             "passability_samples": passability_samples,
+            "dynamic_event_boundaries": dynamic_event_boundaries,
             "passability_position_check": passability_position_check,
             "source_lmu_sha256": after_hash,
             "project_input_hashes_unchanged": True,
@@ -868,7 +922,7 @@ def main() -> int:
     parser.add_argument(
         "--passability-check",
         action="store_true",
-        help="Testa as quatro amostras R01 e o diagnóstico read-only de candidatos/proposta NPC.",
+        help="Testa as amostras R01, fronteiras de evento dinâmico e diagnóstico de candidatos/proposta NPC.",
     )
     args = parser.parse_args()
     try:
