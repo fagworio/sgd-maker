@@ -216,6 +216,13 @@ impl ProjectSession {
         &self.project_id
     }
 
+    pub fn project_name(&self) -> Result<Option<&str>, CoreError> {
+        Ok(self
+            .inspection_report()?
+            .get("project_name")
+            .and_then(Value::as_str))
+    }
+
     pub fn project_revision(&self) -> &str {
         &self.revision
     }
