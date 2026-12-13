@@ -1676,4 +1676,199 @@ mod tests {
         );
         assert_eq!(route["data"]["unknown_edges_seen"], 2);
     }
+
+    #[test]
+    #[ignore = "fixture local R01; varre arestas internas em uma sessão read-only"]
+    fn r01_fixture_in_bounds_edge_inventory_is_consistent() {
+        let root = std::env::var_os("SGD_MAKER_R07_QA_FIXTURE")
+            .expect("SGD_MAKER_R07_QA_FIXTURE deve apontar ao clone R01 descartável");
+        let project = ProjectSession::open(root).unwrap();
+        project.ensure_unchanged().unwrap();
+        let snapshot = project.inspection_snapshot().unwrap();
+        let mut map_summaries = Vec::new();
+        let mut total_edges = 0usize;
+        let mut reference_edge_count = 0usize;
+        let mut reference_edge = Value::Null;
+
+        // Reuse one verified snapshot for the sweep; verify the source manifest
+        // before and after instead of rehashing every input for every edge.
+        for (&map_id, map) in &snapshot.passability.maps {
+            let (Some(width), Some(height)) = (map.width, map.height) else {
+                continue;
+            };
+            let mut status_counts = BTreeMap::<String, usize>::new();
+            let mut incomplete_reasons = BTreeMap::<String, usize>::new();
+            let mut signatures = BTreeMap::<String, (usize, Value, Value)>::new();
+            let mut edge_count = 0usize;
+
+            for y in 0..height {
+                for x in 0..width {
+                    let from = Position { x, y };
+                    let mut targets = Vec::with_capacity(4);
+                    if x > 0 {
+                        targets.push(Position { x: x - 1, y });
+                    }
+                    if x + 1 < width {
+                        targets.push(Position { x: x + 1, y });
+                    }
+                    if y > 0 {
+                        targets.push(Position { x, y: y - 1 });
+                    }
+                    if y + 1 < height {
+                        targets.push(Position { x, y: y + 1 });
+                    }
+
+                    for to in targets {
+                        let query = MapPassabilityQuery {
+                            map_id,
+                            mode: QueryMode::Move,
+                            from: Some(from),
+                            to: Some(to),
+                            start: None,
+                            goal: None,
+                            center: None,
+                            origin: None,
+                            radius: None,
+                            candidate_limit: None,
+                            hypothetical_blocked_positions: vec![],
+                            runtime_state: RuntimeState::default(),
+                            max_nodes: None,
+                        };
+                        let result = crate::passability::analyze(
+                            &snapshot.passability,
+                            &snapshot.report,
+                            &query,
+                        )
+                        .expect("toda aresta interna adjacente tem resposta");
+                        let status = result["status"]
+                            .as_str()
+                            .expect("status deve ser textual")
+                            .to_owned();
+                        assert!(matches!(
+                            status.as_str(),
+                            "PASSABLE" | "BLOCKED" | "UNKNOWN"
+                        ));
+                        assert_eq!(result["map_id"], map_id);
+                        assert_eq!(result["from"], json!({"x": x, "y": y}));
+                        assert_eq!(result["to"], json!({"x": to.x, "y": to.y}));
+                        let analysis_complete =
+                            result["analysis_complete"].as_bool().unwrap_or(false);
+                        assert!(analysis_complete || status == "UNKNOWN");
+                        *status_counts.entry(status.clone()).or_default() += 1;
+
+                        let reason = result["reason"]["code"].as_str().map(str::to_owned);
+                        if !analysis_complete {
+                            *incomplete_reasons
+                                .entry(reason.clone().unwrap_or_else(|| "unspecified".into()))
+                                .or_default() += 1;
+                        }
+
+                        let details = result.get("details").cloned().unwrap_or(Value::Null);
+                        let source = &details["source"];
+                        let destination = &details["destination"];
+                        if map_id == 2
+                            && from == (Position { x: 16, y: 1 })
+                            && to == (Position { x: 17, y: 1 })
+                        {
+                            reference_edge_count += 1;
+                            assert_eq!(status, "PASSABLE");
+                            assert!(analysis_complete);
+                            assert_eq!(details["direction"], "right");
+                            assert_eq!(details["event_collision"]["status"], "PASSABLE");
+                            assert_eq!(details["event_collision"]["blocked_by"], json!([]));
+                            assert_eq!(source["lower_tile_id"], 4533);
+                            assert_eq!(source["lower_autotile_id"], 33);
+                            assert_eq!(source["lower_mask"], 48);
+                            assert_eq!(source["rule"], "lower_wall_autotile_opening");
+                            assert_eq!(destination["lower_tile_id"], 4537);
+                            assert_eq!(destination["lower_autotile_id"], 37);
+                            assert_eq!(destination["lower_mask"], 48);
+                            assert_eq!(destination["rule"], "lower_wall_autotile_opening");
+                            reference_edge = json!({
+                                "map_id": map_id,
+                                "from": from,
+                                "to": to,
+                                "status": status,
+                                "direction": details["direction"],
+                                "source": source,
+                                "destination": destination,
+                                "event_collision": details["event_collision"],
+                            });
+                        }
+                        let signature = json!({
+                            "status": status,
+                            "analysis_complete": analysis_complete,
+                            "reason": reason,
+                            "direction": details["direction"],
+                            "source_lower_tile_id": source["lower_tile_id"],
+                            "source_lower_mask": source["lower_mask"],
+                            "source_lower_autotile_id": source["lower_autotile_id"],
+                            "source_lower_rule": source["rule"],
+                            "source_upper_tile_id": source["upper_tile_id"],
+                            "source_upper_mask": source["upper_mask"],
+                            "destination_lower_tile_id": destination["lower_tile_id"],
+                            "destination_lower_mask": destination["lower_mask"],
+                            "destination_lower_autotile_id": destination["lower_autotile_id"],
+                            "destination_lower_rule": destination["rule"],
+                            "destination_upper_tile_id": destination["upper_tile_id"],
+                            "destination_upper_mask": destination["upper_mask"],
+                            "event_collision": details["event_collision"],
+                        });
+                        let key = signature.to_string();
+                        let sample = json!({"from": from, "to": to, "details": details});
+                        let entry = signatures.entry(key).or_insert((0, signature, sample));
+                        entry.0 += 1;
+                        edge_count += 1;
+                    }
+                }
+            }
+
+            assert_eq!(
+                edge_count,
+                ((width - 1) * height * 2 + width * (height - 1) * 2) as usize
+            );
+            total_edges += edge_count;
+            let mut signature_inventory = signatures
+                .into_values()
+                .map(|(count, signature, sample)| {
+                    json!({
+                        "count": count,
+                        "signature": signature,
+                        "sample": sample,
+                    })
+                })
+                .collect::<Vec<_>>();
+            signature_inventory
+                .sort_by_key(|item| std::cmp::Reverse(item["count"].as_u64().unwrap_or_default()));
+            map_summaries.push(json!({
+                "map_id": map_id,
+                "width": width,
+                "height": height,
+                "in_bounds_directed_edges": edge_count,
+                "status_counts": status_counts,
+                "incomplete_reasons": incomplete_reasons,
+                "unique_edge_signatures": signature_inventory,
+            }));
+        }
+
+        project.ensure_unchanged().unwrap();
+        assert!(total_edges > 0, "fixture deve conter pelo menos um mapa");
+        assert_eq!(
+            reference_edge_count, 1,
+            "aresta de autotile ID 37 deve ocorrer uma vez"
+        );
+        println!(
+            "R07_EDGE_INVENTORY={}",
+            json!({
+                "project_id": project.project_id(),
+                "project_revision": project.project_revision(),
+                "snapshot_consistent": true,
+                "runtime_state": "omitted; only supplied switch/variable values are known",
+                "out_of_map_edges": "not included",
+                "total_in_bounds_directed_edges": total_edges,
+                "rpg_maker_reference_edge": reference_edge,
+                "maps": map_summaries,
+            })
+        );
+    }
 }

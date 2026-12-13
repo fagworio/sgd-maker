@@ -7,6 +7,7 @@
 - **Baseline R07 desta evolução:** `main@dbe7262`
 - **Baseline da validação gráfica:** `main@50e062c`
 - **Baseline da comparação de camada/autotile:** `main@0685463`
+- **Baseline da amostra autotile ID 37:** `main@1cc2394`
 
 ## Ordem e dependências
 
@@ -33,7 +34,7 @@ Esta matriz delimita o que o analisador pode concluir hoje. Amostras do RPG Make
 |---|---|---|
 | Camadas LMU e máscaras LDB | Reutiliza um snapshot e valida dimensões, tamanhos, IDs e referências antes de analisar. | Três mapas da fixture, máscaras de 162/144 entradas, validações negativas e leitura repetida com hashes estáveis. |
 | Passagem direcional inferior/superior | Compara origem e destino; usa os bits direcionais e a flag superior `PASS_ABOVE`. | Test Play confirmou movimento em ambas as direções sobre camada superior em `(7,6)↔(6,6)`, além de bloqueios por lower e upper layer. A matriz não esgota máscaras/direções. |
-| Autotiles de parede suportados | Aplica abertura somente aos IDs enumerados pelo motor quando o bit `PASS_WALL` está presente. | RPG Maker confirmou a abertura nos dois sentidos entre tiles ID 35/4535 e ID 33/4533, máscara 48, a abertura ID 33/tile 4533, e o bloqueio ID 41/tile 4541. Outros IDs/formas não têm homologação visual individual. |
+| Autotiles de parede suportados | Aplica abertura somente aos IDs enumerados pelo motor quando o bit `PASS_WALL` está presente. | RPG Maker confirmou a abertura nos dois sentidos entre tiles ID 35/4535 e ID 33/4533, máscara 48, e o bloqueio ID 41/tile 4541. Aresta `(16,1)→(17,1)` consultada pelo MCP usa IDs 33→37 e máscara 48; houve entrada Right no Test Play, mas a captura pós-input ficou com o fundo preto e não fecha confirmação visual estável dessa aresta. Outros IDs/formas não têm homologação visual individual. |
 | Tiles, máscaras ou ChipSets incompletos | Retorna `UNKNOWN` quando o ID/index não é reconhecido ou o dado não está disponível. | Testes negativos unitários e diagnóstico do parser; não converte ausência de dados em passagem. |
 | Limite e looping do mapa | Sem looping conhecido, a borda é `BLOCKED`; looping não homologado é `UNKNOWN`. | Teste unitário de borda; movimento em mapas com looping não foi homologado no RPG Maker. |
 | Páginas e condições de evento | Resolve páginas pela ordem e por switches/variáveis fornecidos; dados de runtime ausentes ou condições não suportadas ficam desconhecidos. | ALEX: variável 100=0/2 bloqueia, 1 permite e valor ausente retorna `UNKNOWN`; smoke cobre Auto Process ausente/0/1/2 sem executar eventos. |
@@ -47,6 +48,14 @@ Esta matriz delimita o que o analisador pode concluir hoje. Amostras do RPG Make
 ### Evidência complementar — 2026-12-13
 
 No clone R01, o editor salvou temporariamente o início do grupo em Brian's House (mapa 2, `(5,1)`). A barra de status do editor confirmou `Brian's House (005,001) Player`, e a releitura do `RPG_RT.lmt` por `lcf2xml` confirmou `party_map_id=2`, `party_x=5`, `party_y=1`. No Test Play, o RPG_RT iniciou nessa posição: uma entrada oeste moveu o jogador até `(4,1)` e uma segunda não avançou para `(3,1)`. O MCP concordou: `(5,1)→(4,1)` é `PASSABLE` sobre o autotile inferior ID 35 (tile 4535, máscara 48); `(4,1)→(3,1)` é `BLOCKED` pela camada superior (tile 10011, máscara 0). O smoke e o teste local da fixture protegem essas duas arestas e o movimento oeste já homologado; também garantem que a rota desde o início original `(10,6)` até `(5,1)` continue `UNKNOWN` por duas arestas não modeladas associadas ao evento `Basement`, portanto a passagem local não prova acessibilidade da rota. Após o experimento, `Map0002.lmu` e `RPG_RT.lmt` foram restaurados e o clone voltou aos 47/47 hashes do preflight; os 7/7 arquivos do original também coincidem. PASS-02/03/04/06 continuam **PARTIAL**.
+
+### Amostra adicional — autotile inferior ID 37 — 2026-12-13
+
+No clone operacional R01, o início do grupo foi salvo temporariamente em `Brian's House` (mapa 2, `(16,1)`). O status do editor e a releitura de `RPG_RT.lmt` confirmaram a coordenada. O MCP release, com snapshot consistente na revisão temporária `sha256:5a9efe950a56407bdc13aabf5302ae121fb225ccf373c61cffcdc0ad043de0c5`, classificou `(16,1)→(17,1)` como `PASSABLE`, direção `right`, sem colisão de evento: lower tile 4533/autotile 33 na origem e 4537/autotile 37 no destino, ambos com máscara 48 e regra `lower_wall_autotile_opening`. Após a restauração, o MCP voltou à revisão base `sha256:1e85576dfea2d62675551ca82b98fc74e9d3ec06f6f3a3a72983b5dab10804cb` e manteve a mesma conclusão.
+
+O clone foi aberto no RPG Maker 2003 Steam 1.1.2.1, executado por uma cópia temporária do app/prefixo Proton Experimental dentro do Xephyr `:100` (1280×900, Xauthority privada, TCP desabilitado). A entrada `Right` foi enviada no Test Play, mas a captura imediatamente posterior mostra o sprite sobre fundo preto, sem o mapa renderizado; ela não é suficiente para declarar essa aresta visualmente homologada. A evidência X11 separada confirma teclado e mouse direcionados ao display `:100`. O Test Play/editor foram fechados, `Map0002.lmu` e `RPG_RT.lmt` restaurados dos backups do clone, e os hashes retornaram a 47/47 no clone e 7/7 no projeto original. Os 630 arquivos regulares do prefixo e 737 do app copiados conferiram com o manifesto prévio; o conjunto de 1.381 caminhos symlink do prefixo também permaneceu igual. Capturas, manifests, logs e respostas MCP ficam fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/evidence/r07-autotile-37-2026-12-13/`.
+
+O teste local ignorado da fixture agora fixa essa amostra: percorre 3.390 arestas internas num único snapshot, exige `PASSABLE` para a aresta ID 33→37 e verifica direção, tiles, máscaras, regra e colisão. O inventário ainda encontrou 1.130 arestas `UNKNOWN` no mapa 1 por evento autônomo não modelado, 5 `UNKNOWN` no mapa 2 e 1.130 `UNKNOWN` no mapa 3 por estado de evento desconhecido; esses resultados permanecem inconclusivos por desenho. A captura limitada não generaliza as demais máscaras/direções nem elimina os limites de prioridade, eventos e rota. PASS-02/03/04/06 permanecem **PARTIAL**, e R07 continua **IN_PROGRESS**.
 
 ## Contratos de consulta
 

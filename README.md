@@ -95,7 +95,7 @@ O editor e o Test Play foram usados em clones separados para preservar a raiz da
 
 **R04-HARDEN passou na fronteira do código em 2026-12-13:** recibos v1.1 vinculam connection/root/project name+ID/revision/transaction/operation/hashes; recibo e journal de approval são reconciliáveis após interrupção; falhas mutáveis retornam efeito indeterminado e proíbem replay automático. Testes de subprocesso encerram workers em oito pontos de approval/apply/undo e exercitam recovery pelo dispatcher MCP sem repetir o rename. Os checkpoints existem somente no build de testes. Isso não amplia a única operação experimental de diálogo em cópia descartável nem remove a confirmação humana individual. Veja os resultados em [DEVLOG](docs/DEVLOG.md).
 
-Para repetir um smoke MCP stdio contra a fixture R01 descartável, use `--passability-check` para consultar oito amostras diferenciais de movimento, uma rota e limites de estado dinâmico já registrados. A verificação é read-only e usa somente o clone QA:
+Para repetir um smoke MCP stdio contra a fixture R01 descartável, use `--passability-check` para consultar nove amostras diferenciais de movimento, uma rota e limites de estado dinâmico já registrados. A verificação é read-only e usa somente o clone QA:
 
 ```sh
 cargo build --release -p sgd-maker-mcp
@@ -215,3 +215,5 @@ A Responses API aceita o tipo de ferramenta MCP. Para um servidor local, a integ
 Um inventário read-only do clone R01 (36 eventos, 38 páginas) não encontrou nenhum `graphic.tile_id` não zero. Essa interação segue `UNKNOWN` e ainda não tem validação visual no RPG Maker.
 
 `map_passability` analisa movimento cardinal, rotas no mesmo mapa e posições candidatas no snapshot do Project Core. `PASSABLE`, `BLOCKED` e `UNKNOWN` refletem apenas regras suportadas; o analisador não executa eventos nem altera LCF. A R07 segue `IN_PROGRESS`: além das amostras anteriores, o clone R01 confirmou no RPG_RT `(5,1)→(4,1)→(5,1)` como passagem nos dois sentidos entre autotiles inferiores ID 35/33 e `(4,1)→(3,1)` como bloqueio pela camada superior; o smoke compara os dois resultados e protege como `UNKNOWN` a rota até `(5,1)` porque cruza arestas do evento `Basement` não modeladas. Prioridades, autotiles, eventos e acessibilidade geral continuam com cobertura parcial; veja o [roadmap R07](docs/ROADMAP_R07_PASSABILITY.md) e o [DEVLOG](docs/DEVLOG.md).
+
+Uma amostra adicional consultou `(16,1)→(17,1)` como `PASSABLE` entre autotiles inferiores ID 33 e 37, máscara 48. A entrada `Right` foi enviada no Test Play do clone, mas a captura pós-input ficou com o fundo preto; por isso ela não é contada como homologação visual estável. O teste local da fixture fixa o resultado MCP e a matriz mantém o restante parcial.
