@@ -142,6 +142,8 @@ No Test Play posterior, a rota oeste no clone `(10,6)→(9,6)→(8,6)` também c
 
 Sondagens read-only adicionais deixaram explícito que mapas com estado Auto Start/Parallel ou movimento dinâmico ainda não modelado retornam `UNKNOWN`. A busca candidata conserva o tile sugerido como bloqueado durante a rota e relata acesso adjacente somente como diagnóstico; nenhum NPC ou arquivo foi criado. Esses limites não alteram o contrato somente leitura.
 
+Uma consulta e um Test Play adicionais confirmaram a fronteira da página de ALEX: ela exige variável 100 igual a 1. A aresta `(10,6)→(10,5)` ficou `UNKNOWN` sem estado; com 100=0 ou 2, MCP retornou `BLOCKED` pelo evento same-layer ativo; com 100=1, `PASSABLE`. No Test Play, definir 100=2 pelo F9 manteve o jogador em `(10,6)` ao tentar subir. A concordância vale para esta página e este estado; não substitui a cobertura de outras condições e mantém PASS-03/PASS-06 parciais. O clone (47/47) e o original protegido (7/7) mantiveram os hashes do preflight; evidência fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/evidence/r07-alex-page-boundary-2026-12-13/`.
+
 #### Diagnóstico de rotas inconclusivas
 
 O BFS mantém `UNKNOWN` quando arestas desconhecidas podem afetar a conclusão. A resposta route inclui até 16 exemplos observados, com coordenadas, direção e motivos resumidos; diagnósticos de evento são limitados a quatro por exemplo, com indicadores de truncamento. A amostra melhora a rastreabilidade, mas não prova rota nem impossibilidade e não avalia efeitos do evento. Na fixture R01, duas arestas em direção ao tile touch `Basement` ID 18 explicaram a rota `UNKNOWN` para `(5,1)`. O status e a leitura permanecem conservadores.

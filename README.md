@@ -129,6 +129,8 @@ No clone R01, o Test Play também percorreu a rota oeste `(10,6)→(9,6)→(8,6)
 
 A busca candidata no ponto `(8,6)`, com origem `(10,6)`, manteve o candidato bloqueado durante a rota e encontrou acesso adjacente consultivo `PASSABLE`. Nas sondagens read-only de Basement e World Map, páginas Auto Start/Parallel ou movimento dinâmico sem estado suficiente continuam `UNKNOWN`; isso não foi tratado como homologação de Test Play nesses mapas.
 
+No clone R01, a página 2 de ALEX requer variável 100 exatamente igual a 1: MCP e Test Play bloquearam a entrada em `(10,5)` com valor 0 e 2, e permitiram com 1; sem estado explícito, MCP retornou `UNKNOWN`. Esse caso específico não completa a cobertura dinâmica; PASS-03/PASS-06 e R07 seguem parciais. Veja o registro e as evidências locais em [DEVLOG](docs/DEVLOG.md) e [ROADMAP R07](docs/ROADMAP_R07_PASSABILITY.md).
+
 `actor_list` retorna resumos compactos (identidade, nível, classe e referências visuais/equipamento); use `actor_read` para consultar a progressão completa de atributos e habilidades de um ator.
 
 Compile e inicie o servidor para uma pasta explicitamente autorizada:
