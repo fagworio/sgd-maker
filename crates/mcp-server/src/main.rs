@@ -26,6 +26,7 @@ use tokio::sync::Semaphore;
 const TOOL_TIMEOUT: Duration = Duration::from_secs(55);
 const MAX_PROPOSAL_BYTES: usize = 64 * 1024;
 const MAX_CHANGESET_BYTES: usize = 64 * 1024;
+const MAX_NPC_CANDIDATE_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_STAGING_REPORT_ITEMS: usize = 100;
 const MAX_SCHEMA_DIAGNOSTICS: usize = 20;
 const MAX_CONTEXT_DIAGNOSTICS: usize = 50;
@@ -755,6 +756,11 @@ fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
             map_passability_schema(),
         ),
         tool(
+            "npc_candidate_plan",
+            "Planeja um NPC estacionário novo em memória usando posição, acesso adjacente e referências de charset conhecidos. A página não contém comandos de interação; não cria bytes LCF, staging, aprovação ou escrita.",
+            npc_candidate_plan_schema(),
+        ),
+        tool(
             "event_read",
             "Lê um evento e suas páginas e comandos pelo ID do mapa e evento.",
             object_schema(
@@ -1105,6 +1111,67 @@ fn map_passability_schema() -> Arc<JsonObject> {
     )
 }
 
+fn npc_candidate_plan_schema() -> Arc<JsonObject> {
+    let runtime_map = json!({
+        "type": "object",
+        "patternProperties": {
+        "^[0-9]+$": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
+        },
+        "maxProperties": 256,
+        "additionalProperties": false
+    });
+    Arc::new(
+        json!({
+            "type": "object",
+            "properties": {
+                "project_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "project_revision": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "map_id": { "type": "integer", "minimum": 0, "maximum": 4294967295_u64 },
+                "event_id": { "type": "integer", "minimum": 1, "maximum": 4294967295_u64 },
+                "name": { "type": "string", "maxLength": 128 },
+                "position": { "$ref": "#/$defs/position" },
+                "layer": { "type": "string", "enum": ["below", "same", "above"] },
+                "origin": { "$ref": "#/$defs/position" },
+                "runtime_state": {
+                    "type": "object",
+                    "properties": {
+                        "switches": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "maxProperties": 256, "additionalProperties": false },
+                        "variables": runtime_map.clone(),
+                        "items": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "maxProperties": 256, "additionalProperties": false },
+                        "actors": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "maxProperties": 256, "additionalProperties": false }
+                    },
+                    "additionalProperties": false
+                },
+                    "graphic": {
+                    "type": "object",
+                    "properties": {
+                        "filename": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^/\\\\]+$" },
+                        "index": { "type": "integer", "minimum": 0, "maximum": 7 }
+                    },
+                    "required": ["filename", "index"],
+                    "additionalProperties": false
+                }
+            },
+            "$defs": {
+                "position": {
+                    "type": "object",
+                    "properties": {
+                        "x": { "type": "integer", "minimum": 0, "maximum": 4294967295_u64 },
+                        "y": { "type": "integer", "minimum": 0, "maximum": 4294967295_u64 }
+                    },
+                    "required": ["x", "y"],
+                    "additionalProperties": false
+                }
+            },
+            "required": ["project_id", "project_revision", "map_id", "event_id", "name", "position", "layer", "origin"],
+            "additionalProperties": false
+        })
+        .as_object()
+        .expect("NPC candidate plan arguments are an object schema")
+        .clone(),
+    )
+}
+
 fn id_schema() -> Arc<JsonObject> {
     object_schema(&[("id", "integer", "ID do registro.")], &["id"])
 }
@@ -1214,6 +1281,9 @@ fn dispatch(project: &ProjectSession, name: &str, arguments: Value) -> CallToolR
             Err(message) => error_result("invalid_arguments", &message),
         };
     }
+    if name == "npc_candidate_plan" {
+        return plan_npc_candidate(project, arguments);
+    }
 
     let result =
         match name {
@@ -1252,6 +1322,42 @@ fn dispatch(project: &ProjectSession, name: &str, arguments: Value) -> CallToolR
         Ok(Ok(value)) => success_result(value),
         Ok(Err(error)) => core_error_result(error),
         Err(message) => error_result("invalid_arguments", &message),
+    }
+}
+
+fn plan_npc_candidate(project: &ProjectSession, arguments: Value) -> CallToolResult {
+    let encoded_len = serde_json::to_vec(&arguments).map_or(usize::MAX, |bytes| bytes.len());
+    if encoded_len > MAX_NPC_CANDIDATE_REQUEST_BYTES {
+        return error_result(
+            "npc_candidate_request_too_large",
+            "A solicitação do candidato NPC excede o limite de 16 KiB.",
+        );
+    }
+    let request =
+        match parse::<sgd_maker_project_core::npc_authoring::NpcCandidateRequest>(arguments) {
+            Ok(request) => request,
+            Err(message) => return error_result("invalid_arguments", &message),
+        };
+    match project.plan_npc_candidate(request) {
+        Ok(plan) => {
+            let project_id = plan.project_id.clone();
+            let project_revision = plan.project_revision.clone();
+            match serde_json::to_value(plan) {
+                Ok(data) => success_result(json!({
+                    "contract_version": "1.0",
+                    "project_id": project_id,
+                    "project_revision": project_revision,
+                    "revision_scope": "lcf_ini_runtime_inputs",
+                    "snapshot_consistent": true,
+                    "data": data
+                })),
+                Err(_) => error_result(
+                    "internal_error",
+                    "A proposta NPC em memória não pôde ser serializada.",
+                ),
+            }
+        }
+        Err(error) => core_error_result(error),
     }
 }
 
@@ -2559,6 +2665,7 @@ mod tests {
                 "map_list",
                 "map_passability",
                 "map_read",
+                "npc_candidate_plan",
                 "project_inspect",
                 "project_refresh",
                 "project_validate",
@@ -2567,9 +2674,9 @@ mod tests {
                 "variable_list",
             ]
         );
-        assert_eq!(tools.len(), 15);
-        assert_eq!(tool_catalog(true, false).len(), 16);
-        assert_eq!(tool_catalog(true, true).len(), 20);
+        assert_eq!(tools.len(), 16);
+        assert_eq!(tool_catalog(true, false).len(), 17);
+        assert_eq!(tool_catalog(true, true).len(), 21);
         assert!(
             tools
                 .iter()
@@ -2588,6 +2695,14 @@ mod tests {
             .expect("map_passability should be advertised");
         assert_eq!(
             passability.annotations.as_ref().unwrap().read_only_hint,
+            Some(true)
+        );
+        let npc_candidate = tools
+            .iter()
+            .find(|tool| tool.name.as_ref() == "npc_candidate_plan")
+            .expect("npc_candidate_plan should be advertised");
+        assert_eq!(
+            npc_candidate.annotations.as_ref().unwrap().read_only_hint,
             Some(true)
         );
         let refresh = tools
@@ -2646,6 +2761,53 @@ mod tests {
                 "arbitrary_path": "/tmp"
             }))
             .is_err()
+        );
+    }
+
+    #[test]
+    fn npc_candidate_plan_schema_is_bounded_and_rejects_untyped_or_write_fields() {
+        let validator =
+            jsonschema::draft202012::new(&Value::Object((*npc_candidate_plan_schema()).clone()))
+                .expect("NPC candidate schema is valid Draft 2020-12");
+        assert!(validator.is_valid(&json!({
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "map_id": 2,
+            "event_id": 20,
+            "name": "Candidate",
+            "position": {"x": 8, "y": 6},
+            "layer": "same",
+            "origin": {"x": 10, "y": 6},
+            "runtime_state": {"variables": {"100": 0}},
+            "graphic": {"filename": "People1", "index": 7}
+        })));
+        for arguments in [
+            json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"write":true}),
+            json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":0,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6}}),
+            json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"graphic":{"filename":"People1","index":8}}),
+            json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"runtime_state":{"switches":{"1":"on"}}}),
+            json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"runtime_state":{"variables":{"100":2147483648_u64}}}),
+        ] {
+            assert!(!validator.is_valid(&arguments));
+        }
+        assert!(parse::<sgd_maker_project_core::npc_authoring::NpcCandidateRequest>(json!({
+            "project_id":"p","project_revision":"r","map_id":2,"event_id":20,
+            "name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"shell":"echo no"
+        })).is_err());
+    }
+
+    #[test]
+    fn npc_candidate_plan_rejects_oversized_requests_before_project_planning() {
+        let project = temporary_project();
+        let result = dispatch(
+            &project,
+            "npc_candidate_plan",
+            json!({ "oversized": "x".repeat(MAX_NPC_CANDIDATE_REQUEST_BYTES) }),
+        );
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(
+            result.structured_content.unwrap()["error"]["code"],
+            "npc_candidate_request_too_large"
         );
     }
 

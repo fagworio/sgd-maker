@@ -409,7 +409,7 @@ impl ProjectSession {
             map,
             &existing_events,
             &passability,
-            |filename| asset_reference_exists_in(report, filename),
+            |filename| character_asset_reference_exists_in(report, filename),
         )
         .map_err(|error| CoreError::new(error.code, error.message))?;
         self.ensure_unchanged()?;
@@ -1058,6 +1058,18 @@ fn asset_reference_exists_in(report: &Value, value: &str) -> bool {
         })
 }
 
+fn character_asset_reference_exists_in(report: &Value, value: &str) -> bool {
+    report
+        .get("references")
+        .and_then(Value::as_array)
+        .is_some_and(|references| {
+            references.iter().any(|reference| {
+                reference.get("field").and_then(Value::as_str) == Some("character_name")
+                    && reference.get("value").and_then(Value::as_str) == Some(value)
+            })
+        })
+}
+
 fn find_by_id<'a>(report: &'a Value, field: &str, id: u32) -> Result<&'a Value, CoreError> {
     report
         .get(field)
@@ -1428,6 +1440,20 @@ mod tests {
         assert!(!event_occupies_position_in(&report, 1, 5, 6));
         assert!(!event_occupies_position_in(&report, 2, 5, 7));
         assert!(asset_reference_exists_in(&report, "Hero1"));
+        assert!(character_asset_reference_exists_in(
+            &json!({"references": [
+                {"value": "Hero1", "field": "character_name"},
+                {"value": "Theme", "field": "music_name"}
+            ]}),
+            "Hero1"
+        ));
+        assert!(!character_asset_reference_exists_in(
+            &json!({"references": [
+                {"value": "Hero1", "field": "character_name"},
+                {"value": "Theme", "field": "music_name"}
+            ]}),
+            "Theme"
+        ));
         assert!(!asset_reference_exists_in(&report, "missing.png"));
     }
 

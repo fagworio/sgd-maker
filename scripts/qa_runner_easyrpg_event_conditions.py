@@ -114,10 +114,10 @@ def run_project(mcp: Path, runner: Path, case: dict[str, Any]) -> dict[str, Any]
         process.stdin.flush()
         tools = rpc_request(process, 2, "tools/list", {}).get("tools", [])
         names = {tool.get("name") for tool in tools}
-        if len(tools) != 15 or names & {
+        if len(tools) != 16 or names & {
             "change_set_stage", "change_set_recover", "change_set_approve", "change_set_apply", "change_set_undo"
-        }:
-            raise RuntimeError("MCP must expose only the standard 15 read-only tools.")
+        } or "npc_candidate_plan" not in names:
+            raise RuntimeError("MCP must expose the 16-tool read-only catalog and no mutation tools.")
         inspect = call_tool(process, 3, "project_inspect", {})
         if inspect.get("snapshot_consistent") is not True:
             raise RuntimeError("Project snapshot is inconsistent.")

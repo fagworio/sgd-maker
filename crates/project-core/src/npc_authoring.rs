@@ -9,6 +9,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 const MAX_NPC_NAME_BYTES: usize = 128;
+const MAX_NPC_GRAPHIC_FILENAME_BYTES: usize = 255;
+const MAX_RUNTIME_STATE_ENTRIES: usize = 1024;
 const MAX_CHARSET_INDEX: u8 = 7;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -152,6 +154,16 @@ pub(crate) fn build_candidate(
             "O nome do NPC está vazio, longo demais ou contém caracteres de controle.",
         ));
     }
+    let runtime_state_entries = request.runtime_state.switches.len()
+        + request.runtime_state.variables.len()
+        + request.runtime_state.items.len()
+        + request.runtime_state.actors.len();
+    if runtime_state_entries > MAX_RUNTIME_STATE_ENTRIES {
+        return Err(error(
+            "npc_runtime_state_too_large",
+            "O estado explícito de switches, variáveis, itens e atores excede 1024 entradas.",
+        ));
+    }
     let width = map
         .get("width")
         .and_then(Value::as_u64)
@@ -209,13 +221,14 @@ pub(crate) fn build_candidate(
 
     if let Some(graphic) = &request.graphic {
         if graphic.filename.trim().is_empty()
+            || graphic.filename.len() > MAX_NPC_GRAPHIC_FILENAME_BYTES
             || graphic.filename.contains('/')
             || graphic.filename.contains('\\')
             || graphic.filename.chars().any(char::is_control)
         {
             return Err(error(
                 "npc_graphic_reference_invalid",
-                "A referência visual deve ser um nome de arquivo simples.",
+                "A referência visual deve ser um nome de arquivo simples de até 255 bytes.",
             ));
         }
         if graphic.index > MAX_CHARSET_INDEX {
@@ -638,5 +651,21 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.code, "npc_graphic_index_invalid");
+    }
+
+    #[test]
+    fn rejects_runtime_states_larger_than_the_core_contract() {
+        let mut request = request();
+        request.runtime_state.switches = (1..=1025).map(|id| (id, true)).collect();
+        assert_eq!(
+            build(
+                request,
+                &events(),
+                &passability("PASSABLE", Position { x: 8, y: 6 })
+            )
+            .unwrap_err()
+            .code,
+            "npc_runtime_state_too_large"
+        );
     }
 }

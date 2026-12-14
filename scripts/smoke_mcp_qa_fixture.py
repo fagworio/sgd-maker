@@ -947,6 +947,64 @@ def run_passability_position_check(
     }
 
 
+def run_npc_candidate_plan_check(
+    process: subprocess.Popen[str], project_id: str, revision: str
+) -> dict[str, Any]:
+    """Exercise only the new NPC candidate planner on the existing R01 clone."""
+    result = call_tool(
+        process,
+        47,
+        "npc_candidate_plan",
+        {
+            "project_id": project_id,
+            "project_revision": revision,
+            "map_id": 2,
+            "event_id": 20,
+            "name": "R07 NPC Candidate",
+            "position": {"x": 8, "y": 6},
+            "layer": "same",
+            "origin": {"x": 10, "y": 6},
+            "runtime_state": {"variables": {"100": 0}},
+        },
+    )
+    data = result.get("data", {})
+    candidate = data.get("candidate", {})
+    preservation = data.get("preservation", {})
+    passability = data.get("passability", {})
+    if (
+        result.get("project_id") != project_id
+        or result.get("project_revision") != revision
+        or result.get("snapshot_consistent") is not True
+        or data.get("output_scope") != "memory_only"
+        or data.get("lcf_bytes_created") is not False
+        or data.get("write_applied") is not False
+        or data.get("human_review_required") is not True
+        or candidate.get("id") != 20
+        or candidate.get("map_id") != 2
+        or candidate.get("position") != {"x": 8, "y": 6}
+        or candidate.get("pages", [{}])[0].get("interaction") != "no_commands"
+        or passability.get("status") != "PASSABLE"
+        or passability.get("entry") != "PASSABLE"
+        or passability.get("interaction_access") != "PASSABLE"
+        or passability.get("reachable_interaction_position") != {"x": 8, "y": 5}
+        or preservation.get("existing_event_count") != 19
+        or preservation.get("preservation_verified") is not True
+        or preservation.get("before_events_sha256") != preservation.get("after_events_sha256")
+    ):
+        raise RuntimeError(f"O planejamento read-only do candidato NPC divergiu: {data}.")
+    return {
+        "event_id": candidate["id"],
+        "position": candidate["position"],
+        "interaction": candidate["pages"][0]["interaction"],
+        "passability": passability,
+        "existing_event_count": preservation["existing_event_count"],
+        "preservation_verified": preservation["preservation_verified"],
+        "output_scope": data["output_scope"],
+        "lcf_bytes_created": data["lcf_bytes_created"],
+        "write_applied": data["write_applied"],
+    }
+
+
 def run(
     mcp_binary: Path,
     project_root: Path,
@@ -954,6 +1012,7 @@ def run(
     with_rpgsync_poc: bool = False,
     with_write: bool = False,
     with_passability: bool = False,
+    with_npc_candidate: bool = False,
 ) -> dict[str, Any]:
     project_root = project_root.resolve(strict=True)
     if project_root.name != "SGD Maker QA Fixture":
@@ -1018,6 +1077,8 @@ def run(
             raise RuntimeError(f"Ferramentas MCP necessárias não anunciadas: {missing}")
         if with_passability and "map_passability" not in tool_names:
             raise RuntimeError("O binário MCP não anuncia map_passability; compile a versão atual.")
+        if with_npc_candidate and "npc_candidate_plan" not in tool_names:
+            raise RuntimeError("O binário MCP não anuncia as ferramentas R07 read-only atuais.")
         if ("change_set_stage" in tool_names) != with_staging or (
             "change_set_recover" in tool_names
         ) != with_write:
@@ -1093,6 +1154,11 @@ def run(
         )
         passability_position_check = (
             run_passability_position_check(process, project_id, revision) if with_passability else None
+        )
+        npc_candidate_plan_check = (
+            run_npc_candidate_plan_check(process, project_id, revision)
+            if with_npc_candidate
+            else None
         )
         refreshed = call_tool(process, 12, "project_refresh", {})
         refresh_metadata = refreshed.get("data", {}).get("refresh", {})
@@ -1349,6 +1415,7 @@ def run(
             "passability_samples": passability_samples,
             "dynamic_event_boundaries": dynamic_event_boundaries,
             "passability_position_check": passability_position_check,
+            "npc_candidate_plan_check": npc_candidate_plan_check,
             "source_lmu_sha256": after_hash,
             "project_input_hashes_unchanged": True,
         }
@@ -1397,6 +1464,11 @@ def main() -> int:
         action="store_true",
         help="Testa as amostras R01, fronteiras de evento dinâmico e diagnóstico de candidatos/proposta NPC.",
     )
+    parser.add_argument(
+        "--npc-candidate-check",
+        action="store_true",
+        help="Testa somente o planejamento NPC read-only em memória na fixture R01 existente.",
+    )
     args = parser.parse_args()
     try:
         print(
@@ -1408,6 +1480,7 @@ def main() -> int:
                     args.rpgsync_poc,
                     args.write_check,
                     args.passability_check,
+                    args.npc_candidate_check,
                 ),
                 ensure_ascii=False,
                 indent=2,

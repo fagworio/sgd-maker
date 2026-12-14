@@ -595,13 +595,16 @@ que o NPC funcione no jogo.
 
 A função rejeita identidade ou revisão obsoleta, IDs inválidos/duplicados,
 eventos sem ID verificável, dimensões desconhecidas, coordenadas fora do mapa,
-ocupação existente, referências gráficas fora do inventário, índices de
-charset acima de 7, resposta de passabilidade de outro snapshot e qualquer
+ocupação existente, referências gráficas que não sejam `character_name`, nomes
+de arquivo acima de 255 bytes, índices de charset acima de 7, runtime state com
+mais de 1024 entradas, resposta de passabilidade de outro snapshot e qualquer
 resultado não `PASSABLE`. Exige
 origem explícita e acesso alcançável a uma posição adjacente. Retorna a contagem
 e os hashes dos eventos antes/depois da construção; o snapshot é imutável e
 nenhum registro semântico existente muda. Não retorna inventários potencialmente
-grandes, não cria bytes LCF nem integra MCP, staging, approval, apply ou undo.
+grandes nem cria bytes LCF. O mesmo plano é exposto pela ferramenta MCP read-only
+`npc_candidate_plan`; staging, approval, apply e undo não fazem parte desta
+ferramenta.
 
 Em nova sessão MCP release read-only, aberta somente para a fixture R01 local,
 o snapshot consistente foi projeto `sha256:412d45d8f5c15456e6984c68d5b2c88c52d55ded261585fbec42f0fd1b03f152`, revisão

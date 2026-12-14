@@ -54,9 +54,9 @@ O cliente `scripts/smoke_mcp_qa_fixture.py` confirmou o handshake stdio, a valid
 
 ## Ferramenta read-only de passabilidade — 2026-12-13
 
-O `map_passability` reutiliza o parser e snapshot interno do Project Core para consultar um movimento cardinal ou uma rota intramapa. Não acrescenta camadas/arrays aos contratos antigos, não aceita caminho em argumento e aparece como ferramenta read-only. O catálogo fica em 15 ferramentas no processo padrão, 16 com `--staging-root` e 20 no processo separado com staging e `--write-root`; a autorização de escrita e suas confirmações humanas não mudam.
+O `map_passability` reutiliza o parser e snapshot interno do Project Core para consultar um movimento cardinal ou uma rota intramapa. Não acrescenta camadas/arrays aos contratos antigos, não aceita caminho em argumento e aparece como ferramenta read-only. O catálogo base era de 15 ferramentas; `npc_candidate_plan` amplia a sessão atual para 16 read-only. Com `--staging-root`, o catálogo atual tem 17 ferramentas; no processo separado com staging e `--write-root`, 21. A autorização de escrita e suas confirmações humanas não mudam.
 
-**Limite:** a ferramenta ainda não integra `proposal_validate`; busca de posição/candidatos de NPC não está implementada; casos de runtime não representados resultam em `UNKNOWN`. A conexão Codex já ativa nesta sessão anuncia o catálogo antigo, portanto a chamada Desktop da ferramenta nova continua `NOT_RUN`; o smoke stdio local é evidência separada. Consulte [ROADMAP R07-PASSABILITY](../ROADMAP_R07_PASSABILITY.md).
+**Limite histórico (2026-12-13):** naquele momento, a ferramenta ainda não integrava `proposal_validate`, a busca de candidatos de NPC não estava implementada e a conexão Codex anunciava o catálogo antigo. O smoke stdio da ferramenta `npc_candidate_plan` descrita no registro R07 abaixo é evidência separada da chamada Desktop. Casos de runtime não representados continuam retornando `UNKNOWN`. Consulte [ROADMAP R07-PASSABILITY](../ROADMAP_R07_PASSABILITY.md).
 
 ## R07 — candidatos e diagnóstico de proposta — 2026-12-13
 

@@ -335,7 +335,12 @@ def run(mcp: Path, runner: Path, project: Path) -> dict[str, Any]:
         tools = listed.get("tools", [])
         names = {item.get("name") for item in tools}
         forbidden = {"change_set_stage", "change_set_recover", "change_set_approve", "change_set_apply", "change_set_undo"}
-        if len(tools) != 15 or names & forbidden or "map_passability" not in names:
+        if (
+            len(tools) != 16
+            or names & forbidden
+            or "map_passability" not in names
+            or "npc_candidate_plan" not in names
+        ):
             raise RuntimeError(f"Unexpected MCP read-only catalog: count={len(tools)}, forbidden={sorted(names & forbidden)}")
         inspect = call_tool(process, 3, "project_inspect", {})
         if inspect.get("snapshot_consistent") is not True:

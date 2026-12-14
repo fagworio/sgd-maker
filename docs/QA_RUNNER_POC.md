@@ -19,9 +19,14 @@ liblcf to read `RPG_RT.ldb`, `RPG_RT.lmt`, and one LMU, applies only explicit
 runtime switch/variable values in memory, calls `Game_Player::Move`, and returns
 the resulting position in versioned JSON. The Python orchestrator compares the
 helper to the existing Rust `map_passability` MCP tool. It accepts only the
-existing R01-final disposable clone and starts MCP with `--project` only; its
-catalog must contain 15 read-only tools and no staging, recovery, approval,
+existing R01-final disposable clone and starts MCP with `--project` only; the
+baseline catalog had 15 read-only tools and no staging, recovery, approval,
 apply, or undo tools.
+
+The catalog grew to 16 read-only tools when R07-B01 added
+`npc_candidate_plan`. The QA Runner still requires a read-only process and the
+same denial of staging/recovery/approval/apply/undo; earlier reports below
+retain the 15-tool count observed at their execution time.
 
 This is a differential reference implementation, not proof that EasyRPG and the
 original RPG Maker have identical behavior generally. No documented public API
