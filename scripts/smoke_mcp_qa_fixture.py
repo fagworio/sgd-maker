@@ -598,6 +598,49 @@ def run_passability_samples(
             "step_directions": observed_route["step_directions"],
         }
     )
+    bounded_route_response = call_tool(
+        process,
+        52,
+        "map_passability",
+        {
+            "map_id": 2,
+            "mode": "route",
+            "start": {"x": 10, "y": 6},
+            "goal": {"x": 6, "y": 8},
+            "max_nodes": 1,
+            "runtime_state": {"variables": {"100": 0}},
+        },
+    )
+    bounded_route = bounded_route_response.get("data", {})
+    if (
+        bounded_route_response.get("project_id") != project_id
+        or bounded_route_response.get("project_revision") != revision
+        or bounded_route_response.get("snapshot_consistent") is not True
+        or bounded_route.get("status") != "UNKNOWN"
+        or bounded_route.get("reachable") is not None
+        or bounded_route.get("analysis_complete") is not False
+        or bounded_route.get("reason") != "node_limit_reached"
+        or bounded_route.get("nodes_visited") != 1
+        or bounded_route.get("max_nodes") != 1
+    ):
+        raise RuntimeError(
+            "A rota truncada pelo limite de nós não permaneceu UNKNOWN: "
+            f"{bounded_route}."
+        )
+    results.append(
+        {
+            "case": "route_node_limit_unknown",
+            "map_id": 2,
+            "from": {"x": 10, "y": 6},
+            "to": {"x": 6, "y": 8},
+            "max_nodes": 1,
+            "expected": "UNKNOWN",
+            "actual": bounded_route["status"],
+            "reason": bounded_route["reason"],
+            "analysis_complete": bounded_route["analysis_complete"],
+            "nodes_visited": bounded_route["nodes_visited"],
+        }
+    )
     return results
 
 
