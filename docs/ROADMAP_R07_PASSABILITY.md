@@ -34,6 +34,12 @@ Em uma cópia descartável do clone R01, a página 1 de ALEX (mapa 2, evento 11,
 
 Esta matriz delimita o que o analisador pode concluir hoje. Amostras do RPG Maker validam apenas os tiles e estados listados; demais combinações continuam parciais ou `UNKNOWN`.
 
+### Upper mask 0 sobre lower autotile ID 28 — 2026-12-14
+
+Em uma cópia descartável independente do clone R01, defini e reli o início temporário em mapa 2 `(2,12)`. O MCP read-only, em snapshot consistente e revisão `sha256:c7d7826b3ecd07fd8dca9bf1b442cb62181c4b1dc24e930ed7cd73cc99542bf0`, classificou `(2,12)→(2,11)` como `BLOCKED` por upper tile 10010/máscara 0 (`upper_layer_direction_block`), sobre lower tile 4078/autotile ID 28; evento `NOT_NEEDED`. No Test Play real, Up apenas virou o personagem e ele permaneceu no início. A cópia terminou com 47 arquivos e sem symlinks; o LMT contém o início temporário, e o único conteúdo alterado no LMU foi `Map.save_count_2k3e` durante Test Play. O clone-fonte permaneceu 47/47 e o projeto original 7/7 iguais aos manifestos. Evidência visual e inventários externos: `~/.local/share/sgd-maker/qa-fixtures/experiments/r07-autotile28-2026-12-14/evidence/`.
+
+Esta observação cobre somente essa aresta e combinação de camadas; não generaliza a máscara 0 nem ao autotile 28. PASS-02/PASS-06 continuam `PARTIAL`; R07 segue `IN_PROGRESS` e somente leitura.
+
 ### Comparação de algoritmo com EasyRPG Player — 2026-12-14
 
 Comparei `crates/project-core/src/passability.rs` com [`src/game_map.cpp` do EasyRPG Player](https://github.com/EasyRPG/Player/blob/546b1bb690e9eafc0da8bd6e987bff517703e01b/src/game_map.cpp#L960-L1065), commit `546b1bb690e9eafc0da8bd6e987bff517703e01b` (referência de leitura; nenhum código foi copiado). A conversão de lower autotile, a abertura pelo bit de parede para os IDs 20–23, 33–37, 42, 43, 45 e 46, a checagem direcional da camada superior e a delegação à camada inferior quando `PASS_ABOVE` está ativo correspondem às regras implementadas em `lower_passability_index` e `check_cell`.

@@ -1663,6 +1663,36 @@ mod tests {
             move_status(2, Position { x: 10, y: 6 }, Position { x: 10, y: 5 }, 1),
             "PASSABLE"
         );
+
+        let upper_mask_zero_over_autotile_28 =
+            move_data(2, Position { x: 2, y: 12 }, Position { x: 2, y: 11 }, 0);
+        assert_eq!(
+            upper_mask_zero_over_autotile_28["data"]["status"],
+            "BLOCKED"
+        );
+        assert_eq!(
+            upper_mask_zero_over_autotile_28["data"]["details"]["destination"]["lower_tile_id"]
+                .as_u64(),
+            Some(4078)
+        );
+        assert_eq!(
+            upper_mask_zero_over_autotile_28["data"]["details"]["destination"]["upper_tile_id"]
+                .as_u64(),
+            Some(10010)
+        );
+        assert_eq!(
+            upper_mask_zero_over_autotile_28["data"]["details"]["destination"]["upper_mask"]
+                .as_u64(),
+            Some(0)
+        );
+        assert_eq!(
+            upper_mask_zero_over_autotile_28["data"]["details"]["destination"]["rule"],
+            "upper_layer_direction_block"
+        );
+        assert_eq!(
+            upper_mask_zero_over_autotile_28["data"]["details"]["event_collision"]["status"],
+            "NOT_NEEDED"
+        );
         assert_eq!(
             move_status(2, Position { x: 5, y: 6 }, Position { x: 4, y: 6 }, 0),
             "BLOCKED"

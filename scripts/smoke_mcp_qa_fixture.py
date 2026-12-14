@@ -226,6 +226,14 @@ def run_passability_samples(
         (2, {"x": 10, "y": 6}, {"x": 10, "y": 5}, 0, "BLOCKED", "alex_page_1"),
         (2, {"x": 10, "y": 6}, {"x": 10, "y": 5}, 1, "PASSABLE", "alex_page_2"),
         (2, {"x": 5, "y": 6}, {"x": 4, "y": 6}, 0, "BLOCKED", "west_wall"),
+        (
+            2,
+            {"x": 2, "y": 12},
+            {"x": 2, "y": 11},
+            0,
+            "BLOCKED",
+            "upper_mask0_over_lower_autotile28",
+        ),
         (2, {"x": 5, "y": 1}, {"x": 4, "y": 1}, 0, "PASSABLE", "autotile_35_west"),
         (2, {"x": 4, "y": 1}, {"x": 5, "y": 1}, 0, "PASSABLE", "autotile_35_reverse_east"),
         (2, {"x": 4, "y": 1}, {"x": 3, "y": 1}, 0, "BLOCKED", "upper_layer_wall"),
@@ -285,6 +293,7 @@ def run_passability_samples(
             "autotile_34_right",
             "autotile_34_left",
             "autotile_34_up",
+            "upper_mask0_over_lower_autotile28",
         }:
             destination_details = data.get("details", {}).get("destination", {})
             expected_destination = {
@@ -360,6 +369,12 @@ def run_passability_samples(
                     "lower_mask": 15,
                     "rule": "lower_layer_direction_allow",
                 },
+                "upper_mask0_over_lower_autotile28": {
+                    "lower_tile_id": 4078,
+                    "upper_tile_id": 10010,
+                    "upper_mask": 0,
+                    "rule": "upper_layer_direction_block",
+                },
             }[case]
             if any(
                 destination_details.get(key) != value
@@ -372,6 +387,12 @@ def run_passability_samples(
                 "event_collision", {}
             ).get("status") != "NOT_NEEDED":
                 raise RuntimeError("O bloqueio autotile 32 deve independer de colisão de evento.")
+            if case == "upper_mask0_over_lower_autotile28" and data.get("details", {}).get(
+                "event_collision", {}
+            ).get("status") != "NOT_NEEDED":
+                raise RuntimeError(
+                    "O bloqueio da camada superior deve ocorrer antes da colisão de evento."
+                )
             if case in {
                 "autotile_46_left",
                 "autotile_46_right",
