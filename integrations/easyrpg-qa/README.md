@@ -64,6 +64,26 @@ claim new RPG Maker observations. The runner process is started once per case,
 so each duration includes process startup, LCF parsing and the move. It is not a
 comparable GUI timing; historical Test Play records have no wall-clock timings.
 
+For a complete directed-edge comparison of map 2 (`Brian's House`, 20×15), run
+the bounded map-sweep orchestrator:
+
+```sh
+python3 scripts/qa_runner_easyrpg_map_sweep.py \
+  --project "$HOME/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/SGD Maker QA Fixture" \
+  --mcp target/release/sgd-maker-mcp \
+  --runner /tmp/sgd-easyrpg-qa-build/sgd-maker-easyrpg-qa-runner \
+  --output /tmp/sgd-r07-map2-sweep.json
+```
+
+This takes several minutes because every edge is queried through the standard
+MCP and every conclusive result starts an isolated helper process. The runner
+rejects any project except the existing R01-final clone, uses explicit variable
+100 = 0, checks the read-only 15-tool catalog and revision on every response,
+and compares all 1,130 internal directed edges. `UNKNOWN` edges are reported
+without being treated as matches. The sweep is a Rust/EasyRPG differential
+check, not additional RPG Maker evidence; do not generalize it to other maps,
+runtime states or engine compatibility.
+
 Doctest's upstream `test_runner_player` target was also built; the selected
 `Move` and `MoveFail` cases passed. See [`docs/QA_RUNNER_POC.md`](../../docs/QA_RUNNER_POC.md)
 for this run's result and limits.

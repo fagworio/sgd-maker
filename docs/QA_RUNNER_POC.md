@@ -1,6 +1,6 @@
 # QA Runner POC — EasyRPG differential movement
 
-**State: four-case gate and 23-case programmatic batch passed; R07 remains IN_PROGRESS.**
+**State: four-case gate, 23-case batch, and map-2 directed-edge sweep passed; R07 remains IN_PROGRESS.**
 
 ## Why this approach
 
@@ -100,10 +100,38 @@ and [upstream license summary](https://github.com/EasyRPG/Player/tree/546b1bb690
 
 ## Decision and remaining limits
 
-Keep the helper as an optional QA-only differential oracle. The four core R01
-cases establish that the approach works; they do not prove broad compatibility,
-all tile masks/priorities, every event trigger, or all EasyRPG/RPG Maker
-differences. Do not widen the matrix until this small POC is reviewed and wired
-into a controlled QA command. The original RPG Maker remains authoritative for
-final compatibility. R07 passability coverage, direct runtime testing, and
+Keep the helper as an optional QA-only differential oracle. The first four R01
+cases and the later map-2 sweep establish that the approach works; they do not
+prove broad compatibility, every map, all runtime states, every event trigger,
+or all EasyRPG/RPG Maker differences. The original RPG Maker remains authoritative
+for final compatibility. R07 passability coverage, direct runtime testing, and
 graphical isolation requirements remain governed by their existing gates.
+
+## Full internal edge sweep — 2026-12-14
+
+Added `scripts/qa_runner_easyrpg_map_sweep.py`, a repeatable read-only batch
+limited to the existing R01-final clone and map 2. It enumerates every internal
+cardinal edge, supplies variable 100 = 0 explicitly to both engines, verifies
+the 15-tool read-only MCP catalog and project identity/revision on each response,
+and hashes the seven core inputs before and after. It cannot select another
+project or enable transaction tools. `--edge-limit` supports a bounded harness
+smoke; omitting it runs the full map.
+
+The full run queried all 1,130 directed edges: Rust returned 235 `PASSABLE`,
+893 `BLOCKED`, and 2 `UNKNOWN`. The 1,128 conclusive outcomes matched EasyRPG's
+actual player coordinates with zero divergences. The two unknown edges enter
+the `Basement` event tile from `(13,4)` and `(12,5)`; they were excluded from
+comparison. Snapshot was consistent at project ID
+`sha256:e789f09ae7de68c574065f9713d25f761bffa5460683da647bfbf5ffdc93fd55` and
+revision `sha256:1e85576dfea2d62675551ca82b98fc74e9d3ec06f6f3a3a72983b5dab10804cb`.
+The run took 331.8 seconds end-to-end; this includes repeated MCP source-integrity
+checks and isolated helper launches, and is not directly comparable to GUI
+Test Play. All seven hashes matched before and after. The JSON report is outside
+Git at `/tmp/sgd-r07-map2-sweep.json`.
+
+The 23-case differential command was also rerun: all 23 matched Rust, EasyRPG,
+and the expected result; only the original four cases have historical RPG Maker
+observations. The helper's measured per-case time was 17.25–74.928 ms, mean
+28.007 ms, without a comparable graphical timing. R07 remains `IN_PROGRESS`;
+PASS-02/03/04/06 remain partial, and the map-2 sweep is not original-engine
+homologation.

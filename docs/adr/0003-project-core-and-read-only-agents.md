@@ -66,6 +66,10 @@ O `map_passability` reutiliza o parser e snapshot interno do Project Core para c
 
 O teste stdio release confirmou a integração e preservou os hashes do clone e do projeto original. O catálogo Codex ativo continua com 14 ferramentas e não expõe `map_passability`. Um thread Desktop novo tentou `project_inspect` e `map_list`, mas os workers falharam ao iniciar porque o processo servidor permanecia mapeado de um executável já removido. A chamada Desktop de passabilidade segue pendente até restart oficial da conexão. Verificações direcionadas no Test Play confirmaram duas arestas de terreno além dos casos existentes: upper tile sem flag de passagem acima e abertura de autotile de parede. A homologação de regras adicionais permanece parcial; ver [ROADMAP R07-PASSABILITY](../ROADMAP_R07_PASSABILITY.md).
 
+## R07 — EasyRPG como oráculo QA opcional — 2026-12-14
+
+O helper C++ separado usa `MockGame` do EasyRPG Player para comparar movimento programático com o Rust MCP; não entra no Project Core nem no catálogo MCP de produção. A varredura de todas as arestas internas do mapa 2 da fixture R01 comparou 1.128 resultados conclusivos sem divergência; duas entradas no evento `Basement` permaneceram `UNKNOWN`. Os hashes de entrada ficaram estáveis. A comparação apoia os testes de terreno, mas não estabelece equivalência geral nem substitui Test Play no RPG Maker original. Mantemos Rust como implementação canônica, EasyRPG como referência sob GPLv3 e PASS-02/03/04/06 parciais. Comando, relatório e limites estão em [QA Runner POC](../QA_RUNNER_POC.md) e [ROADMAP R07](../ROADMAP_R07_PASSABILITY.md).
+
 ## R07 — comparação funcional no Test Play — 2026-12-13
 
 O analisador foi comparado com o RPG Maker no clone R01 por meio do Test Play em Xephyr. Movimento cardinal leste/norte e página condicional de ALEX com variável 100 em 0/1 concordaram com as respostas MCP. A rota até um tile adjacente também foi percorrida enquanto a posição do evento permanecia bloqueada. Não houve alteração persistida; os hashes dos projetos protegidos coincidiram com os manifestos.

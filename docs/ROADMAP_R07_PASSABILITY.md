@@ -94,6 +94,29 @@ Na revisão das capturas originais, a observação de que o mapa não aparecia e
 
 O teste local ignorado da fixture agora fixa essa amostra: percorre 3.390 arestas internas num único snapshot, exige `PASSABLE` para a aresta ID 33→37 e verifica direção, tiles, máscaras, regra e colisão. O inventário ainda encontrou 1.130 arestas `UNKNOWN` no mapa 1 por evento autônomo não modelado, 5 `UNKNOWN` no mapa 2 e 1.130 `UNKNOWN` no mapa 3 por estado de evento desconhecido; esses resultados permanecem inconclusivos por desenho. A confirmação visual de uma aresta não generaliza outras máscaras/direções nem elimina os limites de prioridade, eventos e rota. PASS-02/03/04/06 permanecem **PARTIAL**, e R07 continua **IN_PROGRESS**.
 
+### Comparação diferencial completa do mapa 2 — 2026-12-14
+
+O QA Runner agora permite repetir uma varredura de todas as arestas cardinais
+internas de `Brian's House` (mapa 2, 20×15) na fixture R01 descartável. Com
+variável 100 explicitamente definida como 0, foram consultadas 1.130 arestas:
+235 `PASSABLE`, 893 `BLOCKED` e 2 `UNKNOWN`. As 1.128 arestas conclusivas
+coincidiram entre o estado do jogador EasyRPG e a previsão Rust, sem divergências.
+As duas desconhecidas entram no tile do evento `Basement` de `(13,4)` e `(12,5)`;
+permanecem inconclusivas e não foram comparadas.
+
+O MCP anunciou somente 15 ferramentas read-only; cada resposta manteve o mesmo
+project ID, revisão e snapshot consistente. Os sete hashes dos arquivos centrais
+da fixture foram idênticos antes/depois. Execução completa: 331,8 s, incluindo
+verificações de integridade MCP e criação do processo auxiliar por aresta. O
+relatório e o comando reprodutível estão em [QA Runner POC](QA_RUNNER_POC.md) e
+`integrations/easyrpg-qa/README.md`.
+
+Essa cobertura programática não prova comportamento equivalente ao RPG Maker
+original e não amplia a homologação gráfica. A matriz visual existente continua
+amostral; prioridade de páginas, condições/efeitos não modelados, rotas e mapas
+1/3 permanecem gates parciais. PASS-02/03/04/06 continuam **PARTIAL** e R07
+continua **IN_PROGRESS**.
+
 ## Contratos de consulta
 
 `map_passability` mantém o mesmo envelope versionado, identidade/revisão do projeto, timeout e limite MCP de resposta.
