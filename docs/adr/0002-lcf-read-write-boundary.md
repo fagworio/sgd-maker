@@ -186,3 +186,7 @@ Em uma cópia descartável aberta no RPG Maker 2003 Steam 1.1.2.1 via Wine 10.0/
 ## Evidência R07 — lower autotile sólido ID 39 — 2026-12-14
 
 Em uma cópia descartável da fixture, o MCP read-only e o RPG Maker 2003 Steam 1.1.2.1 via Wine 10.0 concordaram: o movimento `(18,9)→(17,9)` foi bloqueado pelo lower tile 4539/autotile ID 39/máscara 48; o controle `(18,9)→(18,8)→(18,9)` foi permitido. O clone operacional permaneceu 47/47, o projeto protegido 7/7 e a cópia experimental não mudou durante o Test Play. A evidência local e os limites estão em [ROADMAP R07-PASSABILITY](../ROADMAP_R07_PASSABILITY.md). A amostra não generaliza a tabela de autotiles nem altera o estado `IN_PROGRESS` de R07.
+
+## Evidência R07 — lower autotiles ID 43 e 45 — 2026-12-14
+
+Em uma cópia descartável no mapa 3 `World Map`, o Test Play do RPG Maker 2003 Steam 1.1.2.1 via Wine 10.0 e o MCP read-only concordaram: `(6,1)→(5,1)` passou sobre o lower tile 4143/autotile ID 43/máscara 15, e `(5,1)→(6,1)` retornou sobre o lower tile 4145/autotile ID 45/máscara 15. O clone operacional permaneceu 47/47, o projeto protegido 7/7 e os arquivos da cópia permaneceram estáveis durante Test Play. A evidência e os limites estão em [ROADMAP R07-PASSABILITY](../ROADMAP_R07_PASSABILITY.md). É uma amostra localizada, não homologação geral nem autorização para escrita; R07 permanece `IN_PROGRESS`.

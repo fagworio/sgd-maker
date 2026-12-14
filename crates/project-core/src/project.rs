@@ -1617,9 +1617,9 @@ mod tests {
             .expect("SGD_MAKER_R07_QA_FIXTURE deve apontar ao clone R01 descartável");
         let project = ProjectSession::open(root).unwrap();
 
-        let move_data = |from, to, variable_100| {
+        let move_data = |map_id, from, to, variable_100| {
             let query = MapPassabilityQuery {
-                map_id: 2,
+                map_id,
                 mode: QueryMode::Move,
                 direction: None,
                 from: Some(from),
@@ -1639,39 +1639,39 @@ mod tests {
             };
             project.map_passability(&query).unwrap()
         };
-        let move_status = |from, to, variable_100| {
-            move_data(from, to, variable_100)["data"]["status"]
+        let move_status = |map_id, from, to, variable_100| {
+            move_data(map_id, from, to, variable_100)["data"]["status"]
                 .as_str()
                 .unwrap()
                 .to_owned()
         };
 
         assert_eq!(
-            move_status(Position { x: 10, y: 6 }, Position { x: 10, y: 7 }, 0),
+            move_status(2, Position { x: 10, y: 6 }, Position { x: 10, y: 7 }, 0),
             "PASSABLE"
         );
         assert_eq!(
-            move_status(Position { x: 10, y: 6 }, Position { x: 9, y: 6 }, 0),
+            move_status(2, Position { x: 10, y: 6 }, Position { x: 9, y: 6 }, 0),
             "PASSABLE"
         );
         assert_eq!(
-            move_status(Position { x: 10, y: 6 }, Position { x: 10, y: 5 }, 0),
+            move_status(2, Position { x: 10, y: 6 }, Position { x: 10, y: 5 }, 0),
             "BLOCKED"
         );
         assert_eq!(
-            move_status(Position { x: 10, y: 6 }, Position { x: 10, y: 5 }, 1),
+            move_status(2, Position { x: 10, y: 6 }, Position { x: 10, y: 5 }, 1),
             "PASSABLE"
         );
         assert_eq!(
-            move_status(Position { x: 5, y: 6 }, Position { x: 4, y: 6 }, 0),
+            move_status(2, Position { x: 5, y: 6 }, Position { x: 4, y: 6 }, 0),
             "BLOCKED"
         );
         assert_eq!(
-            move_status(Position { x: 5, y: 1 }, Position { x: 4, y: 1 }, 0),
+            move_status(2, Position { x: 5, y: 1 }, Position { x: 4, y: 1 }, 0),
             "PASSABLE"
         );
         let reverse_autotile_opening =
-            move_data(Position { x: 4, y: 1 }, Position { x: 5, y: 1 }, 0);
+            move_data(2, Position { x: 4, y: 1 }, Position { x: 5, y: 1 }, 0);
         assert_eq!(
             reverse_autotile_opening["data"]["status"].as_str(),
             Some("PASSABLE")
@@ -1703,7 +1703,7 @@ mod tests {
         );
 
         let autotile_39_blocked_entry =
-            move_data(Position { x: 18, y: 9 }, Position { x: 17, y: 9 }, 0);
+            move_data(2, Position { x: 18, y: 9 }, Position { x: 17, y: 9 }, 0);
         assert_eq!(autotile_39_blocked_entry["data"]["status"], "BLOCKED");
         assert_eq!(
             autotile_39_blocked_entry["data"]["details"]["destination"]["lower_tile_id"].as_u64(),
@@ -1728,7 +1728,7 @@ mod tests {
         );
 
         let autotile_39_floor_control =
-            move_data(Position { x: 18, y: 9 }, Position { x: 18, y: 8 }, 0);
+            move_data(2, Position { x: 18, y: 9 }, Position { x: 18, y: 8 }, 0);
         assert_eq!(autotile_39_floor_control["data"]["status"], "PASSABLE");
         assert_eq!(
             autotile_39_floor_control["data"]["details"]["destination"]["lower_tile_id"].as_u64(),
@@ -1736,7 +1736,7 @@ mod tests {
         );
 
         let autotile_39_floor_return =
-            move_data(Position { x: 18, y: 8 }, Position { x: 18, y: 9 }, 0);
+            move_data(2, Position { x: 18, y: 8 }, Position { x: 18, y: 9 }, 0);
         assert_eq!(autotile_39_floor_return["data"]["status"], "PASSABLE");
         assert_eq!(
             autotile_39_floor_return["data"]["details"]["source"]["lower_tile_id"].as_u64(),
@@ -1744,7 +1744,7 @@ mod tests {
         );
 
         let autotile_42_opening =
-            move_data(Position { x: 10, y: 13 }, Position { x: 10, y: 12 }, 0);
+            move_data(2, Position { x: 10, y: 13 }, Position { x: 10, y: 12 }, 0);
         assert_eq!(autotile_42_opening["data"]["status"], "PASSABLE");
         assert_eq!(
             autotile_42_opening["data"]["details"]["destination"]["lower_tile_id"].as_u64(),
@@ -1764,7 +1764,7 @@ mod tests {
         );
 
         let autotile_42_reverse =
-            move_data(Position { x: 10, y: 12 }, Position { x: 10, y: 13 }, 0);
+            move_data(2, Position { x: 10, y: 12 }, Position { x: 10, y: 13 }, 0);
         assert_eq!(autotile_42_reverse["data"]["status"], "PASSABLE");
         assert_eq!(
             autotile_42_reverse["data"]["details"]["source"]["lower_tile_id"].as_u64(),
@@ -1780,8 +1780,38 @@ mod tests {
         );
 
         assert_eq!(
-            move_status(Position { x: 4, y: 1 }, Position { x: 3, y: 1 }, 0),
+            move_status(2, Position { x: 4, y: 1 }, Position { x: 3, y: 1 }, 0),
             "BLOCKED"
+        );
+
+        let autotile_43_opening = move_data(3, Position { x: 6, y: 1 }, Position { x: 5, y: 1 }, 0);
+        assert_eq!(autotile_43_opening["data"]["status"], "PASSABLE");
+        assert_eq!(
+            autotile_43_opening["data"]["details"]["destination"]["lower_tile_id"].as_u64(),
+            Some(4143)
+        );
+        assert_eq!(
+            autotile_43_opening["data"]["details"]["destination"]["lower_autotile_id"].as_u64(),
+            Some(43)
+        );
+        assert_eq!(
+            autotile_43_opening["data"]["details"]["destination"]["lower_mask"].as_u64(),
+            Some(15)
+        );
+
+        let autotile_45_opening = move_data(3, Position { x: 5, y: 1 }, Position { x: 6, y: 1 }, 0);
+        assert_eq!(autotile_45_opening["data"]["status"], "PASSABLE");
+        assert_eq!(
+            autotile_45_opening["data"]["details"]["destination"]["lower_tile_id"].as_u64(),
+            Some(4145)
+        );
+        assert_eq!(
+            autotile_45_opening["data"]["details"]["destination"]["lower_autotile_id"].as_u64(),
+            Some(45)
+        );
+        assert_eq!(
+            autotile_45_opening["data"]["details"]["destination"]["lower_mask"].as_u64(),
+            Some(15)
         );
 
         project.ensure_unchanged().unwrap();
