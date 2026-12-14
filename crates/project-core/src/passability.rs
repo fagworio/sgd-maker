@@ -2003,7 +2003,7 @@ fn autonomous_page_is_passability_neutral(page: &Value) -> bool {
         let Some(code) = command.get("code").and_then(Value::as_i64) else {
             return false;
         };
-        matches!(code, 11030 | 11960 | 12110 | 12310 | 12410 | 22410)
+        matches!(code, 11030 | 11110 | 11960 | 12110 | 12310 | 12410 | 22410)
             || (code == 12320 && matches!(layer, 0 | 2))
     })
 }
@@ -3394,7 +3394,7 @@ mod tests {
         let report = json!({"events": [{
             "map_id": 1, "id": 3, "page_details": [{
                 "condition": null,
-                "trigger": {"code": 3},
+                "trigger": {"code": 4},
                 "layer": {"code": 0},
                 "commands": [{"code": 10210}],
                 "movement": {"move_type": {"code": 0}}
@@ -3407,15 +3407,38 @@ mod tests {
         let harmless = json!({"events": [{
             "map_id": 1, "id": 3, "page_details": [{
                 "condition": null,
-                "trigger": {"code": 3},
+                "trigger": {"code": 4},
                 "layer": {"code": 0},
-                "commands": [{"code": 11960}, {"code": 11030}, {"code": 12320}],
+                "commands": [
+                    {"code": 12410},
+                    {"code": 22410},
+                    {"code": 22410},
+                    {"code": 22410},
+                    {"code": 11110},
+                    {"code": 11030},
+                    {"code": 12320}
+                ],
                 "movement": {"move_type": {"code": 0}}
             }]
         }]});
         assert_eq!(
             unsupported_map_runtime(&harmless, 1, &RuntimeState::default()),
             None
+        );
+
+        let moving_parallel = json!({"events": [{
+            "map_id": 1, "id": 8, "page_details": [{
+                "condition": null,
+                "trigger": {"code": 4},
+                "layer": {"code": 0},
+                "commands": [{"code": 11110}, {"code": 11330}],
+                "movement": {"move_type": {"code": 0}}
+            }]
+        }]});
+        assert_eq!(
+            unsupported_map_runtime(&moving_parallel, 1, &RuntimeState::default())
+                .map(|(code, _)| code),
+            Some("autonomous_event_unmodeled")
         );
 
         let unsupported_trigger = json!({"events": [{

@@ -519,3 +519,86 @@ R07 permanece **IN_PROGRESS** porque a evidência diferencial de terreno, camada
 - **Integridade e tempo:** sete entradas centrais do clone (LDB/LMT/INI, três LMUs e RPG_RT.exe) mantiveram hashes idênticos. Na execução final de 23 casos após endurecer o CMake, cada processo levou 14,944–16,806 ms, média 15,705 ms (361,218 ms somados), incluindo processo e leitura LCF. Os registros gráficos antigos não têm tempos comparáveis; nenhum ganho contra Test Play é declarado e nenhuma nova amostra gráfica foi criada.
 - **Decisão:** manter como ferramenta opcional de QA, sem substituir o Project Core Rust, o MCP padrão ou a homologação final no RPG Maker original. Não ampliar além destas 23 amostras até revisar e integrar a POC como comando de QA controlado. A condição dinâmica de evento testada na matriz é somente ALEX, variável 100 nas quatro amostras base; os demais 19 casos não testam novas condições de evento. O helper liga código GPLv3 do EasyRPG; seu subdiretório inclui atribuição e `COPYING`. Uma distribuição futura do executável deve cumprir as obrigações GPLv3 aplicáveis, incluindo avisos e código-fonte correspondente. Isso não altera a licença do core Rust.
 - O comando, evidências e limites estão em [`QA_RUNNER_POC.md`](QA_RUNNER_POC.md) e [`integrations/easyrpg-qa/README.md`](../integrations/easyrpg-qa/README.md). R07 permanece `IN_PROGRESS`; PASS-02/PASS-06 e a comparação gráfica abrangente continuam parciais.
+
+## Consolidação finita R07-PASSABILITY-MVP — 2026-12-14
+
+**Status do escopo:** MVP analítico delimitado e evidenciado; compatibilidade
+integral segue `R07-PASSABILITY-EXTENDED`. A classificação não converte os
+estados `PARTIAL` das linhas PASS-02/03/04/06 em homologação geral.
+
+### Critérios de encerramento do MVP
+
+O MVP considera encerrada a implementação e comparação da superfície finita
+abaixo, mantendo `UNKNOWN` quando a entrada sai dela:
+
+1. Movimento cardinal dentro do mesmo mapa com máscaras e camadas reconhecidas
+   pelo schema carregado; as amostras Test Play enumeradas neste roadmap são
+   evidência localizada, não uma prova de todas as formas de autotile.
+2. Colisão de eventos estacionários nos estados avaliáveis, seleção da página
+   de maior prioridade quando switches/variáveis/itens/atores necessários são
+   fornecidos explicitamente e diagnóstico `UNKNOWN` quando o estado falta.
+3. Rotas, posição candidata, entrada caminhável e acesso a posição adjacente,
+   com origem explícita; busca truncada e arestas desconhecidas não viram
+   inacessibilidade nem passagem.
+4. Comparação programática existente: 3.390 arestas históricas, 2.258
+   conclusivas concordantes, zero divergências e 1.132 `UNKNOWN`. Nenhuma
+   varredura completa foi refeita nesta consolidação. A varredura de Brian's
+   House é `PARTIAL` (1.128 conclusivas/2 `UNKNOWN`); o mapa 3 tem 1.130
+   comparações; a leitura anterior de Basement teve 1.130 `UNKNOWN` pela
+   proteção global do evento paralelo, corrigida abaixo sem retalhar o mapa.
+5. Separação explícita entre comparação do QA Runner e homologação no RPG
+   Maker original. Históricos de Test Play só apoiam as amostras documentadas;
+   execução EasyRPG não equivale a homologação completa.
+
+### Basement: causa confirmada e regra pontual
+
+MCP release read-only, scoped ao clone R01-final, retornou map 1/event 3
+`MgicCircle`, página ativa 1, condição incondicional (`flags_present=true`,
+todas as condições false), trigger 4 `parallel`, movimento 0 `stationary`,
+layer 0 `below`, sem gráfico de personagem. A lista exata é 12410 (comment
+marker), três 22410 (comentários), 11110 (`Show Picture`, texto `magiccircle`,
+parâmetros `1 0 145 115 0 100 0 1 100 100 100 100 0 536870912 0 150700928 0 0 0 0 0 0 6 1 2 15 0 2 0 113`), 11030 (`Tint Screen`,
+`50 80 110 50 0 0`) e 12320 (`Erase Event`). O conjunto controla somente
+apresentação e encerra a própria entidade abaixo do jogador: não move jogador
+ou evento, não altera switches/variáveis/condições de página e não introduz
+colisão same-layer. A classificação de comandos segue o [mapeamento do editor
+EasyRPG](https://github.com/EasyRPG/Editor/issues/161) e o despacho/handlers da
+revisão [Player 546b1bb](https://github.com/EasyRPG/Player/blob/546b1bb690e9eafc0da8bd6e987bff517703e01b/src/game_interpreter.cpp).
+
+`autonomous_page_is_passability_neutral()` agora aceita o comando 11110 como
+visual, junto da lista existente. O teste positivo mantém a sequência do
+Basement neutra; os negativos com código 10210 (switch) e 11330 (move route)
+continuam `autonomous_event_unmodeled`. A proteção em
+`unsupported_map_runtime()` não foi removida. Após rebuild, uma consulta MCP
+focada em `(0,0)→(1,0)` concluiu como `BLOCKED` por máscara do terreno, sem o
+diagnóstico global do evento; o snapshot e os sete hashes de entrada ficaram
+estáveis. Não houve nova varredura completa. O tile `(0,14)` em si tem o evento
+e continua inelegível como posição de NPC; isso não invalida a neutralidade
+para as demais arestas.
+
+### R07-B01: contrato preparado
+
+A consulta read-only no mapa 2 selecionou `(8,6)` na revisão consistente
+`sha256:1e85576dfea2d62675551ca82b98fc74e9d3ec06f6f3a3a72983b5dab10804cb`:
+ocupação livre, entrada de `(8,5)` `PASSABLE` e interação alcançável desde a
+origem `(10,6)` por `(8,5)`, também `PASSABLE` quando `(8,6)` fica bloqueada
+como tile do NPC. É um candidato para planejamento, não permissão de escrita
+nem prova visual.
+
+Contrato proposto para a etapa B01 somente em memória: receber identidade e
+revisão atuais, `map_id`, novo ID de evento não usado, coordenada, layer,
+trigger estacionário e referência visual opcional. Construir um evento novo e
+uma página mínima com campos tipados, sem clonar eventos ou herdar comandos,
+condições e rotas. Validar ID único, bounds, ausência de ocupação, terreno
+`PASSABLE` e, quando houver origem declarada, entrada/acesso `PASSABLE`; manter
+`UNKNOWN` como bloqueio para a autoria até que os dados necessários sejam
+resolvidos. Retornar o candidato sem mutar o snapshot e verificar que todos os
+registros semânticos originais continuam iguais. LCF, staging, approval, apply
+e undo permanecem fora desse passo. Interação visual em Test Play é gate
+posterior R07-B03.
+
+**Bloqueios reais antes de B01:** não há bloqueio para começar um protótipo
+puramente em memória, após instrução de escopo específica. Há bloqueio para
+persistir o NPC: o gate de escrita LCF/autoria NPC e os gates transacionais
+R03/R04 permanecem fechados. A posição selecionada não elimina a necessidade
+de validar um ID/event record novo e referências visuais no contrato B01.

@@ -16,6 +16,14 @@ from smoke_mcp_qa_fixture import (
     project_input_hashes,
     rpc_request,
 )
+from qa_runner_reporting import (
+    add_result_axes,
+    classify_comparison,
+    validate_helper_request,
+    validate_helper_response,
+    validate_report_destination,
+    write_json_report,
+)
 
 RUNTIME_VARIABLES = {"100": 0}
 DIRECTIONS = (("up", 0, -1), ("right", 1, 0), ("down", 0, 1), ("left", -1, 0))
@@ -34,6 +42,7 @@ def run_easy_case(
         "switches": {},
         "variables": RUNTIME_VARIABLES,
     }
+    validate_helper_request(request)
     completed = subprocess.run(
         [str(runner)],
         input=json.dumps(request, separators=(",", ":")) + "\n",
@@ -44,10 +53,9 @@ def run_easy_case(
     )
     if completed.returncode:
         raise RuntimeError(f"EasyRPG helper failed for {case_id}: {completed.stderr.strip()[:1000]}")
-    result = json.loads(completed.stdout)
-    if result.get("engine_commit") != PLAYER_COMMIT or result.get("case_id") != case_id:
-        raise RuntimeError(f"EasyRPG helper returned an unexpected identity for {case_id}.")
-    return result
+    return validate_helper_response(
+        json.loads(completed.stdout), case_id=case_id, engine_commit=PLAYER_COMMIT
+    )
 
 
 def run(
@@ -246,12 +254,15 @@ def run(
     report["hashes_after"] = after_hashes
     report["project_inputs_unchanged"] = before_hashes == after_hashes
     complete = report["edge_count"] == full_edge_count
-    if report["mismatches"]:
-        report["status"] = "DIVERGENCE"
-    elif complete and report["project_inputs_unchanged"]:
-        report["status"] = "PASS" if report["compared"] else "NO_COMPARABLE_EDGES"
-    else:
-        report["status"] = "INCOMPLETE"
+    comparison_status = classify_comparison(
+        complete=complete,
+        compared=report["compared"],
+        unknown=report["status_counts"]["UNKNOWN"],
+        divergences=len(report["mismatches"]),
+        inputs_unchanged=report["project_inputs_unchanged"],
+    )
+    add_result_axes(report, comparison_status=comparison_status)
+    report["execution_status"] = "COMPLETED"
     report["analysis_complete"] = complete
     report["unknown_edges_truncated"] = report["status_counts"]["UNKNOWN"] > len(report["unknown_edges"])
     return report
@@ -267,18 +278,20 @@ def main() -> int:
     parser.add_argument("--edge-limit", type=int, help="Run a bounded smoke prefix instead of the full map.")
     args = parser.parse_args()
     try:
+        if args.output:
+            validate_report_destination(args.output, protected_projects=(args.project,))
         report = run(args.mcp, args.runner, args.project, args.map_id, args.edge_limit)
     except Exception as error:
         print(f"QA map sweep failed: {error}", file=sys.stderr)
         return 2
-    serialized = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output:
-        args.output.write_text(serialized, encoding="utf-8")
-    print(serialized, end="")
+        write_json_report(report, args.output, protected_projects=(args.project,))
+    print(json.dumps(report, ensure_ascii=False, indent=2))
     return (
         0
-        if report["status"] in ("PASS", "INCOMPLETE", "NO_COMPARABLE_EDGES")
+        if report["execution_status"] == "COMPLETED"
         and report["project_inputs_unchanged"]
+        and report["comparison_status"] in ("PASS", "PARTIAL", "NO_COMPARABLE_EDGES", "INCOMPLETE")
         else 1
     )
 

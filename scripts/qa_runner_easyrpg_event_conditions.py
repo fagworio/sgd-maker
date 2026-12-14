@@ -10,6 +10,14 @@ from typing import Any
 
 from qa_runner_easyrpg import PLAYER_COMMIT
 from smoke_mcp_qa_fixture import PROTOCOL_VERSION, call_tool, project_input_hashes, rpc_request
+from qa_runner_reporting import (
+    add_result_axes,
+    classify_comparison,
+    validate_helper_request,
+    validate_helper_response,
+    validate_report_destination,
+    write_json_report,
+)
 
 EXPERIMENT_ROOT = Path.home() / ".local/share/sgd-maker/qa-fixtures/experiments"
 CASES = (
@@ -191,6 +199,7 @@ def run_project(mcp: Path, runner: Path, case: dict[str, Any]) -> dict[str, Any]
                 "items": runtime.get("items", {}),
                 "actors": runtime.get("actors", {}),
             }
+            validate_helper_request(easy_request)
             completed = subprocess.run(
                 [str(runner.resolve(strict=True))],
                 input=json.dumps(easy_request) + "\n",
@@ -201,7 +210,11 @@ def run_project(mcp: Path, runner: Path, case: dict[str, Any]) -> dict[str, Any]
             )
             if completed.returncode:
                 raise RuntimeError(completed.stderr[-1000:])
-            easy = json.loads(completed.stdout)
+            easy = validate_helper_response(
+                json.loads(completed.stdout),
+                case_id=easy_request["case_id"],
+                engine_commit=PLAYER_COMMIT,
+            )
             expected = scenario["expected"]
             if rust != expected or easy.get("status") != expected:
                 raise RuntimeError(
@@ -240,15 +253,39 @@ def main() -> int:
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     try:
-        report = {"status": "PASS", "experiments": [run_project(args.mcp, args.runner, case) for case in CASES]}
+        projects = tuple(case["project"] for case in CASES)
+        if args.output:
+            validate_report_destination(args.output, protected_projects=projects)
+        report = {"experiments": [run_project(args.mcp, args.runner, case) for case in CASES]}
     except Exception as error:
         print(f"QA event-condition comparison failed: {error}", file=sys.stderr)
         return 2
-    serialized = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+    comparisons = [
+        case
+        for experiment in report["experiments"]
+        for case in experiment["cases"]
+        if case.get("comparison") != "not_compared"
+    ]
+    unknown_probes = sum(
+        case.get("comparison") == "not_compared"
+        for experiment in report["experiments"]
+        for case in experiment["cases"]
+    )
+    add_result_axes(
+        report,
+        comparison_status=classify_comparison(
+            complete=True,
+            compared=len(comparisons),
+            unknown=0,
+            divergences=sum(case.get("matches") is not True for case in comparisons),
+            inputs_unchanged=all(item["project_inputs_unchanged"] for item in report["experiments"]),
+        ),
+    )
+    report["expected_unknown_probes"] = unknown_probes
     if args.output:
-        args.output.write_text(serialized, encoding="utf-8")
-    print(serialized, end="")
-    return 0
+        write_json_report(report, args.output, protected_projects=projects)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if report["comparison_status"] == "PASS" else 1
 
 
 if __name__ == "__main__":

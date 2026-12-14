@@ -1,6 +1,6 @@
 # QA Runner POC — EasyRPG differential movement
 
-**State: four-case gate, 23-case batch, and map-2/map-3 directed-edge sweeps passed; R07 remains IN_PROGRESS.**
+**State: optional differential QA tool; outcomes distinguish execution, partial comparison, and RPG Maker evidence.**
 
 ## Why this approach
 
@@ -173,3 +173,78 @@ consistent and the seven core input hashes for each copy were unchanged. This
 turn ran no GUI test; prior RPG Maker evidence remains as individually scoped in
 DEVLOG and does not establish general condition semantics or close
 PASS-03/PASS-06.
+
+## Final R07-PASSABILITY-MVP consolidation — 2026-12-14
+
+The existing three-map measurements are retained as a finite baseline; no full
+sweep was repeated for this consolidation. Across 3,390 directed edges, 2,258
+were conclusive and agreed between Rust and EasyRPG, with zero divergences;
+1,132 were `UNKNOWN` and excluded from differential comparison. The counts
+reconcile to the recorded map results: Basement 1,130 `UNKNOWN` before the
+targeted neutral-command correction; Brian's House 1,128 comparisons and two
+`UNKNOWN` entries at the touch event; World Map 1,130 comparisons and no
+`UNKNOWN`. Those figures describe the prior sweeps, not a post-correction
+retally. The two Brian's House entries remain conservative because the event
+trigger can change map/position. EasyRPG results are not RPG Maker
+homologation.
+
+The Basement cause was read through a release MCP process scoped only to the
+existing R01-final clone. Event 3 `MgicCircle` on map 1 has one active page:
+all condition flags are false, trigger code 4 (`parallel`), movement code 0
+(`stationary`), layer code 0 (`below`), no character graphic. Its commands are
+12410 (comment marker), three 22410 comment lines, 11110 (`Show Picture`,
+picture `magiccircle` and display parameters), 11030 (`Tint Screen`, parameters
+`50 80 110 50 0 0`), and 12320 (`Erase Event`). They do not set switches or
+variables, move the player/event, change page conditions, or create a
+same-layer collision. Erasing this below-layer display event also cannot
+change a player collision. Only 11110 was missing from the passability-neutral
+allowlist; it is now accepted as a presentation command. Positive coverage
+includes the complete ShowPicture/tint/comments/erase sequence. Negative
+coverage keeps switch control and move-route commands outside the allowlist.
+The guard in `unsupported_map_runtime()` remains enabled. A targeted release
+MCP read of `(0,0)→(1,0)` after rebuild completed with a terrain `BLOCKED`
+result rather than the former map-wide `autonomous_event_unmodeled`; no sweep
+was rerun. The RPG Maker command reference identifies 11110 as Show Picture
+and 11030 as Tint Screen ([EasyRPG Editor command mapping](https://github.com/EasyRPG/Editor/issues/161)); runtime handling is in the
+pinned [EasyRPG Player interpreter](https://github.com/EasyRPG/Player/blob/546b1bb690e9eafc0da8bd6e987bff517703e01b/src/game_interpreter.cpp).
+
+QA Runner JSON now separates `execution_status`, `comparison_status`, and
+`original_engine_homologation`. A completed run with some unknown edges is
+`PARTIAL`, no comparable edges is `NO_COMPARABLE_EDGES`, and the prior map-2
+result is therefore partial rather than pass. Report writes reject existing
+files, symlinks, paths inside the workspace or input projects, and locations
+inside RPG Maker roots; creation is exclusive. Helper input/output contracts
+have positive and negative tests. EasyRPG remains optional and outside the Rust
+Project Core and default MCP.
+
+### Finite MVP boundary
+
+The MVP is the static, same-map cardinal analyzer for schema-supported tile
+masks/layers, stationary event occupancy, explicitly supplied page-condition
+state, routes and candidate-entry/adjacent-access queries. Unknown runtime
+state, unsupported event effects, unsupported terrain encodings, incomplete
+records, and truncated search remain `UNKNOWN`. The accumulated sample matrix
+and the 3,390-edge baseline close this bounded analyzer milestone; they do not
+claim all RM2K3 autotiles, map semantics, event VM behavior, or full equivalence
+with the original editor/runtime. Full compatibility is tracked as
+`R07-PASSABILITY-EXTENDED`.
+
+### R07-B01 preparation, not implementation
+
+On Brian's House (map 2), a read-only MCP query at the consistent R01-final
+revision returned candidate `(8,6)` as `PASSABLE`: no active event occupied it,
+entry from `(8,5)` was `PASSABLE`, and a player starting at `(10,6)` had
+`PASSABLE` interaction access from `(8,5)` with the candidate blocked during
+that route. This is a planning candidate only; it is not a new NPC or editor
+homologation.
+
+Proposed memory-only contract for B01: accept a current project ID/revision,
+map ID, unused event ID, zero-based position, stationary movement, explicit
+layer and trigger, and an optional visual reference. Construct a new event
+record and one deliberately minimal page from typed fields; do not clone or
+inherit commands, conditions, movement routes, or page data. Validate unique
+identity, map bounds, vacancy, known `PASSABLE` terrain and (when provided)
+explicit-origin access. Return a typed in-memory candidate plus preservation
+checks showing the preexisting semantic records are unchanged. No LCF buffer,
+staging, approval, apply, or undo is part of this first step. Visual NPC
+interaction remains R07-B03.

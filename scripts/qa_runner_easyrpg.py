@@ -13,6 +13,14 @@ from pathlib import Path
 from typing import Any
 
 from smoke_mcp_qa_fixture import PROTOCOL_VERSION, call_tool, project_input_hashes, rpc_request
+from qa_runner_reporting import (
+    add_result_axes,
+    classify_comparison,
+    validate_helper_request,
+    validate_helper_response,
+    validate_report_destination,
+    write_json_report,
+)
 
 PLAYER_COMMIT = "546b1bb690e9eafc0da8bd6e987bff517703e01b"
 CASES = [
@@ -266,6 +274,7 @@ def run_easy_case(runner: Path, project: Path, case: dict[str, Any]) -> tuple[di
         "items": case.get("items", {}),
         "actors": case.get("actors", {}),
     }
+    validate_helper_request(request)
     started = time.perf_counter()
     completed = subprocess.run(
         [str(runner)],
@@ -280,9 +289,9 @@ def run_easy_case(runner: Path, project: Path, case: dict[str, Any]) -> tuple[di
         raise RuntimeError(
             f"EasyRPG helper failed for {case['id']}: {completed.stderr.strip()[:1000]}"
         )
-    result = json.loads(completed.stdout)
-    if result.get("engine_commit") != PLAYER_COMMIT or result.get("case_id") != case["id"]:
-        raise RuntimeError(f"EasyRPG helper returned mismatched identity for {case['id']}.")
+    result = validate_helper_response(
+        json.loads(completed.stdout), case_id=case["id"], engine_commit=PLAYER_COMMIT
+    )
     return result, elapsed_ms
 
 
@@ -400,7 +409,7 @@ def run(mcp: Path, runner: Path, project: Path) -> dict[str, Any]:
                 process.wait(timeout=2)
 
     after_hashes = project_input_hashes(project)
-    return {
+    report = {
         "schema_version": 1,
         "status": "PASS" if all(item["rust_matches_easy_rpg"] and item["both_match_expected"] for item in results) else "DIVERGENCE",
         "project": str(project),
@@ -417,6 +426,19 @@ def run(mcp: Path, runner: Path, project: Path) -> dict[str, Any]:
         "project_inputs_unchanged": before_hashes == after_hashes,
         "graphical_timing_comparison": "not measured; existing Test Play evidence has no comparable wall-clock measurements and no new graphical samples were created",
     }
+    observed = sum(item.get("original_rpg_maker_historical") is not None for item in results)
+    return add_result_axes(
+        report,
+        comparison_status=classify_comparison(
+            complete=len(results) == len(CASES),
+            compared=len(results),
+            unknown=0,
+            divergences=sum(not item["rust_matches_easy_rpg"] or not item["both_match_expected"] for item in results),
+            inputs_unchanged=before_hashes == after_hashes,
+        ),
+        observed_original_cases=observed,
+        original_case_count=len(results),
+    )
 
 
 def main() -> int:
@@ -427,15 +449,16 @@ def main() -> int:
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     try:
+        if args.output:
+            validate_report_destination(args.output, protected_projects=(args.project,))
         report = run(args.mcp, args.runner, args.project)
     except Exception as error:
         print(f"QA Runner failed: {error}", file=sys.stderr)
         return 2
-    serialized = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output:
-        args.output.write_text(serialized, encoding="utf-8")
-    print(serialized, end="")
-    return 0 if report["status"] == "PASS" and report["project_inputs_unchanged"] else 1
+        write_json_report(report, args.output, protected_projects=(args.project,))
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if report["comparison_status"] in ("PASS", "PARTIAL") and report["project_inputs_unchanged"] else 1
 
 
 if __name__ == "__main__":
