@@ -221,19 +221,21 @@ def run_passability_samples(
 ) -> list[dict[str, Any]]:
     """Recheck R01 moves, runtime-tested edges, and an unresolved fixture route."""
     samples = [
-        ({"x": 10, "y": 6}, {"x": 10, "y": 7}, 0, "PASSABLE", "open_floor"),
-        ({"x": 10, "y": 6}, {"x": 9, "y": 6}, 0, "PASSABLE", "west_open_floor"),
-        ({"x": 10, "y": 6}, {"x": 10, "y": 5}, 0, "BLOCKED", "alex_page_1"),
-        ({"x": 10, "y": 6}, {"x": 10, "y": 5}, 1, "PASSABLE", "alex_page_2"),
-        ({"x": 5, "y": 6}, {"x": 4, "y": 6}, 0, "BLOCKED", "west_wall"),
-        ({"x": 5, "y": 1}, {"x": 4, "y": 1}, 0, "PASSABLE", "autotile_35_west"),
-        ({"x": 4, "y": 1}, {"x": 5, "y": 1}, 0, "PASSABLE", "autotile_35_reverse_east"),
-        ({"x": 4, "y": 1}, {"x": 3, "y": 1}, 0, "BLOCKED", "upper_layer_wall"),
-        ({"x": 18, "y": 2}, {"x": 17, "y": 2}, 0, "BLOCKED", "autotile_32_solid_wall"),
-        ({"x": 18, "y": 2}, {"x": 18, "y": 3}, 0, "PASSABLE", "autotile_16_floor_control"),
+        (2, {"x": 10, "y": 6}, {"x": 10, "y": 7}, 0, "PASSABLE", "open_floor"),
+        (2, {"x": 10, "y": 6}, {"x": 9, "y": 6}, 0, "PASSABLE", "west_open_floor"),
+        (2, {"x": 10, "y": 6}, {"x": 10, "y": 5}, 0, "BLOCKED", "alex_page_1"),
+        (2, {"x": 10, "y": 6}, {"x": 10, "y": 5}, 1, "PASSABLE", "alex_page_2"),
+        (2, {"x": 5, "y": 6}, {"x": 4, "y": 6}, 0, "BLOCKED", "west_wall"),
+        (2, {"x": 5, "y": 1}, {"x": 4, "y": 1}, 0, "PASSABLE", "autotile_35_west"),
+        (2, {"x": 4, "y": 1}, {"x": 5, "y": 1}, 0, "PASSABLE", "autotile_35_reverse_east"),
+        (2, {"x": 4, "y": 1}, {"x": 3, "y": 1}, 0, "BLOCKED", "upper_layer_wall"),
+        (2, {"x": 18, "y": 2}, {"x": 17, "y": 2}, 0, "BLOCKED", "autotile_32_solid_wall"),
+        (2, {"x": 18, "y": 2}, {"x": 18, "y": 3}, 0, "PASSABLE", "autotile_16_floor_control"),
+        (3, {"x": 10, "y": 8}, {"x": 9, "y": 8}, 0, "PASSABLE", "autotile_46_left"),
+        (3, {"x": 9, "y": 8}, {"x": 10, "y": 8}, 0, "PASSABLE", "autotile_46_right"),
     ]
     results = []
-    for request_id, (origin, destination, variable_100, expected, case) in enumerate(
+    for request_id, (map_id, origin, destination, variable_100, expected, case) in enumerate(
         samples, start=30
     ):
         response = call_tool(
@@ -241,7 +243,7 @@ def run_passability_samples(
             request_id,
             "map_passability",
             {
-                "map_id": 2,
+                "map_id": map_id,
                 "mode": "move",
                 "from": origin,
                 "to": destination,
@@ -253,29 +255,44 @@ def run_passability_samples(
             response.get("project_id") != project_id
             or response.get("project_revision") != revision
             or response.get("snapshot_consistent") is not True
-            or data.get("map_id") != 2
+            or data.get("map_id") != map_id
             or data.get("status") != expected
             or data.get("analysis_complete") is not True
         ):
             raise RuntimeError(
                 f"A amostra de passabilidade {case} divergiu: esperado {expected}, recebido {data}."
             )
-        if case in {"autotile_32_solid_wall", "autotile_16_floor_control"}:
+        if case in {
+            "autotile_32_solid_wall",
+            "autotile_16_floor_control",
+            "autotile_46_left",
+            "autotile_46_right",
+        }:
             destination_details = data.get("details", {}).get("destination", {})
-            expected_destination = (
-                {
+            expected_destination = {
+                "autotile_32_solid_wall": {
                     "lower_tile_id": 4532,
                     "lower_autotile_id": 32,
                     "lower_mask": 48,
                     "rule": "lower_layer_direction_block",
-                }
-                if case == "autotile_32_solid_wall"
-                else {
+                },
+                "autotile_16_floor_control": {
                     "lower_tile_id": 4066,
                     "lower_autotile_id": 16,
                     "lower_mask": 15,
-                }
-            )
+                },
+                "autotile_46_left": {
+                    "lower_tile_id": 4096,
+                    "lower_autotile_id": 46,
+                    "lower_mask": 15,
+                    "rule": "lower_layer_direction_allow",
+                },
+                "autotile_46_right": {
+                    "lower_tile_id": 4217,
+                    "lower_autotile_id": 17,
+                    "lower_mask": 15,
+                },
+            }[case]
             if any(
                 destination_details.get(key) != value
                 for key, value in expected_destination.items()
@@ -287,9 +304,36 @@ def run_passability_samples(
                 "event_collision", {}
             ).get("status") != "NOT_NEEDED":
                 raise RuntimeError("O bloqueio autotile 32 deve independer de colisão de evento.")
+            if case in {"autotile_46_left", "autotile_46_right"}:
+                source_details = data.get("details", {}).get("source", {})
+                expected_source = (
+                    {
+                        "lower_tile_id": 4217,
+                        "lower_autotile_id": 17,
+                        "lower_mask": 15,
+                    }
+                    if case == "autotile_46_left"
+                    else {
+                        "lower_tile_id": 4096,
+                        "lower_autotile_id": 46,
+                        "lower_mask": 15,
+                    }
+                )
+                if any(
+                    source_details.get(key) != value
+                    for key, value in expected_source.items()
+                ):
+                    raise RuntimeError(
+                        f"A amostra {case} retornou tile de origem inesperado: {source_details}."
+                    )
+                if data.get("details", {}).get("event_collision", {}).get(
+                    "status"
+                ) != "PASSABLE":
+                    raise RuntimeError("A amostra autotile 46 esperava passagem sem eventos.")
         results.append(
             {
                 "case": case,
+                "map_id": map_id,
                 "from": origin,
                 "to": destination,
                 "variable_100": variable_100,
@@ -328,6 +372,7 @@ def run_passability_samples(
     results.append(
         {
             "case": "basement_route_unknown",
+            "map_id": 2,
             "from": {"x": 10, "y": 6},
             "to": {"x": 5, "y": 1},
             "expected": "UNKNOWN",
