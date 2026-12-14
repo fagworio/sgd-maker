@@ -2736,6 +2736,41 @@ mod tests {
     }
 
     #[test]
+    fn unknown_higher_priority_page_does_not_fall_through_to_unconditional_page() {
+        let event = json!({"page_details":[
+            {"condition":null,"layer":{"code":1},"movement":{"move_type":{"code":0}}},
+            {"condition":{"flags_present":true,"switch_a":true,"switch_a_id":1,"switch_b":false,"variable":false,"item":false,"actor":false,"timer":false,"timer2":false},"layer":{"code":1},"movement":{"move_type":{"code":0}}}
+        ]});
+
+        assert_eq!(
+            select_active_page(&event, &RuntimeState::default()).unwrap_err(),
+            "switch_1_state_unknown"
+        );
+
+        let active_with_switch_on = select_active_page(
+            &event,
+            &RuntimeState {
+                switches: BTreeMap::from([(1, true)]),
+                ..RuntimeState::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(active_with_switch_on["condition"]["switch_a_id"], 1);
+
+        let active_with_switch_off = select_active_page(
+            &event,
+            &RuntimeState {
+                switches: BTreeMap::from([(1, false)]),
+                ..RuntimeState::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(active_with_switch_off["condition"], Value::Null);
+    }
+
+    #[test]
     fn variable_page_conditions_cover_supported_comparisons_and_fail_closed() {
         let condition = |comparison, expected| {
             json!({
