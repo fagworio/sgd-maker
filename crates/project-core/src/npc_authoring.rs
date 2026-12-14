@@ -254,21 +254,34 @@ pub(crate) fn build_candidate(
         ));
     }
     let data = passability.get("data").unwrap_or(&Value::Null);
-    if data.get("analysis_complete").and_then(Value::as_bool) != Some(true) {
-        return Err(error(
-            "npc_passability_unavailable",
-            "A análise de passabilidade não foi concluída.",
-        ));
-    }
     let candidate = data
         .get("candidates")
         .and_then(Value::as_array)
         .and_then(|items| items.first())
-        .ok_or_else(|| {
-            error(
+        .ok_or_else(|| match data.get("status").and_then(Value::as_str) {
+            Some("BLOCKED") => error(
+                "npc_position_not_verified",
+                "A posição candidata está bloqueada.",
+            ),
+            Some("UNKNOWN")
+                if data
+                    .get("tested_positions")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|count| count > 0)
+                    || data
+                        .get("unknown_positions")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|count| count > 0) =>
+            {
+                error(
+                    "npc_position_not_verified",
+                    "A posição candidata não foi comprovada como PASSABLE.",
+                )
+            }
+            _ => error(
                 "npc_passability_unavailable",
-                "A análise não retornou uma posição candidata.",
-            )
+                "A análise não retornou uma posição candidata verificável.",
+            ),
         })?;
     let occupancy = status(candidate, "occupancy")?;
     let entry = status(candidate, "entry_status")?;
@@ -321,6 +334,12 @@ pub(crate) fn build_candidate(
         return Err(error(
             "npc_position_not_verified",
             "O local, a entrada e o acesso adjacente precisam ser PASSABLE.",
+        ));
+    }
+    if data.get("analysis_complete").and_then(Value::as_bool) != Some(true) {
+        return Err(error(
+            "npc_passability_unavailable",
+            "A análise de passabilidade não foi concluída.",
         ));
     }
     let reachable_interaction_position = access
@@ -453,6 +472,7 @@ mod tests {
                 "analysis_complete": true,
                 "map_id": 2,
                 "origin": {"x": 10, "y": 6},
+                "status": status,
                 "candidates": [{
                     "status": status,
                     "position": {"x": position.x, "y": position.y},
@@ -531,6 +551,49 @@ mod tests {
             .unwrap_err();
             assert_eq!(error.code, "npc_position_not_verified");
         }
+    }
+
+    #[test]
+    fn distinguishes_empty_blocked_search_from_unavailable_unknown_search() {
+        let mut blocked = passability("BLOCKED", Position { x: 8, y: 6 });
+        blocked["data"]["status"] = json!("BLOCKED");
+        blocked["data"]["candidates"] = json!([]);
+        blocked["data"]["blocked_candidates"] = json!([{"status":"BLOCKED"}]);
+        blocked["data"]["tested_positions"] = json!(1);
+        blocked["data"]["blocked_positions"] = json!(1);
+        assert_eq!(
+            build(request(), &events(), &blocked).unwrap_err().code,
+            "npc_position_not_verified"
+        );
+
+        let mut unavailable = passability("UNKNOWN", Position { x: 8, y: 6 });
+        unavailable["data"]["status"] = json!("UNKNOWN");
+        unavailable["data"]["analysis_complete"] = json!(false);
+        unavailable["data"]["candidates"] = json!([]);
+        unavailable["data"]["unknown_positions"] = json!(0);
+        unavailable["data"]["tested_positions"] = json!(0);
+        assert_eq!(
+            build(request(), &events(), &unavailable).unwrap_err().code,
+            "npc_passability_unavailable"
+        );
+
+        let mut examined_position = unavailable.clone();
+        examined_position["data"]["tested_positions"] = json!(1);
+        assert_eq!(
+            build(request(), &events(), &examined_position)
+                .unwrap_err()
+                .code,
+            "npc_position_not_verified"
+        );
+
+        let mut unknown_position = unavailable;
+        unknown_position["data"]["unknown_positions"] = json!(1);
+        assert_eq!(
+            build(request(), &events(), &unknown_position)
+                .unwrap_err()
+                .code,
+            "npc_position_not_verified"
+        );
     }
 
     #[test]
