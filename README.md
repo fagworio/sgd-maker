@@ -133,7 +133,7 @@ Um evento abaixo do jogador com gráfico de tile pode influenciar a passagem na 
 
 No clone R01, o Test Play também percorreu a rota oeste `(10,6)→(9,6)→(8,6)`, que `map_passability` retornou como `PASSABLE`. É uma amostra cardinal adicional; o escopo geral de passabilidade continua parcial.
 
-Em uma cópia descartável, o Test Play percorreu `(10,6)→(10,7)→(10,8)→(9,8)→(8,8)→(7,8)→(6,8)`. A rota MCP correspondente retornou `PASSABLE` com o mesmo caminho e direções; a volta imediata `(6,8)→(6,9)→(6,8)` também concordou. Isso acrescenta uma rota observada ao conjunto de regressão, sem comprovar acessibilidade geral.
+Em uma cópia descartável, o Test Play percorreu `(10,6)→(10,7)→(10,8)→(9,8)→(8,8)→(7,8)→(6,8)`. A rota MCP correspondente retornou `PASSABLE` com o mesmo caminho e direções; a volta imediata `(6,8)→(6,9)→(6,8)` também concordou. Nas arestas verticais, as regressões registram upper tile 10100/máscara 15 sem `PASS_ABOVE` e upper tile 10000/máscara 31 com `PASS_ABOVE`, além do lower autotile ID 33/máscara 48. A amostra contrasta com o bloqueio do lower ID 32/máscara 48 sob o mesmo upper tile com `PASS_ABOVE`. Isso acrescenta uma rota observada e uma comparação de camada, sem comprovar acessibilidade geral.
 
 A busca candidata no ponto `(8,6)`, com origem `(10,6)`, manteve o candidato bloqueado durante a rota e encontrou acesso adjacente consultivo `PASSABLE`. Nas sondagens read-only de Basement e World Map, páginas Auto Start/Parallel ou movimento dinâmico sem estado suficiente continuam `UNKNOWN`; isso não foi tratado como homologação de Test Play nesses mapas.
 

@@ -292,6 +292,8 @@ def run_passability_samples(
                     "lower_tile_id": 4532,
                     "lower_autotile_id": 32,
                     "lower_mask": 48,
+                    "upper_tile_id": 10000,
+                    "upper_mask": 31,
                     "rule": "lower_layer_direction_block",
                 },
                 "autotile_16_floor_control": {
@@ -463,6 +465,8 @@ def run_passability_samples(
                     "lower_tile_id": 4533,
                     "lower_autotile_id": 33,
                     "lower_mask": 48,
+                    "upper_tile_id": 10000,
+                    "upper_mask": 31,
                     "rule": "lower_wall_autotile_opening",
                 }.items()
             ):
@@ -483,6 +487,8 @@ def run_passability_samples(
                     "lower_tile_id": 4533,
                     "lower_autotile_id": 33,
                     "lower_mask": 48,
+                    "upper_tile_id": 10000,
+                    "upper_mask": 31,
                     "rule": "lower_wall_autotile_opening",
                 }.items()
             ) or any(

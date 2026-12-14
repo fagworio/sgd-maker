@@ -1720,6 +1720,14 @@ mod tests {
             Some(48)
         );
         assert_eq!(
+            autotile_32_blocked_entry["data"]["details"]["destination"]["upper_tile_id"].as_u64(),
+            Some(10000)
+        );
+        assert_eq!(
+            autotile_32_blocked_entry["data"]["details"]["destination"]["upper_mask"].as_u64(),
+            Some(31)
+        );
+        assert_eq!(
             autotile_32_blocked_entry["data"]["details"]["destination"]["rule"],
             "lower_layer_direction_block"
         );
@@ -1907,6 +1915,14 @@ mod tests {
             Some(48)
         );
         assert_eq!(
+            upper_layer_down["data"]["details"]["destination"]["upper_tile_id"].as_u64(),
+            Some(10000)
+        );
+        assert_eq!(
+            upper_layer_down["data"]["details"]["destination"]["upper_mask"].as_u64(),
+            Some(31)
+        );
+        assert_eq!(
             upper_layer_down["data"]["details"]["event_collision"]["status"],
             "PASSABLE"
         );
@@ -1914,6 +1930,14 @@ mod tests {
         let upper_layer_up = move_data(2, Position { x: 6, y: 9 }, Position { x: 6, y: 8 }, 0);
         assert_eq!(upper_layer_up["snapshot_consistent"], true);
         assert_eq!(upper_layer_up["data"]["status"], "PASSABLE");
+        assert_eq!(
+            upper_layer_up["data"]["details"]["source"]["upper_tile_id"].as_u64(),
+            Some(10000)
+        );
+        assert_eq!(
+            upper_layer_up["data"]["details"]["source"]["upper_mask"].as_u64(),
+            Some(31)
+        );
         assert_eq!(
             upper_layer_up["data"]["details"]["source"]["lower_tile_id"].as_u64(),
             Some(4533)
