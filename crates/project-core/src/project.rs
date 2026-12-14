@@ -1899,6 +1899,77 @@ mod tests {
             "PASSABLE"
         );
 
+        let autotile_42_approach =
+            move_data(3, Position { x: 4, y: 3 }, Position { x: 4, y: 2 }, 0);
+        assert_eq!(autotile_42_approach["snapshot_consistent"], true);
+        assert_eq!(autotile_42_approach["data"]["status"], "PASSABLE");
+        assert_eq!(
+            autotile_42_approach["data"]["details"]["destination"]["lower_tile_id"].as_u64(),
+            Some(4142)
+        );
+        assert_eq!(
+            autotile_42_approach["data"]["details"]["destination"]["lower_autotile_id"].as_u64(),
+            Some(42)
+        );
+        assert_eq!(
+            autotile_42_approach["data"]["details"]["destination"]["lower_mask"].as_u64(),
+            Some(15)
+        );
+        assert_eq!(
+            autotile_42_approach["data"]["details"]["event_collision"]["status"],
+            "PASSABLE"
+        );
+
+        let autotile_42_return = move_data(3, Position { x: 4, y: 2 }, Position { x: 4, y: 3 }, 0);
+        assert_eq!(autotile_42_return["data"]["status"], "PASSABLE");
+        assert_eq!(
+            autotile_42_return["data"]["details"]["source"]["lower_tile_id"].as_u64(),
+            Some(4142)
+        );
+        assert_eq!(
+            autotile_42_return["data"]["details"]["source"]["lower_autotile_id"].as_u64(),
+            Some(42)
+        );
+        assert_eq!(
+            autotile_42_return["data"]["details"]["source"]["lower_mask"].as_u64(),
+            Some(15)
+        );
+        assert_eq!(
+            autotile_42_return["data"]["details"]["event_collision"]["status"],
+            "PASSABLE"
+        );
+
+        let autotile_46_mask_zero_blocked =
+            move_data(3, Position { x: 4, y: 2 }, Position { x: 3, y: 2 }, 0);
+        assert_eq!(autotile_46_mask_zero_blocked["snapshot_consistent"], true);
+        assert_eq!(autotile_46_mask_zero_blocked["data"]["status"], "BLOCKED");
+        assert_eq!(
+            autotile_46_mask_zero_blocked["data"]["details"]["destination"]["lower_tile_id"]
+                .as_u64(),
+            Some(4196)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_blocked["data"]["details"]["destination"]["lower_autotile_id"]
+                .as_u64(),
+            Some(46)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_blocked["data"]["details"]["destination"]["lower_mask"].as_u64(),
+            Some(0)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_blocked["data"]["details"]["destination"]["rule"],
+            "lower_layer_direction_block"
+        );
+        assert_eq!(
+            autotile_46_mask_zero_blocked["data"]["details"]["source"]["lower_tile_id"].as_u64(),
+            Some(4142)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_blocked["data"]["details"]["event_collision"]["status"],
+            "NOT_NEEDED"
+        );
+
         project.ensure_unchanged().unwrap();
 
         let route_query = MapPassabilityQuery {
