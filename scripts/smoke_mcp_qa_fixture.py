@@ -547,6 +547,57 @@ def run_passability_samples(
             "unknown_edges_seen": route["unknown_edges_seen"],
         }
     )
+    observed_route_response = call_tool(
+        process,
+        51,
+        "map_passability",
+        {
+            "map_id": 2,
+            "mode": "route",
+            "start": {"x": 10, "y": 6},
+            "goal": {"x": 6, "y": 8},
+            "max_nodes": 500,
+            "runtime_state": {"variables": {"100": 0}},
+        },
+    )
+    observed_route = observed_route_response.get("data", {})
+    expected_path = [
+        {"x": 10, "y": 6},
+        {"x": 10, "y": 7},
+        {"x": 10, "y": 8},
+        {"x": 9, "y": 8},
+        {"x": 8, "y": 8},
+        {"x": 7, "y": 8},
+        {"x": 6, "y": 8},
+    ]
+    if (
+        observed_route_response.get("project_id") != project_id
+        or observed_route_response.get("project_revision") != revision
+        or observed_route_response.get("snapshot_consistent") is not True
+        or observed_route.get("map_id") != 2
+        or observed_route.get("status") != "PASSABLE"
+        or observed_route.get("reachable") is not True
+        or observed_route.get("analysis_complete") is not True
+        or observed_route.get("path") != expected_path
+        or observed_route.get("step_directions")
+        != ["down", "down", "left", "left", "left", "left"]
+    ):
+        raise RuntimeError(
+            "A rota homologada até (6,8) divergiu do Test Play: "
+            f"{observed_route}."
+        )
+    results.append(
+        {
+            "case": "testplay_route_to_upper_layer_sample",
+            "map_id": 2,
+            "from": {"x": 10, "y": 6},
+            "to": {"x": 6, "y": 8},
+            "expected": "PASSABLE",
+            "actual": observed_route["status"],
+            "path": observed_route["path"],
+            "step_directions": observed_route["step_directions"],
+        }
+    )
     return results
 
 

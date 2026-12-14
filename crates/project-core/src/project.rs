@@ -1939,6 +1939,43 @@ mod tests {
             "PASSABLE"
         );
 
+        let observed_route_query = MapPassabilityQuery {
+            map_id: 2,
+            mode: QueryMode::Route,
+            direction: None,
+            from: None,
+            to: None,
+            start: Some(Position { x: 10, y: 6 }),
+            goal: Some(Position { x: 6, y: 8 }),
+            center: None,
+            origin: None,
+            radius: None,
+            candidate_limit: None,
+            hypothetical_blocked_positions: vec![],
+            runtime_state: RuntimeState {
+                switches: BTreeMap::new(),
+                variables: BTreeMap::from([(100, 0)]),
+                ..RuntimeState::default()
+            },
+            max_nodes: Some(500),
+        };
+        let observed_route = project.map_passability(&observed_route_query).unwrap();
+        assert_eq!(observed_route["snapshot_consistent"], true);
+        assert_eq!(observed_route["data"]["status"], "PASSABLE");
+        assert_eq!(observed_route["data"]["reachable"], true);
+        assert_eq!(
+            observed_route["data"]["path"],
+            json!([
+                {"x": 10, "y": 6},
+                {"x": 10, "y": 7},
+                {"x": 10, "y": 8},
+                {"x": 9, "y": 8},
+                {"x": 8, "y": 8},
+                {"x": 7, "y": 8},
+                {"x": 6, "y": 8}
+            ])
+        );
+
         assert_eq!(
             move_status(2, Position { x: 4, y: 1 }, Position { x: 3, y: 1 }, 0),
             "BLOCKED"
