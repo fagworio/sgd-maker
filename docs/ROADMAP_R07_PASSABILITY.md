@@ -576,7 +576,7 @@ estáveis. Não houve nova varredura completa. O tile `(0,14)` em si tem o event
 e continua inelegível como posição de NPC; isso não invalida a neutralidade
 para as demais arestas.
 
-### R07-B01: contrato preparado
+### R07-B01: candidato tipado somente em memória
 
 A consulta read-only no mapa 2 selecionou `(8,6)` na revisão consistente
 `sha256:1e85576dfea2d62675551ca82b98fc74e9d3ec06f6f3a3a72983b5dab10804cb`:
@@ -585,20 +585,38 @@ origem `(10,6)` por `(8,5)`, também `PASSABLE` quando `(8,6)` fica bloqueada
 como tile do NPC. É um candidato para planejamento, não permissão de escrita
 nem prova visual.
 
-Contrato proposto para a etapa B01 somente em memória: receber identidade e
-revisão atuais, `map_id`, novo ID de evento não usado, coordenada, layer,
-trigger estacionário e referência visual opcional. Construir um evento novo e
-uma página mínima com campos tipados, sem clonar eventos ou herdar comandos,
-condições e rotas. Validar ID único, bounds, ausência de ocupação, terreno
-`PASSABLE` e, quando houver origem declarada, entrada/acesso `PASSABLE`; manter
-`UNKNOWN` como bloqueio para a autoria até que os dados necessários sejam
-resolvidos. Retornar o candidato sem mutar o snapshot e verificar que todos os
-registros semânticos originais continuam iguais. LCF, staging, approval, apply
-e undo permanecem fora desse passo. Interação visual em Test Play é gate
-posterior R07-B03.
+O contrato está implementado como `ProjectSession::plan_npc_candidate` em
+`crates/project-core/src/npc_authoring.rs`. Recebe identidade/revisão, `map_id`,
+ID novo, nome, posição, camada, origem, estado de runtime e referência visual
+opcional. Cria uma estrutura semântica nova com página incondicional,
+estacionária, trigger `action` e nenhum comando; não clona evento nem herda
+condições, rotas ou comandos. A ausência de interação é explícita e não prova
+que o NPC funcione no jogo.
 
-**Bloqueios reais antes de B01:** não há bloqueio para começar um protótipo
-puramente em memória, após instrução de escopo específica. Há bloqueio para
-persistir o NPC: o gate de escrita LCF/autoria NPC e os gates transacionais
-R03/R04 permanecem fechados. A posição selecionada não elimina a necessidade
-de validar um ID/event record novo e referências visuais no contrato B01.
+A função rejeita identidade ou revisão obsoleta, IDs inválidos/duplicados,
+eventos sem ID verificável, dimensões desconhecidas, coordenadas fora do mapa,
+ocupação existente, referências gráficas fora do inventário, índices de
+charset acima de 7, resposta de passabilidade de outro snapshot e qualquer
+resultado não `PASSABLE`. Exige
+origem explícita e acesso alcançável a uma posição adjacente. Retorna a contagem
+e os hashes dos eventos antes/depois da construção; o snapshot é imutável e
+nenhum registro semântico existente muda. Não retorna inventários potencialmente
+grandes, não cria bytes LCF nem integra MCP, staging, approval, apply ou undo.
+
+Em nova sessão MCP release read-only, aberta somente para a fixture R01 local,
+o snapshot consistente foi projeto `sha256:412d45d8f5c15456e6984c68d5b2c88c52d55ded261585fbec42f0fd1b03f152`, revisão
+`sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`.
+`Brian's House` (mapa 2, 20×15) contém 19 eventos; `(8,6)` permaneceu livre e
+`PASSABLE`, com entrada/acesso adjacente por `(8,5)` desde `(10,6)`. O evento
+20 foi planejado sem gráfico e sem comandos; os 19 registros preexistentes e a
+revisão permaneceram iguais. O hash manifest dos arquivos de entrada também
+coincidiu antes/depois.
+
+**Validação:** cinco testes unitários cobrem construção, preservação, estados
+`BLOCKED`/`UNKNOWN`, revisão/identidade incorretas, conflito de ID, limites,
+nome inválido, referência visual insegura ou inexistente, índice de charset 8
+e resposta de passabilidade de outro snapshot/consulta. Um teste focal adicional executado na
+fixture R01 confirmou a posição e a revisão sem gravar.
+O gate R07-B03 continua necessário para validar imagem/interação no RPG Maker.
+Persistência permanece bloqueada por escrita LCF/autoria NPC e pelos gates
+transacionais próprios.

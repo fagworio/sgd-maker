@@ -352,6 +352,70 @@ impl ProjectSession {
         self.bounded_envelope(analysis)
     }
 
+    /// Plans a new, minimal NPC event from typed fields without serializing or
+    /// writing LCF. All source records come from this session's stable snapshot.
+    pub fn plan_npc_candidate(
+        &self,
+        request: crate::npc_authoring::NpcCandidateRequest,
+    ) -> Result<crate::npc_authoring::NpcCandidatePlan, CoreError> {
+        use crate::passability::{MapPassabilityQuery, QueryMode};
+
+        self.ensure_unchanged()?;
+        let report = self.inspection_report()?;
+        let map = find_by_id(report, "maps", request.map_id)?;
+        let existing_events = report
+            .get("events")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|event| {
+                event.get("map_id").and_then(Value::as_u64) == Some(u64::from(request.map_id))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        if event_occupies_position_in(
+            report,
+            request.map_id,
+            request.position.x,
+            request.position.y,
+        ) {
+            return Err(CoreError::new(
+                "npc_position_occupied",
+                "A posição já contém um evento no snapshot do mapa.",
+            ));
+        }
+
+        let query = MapPassabilityQuery {
+            map_id: request.map_id,
+            mode: QueryMode::Candidates,
+            direction: None,
+            from: None,
+            to: None,
+            start: None,
+            goal: None,
+            center: Some(request.position),
+            origin: Some(request.origin),
+            radius: Some(0),
+            candidate_limit: Some(1),
+            hypothetical_blocked_positions: Vec::new(),
+            runtime_state: request.runtime_state.clone(),
+            max_nodes: Some(10_000),
+        };
+        let passability = self.map_passability(&query)?;
+        let plan = crate::npc_authoring::build_candidate(
+            request,
+            self.project_id(),
+            self.project_revision(),
+            map,
+            &existing_events,
+            &passability,
+            |filename| asset_reference_exists_in(report, filename),
+        )
+        .map_err(|error| CoreError::new(error.code, error.message))?;
+        self.ensure_unchanged()?;
+        Ok(plan)
+    }
+
     pub fn event_read(&self, map_id: u32, event_id: u32) -> Result<Value, CoreError> {
         let report = self.inspection_report()?;
         let event = report
@@ -1234,6 +1298,7 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::npc_authoring::{NpcCandidateRequest, NpcLayer};
     use crate::passability::{MapPassabilityQuery, Position, QueryMode, RuntimeState};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -1608,6 +1673,53 @@ mod tests {
                 .code,
             "proposal_operation_mismatch"
         );
+    }
+
+    #[test]
+    #[ignore = "fixture local R01; defina SGD_MAKER_R07_QA_FIXTURE e execute com --ignored"]
+    fn r01_fixture_plans_a_new_npc_in_memory_and_preserves_existing_event_records() {
+        let root = std::env::var_os("SGD_MAKER_R07_QA_FIXTURE")
+            .expect("SGD_MAKER_R07_QA_FIXTURE deve apontar ao clone R01 descartável");
+        let project = ProjectSession::open(&root).unwrap();
+        let project_id = project.project_id().to_owned();
+        let project_revision = project.project_revision().to_owned();
+        let before = project.map_read(2).unwrap();
+        let before_events = before["data"]["events"].clone();
+        let plan = project
+            .plan_npc_candidate(NpcCandidateRequest {
+                project_id: project_id.clone(),
+                project_revision: project_revision.clone(),
+                map_id: 2,
+                event_id: 20,
+                name: "R07 NPC Candidate".to_owned(),
+                position: Position { x: 8, y: 6 },
+                layer: NpcLayer::Same,
+                origin: Position { x: 10, y: 6 },
+                runtime_state: RuntimeState {
+                    variables: BTreeMap::from([(100, 0)]),
+                    ..RuntimeState::default()
+                },
+                graphic: None,
+            })
+            .unwrap();
+        let after = project.map_read(2).unwrap();
+        let reopened = ProjectSession::open(&root).unwrap();
+
+        assert_eq!(plan.project_id, project_id);
+        assert_eq!(plan.project_revision, project_revision);
+        assert_eq!(plan.candidate.id, 20);
+        assert_eq!(plan.candidate.position, Position { x: 8, y: 6 });
+        assert_eq!(plan.passability.status, "PASSABLE");
+        assert_eq!(plan.passability.entry, "PASSABLE");
+        assert_eq!(plan.passability.interaction_access, "PASSABLE");
+        assert_eq!(
+            plan.passability.reachable_interaction_position,
+            Some(Position { x: 8, y: 5 })
+        );
+        assert_eq!(before_events, after["data"]["events"]);
+        assert_eq!(reopened.project_revision(), project_revision);
+        assert!(!plan.lcf_bytes_created);
+        assert!(!plan.write_applied);
     }
 
     #[test]

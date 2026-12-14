@@ -2,6 +2,7 @@ pub mod change_set;
 pub mod inspect;
 pub mod lcf_audit;
 pub mod lcf_lossless;
+pub mod npc_authoring;
 pub mod passability;
 pub mod pe_version;
 
