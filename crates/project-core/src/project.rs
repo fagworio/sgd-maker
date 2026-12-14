@@ -1237,6 +1237,63 @@ mod tests {
     use crate::passability::{MapPassabilityQuery, Position, QueryMode, RuntimeState};
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    fn collect_incomplete_edge_causes(result: &Value) -> std::collections::BTreeSet<String> {
+        let details = &result["details"];
+        let mut causes = std::collections::BTreeSet::new();
+        for value in [
+            &result["reason"]["code"],
+            &details["reason"],
+            &details["source"]["reason"],
+            &details["destination"]["reason"],
+        ] {
+            if let Some(cause) = value.as_str() {
+                causes.insert(cause.to_owned());
+            }
+        }
+
+        let event_collision = &details["event_collision"];
+        if event_collision["status"].as_str() == Some("UNKNOWN") {
+            if let Some(cause) = event_collision["reason"].as_str() {
+                causes.insert(cause.to_owned());
+            }
+            if let Some(diagnostics) = event_collision["diagnostics"].as_array() {
+                for diagnostic in diagnostics {
+                    if let Some(cause) = diagnostic["reason"].as_str() {
+                        causes.insert(cause.to_owned());
+                    }
+                }
+            }
+        }
+        causes
+    }
+
+    #[test]
+    fn incomplete_edge_cause_inventory_reads_nested_event_and_terrain_reasons() {
+        let result = json!({
+            "reason": null,
+            "details": {
+                "reason": "terrain_data_incomplete",
+                "source": { "reason": "event_tile_override_unmodeled" },
+                "event_collision": {
+                    "status": "UNKNOWN",
+                    "diagnostics": [{
+                        "status": "UNKNOWN",
+                        "reason": "variable_100_state_unknown"
+                    }]
+                }
+            }
+        });
+
+        assert_eq!(
+            collect_incomplete_edge_causes(&result),
+            std::collections::BTreeSet::from([
+                "event_tile_override_unmodeled".to_owned(),
+                "terrain_data_incomplete".to_owned(),
+                "variable_100_state_unknown".to_owned(),
+            ])
+        );
+    }
+
     struct TempDir(PathBuf);
 
     impl TempDir {
@@ -1699,7 +1756,8 @@ mod tests {
                 continue;
             };
             let mut status_counts = BTreeMap::<String, usize>::new();
-            let mut incomplete_reasons = BTreeMap::<String, usize>::new();
+            let mut incomplete_cause_edge_counts = BTreeMap::<String, usize>::new();
+            let mut incomplete_edges_without_explicit_cause = 0usize;
             let mut signatures = BTreeMap::<String, (usize, Value, Value)>::new();
             let mut edge_count = 0usize;
 
@@ -1759,14 +1817,18 @@ mod tests {
                         assert!(analysis_complete || status == "UNKNOWN");
                         *status_counts.entry(status.clone()).or_default() += 1;
 
-                        let reason = result["reason"]["code"].as_str().map(str::to_owned);
+                        let details = result.get("details").cloned().unwrap_or(Value::Null);
+
                         if !analysis_complete {
-                            *incomplete_reasons
-                                .entry(reason.clone().unwrap_or_else(|| "unspecified".into()))
-                                .or_default() += 1;
+                            let causes = collect_incomplete_edge_causes(&result);
+                            if causes.is_empty() {
+                                incomplete_edges_without_explicit_cause += 1;
+                            }
+                            for cause in causes {
+                                *incomplete_cause_edge_counts.entry(cause).or_default() += 1;
+                            }
                         }
 
-                        let details = result.get("details").cloned().unwrap_or(Value::Null);
                         let source = &details["source"];
                         let destination = &details["destination"];
                         if map_id == 2
@@ -1801,7 +1863,7 @@ mod tests {
                         let signature = json!({
                             "status": status,
                             "analysis_complete": analysis_complete,
-                            "reason": reason,
+                            "reason": result["reason"]["code"].as_str(),
                             "direction": details["direction"],
                             "source_lower_tile_id": source["lower_tile_id"],
                             "source_lower_mask": source["lower_mask"],
@@ -1849,12 +1911,19 @@ mod tests {
                 "height": height,
                 "in_bounds_directed_edges": edge_count,
                 "status_counts": status_counts,
-                "incomplete_reasons": incomplete_reasons,
+                "incomplete_cause_edge_counts": incomplete_cause_edge_counts,
+                "incomplete_edges_without_explicit_cause": incomplete_edges_without_explicit_cause,
                 "unique_edge_signatures": signature_inventory,
             }));
         }
 
         project.ensure_unchanged().unwrap();
+        assert!(
+            map_summaries
+                .iter()
+                .all(|map| map["incomplete_edges_without_explicit_cause"] == 0),
+            "cada aresta incompleta deve registrar ao menos uma causa explícita"
+        );
         assert!(total_edges > 0, "fixture deve conter pelo menos um mapa");
         assert_eq!(
             reference_edge_count, 1,
