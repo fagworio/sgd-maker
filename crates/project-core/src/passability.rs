@@ -2505,31 +2505,41 @@ mod tests {
             for autotile_id in 0..50_u32 {
                 let lower_id = 4000 + block * 50 + autotile_id;
                 let mask_index = (block + 6) as usize;
-                let (map, mut chipset) =
-                    map_and_chipset(lower_id, 10000, PASS_WALL, PASS_DOWN | PASS_ABOVE);
+                let (map, mut chipset) = map_and_chipset(
+                    lower_id,
+                    10000,
+                    PASS_WALL,
+                    PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP | PASS_ABOVE,
+                );
                 chipset.lower.as_mut().unwrap()[mask_index] = PASS_WALL;
 
-                let result = check_cell(
-                    &map,
-                    map.lower_layer.as_ref().unwrap(),
-                    map.upper_layer.as_ref().unwrap(),
-                    chipset.lower.as_ref().unwrap(),
-                    chipset.upper.as_ref().unwrap(),
-                    Position { x: 0, y: 0 },
-                    PASS_DOWN,
-                );
                 let expected = if supported_shapes.contains(&autotile_id) {
                     Verdict::Passable
                 } else {
                     Verdict::Blocked
                 };
-
-                assert_eq!(
-                    result.verdict, expected,
-                    "lower tile {lower_id}, autotile shape {autotile_id}"
-                );
-                assert_eq!(result.detail["lower_passability_index"], mask_index);
-                assert_eq!(result.detail["lower_autotile_id"], autotile_id);
+                for (direction_name, direction_bit) in [
+                    ("down", PASS_DOWN),
+                    ("left", PASS_LEFT),
+                    ("right", PASS_RIGHT),
+                    ("up", PASS_UP),
+                ] {
+                    let result = check_cell(
+                        &map,
+                        map.lower_layer.as_ref().unwrap(),
+                        map.upper_layer.as_ref().unwrap(),
+                        chipset.lower.as_ref().unwrap(),
+                        chipset.upper.as_ref().unwrap(),
+                        Position { x: 0, y: 0 },
+                        direction_bit,
+                    );
+                    assert_eq!(
+                        result.verdict, expected,
+                        "lower tile {lower_id}, autotile shape {autotile_id}, direction {direction_name}"
+                    );
+                    assert_eq!(result.detail["lower_passability_index"], mask_index);
+                    assert_eq!(result.detail["lower_autotile_id"], autotile_id);
+                }
             }
         }
     }
