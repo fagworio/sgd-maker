@@ -1,0 +1,109 @@
+# QA Runner POC — EasyRPG differential movement
+
+**State: four-case gate and 23-case programmatic batch passed; R07 remains IN_PROGRESS.**
+
+## Why this approach
+
+At upstream Player commit `546b1bb690e9eafc0da8bd6e987bff517703e01b`, the existing
+`MockGame` fixture initializes the engine globals used by Player tests. The
+`Game_Player::Move` path can be called with a cardinal direction and its
+post-move coordinates read directly. `Game_Map::Setup` and `Refresh` load the
+selected map and evaluate event pages against explicit game switches and
+variables. Upstream tests in `tests/game_player_input.cpp` and
+`tests/game_character_move.cpp` demonstrate these state/movement patterns;
+`test_runner_player` is excluded from the default build but is available as an
+explicit CMake target.
+
+The POC is a separate C++ process, not a Rust or MCP dependency. It uses
+liblcf to read `RPG_RT.ldb`, `RPG_RT.lmt`, and one LMU, applies only explicit
+runtime switch/variable values in memory, calls `Game_Player::Move`, and returns
+the resulting position in versioned JSON. The Python orchestrator compares the
+helper to the existing Rust `map_passability` MCP tool. It accepts only the
+existing R01-final disposable clone and starts MCP with `--project` only; its
+catalog must contain 15 read-only tools and no staging, recovery, approval,
+apply, or undo tools.
+
+This is a differential reference implementation, not proof that EasyRPG and the
+original RPG Maker have identical behavior generally. No documented public API
+was identified for controlling internal movement state inside the proprietary
+RPG Maker executable. Existing RPG Maker Test Play observations remain the
+third reference. Direct `RPG_RT.exe` Test Play can be evaluated as a separate
+complementary path; it does not replace editor/Test Play homologation.
+
+## R01 differential batch
+
+Run on 2026-12-14 against the existing clone at
+`~/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/SGD Maker QA Fixture`.
+MCP project identity was `sha256:e789f09ae7de68c574065f9713d25f761bffa5460683da647bfbf5ffdc93fd55`,
+revision `sha256:1e85576dfea2d62675551ca82b98fc74e9d3ec06f6f3f3a3a72983b5dab10804cb`,
+with a consistent snapshot and the expected read-only 15-tool catalog.
+
+| Case | Rust Project Core/MCP | EasyRPG state | Original RPG Maker evidence |
+| --- | --- | --- | --- |
+| Open floor `(10,6)→(10,7)`, variable 100=0 | PASSABLE | PASSABLE, `(10,7)` | PASSABLE in R01 Test Play |
+| West wall `(5,6)→(4,6)`, variable 100=0 | BLOCKED | BLOCKED, remains `(5,6)` | BLOCKED in R01 Test Play |
+| ALEX page 1 `(10,6)→(10,5)`, variable 100=0 | BLOCKED | BLOCKED, remains `(10,6)` | BLOCKED in R01 Test Play |
+| ALEX page 2 `(10,6)→(10,5)`, variable 100=1 | PASSABLE | PASSABLE, `(10,5)` | PASSABLE in R01 Test Play |
+
+The four first-gate original-engine entries are prior observations in
+[`QA_FIXTURE_R01.md`](QA_FIXTURE_R01.md), not new GUI work in this POC. Rust's
+`map_passability` response uses `to` for the requested destination even when
+blocked; the EasyRPG helper reports the actual actor position. The comparison
+therefore compares status and normalizes Rust's blocked result to the origin.
+An initial harness draft compared these unlike coordinate fields directly and
+reported false mismatches on the two blocked cases; that comparison was fixed,
+and the final run reports all four cases matching.
+
+After that first gate passed, the same controlled batch also ran 19 additional
+existing R01 movement samples: autotiles 16, 32, 34, 35, 42 and 46; the recorded
+upper-mask-0 edge; upper-layer edges with and without `PASS_ABOVE`; and the
+directional reverse edges already present in the MCP smoke matrix. All 23
+Rust/EasyRPG statuses and effective positions matched. For these 19 additions,
+the report intentionally leaves the original-RPG-Maker comparison unset; the
+batch does not claim another graphical observation.
+
+## Build and verification evidence
+
+- Player pinned to `546b1bb690e9eafc0da8bd6e987bff517703e01b`; liblcf pinned to
+  `eb478d9ab643fe5f4ee2009fc09cd8a4cf237287`. CMake checks both revisions.
+- Built the upstream `test_runner_player` target. The generated executable is
+  named `test_runner`; selected upstream `Move` and `MoveFail` tests passed:
+  3 test cases, 186,464 assertions, 0 failures. The remaining 407 tests were
+  skipped by the selection filter.
+- Built `sgd-maker-easyrpg-qa-runner` as a separate executable and ran the
+  differential batch command documented in
+  [`integrations/easyrpg-qa/README.md`](../integrations/easyrpg-qa/README.md).
+- All 23 EasyRPG outcomes matched Rust, including the four primary cases which
+  also match the historical RPG Maker observations. On the final batch run after
+  hardening CMake, measured per-case helper process times ranged from 14.944 to
+  16.806 ms (mean 15.705 ms, 361.218 ms summed). Each includes process
+  startup and LCF load, not just the move.
+- Seven core project-input hashes (three maps, LDB, LMT, INI, and RPG_RT.exe)
+  matched before and after. This run did not write any project file. The
+  orchestrator ran read-only MCP; no transaction, apply, or undo tools were
+  exposed.
+
+The historical graphical evidence has no comparable wall-clock measurements,
+so no GUI speedup is claimed. No new graphical samples were created. The JSON
+run report is outside Git at `/tmp/easyrpg-r01-batch-result.json`.
+
+## License and scope
+
+EasyRPG Player is GPLv3. The separate helper links Player code and uses its
+`MockGame`; the helper subtree carries GPL-3.0-only attribution and the upstream
+`COPYING` text. This does not relicense the Rust core or make EasyRPG a runtime
+dependency of the standard MCP. Any future binary distribution containing this
+helper and Player must satisfy GPLv3 obligations, including license notices and
+corresponding source; review packaging before such distribution. See the
+[pinned upstream license](https://github.com/EasyRPG/Player/blob/546b1bb690e9eafc0da8bd6e987bff517703e01b/COPYING)
+and [upstream license summary](https://github.com/EasyRPG/Player/tree/546b1bb690e9eafc0da8bd6e987bff517703e01b).
+
+## Decision and remaining limits
+
+Keep the helper as an optional QA-only differential oracle. The four core R01
+cases establish that the approach works; they do not prove broad compatibility,
+all tile masks/priorities, every event trigger, or all EasyRPG/RPG Maker
+differences. Do not widen the matrix until this small POC is reviewed and wired
+into a controlled QA command. The original RPG Maker remains authoritative for
+final compatibility. R07 passability coverage, direct runtime testing, and
+graphical isolation requirements remain governed by their existing gates.

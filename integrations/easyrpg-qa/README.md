@@ -1,0 +1,69 @@
+# EasyRPG QA helper (experimental POC)
+
+This directory contains a separate C++ executable that uses EasyRPG Player's
+`MockGame` to execute one cardinal movement against RPG Maker 2003 data loaded
+through liblcf. It reports the actor's actual resulting coordinates as JSON.
+It is not linked into the SGD Maker Rust core or MCP server and is not an MCP
+dependency.
+
+## Revisions and license
+
+- EasyRPG Player: `546b1bb690e9eafc0da8bd6e987bff517703e01b`.
+- liblcf: `eb478d9ab643fe5f4ee2009fc09cd8a4cf237287`.
+- Upstream projects: [EasyRPG Player](https://github.com/EasyRPG/Player) and
+  [liblcf](https://github.com/EasyRPG/liblcf).
+- This helper links against EasyRPG Player and uses its `MockGame`; it is
+  licensed GPL-3.0-only. The upstream license text is preserved in
+  [`COPYING`](COPYING). This does not change the license of the Rust core.
+  Before distributing a binary that combines this helper and EasyRPG, comply
+  with GPLv3 notices and corresponding-source requirements for the distributed
+  work. This POC is not currently bundled into a product.
+
+## Build
+
+The build requires CMake 3.22+, a C++17 compiler, SDL2 development files, fmt,
+inih, liblcf's build dependencies, and the nlohmann JSON headers. Clone the two
+upstream repositories and check out the exact revisions above. The CMake
+configuration refuses different Player or liblcf commits.
+
+```sh
+cmake -S integrations/easyrpg-qa -B /tmp/sgd-easyrpg-qa-build \
+  -DEASYRPG_PLAYER_SOURCE=/path/to/Player \
+  -DEASYRPG_QA_JSON_INCLUDE=/path/to/include \
+  -DCMAKE_PREFIX_PATH=/path/to/dependency-prefix
+cmake --build /tmp/sgd-easyrpg-qa-build --target sgd-maker-easyrpg-qa-runner
+```
+
+The executable reads one JSON object from stdin and prints one JSON result to
+stdout. It loads only `RPG_RT.ldb`, `RPG_RT.lmt`, and the selected `MapNNNN.lmu`;
+it does not write into the project. The request schema is version 1 and requires
+`case_id`, `project`, `map_id`, `from`, `direction`, and explicit `switches` /
+`variables` objects.
+
+## R01 differential batch
+
+Run against the existing disposable R01-final clone. The orchestrator rejects
+other project paths, starts the standard MCP with only `--project`, checks the
+15-tool read-only catalog and consistent revision, compares Rust MCP and
+EasyRPG status/coordinates, records the previously documented RPG Maker
+observations, and hashes project inputs before and after.
+
+```sh
+python3 scripts/qa_runner_easyrpg.py \
+  --project "$HOME/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/SGD Maker QA Fixture" \
+  --mcp target/release/sgd-maker-mcp \
+  --runner /tmp/sgd-easyrpg-qa-build/sgd-maker-easyrpg-qa-runner \
+  --output /tmp/easyrpg-r01-batch-result.json
+```
+
+The batch contains the four first-gate cases and 19 already-recorded movement
+samples for autotiles, directional masks and upper layers.
+Only the first four entries carry the original RPG Maker historical result as a
+third reference; the other 19 compare Rust MCP with EasyRPG and do not create or
+claim new RPG Maker observations. The runner process is started once per case,
+so each duration includes process startup, LCF parsing and the move. It is not a
+comparable GUI timing; historical Test Play records have no wall-clock timings.
+
+Doctest's upstream `test_runner_player` target was also built; the selected
+`Move` and `MoveFail` cases passed. See [`docs/QA_RUNNER_POC.md`](../../docs/QA_RUNNER_POC.md)
+for this run's result and limits.
