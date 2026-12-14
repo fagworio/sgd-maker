@@ -2881,6 +2881,44 @@ mod tests {
     }
 
     #[test]
+    fn timer_page_conditions_remain_unknown_without_timer_runtime_state() {
+        for (field, reason, timer, timer2) in [
+            ("timer", "timer_condition_unsupported", true, false),
+            ("timer2", "timer2_condition_unsupported", false, true),
+        ] {
+            let condition = json!({
+                "flags_present": true,
+                "switch_a": false,
+                "switch_b": false,
+                "variable": false,
+                "item": false,
+                "actor": false,
+                "timer": timer,
+                "timer_sec": 30,
+                "timer2": timer2,
+                "timer2_sec": 45
+            });
+            let runtime = RuntimeState::default();
+
+            assert_eq!(
+                evaluate_condition(Some(&condition), &runtime),
+                ConditionResult::Unknown(reason.to_owned()),
+                "{field} condition"
+            );
+
+            let event = json!({"page_details": [
+                {"condition": null, "layer": {"code": 1}},
+                {"condition": condition, "layer": {"code": 1}}
+            ]});
+            assert_eq!(
+                select_active_page(&event, &runtime).unwrap_err(),
+                reason,
+                "{field} condition must not fall through to a lower-priority page"
+            );
+        }
+    }
+
+    #[test]
     fn variable_page_conditions_cover_supported_comparisons_and_fail_closed() {
         let condition = |comparison, expected| {
             json!({
