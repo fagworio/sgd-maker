@@ -2807,6 +2807,25 @@ mod tests {
             evaluate_condition(Some(&condition), &one_off),
             ConditionResult::False
         );
+
+        // A known false conjunct makes the page inactive even if another
+        // required switch has no supplied runtime value.
+        let second_off_first_unknown = RuntimeState {
+            switches: BTreeMap::from([(2, false)]),
+            ..RuntimeState::default()
+        };
+        assert_eq!(
+            evaluate_condition(Some(&condition), &second_off_first_unknown),
+            ConditionResult::False
+        );
+        let event = json!({"page_details":[
+            {"condition":null,"layer":{"code":1}},
+            {"condition":condition,"layer":{"code":1}}
+        ]});
+        let selected = select_active_page(&event, &second_off_first_unknown)
+            .unwrap()
+            .unwrap();
+        assert_eq!(selected["condition"], Value::Null);
     }
 
     #[test]
