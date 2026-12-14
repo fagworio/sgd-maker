@@ -2484,6 +2484,43 @@ mod tests {
     }
 
     #[test]
+    fn wall_autotile_openings_cover_all_supported_shapes_and_chipset_blocks() {
+        let supported_shapes = [20, 21, 22, 23, 33, 34, 35, 36, 37, 42, 43, 45, 46];
+
+        for block in 0..12_u32 {
+            for autotile_id in 0..50_u32 {
+                let lower_id = 4000 + block * 50 + autotile_id;
+                let mask_index = (block + 6) as usize;
+                let (map, mut chipset) =
+                    map_and_chipset(lower_id, 10000, PASS_WALL, PASS_DOWN | PASS_ABOVE);
+                chipset.lower.as_mut().unwrap()[mask_index] = PASS_WALL;
+
+                let result = check_cell(
+                    &map,
+                    map.lower_layer.as_ref().unwrap(),
+                    map.upper_layer.as_ref().unwrap(),
+                    chipset.lower.as_ref().unwrap(),
+                    chipset.upper.as_ref().unwrap(),
+                    Position { x: 0, y: 0 },
+                    PASS_DOWN,
+                );
+                let expected = if supported_shapes.contains(&autotile_id) {
+                    Verdict::Passable
+                } else {
+                    Verdict::Blocked
+                };
+
+                assert_eq!(
+                    result.verdict, expected,
+                    "lower tile {lower_id}, autotile shape {autotile_id}"
+                );
+                assert_eq!(result.detail["lower_passability_index"], mask_index);
+                assert_eq!(result.detail["lower_autotile_id"], autotile_id);
+            }
+        }
+    }
+
+    #[test]
     fn incomplete_or_unknown_tile_data_returns_unknown() {
         let (map, chipset) = map_and_chipset(3150, 10000, 0x0f, 0x1f);
         let check = check_cell(
