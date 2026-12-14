@@ -141,6 +141,8 @@ O smoke MCP `--passability-check` também confere a fronteira do evento Auto Sta
 
 Em 2026-12-14, numa cópia descartável, Test Play e MCP também concordaram que `(18,2)→(17,2)` é bloqueado pelo lower autotile ID 32/máscara 48 e que o controle de piso ID 16/máscara 15 para `(18,2)→(18,3)` passa. O smoke e o teste local da fixture protegem as duas amostras. R07 continua parcial; veja as evidências e limites no [roadmap](docs/ROADMAP_R07_PASSABILITY.md) e [DEVLOG](docs/DEVLOG.md).
 
+Uma cópia descartável adicional testou presença de ator na página 1 de ALEX: MCP retornou `PASSABLE` com Brian (ator 1) ausente e `BLOCKED` com ele presente; o Test Play confirmou a colisão da página ativa e a interação adjacente. Isso comprova somente essa amostra. Condições de item seguem sem homologação visual, e PASS-03/PASS-06 permanecem parciais.
+
 `actor_list` retorna resumos compactos (identidade, nível, classe e referências visuais/equipamento); use `actor_read` para consultar a progressão completa de atributos e habilidades de um ator.
 
 Compile e inicie o servidor para uma pasta explicitamente autorizada:
