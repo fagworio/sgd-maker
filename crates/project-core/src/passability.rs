@@ -2633,6 +2633,58 @@ mod tests {
     }
 
     #[test]
+    fn move_from_zero_mask_autotile_21_blocks_all_four_exit_directions() {
+        let mut data = open_project_data(3, 3);
+        let center = Position { x: 1, y: 1 };
+        let source_index = (center.y * 3 + center.x) as usize;
+        let map = data.maps.get_mut(&1).unwrap();
+        let lower = map.lower_layer.as_mut().unwrap();
+        lower.fill(4143);
+        lower[source_index] = 4171;
+
+        let chipset = data.chipsets.get_mut(&1).unwrap();
+        let lower_masks = chipset.lower.as_mut().unwrap();
+        lower_masks.fill(PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP);
+        lower_masks[9] = 0;
+        chipset
+            .upper
+            .as_mut()
+            .unwrap()
+            .fill(PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP | PASS_ABOVE);
+
+        let events = event_collision_index(&json!({"events": []}), 1, &RuntimeState::default());
+        let map = data.maps.get(&1).unwrap();
+        let chipset = data.chipsets.get(&1).unwrap();
+        for (name, destination) in [
+            ("up", Position { x: 1, y: 0 }),
+            ("right", Position { x: 2, y: 1 }),
+            ("down", Position { x: 1, y: 2 }),
+            ("left", Position { x: 0, y: 1 }),
+        ] {
+            let result = check_move(map, chipset, &events, center, destination, &[]);
+
+            assert_eq!(result.verdict, Verdict::Blocked, "{name}");
+            assert_eq!(result.detail["direction"], name, "{name}");
+            assert_eq!(result.detail["source"]["lower_tile_id"], 4171, "{name}");
+            assert_eq!(result.detail["source"]["lower_autotile_id"], 21, "{name}");
+            assert_eq!(result.detail["source"]["lower_mask"], 0, "{name}");
+            assert_eq!(
+                result.detail["destination"]["lower_tile_id"], 4143,
+                "{name}"
+            );
+            assert_eq!(
+                result.detail["destination"]["lower_autotile_id"], 43,
+                "{name}"
+            );
+            assert_eq!(result.detail["destination"]["lower_mask"], 15, "{name}");
+            assert_eq!(
+                result.detail["event_collision"]["status"], "NOT_NEEDED",
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn wall_autotile_openings_cover_all_supported_shapes_and_chipset_blocks() {
         let supported_shapes = [20, 21, 22, 23, 33, 34, 35, 36, 37, 42, 43, 45, 46];
 
