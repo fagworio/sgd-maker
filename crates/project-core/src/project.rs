@@ -1634,6 +1634,7 @@ mod tests {
                 runtime_state: RuntimeState {
                     switches: BTreeMap::new(),
                     variables: BTreeMap::from([(100, variable_100)]),
+                    ..RuntimeState::default()
                 },
                 max_nodes: None,
             };
@@ -2063,6 +2064,7 @@ mod tests {
             runtime_state: RuntimeState {
                 switches: BTreeMap::new(),
                 variables: BTreeMap::from([(100, 1)]),
+                ..RuntimeState::default()
             },
             max_nodes: None,
         };

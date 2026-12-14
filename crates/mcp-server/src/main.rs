@@ -751,7 +751,7 @@ fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
         ),
         tool(
             "map_passability",
-            "Analisa movimento, rota intramapa ou posições candidatas para NPC usando camadas, máscaras do ChipSet e estado explícito. Rotas podem simular ocupação hipotética; candidatos com origem verificam acesso a um tile adjacente mantendo o tile do NPC bloqueado. O raio Manhattan de candidatos envolve apenas os eixos cíclicos configurados em scroll_type e deduplica posições pela menor distância. UNKNOWN significa dados ou semântica insuficientes; não executa eventos nem escreve arquivos.",
+            "Analisa movimento, rota intramapa ou posições candidatas para NPC usando camadas, máscaras do ChipSet e runtime_state explícito de switches, variáveis, itens e atores. Rotas podem simular ocupação hipotética; candidatos com origem verificam acesso a um tile adjacente mantendo o tile do NPC bloqueado. O raio Manhattan de candidatos envolve apenas os eixos cíclicos configurados em scroll_type e deduplica posições pela menor distância. UNKNOWN significa dados ou semântica insuficientes; timers e efeitos de eventos não são executados. Não escreve arquivos.",
             map_passability_schema(),
         ),
         tool(
@@ -1044,7 +1044,9 @@ fn map_passability_schema() -> Arc<JsonObject> {
                     "type": "object",
                     "properties": {
                         "switches": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "additionalProperties": false },
-                        "variables": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "integer" } }, "additionalProperties": false }
+                        "variables": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "integer" } }, "additionalProperties": false },
+                        "items": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "additionalProperties": false },
+                        "actors": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "additionalProperties": false }
                     },
                     "additionalProperties": false
                 },
@@ -2613,6 +2615,7 @@ mod tests {
                 .expect("map_passability schema is valid Draft 2020-12");
         for arguments in [
             json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}}),
+            json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}, "runtime_state": {"items": {"12": true}, "actors": {"7": false}}}),
             json!({"map_id": 2, "mode": "move", "from": {"x": 0, "y": 2}, "to": {"x": 19, "y": 2}, "direction": "left"}),
             json!({"map_id": 2, "mode": "route", "start": {"x": 1, "y": 2}, "goal": {"x": 4, "y": 5}, "max_nodes": 500}),
             json!({"map_id": 2, "mode": "route", "start": {"x": 1, "y": 2}, "goal": {"x": 4, "y": 5}, "hypothetical_blocked_positions": [{"x": 2, "y": 2}]}),
@@ -2630,6 +2633,7 @@ mod tests {
             json!({"map_id": 2, "mode": "candidates"}),
             json!({"map_id": 2, "mode": "candidates", "center": {"x": 1, "y": 2}, "hypothetical_blocked_positions": [{"x": 2, "y": 2}]}),
             json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}, "candidate_limit": 10}),
+            json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}, "runtime_state": {"items": {"12": "yes"}}}),
         ] {
             assert!(!validator.is_valid(&arguments));
         }

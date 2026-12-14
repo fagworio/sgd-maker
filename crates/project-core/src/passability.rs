@@ -83,6 +83,10 @@ pub struct RuntimeState {
     pub switches: BTreeMap<u32, bool>,
     #[serde(default)]
     pub variables: BTreeMap<u32, i32>,
+    #[serde(default)]
+    pub items: BTreeMap<u32, bool>,
+    #[serde(default)]
+    pub actors: BTreeMap<u32, bool>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -263,11 +267,13 @@ pub(crate) fn analyze(
     }
     if query.runtime_state.switches.len() > MAX_RUNTIME_STATE_ENTRIES
         || query.runtime_state.variables.len() > MAX_RUNTIME_STATE_ENTRIES
+        || query.runtime_state.items.len() > MAX_RUNTIME_STATE_ENTRIES
+        || query.runtime_state.actors.len() > MAX_RUNTIME_STATE_ENTRIES
     {
         return Err((
             "runtime_state_too_large",
             format!(
-                "runtime_state aceita no máximo {MAX_RUNTIME_STATE_ENTRIES} switches e {MAX_RUNTIME_STATE_ENTRIES} variáveis."
+                "runtime_state aceita no máximo {MAX_RUNTIME_STATE_ENTRIES} switches, variáveis, itens e personagens por categoria."
             ),
         ));
     }
@@ -2074,7 +2080,30 @@ fn evaluate_condition(condition: Option<&Value>, runtime: &RuntimeState) -> Cond
         }
         None => unknown = Some("variable_flag_unknown".to_owned()),
     }
-    for field in ["item", "actor", "timer", "timer2"] {
+    for (field, id_field, states) in [
+        ("item", "item_id", &runtime.items),
+        ("actor", "actor_id", &runtime.actors),
+    ] {
+        match condition.get(field).and_then(Value::as_bool) {
+            Some(false) => {}
+            Some(true) => {
+                let id = condition
+                    .get(id_field)
+                    .and_then(Value::as_u64)
+                    .and_then(|id| u32::try_from(id).ok());
+                match id {
+                    Some(id) => match states.get(&id) {
+                        Some(true) => {}
+                        Some(false) => return ConditionResult::False,
+                        None => unknown = Some(format!("{field}_state_unknown")),
+                    },
+                    None => unknown = Some(format!("{id_field}_missing")),
+                }
+            }
+            None => unknown = Some(format!("{field}_flag_unknown")),
+        }
+    }
+    for field in ["timer", "timer2"] {
         match condition.get(field).and_then(Value::as_bool) {
             Some(false) => {}
             Some(true) => unknown = Some(format!("{field}_condition_unsupported")),
@@ -2088,7 +2117,13 @@ fn evaluate_condition(condition: Option<&Value>, runtime: &RuntimeState) -> Cond
 }
 
 fn runtime_state_summary(runtime: &RuntimeState) -> Value {
-    json!({"switches": runtime.switches, "variables": runtime.variables, "semantics": "only_supplied_values_are_known"})
+    json!({
+        "switches": runtime.switches,
+        "variables": runtime.variables,
+        "items": runtime.items,
+        "actors": runtime.actors,
+        "semantics": "only_supplied_values_are_known"
+    })
 }
 
 fn data_diagnostics(map: &MapGeometry, chipset: &ChipsetPassability) -> Vec<Value> {
@@ -2666,6 +2701,7 @@ mod tests {
         let runtime = RuntimeState {
             switches: BTreeMap::new(),
             variables: BTreeMap::from([(100, 1)]),
+            ..RuntimeState::default()
         };
         assert!(
             select_active_page(&conditional, &runtime)
@@ -2675,6 +2711,7 @@ mod tests {
         let runtime = RuntimeState {
             switches: BTreeMap::new(),
             variables: BTreeMap::from([(100, 0)]),
+            ..RuntimeState::default()
         };
         assert!(
             select_active_page(&conditional, &runtime)
@@ -2719,6 +2756,7 @@ mod tests {
             let runtime = RuntimeState {
                 switches: BTreeMap::new(),
                 variables: BTreeMap::from([(7, actual)]),
+                ..RuntimeState::default()
             };
             assert_eq!(
                 evaluate_condition(Some(&condition(comparison, expected)), &runtime),
@@ -2730,11 +2768,77 @@ mod tests {
         let runtime = RuntimeState {
             switches: BTreeMap::new(),
             variables: BTreeMap::from([(7, 5)]),
+            ..RuntimeState::default()
         };
         assert_eq!(
             evaluate_condition(Some(&condition(6, 5)), &runtime),
             ConditionResult::Unknown("variable_comparison_unsupported".to_owned())
         );
+    }
+
+    #[test]
+    fn item_and_actor_page_conditions_require_explicit_party_state() {
+        let condition = |field: &str, id_field: &str, id: u32| {
+            let mut value = json!({
+                "flags_present": true,
+                "switch_a": false,
+                "switch_b": false,
+                "variable": false,
+                "item": false,
+                "actor": false,
+                "timer": false,
+                "timer2": false
+            });
+            let object = value.as_object_mut().unwrap();
+            object.insert(field.to_owned(), json!(true));
+            object.insert(id_field.to_owned(), json!(id));
+            value
+        };
+
+        for (field, id_field, id) in [("item", "item_id", 12), ("actor", "actor_id", 7)] {
+            let condition = condition(field, id_field, id);
+            assert_eq!(
+                evaluate_condition(Some(&condition), &RuntimeState::default()),
+                ConditionResult::Unknown(format!("{field}_state_unknown"))
+            );
+
+            let mut present = RuntimeState::default();
+            match field {
+                "item" => {
+                    present.items.insert(id, true);
+                }
+                "actor" => {
+                    present.actors.insert(id, true);
+                }
+                _ => unreachable!(),
+            }
+            assert_eq!(
+                evaluate_condition(Some(&condition), &present),
+                ConditionResult::True
+            );
+
+            let mut absent = RuntimeState::default();
+            match field {
+                "item" => {
+                    absent.items.insert(id, false);
+                }
+                "actor" => {
+                    absent.actors.insert(id, false);
+                }
+                _ => unreachable!(),
+            }
+            assert_eq!(
+                evaluate_condition(Some(&condition), &absent),
+                ConditionResult::False
+            );
+
+            let mut missing_id = condition.clone();
+            missing_id.as_object_mut().unwrap().remove(id_field);
+            assert_eq!(
+                evaluate_condition(Some(&missing_id), &RuntimeState::default()),
+                ConditionResult::Unknown(format!("{id_field}_missing"))
+            );
+        }
     }
 
     #[test]
@@ -2772,6 +2876,7 @@ mod tests {
         let inactive_runtime = RuntimeState {
             switches: BTreeMap::new(),
             variables: BTreeMap::from([(100, 0)]),
+            ..RuntimeState::default()
         };
         let mut inactive_query = query.clone();
         inactive_query.runtime_state = inactive_runtime;
@@ -2797,6 +2902,7 @@ mod tests {
         let active_runtime = RuntimeState {
             switches: BTreeMap::new(),
             variables: BTreeMap::from([(100, 1)]),
+            ..RuntimeState::default()
         };
         let mut active_query = query.clone();
         active_query.runtime_state = active_runtime;
