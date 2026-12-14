@@ -2771,6 +2771,45 @@ mod tests {
     }
 
     #[test]
+    fn multiple_switch_conditions_require_both_known_switches_to_be_on() {
+        let condition = json!({
+            "flags_present": true,
+            "switch_a": true,
+            "switch_a_id": 1,
+            "switch_b": true,
+            "switch_b_id": 2,
+            "variable": false,
+            "item": false,
+            "actor": false,
+            "timer": false,
+            "timer2": false
+        });
+
+        assert_eq!(
+            evaluate_condition(Some(&condition), &RuntimeState::default()),
+            ConditionResult::Unknown("switch_2_state_unknown".to_owned())
+        );
+
+        let both_on = RuntimeState {
+            switches: BTreeMap::from([(1, true), (2, true)]),
+            ..RuntimeState::default()
+        };
+        assert_eq!(
+            evaluate_condition(Some(&condition), &both_on),
+            ConditionResult::True
+        );
+
+        let one_off = RuntimeState {
+            switches: BTreeMap::from([(1, true), (2, false)]),
+            ..RuntimeState::default()
+        };
+        assert_eq!(
+            evaluate_condition(Some(&condition), &one_off),
+            ConditionResult::False
+        );
+    }
+
+    #[test]
     fn variable_page_conditions_cover_supported_comparisons_and_fail_closed() {
         let condition = |comparison, expected| {
             json!({
