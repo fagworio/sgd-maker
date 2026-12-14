@@ -237,6 +237,10 @@ def run_passability_samples(
         (3, {"x": 4, "y": 2}, {"x": 4, "y": 3}, 0, "PASSABLE", "autotile_42_return"),
         (3, {"x": 4, "y": 2}, {"x": 3, "y": 2}, 0, "BLOCKED", "autotile_46_mask0_solid"),
         (3, {"x": 3, "y": 2}, {"x": 4, "y": 2}, 0, "BLOCKED", "autotile_46_mask0_exit_solid"),
+        (2, {"x": 9, "y": 13}, {"x": 9, "y": 14}, 0, "PASSABLE", "autotile_34_down"),
+        (2, {"x": 9, "y": 14}, {"x": 10, "y": 14}, 0, "PASSABLE", "autotile_34_right"),
+        (2, {"x": 10, "y": 14}, {"x": 9, "y": 14}, 0, "PASSABLE", "autotile_34_left"),
+        (2, {"x": 9, "y": 14}, {"x": 9, "y": 13}, 0, "PASSABLE", "autotile_34_up"),
     ]
     results = []
     for request_id, (map_id, origin, destination, variable_100, expected, case) in enumerate(
@@ -275,6 +279,10 @@ def run_passability_samples(
             "autotile_42_return",
             "autotile_46_mask0_solid",
             "autotile_46_mask0_exit_solid",
+            "autotile_34_down",
+            "autotile_34_right",
+            "autotile_34_left",
+            "autotile_34_up",
         }:
             destination_details = data.get("details", {}).get("destination", {})
             expected_destination = {
@@ -324,6 +332,30 @@ def run_passability_samples(
                     "lower_mask": 15,
                     "rule": "lower_layer_direction_allow",
                 },
+                "autotile_34_down": {
+                    "lower_tile_id": 4234,
+                    "lower_autotile_id": 34,
+                    "lower_mask": 15,
+                    "rule": "lower_layer_direction_allow",
+                },
+                "autotile_34_right": {
+                    "lower_tile_id": 4201,
+                    "lower_autotile_id": 1,
+                    "lower_mask": 15,
+                    "rule": "lower_layer_direction_allow",
+                },
+                "autotile_34_left": {
+                    "lower_tile_id": 4234,
+                    "lower_autotile_id": 34,
+                    "lower_mask": 15,
+                    "rule": "lower_layer_direction_allow",
+                },
+                "autotile_34_up": {
+                    "lower_tile_id": 4000,
+                    "lower_autotile_id": 0,
+                    "lower_mask": 15,
+                    "rule": "lower_layer_direction_allow",
+                },
             }[case]
             if any(
                 destination_details.get(key) != value
@@ -343,6 +375,8 @@ def run_passability_samples(
                 "autotile_42_return",
                 "autotile_46_mask0_solid",
                 "autotile_46_mask0_exit_solid",
+                "autotile_34_right",
+                "autotile_34_up",
             }:
                 source_details = data.get("details", {}).get("source", {})
                 expected_source = {
@@ -378,6 +412,18 @@ def run_passability_samples(
                         "lower_autotile_id": 46,
                         "lower_mask": 0,
                         "rule": "lower_layer_direction_block",
+                    },
+                    "autotile_34_right": {
+                        "lower_tile_id": 4234,
+                        "lower_autotile_id": 34,
+                        "lower_mask": 15,
+                        "rule": "lower_layer_direction_allow",
+                    },
+                    "autotile_34_up": {
+                        "lower_tile_id": 4234,
+                        "lower_autotile_id": 34,
+                        "lower_mask": 15,
+                        "rule": "lower_layer_direction_allow",
                     },
                 }[case]
                 if any(

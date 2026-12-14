@@ -1822,6 +1822,63 @@ mod tests {
             Some(15)
         );
 
+        let autotile_34_enter = move_data(2, Position { x: 9, y: 13 }, Position { x: 9, y: 14 }, 0);
+        assert_eq!(autotile_34_enter["data"]["status"], "PASSABLE");
+        assert_eq!(
+            autotile_34_enter["data"]["details"]["destination"]["lower_tile_id"].as_u64(),
+            Some(4234)
+        );
+        assert_eq!(
+            autotile_34_enter["data"]["details"]["destination"]["lower_autotile_id"].as_u64(),
+            Some(34)
+        );
+        assert_eq!(
+            autotile_34_enter["data"]["details"]["destination"]["lower_mask"].as_u64(),
+            Some(15)
+        );
+        assert_eq!(
+            autotile_34_enter["data"]["details"]["event_collision"]["status"],
+            "PASSABLE"
+        );
+
+        let autotile_34_exit = move_data(2, Position { x: 9, y: 14 }, Position { x: 10, y: 14 }, 0);
+        assert_eq!(autotile_34_exit["data"]["status"], "PASSABLE");
+        assert_eq!(
+            autotile_34_exit["data"]["details"]["source"]["lower_tile_id"].as_u64(),
+            Some(4234)
+        );
+        assert_eq!(
+            autotile_34_exit["data"]["details"]["source"]["lower_autotile_id"].as_u64(),
+            Some(34)
+        );
+        assert_eq!(
+            autotile_34_exit["data"]["details"]["source"]["lower_mask"].as_u64(),
+            Some(15)
+        );
+        assert_eq!(
+            autotile_34_exit["data"]["details"]["event_collision"]["status"],
+            "PASSABLE"
+        );
+
+        let autotile_34_return =
+            move_data(2, Position { x: 10, y: 14 }, Position { x: 9, y: 14 }, 0);
+        assert_eq!(autotile_34_return["data"]["status"], "PASSABLE");
+        assert_eq!(
+            autotile_34_return["data"]["details"]["destination"]["lower_autotile_id"].as_u64(),
+            Some(34)
+        );
+
+        let autotile_34_leave = move_data(2, Position { x: 9, y: 14 }, Position { x: 9, y: 13 }, 0);
+        assert_eq!(autotile_34_leave["data"]["status"], "PASSABLE");
+        assert_eq!(
+            autotile_34_leave["data"]["details"]["source"]["lower_autotile_id"].as_u64(),
+            Some(34)
+        );
+        assert_eq!(
+            autotile_34_leave["data"]["details"]["source"]["lower_mask"].as_u64(),
+            Some(15)
+        );
+
         assert_eq!(
             move_status(2, Position { x: 4, y: 1 }, Position { x: 3, y: 1 }, 0),
             "BLOCKED"
