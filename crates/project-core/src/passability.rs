@@ -30,6 +30,7 @@ pub(crate) struct MapGeometry {
     pub scroll_type: Option<i32>,
     pub lower_layer: Option<Vec<u32>>,
     pub upper_layer: Option<Vec<u32>>,
+    pub events_incomplete: bool,
     pub diagnostics: Vec<String>,
 }
 
@@ -154,6 +155,7 @@ enum ConditionResult {
 #[derive(Default)]
 struct EventCollisionIndex {
     available: bool,
+    unknown_event_records: bool,
     unknown_locations: bool,
     by_position: BTreeMap<(u32, u32), Vec<IndexedEvent>>,
     occupied_positions: BTreeSet<(u32, u32)>,
@@ -382,7 +384,8 @@ pub(crate) fn analyze(
     {
         return Ok(runtime_unknown_result(query, map, chipset, code, &reason));
     }
-    let event_index = event_collision_index(report, query.map_id, &query.runtime_state);
+    let mut event_index = event_collision_index(report, query.map_id, &query.runtime_state);
+    event_index.unknown_event_records = map.events_incomplete;
     let context = AnalysisContext {
         map,
         chipset,
@@ -1048,6 +1051,8 @@ fn candidate_occupancy_status(event_index: &EventCollisionIndex, position: Posit
         json!({"status": "UNKNOWN", "reason": "event_index_unavailable"})
     } else if event_index.occupied_positions.contains(&coordinates) {
         json!({"status": "BLOCKED", "reason": "event_occupies_candidate_position"})
+    } else if event_index.unknown_event_records {
+        json!({"status": "UNKNOWN", "reason": "event_record_unavailable"})
     } else if event_index.unknown_locations {
         json!({"status": "UNKNOWN", "reason": "event_position_unavailable"})
     } else if event_index
@@ -1515,6 +1520,7 @@ fn check_cell_with_event_override(
     mut terrain: TileCheck,
 ) -> TileCheck {
     let uncertain = !event_index.available
+        || event_index.unknown_event_records
         || event_index.unknown_locations
         || event_index
             .by_position
@@ -1764,6 +1770,13 @@ fn check_events(event_index: &EventCollisionIndex, to: Position, direction: &str
         return json!({"status": "UNKNOWN", "reason": "event_index_unavailable"});
     }
     let mut diagnostics = Vec::new();
+    if event_index.unknown_event_records {
+        diagnostics.push(json!({
+            "reason": "event_record_unavailable",
+            "status": "UNKNOWN",
+            "message": "Um ou mais registros de evento não puderam ser indexados; a colisão do mapa é inconclusiva."
+        }));
+    }
     if event_index.unknown_locations {
         diagnostics.push(json!({
             "reason": "event_position_unavailable",
@@ -2272,6 +2285,7 @@ mod tests {
                 scroll_type: Some(0),
                 lower_layer: Some(vec![lower_id]),
                 upper_layer: Some(vec![upper_id]),
+                events_incomplete: false,
                 diagnostics: vec![],
             },
             ChipsetPassability {
@@ -2295,6 +2309,7 @@ mod tests {
                 scroll_type: Some(0),
                 lower_layer: Some(vec![0; cell_count]),
                 upper_layer: Some(vec![10_000; cell_count]),
+                events_incomplete: false,
                 diagnostics: vec![],
             },
         );
@@ -3147,6 +3162,51 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_event_records_prevent_passability_and_occupancy_claims() {
+        let mut data = open_project_data(2, 1);
+        data.maps.get_mut(&1).unwrap().events_incomplete = true;
+        let report = json!({"events": []});
+        let movement = MapPassabilityQuery {
+            map_id: 1,
+            mode: QueryMode::Move,
+            direction: None,
+            from: Some(Position { x: 0, y: 0 }),
+            to: Some(Position { x: 1, y: 0 }),
+            start: None,
+            goal: None,
+            center: None,
+            origin: None,
+            radius: None,
+            candidate_limit: None,
+            hypothetical_blocked_positions: vec![],
+            runtime_state: RuntimeState::default(),
+            max_nodes: None,
+        };
+
+        let result = analyze(&data, &report, &movement).unwrap();
+        assert_eq!(result["status"], "UNKNOWN");
+        assert_eq!(
+            result["details"]["event_collision"]["diagnostics"][0]["reason"],
+            "event_record_unavailable"
+        );
+
+        let candidates = analyze(
+            &data,
+            &report,
+            &candidate_query(Position { x: 1, y: 0 }, 0, None),
+        )
+        .unwrap();
+        assert_eq!(
+            candidates["candidates"][0]["occupancy"]["status"],
+            "UNKNOWN"
+        );
+        assert_eq!(
+            candidates["candidates"][0]["occupancy"]["reason"],
+            "event_record_unavailable"
+        );
+    }
+
+    #[test]
     fn active_autonomous_events_make_the_map_unknown_without_running_the_vm() {
         let report = json!({"events": [{
             "map_id": 1, "id": 3, "page_details": [{
@@ -3222,6 +3282,7 @@ mod tests {
                 scroll_type: Some(1),
                 lower_layer: Some(vec![0, 0, 0]),
                 upper_layer: Some(vec![10000, 10000, 10000]),
+                events_incomplete: false,
                 diagnostics: vec![],
             },
         );
@@ -3644,6 +3705,7 @@ mod tests {
                 scroll_type: Some(0),
                 lower_layer: Some(vec![0, 0, 0]),
                 upper_layer: Some(vec![10_000, 10_000, 10_000]),
+                events_incomplete: false,
                 diagnostics: vec![],
             },
         );

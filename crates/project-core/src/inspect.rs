@@ -901,13 +901,24 @@ fn parse_passability_masks(
 
 fn parse_map_events(path: &Path, map_id: u32, report: &mut InspectReport) {
     let Some(contents) = read_xml(path, report) else {
+        mark_map_events_incomplete(report, map_id);
         return;
     };
     let Some(document) = parse_document(&contents, path, report) else {
+        mark_map_events_incomplete(report, map_id);
         return;
     };
     parse_map_dimensions_document(&document, map_id, report);
     parse_map_events_document(&document, map_id, report);
+}
+
+fn mark_map_events_incomplete(report: &mut InspectReport, map_id: u32) {
+    report
+        .passability
+        .maps
+        .entry(map_id)
+        .or_default()
+        .events_incomplete = true;
 }
 
 fn parse_map_dimensions_document(
@@ -970,6 +981,7 @@ fn parse_map_events_document(
                 "event_id_missing",
                 &format!("Um evento no mapa {map_id} não tem ID válido."),
             );
+            mark_map_events_incomplete(report, map_id);
             continue;
         };
         let page_details = node
@@ -2140,6 +2152,26 @@ mod tests {
         );
         assert_eq!(page.commands[0].text.as_deref(), Some("Olá, Guardiã!"));
         assert_eq!(page.commands[0].parameters.as_deref(), Some("1 2"));
+    }
+
+    #[test]
+    fn invalid_event_ids_mark_map_event_data_incomplete() {
+        let xml = r#"<LMU><Map><events>
+            <Event id="not-an-id"><name>Evento sem identidade</name><x>1</x><y>0</y></Event>
+        </events></Map></LMU>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let mut report = InspectReport::default();
+
+        parse_map_events_document(&document, 9, &mut report);
+
+        assert!(report.events.is_empty());
+        assert!(report.passability.maps[&9].events_incomplete);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "event_id_missing")
+        );
     }
 
     #[test]
