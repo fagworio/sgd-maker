@@ -2499,25 +2499,39 @@ mod tests {
 
     #[test]
     fn lower_autotile_22_with_zero_mask_blocks_entry() {
-        let (map, chipset) = map_and_chipset(
-            4172,
-            10000,
-            0,
-            PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP | PASS_ABOVE,
-        );
-        let check = check_cell(
-            &map,
-            map.lower_layer.as_ref().unwrap(),
-            map.upper_layer.as_ref().unwrap(),
-            chipset.lower.as_ref().unwrap(),
-            chipset.upper.as_ref().unwrap(),
-            Position { x: 0, y: 0 },
-            PASS_DOWN,
-        );
-        assert_eq!(check.verdict, Verdict::Blocked);
-        assert_eq!(check.detail["lower_autotile_id"], 22);
-        assert_eq!(check.detail["lower_mask"], 0);
-        assert_eq!(check.detail["rule"], "lower_layer_direction_block");
+        for (name, direction) in [
+            ("down", PASS_DOWN),
+            ("left", PASS_LEFT),
+            ("right", PASS_RIGHT),
+            ("up", PASS_UP),
+        ] {
+            let (map, mut chipset) = map_and_chipset(
+                4172,
+                10000,
+                0,
+                PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP | PASS_ABOVE,
+            );
+            let lower_masks = chipset.lower.as_mut().unwrap();
+            lower_masks.fill(PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP);
+            lower_masks[9] = 0;
+            let check = check_cell(
+                &map,
+                map.lower_layer.as_ref().unwrap(),
+                map.upper_layer.as_ref().unwrap(),
+                chipset.lower.as_ref().unwrap(),
+                chipset.upper.as_ref().unwrap(),
+                Position { x: 0, y: 0 },
+                direction,
+            );
+            assert_eq!(check.verdict, Verdict::Blocked, "{name}");
+            assert_eq!(check.detail["lower_autotile_id"], 22, "{name}");
+            assert_eq!(check.detail["lower_passability_index"], 9, "{name}");
+            assert_eq!(check.detail["lower_mask"], 0, "{name}");
+            assert_eq!(
+                check.detail["rule"], "lower_layer_direction_block",
+                "{name}"
+            );
+        }
     }
 
     #[test]
