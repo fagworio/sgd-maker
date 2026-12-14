@@ -2498,6 +2498,29 @@ mod tests {
     }
 
     #[test]
+    fn lower_autotile_22_with_zero_mask_blocks_entry() {
+        let (map, chipset) = map_and_chipset(
+            4172,
+            10000,
+            0,
+            PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP | PASS_ABOVE,
+        );
+        let check = check_cell(
+            &map,
+            map.lower_layer.as_ref().unwrap(),
+            map.upper_layer.as_ref().unwrap(),
+            chipset.lower.as_ref().unwrap(),
+            chipset.upper.as_ref().unwrap(),
+            Position { x: 0, y: 0 },
+            PASS_DOWN,
+        );
+        assert_eq!(check.verdict, Verdict::Blocked);
+        assert_eq!(check.detail["lower_autotile_id"], 22);
+        assert_eq!(check.detail["lower_mask"], 0);
+        assert_eq!(check.detail["rule"], "lower_layer_direction_block");
+    }
+
+    #[test]
     fn wall_autotile_openings_cover_all_supported_shapes_and_chipset_blocks() {
         let supported_shapes = [20, 21, 22, 23, 33, 34, 35, 36, 37, 42, 43, 45, 46];
 
