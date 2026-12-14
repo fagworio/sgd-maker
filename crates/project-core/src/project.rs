@@ -1879,6 +1879,66 @@ mod tests {
             Some(15)
         );
 
+        let upper_layer_down = move_data(2, Position { x: 6, y: 8 }, Position { x: 6, y: 9 }, 0);
+        assert_eq!(upper_layer_down["snapshot_consistent"], true);
+        assert_eq!(upper_layer_down["data"]["status"], "PASSABLE");
+        assert_eq!(
+            upper_layer_down["data"]["details"]["source"]["upper_tile_id"].as_u64(),
+            Some(10100)
+        );
+        assert_eq!(
+            upper_layer_down["data"]["details"]["source"]["upper_mask"].as_u64(),
+            Some(15)
+        );
+        assert_eq!(
+            upper_layer_down["data"]["details"]["source"]["rule"],
+            "upper_layer_allows_direction_without_above_flag"
+        );
+        assert_eq!(
+            upper_layer_down["data"]["details"]["destination"]["lower_tile_id"].as_u64(),
+            Some(4533)
+        );
+        assert_eq!(
+            upper_layer_down["data"]["details"]["destination"]["lower_autotile_id"].as_u64(),
+            Some(33)
+        );
+        assert_eq!(
+            upper_layer_down["data"]["details"]["destination"]["lower_mask"].as_u64(),
+            Some(48)
+        );
+        assert_eq!(
+            upper_layer_down["data"]["details"]["event_collision"]["status"],
+            "PASSABLE"
+        );
+
+        let upper_layer_up = move_data(2, Position { x: 6, y: 9 }, Position { x: 6, y: 8 }, 0);
+        assert_eq!(upper_layer_up["snapshot_consistent"], true);
+        assert_eq!(upper_layer_up["data"]["status"], "PASSABLE");
+        assert_eq!(
+            upper_layer_up["data"]["details"]["source"]["lower_tile_id"].as_u64(),
+            Some(4533)
+        );
+        assert_eq!(
+            upper_layer_up["data"]["details"]["source"]["lower_autotile_id"].as_u64(),
+            Some(33)
+        );
+        assert_eq!(
+            upper_layer_up["data"]["details"]["source"]["lower_mask"].as_u64(),
+            Some(48)
+        );
+        assert_eq!(
+            upper_layer_up["data"]["details"]["destination"]["upper_tile_id"].as_u64(),
+            Some(10100)
+        );
+        assert_eq!(
+            upper_layer_up["data"]["details"]["destination"]["upper_mask"].as_u64(),
+            Some(15)
+        );
+        assert_eq!(
+            upper_layer_up["data"]["details"]["event_collision"]["status"],
+            "PASSABLE"
+        );
+
         assert_eq!(
             move_status(2, Position { x: 4, y: 1 }, Position { x: 3, y: 1 }, 0),
             "BLOCKED"

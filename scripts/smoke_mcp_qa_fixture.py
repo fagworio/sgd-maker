@@ -241,6 +241,8 @@ def run_passability_samples(
         (2, {"x": 9, "y": 14}, {"x": 10, "y": 14}, 0, "PASSABLE", "autotile_34_right"),
         (2, {"x": 10, "y": 14}, {"x": 9, "y": 14}, 0, "PASSABLE", "autotile_34_left"),
         (2, {"x": 9, "y": 14}, {"x": 9, "y": 13}, 0, "PASSABLE", "autotile_34_up"),
+        (2, {"x": 6, "y": 8}, {"x": 6, "y": 9}, 0, "PASSABLE", "upper_layer_down_no_pass_above"),
+        (2, {"x": 6, "y": 9}, {"x": 6, "y": 8}, 0, "PASSABLE", "upper_layer_up_no_pass_above"),
     ]
     results = []
     for request_id, (map_id, origin, destination, variable_100, expected, case) in enumerate(
@@ -444,6 +446,56 @@ def run_passability_samples(
                     raise RuntimeError(
                         f"A amostra {case} retornou colisão de evento inesperada."
                     )
+        if case == "upper_layer_down_no_pass_above":
+            details = data.get("details", {})
+            source_details = details.get("source", {})
+            destination_details = details.get("destination", {})
+            if any(
+                source_details.get(key) != value
+                for key, value in {
+                    "upper_tile_id": 10100,
+                    "upper_mask": 15,
+                    "rule": "upper_layer_allows_direction_without_above_flag",
+                }.items()
+            ) or any(
+                destination_details.get(key) != value
+                for key, value in {
+                    "lower_tile_id": 4533,
+                    "lower_autotile_id": 33,
+                    "lower_mask": 48,
+                    "rule": "lower_wall_autotile_opening",
+                }.items()
+            ):
+                raise RuntimeError(
+                    "A amostra upper_layer_down_no_pass_above retornou tiles ou regra inesperados."
+                )
+            if details.get("event_collision", {}).get("status") != "PASSABLE":
+                raise RuntimeError(
+                    "A amostra upper_layer_down_no_pass_above deve estar livre de colisões."
+                )
+        if case == "upper_layer_up_no_pass_above":
+            details = data.get("details", {})
+            source_details = details.get("source", {})
+            destination_details = details.get("destination", {})
+            if any(
+                source_details.get(key) != value
+                for key, value in {
+                    "lower_tile_id": 4533,
+                    "lower_autotile_id": 33,
+                    "lower_mask": 48,
+                    "rule": "lower_wall_autotile_opening",
+                }.items()
+            ) or any(
+                destination_details.get(key) != value
+                for key, value in {"upper_tile_id": 10100, "upper_mask": 15}.items()
+            ):
+                raise RuntimeError(
+                    "A amostra upper_layer_up_no_pass_above retornou tiles ou regra inesperados."
+                )
+            if details.get("event_collision", {}).get("status") != "PASSABLE":
+                raise RuntimeError(
+                    "A amostra upper_layer_up_no_pass_above deve estar livre de colisões."
+                )
         results.append(
             {
                 "case": case,
