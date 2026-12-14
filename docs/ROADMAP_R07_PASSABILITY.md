@@ -46,6 +46,12 @@ Esta matriz delimita o que o analisador pode concluir hoje. Amostras do RPG Make
 
 **Estado do gate:** R07 permanece `IN_PROGRESS`. A matriz registra evidência de regras específicas e as fronteiras conservadoras; não declara compatibilidade integral com todas as máscaras, prioridades, condições, mapas ou combinações de runtime.
 
+### Amostra adicional — saída bloqueada pelo lower autotile ID 22/máscara 0 — 2026-12-14
+
+- Em cópia descartável independente, o RPG Maker 2003 Steam 1.1.2.1 foi aberto via Wine 10.0 no Xephyr `:100`. O editor salvou o início em `World Map` (mapa 3, `(5,9)`), tile inferior 4172/autotile ID 22/máscara 0. Test Play iniciou nessa posição; pressionar Up mudou a direção visual do personagem, mas ele permaneceu em `(5,9)`, sem sair do tile.
+- O MCP release foi iniciado read-only, sem `--write-root` ou `--staging-root`. Para `(5,9)→(5,8)` com variável 100=0, retornou `BLOCKED`, snapshot consistente e revisão `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`; a origem ID 22/máscara 0 bloqueou, enquanto o destino ID 43/tile 4143/máscara 15 permitia Up. A captura antes/depois e o JSON estruturado ficam fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r07-autotile22-exit-2026-12-14/evidence/`.
+- A fixture-fonte e a cópia primária permaneceram com os 47 hashes do preflight. O editor normalizou somente a cópia de inicialização do prefixo descartável (`Map0003.lmu`, `RPG_RT.lmt` e nome do descriptor). O resultado confirma apenas a saída nessa aresta e concorda com o MCP; PASS-02/PASS-06 permanecem `PARTIAL` e R07 `IN_PROGRESS`.
+
 ### Amostra adicional — lower autotile ID 39 — 2026-12-14
 
 - **Baseline e isolamento:** `main@1db80bb5f3eaeadd93406ad2813037340df50c58`. O RPG Maker 2003 Steam 1.1.2.1 foi aberto via Wine 10.0 no Xephyr `:100` (1280×900, Xauthority privada, TCP desabilitado, Openbox). Usei uma cópia independente do clone QA com 47 arquivos e nenhum symlink; o editor e o Test Play apontaram para a cópia, não para o clone operacional nem para o projeto protegido.
