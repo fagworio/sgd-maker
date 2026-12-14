@@ -22,6 +22,7 @@ R07 reutiliza o snapshot e o parser do Project Core. Não cria outro parser, nã
 - **Basement:** evento `MgicCircle` (mapa 1, evento 3), página incondicional, trigger `parallel`, movimento estacionário e camada `below`. O conjunto comprovado não altera movimento, posição, switches/variáveis, seleção de página nem colisão same-layer; a regra neutra aceita somente o comando adicional 11110. Eventos com efeitos não modelados continuam `UNKNOWN`.
 - **QA Runner:** execução do helper, comparação parcial/conclusiva e homologação no RPG Maker são estados distintos. Destinos protegidos são recusados; EasyRPG continua opcional e não substitui Test Play do motor original.
 - **R07-B01:** o candidato tipado em memória está implementado no Project Core e na ferramenta read-only `npc_candidate_plan`. Na fixture existente, mapa 2, `(8,6)` desde `(10,6)` teve ocupação, entrada e acesso adjacente conhecidos; os 19 eventos preexistentes e hashes dos arquivos permaneceram iguais. O plano não contém comandos, não cria bytes LCF, não persiste NPC e não habilita staging/apply/undo.
+- **Preview binário R07-B01:** uma função experimental separada consegue acrescentar um evento novo a um buffer LMU em memória, sem clonar registros existentes. O teste focal na cópia descartável `R03 editor-validation`, mapa 2, adicionou o evento 20 em `(8,6)`, preservou os eventos/chunks anteriores e passou pelo readback de `lcf2xml`/liblcf 0.8.1. O teste compara o arquivo fonte byte a byte antes/depois e grava o buffer convertido somente em `/tmp`. A função não está ligada ao planner, MCP, staging ou fluxo de escrita; não verifica ocupação, dimensões ou existência do charset e não comprova funcionamento no editor/Test Play.
 - **Integração Codex Desktop:** após reiniciar o app e atualizar o plugin local para 0.3.5, uma conversa nova anunciou `npc_candidate_plan` no catálogo de 16 ferramentas. `project_inspect`/`map_list` e uma chamada real da ferramenta usaram a conexão escopada ao projeto original `SegaMegaDriveMaker` (mapa 1, 100×100). A chamada de prova em `(0,0)` foi rejeitada com `npc_position_not_verified` / “A posição candidata está bloqueada”; nenhum arquivo foi alterado. Isso verifica chamada e recusa conservadora no Desktop, mas não homologa candidato positivo nele. O smoke release positivo continua sendo na fixture QA e confirma 19 eventos/hashes preservados.
 - **Pendências reais:** para uma chamada positiva via Desktop, a conexão precisa estar explicitamente escopada à fixture QA. A configuração local lista `sgd-maker-r03-qa` habilitado, mas duas conversas novas (uma no projeto e outra projectless) receberam somente `sgd-maker`, ligado ao projeto original; ambas pararam antes do planejador por falta das pré-condições do mapa 2. O `app-server` observado iniciou antes da atualização dessa configuração e ainda não recarregou o catálogo QA. Homologação visual de interação permanece em R07-B03 após existir um fluxo de persistência autorizado. Cobertura integral de terreno, runtime, eventos e mapas pertence a **R07-PASSABILITY-EXTENDED** e não bloqueia o fechamento do MVP finito.
 
@@ -632,3 +633,34 @@ fixture R01 confirmou a posição e a revisão sem gravar.
 O gate R07-B03 continua necessário para validar imagem/interação no RPG Maker.
 Persistência permanece bloqueada por escrita LCF/autoria NPC e pelos gates
 transacionais próprios.
+
+### R07-B01: preview binário experimental, somente em memória
+
+`crates/project-core/src/lcf_lossless.rs` contém agora `append_npc_event`, que
+serializa um evento novo de botão de ação com uma página estacionária e uma fala
+de abertura. A implementação gera o evento a partir de campos tipados, sem
+clonar outro evento, reconstrói apenas `Map.events` e confere que os registros
+preexistentes e chunks fora desse array conservam seus hashes. O resultado é um
+`Vec<u8>`; a função não abre caminhos, grava arquivos, conversa com MCP nem
+autoriza staging, approval, apply ou undo. Ela exige que seu chamador valide a
+posição, ID e referência visual contra o mesmo snapshot.
+
+**Evidência:** testes sintéticos cobrem o novo registro, acentos em
+Windows-1252, preservação de chunks desconhecidos, edição subsequente da fala e
+rejeições de ID não sequencial, camada/charset inválidos, nome excessivo,
+caractere não representável, quebra de linha e caminho de asset inseguro. Na
+fixture existente `experiments/r03-dialogue/editor-validation`, o teste
+`real_disposable_fixture_npc_preview_preserves_existing_events_when_configured`
+leu `Map0002.lmu`, gerou apenas o buffer de evento 20 em `(8,6)`, confirmou a
+preservação dos demais registros/chunks e verificou que o arquivo de entrada
+permaneceu idêntico. `lcf2xml --2k3 --encoding windows-1252` converteu o buffer
+em um diretório temporário; a saída XML continha o nome e a fala do evento.
+
+**Gate:** isto demonstra aceitação estrutural pela liblcf 0.8.1 e não é um
+round-trip de gravação do editor. A fixture não foi aberta nem alterada nesta
+prova; não foram verificadas no editor a imagem do charset, a seleção da página,
+a interação ou a fala em Test Play. O preview tampouco consulta o arquivo do
+charset ou repete a análise de passabilidade; portanto não é consumível como
+operação de autoria até estar ligado ao plano validado e aos gates próprios.
+R07-B03 continua necessário para homologar um NPC persistido em cópia
+descartável, e nenhum gate de escrita foi relaxado.

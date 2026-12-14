@@ -1,4 +1,4 @@
-//! Experimental in-memory dialogue edits for RPG Maker 2003.
+//! Experimental in-memory LMU edits for RPG Maker 2003.
 //!
 //! This module never writes files and is not exposed through the CLI, MCP, or bridge.
 //! The caller must provide the project's text encoding explicitly and keep the output
@@ -10,8 +10,30 @@ use encoding_rs::Encoding;
 use std::collections::BTreeMap;
 
 const MESSAGE_LINE_CODE: u32 = 20_110;
+const SHOW_MESSAGE_CODE: u32 = 10_110;
 const MAX_MESSAGE_LINE_BYTES: usize = 4_096;
+const MAX_EVENT_NAME_BYTES: usize = 11;
+const MAX_GRAPHIC_FILENAME_BYTES: usize = 255;
+const MAX_EVENT_COMMAND_BYTES: usize = 8_192;
 const EVENT_COMMAND_TERMINATOR: [u8; 4] = [0; 4];
+
+/// A new, minimal action-button NPC represented entirely in an LMU buffer.
+///
+/// This encoder appends a fresh event and never clones an existing event. The
+/// caller must have already validated the map position, event ID and graphic
+/// reference against the same project snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewNpcEvent<'a> {
+    pub id: u32,
+    pub name: &'a str,
+    pub x: u32,
+    pub y: u32,
+    /// RM2K3 event layer: 0 below, 1 same, 2 above.
+    pub layer: u8,
+    pub character_name: &'a str,
+    pub character_index: u8,
+    pub greeting: &'a str,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LosslessEditError {
@@ -195,6 +217,359 @@ pub fn replace_event_message_line(
         ));
     }
     Ok(rewritten)
+}
+
+/// Appends one new stationary action-button NPC with a single greeting line.
+///
+/// Existing event records are copied byte-for-byte. Only the Map.events array
+/// chunk is rebuilt; the new record is generated from an explicit minimal
+/// schema and is never based on an existing event template. The returned LMU
+/// remains an in-memory preview and is not persisted by this module.
+pub fn append_npc_event(
+    input: &[u8],
+    event: &NewNpcEvent<'_>,
+    encoding: &str,
+) -> Result<Vec<u8>, LosslessEditError> {
+    let before = lcf_audit::audit_bytes(input);
+    if before.status != "ok" || before.format.as_deref() != Some("lmu") {
+        return Err(error(
+            "lcf_structure_unverified",
+            "The input is not a structurally valid LMU supported by the current schema.",
+        ));
+    }
+    if event.id == 0 || event.layer > 2 || event.character_index > 7 {
+        return Err(error(
+            "npc_event_invalid",
+            "The NPC event ID, layer or charset index is outside the supported range.",
+        ));
+    }
+    if event.name.trim().is_empty()
+        || event.name.chars().any(char::is_control)
+        || event.greeting.trim().is_empty()
+        || event
+            .greeting
+            .chars()
+            .any(|character| matches!(character, '\0' | '\n' | '\r'))
+    {
+        return Err(error(
+            "npc_event_text_invalid",
+            "The NPC name and greeting must be non-empty and contain no control characters or line breaks.",
+        ));
+    }
+    if event.character_name.trim().is_empty()
+        || event.character_name.len() > MAX_GRAPHIC_FILENAME_BYTES
+        || event.character_name.contains('/')
+        || event.character_name.contains('\\')
+        || event.character_name.chars().any(char::is_control)
+    {
+        return Err(error(
+            "npc_graphic_reference_invalid",
+            "The NPC graphic must be a simple, non-empty charset filename.",
+        ));
+    }
+
+    let charset = Encoding::for_label(encoding.trim().as_bytes()).ok_or_else(|| {
+        error(
+            "encoding_unsupported",
+            "The requested text encoding is unsupported.",
+        )
+    })?;
+    let encode_text = |text: &str, limit: usize, code: &'static str| {
+        let (bytes, _, had_errors) = charset.encode(text);
+        if had_errors {
+            return Err(error(
+                "text_not_representable",
+                "The NPC text cannot be represented in the requested project encoding.",
+            ));
+        }
+        if bytes.len() > limit {
+            return Err(error(
+                code,
+                "An encoded NPC text field exceeds its byte limit.",
+            ));
+        }
+        Ok(bytes.into_owned())
+    };
+    let name = encode_text(event.name, MAX_EVENT_NAME_BYTES, "npc_event_name_too_large")?;
+    let graphic = encode_text(
+        event.character_name,
+        MAX_GRAPHIC_FILENAME_BYTES,
+        "npc_graphic_reference_invalid",
+    )?;
+    let greeting = encode_text(
+        event.greeting,
+        MAX_MESSAGE_LINE_BYTES,
+        "message_line_too_large",
+    )?;
+
+    let events_chunk = unique_chunk(&before, "Map.events")?;
+    let array_start = events_chunk.payload_offset;
+    let array_end = array_start
+        .checked_add(events_chunk.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| error("lcf_range_invalid", "The map event array range is invalid."))?;
+    let array = input
+        .get(array_start..array_end)
+        .ok_or_else(|| error("lcf_range_invalid", "The map event array range is invalid."))?;
+    let (count, next_id, records_start, existing_end) = scan_event_array(array)?;
+    if count == 0 || event.id != next_id {
+        return Err(error(
+            "npc_event_id_not_next",
+            "The first supported NPC preview requires the next sequential event ID.",
+        ));
+    }
+
+    let commands = encode_greeting_commands(&greeting)?;
+    let event_record = encode_npc_event_record(event, &name, &graphic, &commands)?;
+    let mut new_array = Vec::with_capacity(array.len() + event_record.len() + 5);
+    new_array.extend(encode_varint(count.checked_add(1).ok_or_else(|| {
+        error(
+            "event_array_count_overflow",
+            "The map event count exceeds u32.",
+        )
+    })?));
+    new_array.extend_from_slice(array.get(records_start..existing_end).ok_or_else(|| {
+        error(
+            "event_array_invalid",
+            "The existing map event array is malformed.",
+        )
+    })?);
+    new_array.extend(encode_varint(event.id));
+    new_array.extend_from_slice(&event_record);
+
+    let events_end = array_end;
+    let events_patch = Replacement {
+        start: events_chunk.offset,
+        end: events_end,
+        bytes: rebuild_chunk(input, events_chunk, &new_array)?,
+    };
+    let rewritten = apply_replacements(input, 0, input.len(), &[events_patch])?;
+    let after = lcf_audit::audit_bytes(&rewritten);
+    if after.status != "ok" || after.format.as_deref() != Some("lmu") {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The new NPC LMU buffer failed structural readback.",
+        ));
+    }
+    let new_event_prefix = format!("Map.events[id={}].Event", event.id);
+    if !after.chunks.iter().any(|chunk| {
+        chunk.logical_path == format!("{new_event_prefix}.pages[id=1].EventPage.event_commands")
+    }) {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The new NPC event and its page were not present after structural readback.",
+        ));
+    }
+    if !existing_event_chunks_preserved(&before, &after, event.id)
+        || !chunks_outside_events_preserved(&before, &after)
+    {
+        return Err(error(
+            "unmodified_chunk_changed",
+            "An existing event or a chunk outside Map.events changed while appending the NPC.",
+        ));
+    }
+    Ok(rewritten)
+}
+
+fn existing_event_chunks_preserved(before: &AuditReport, after: &AuditReport, new_id: u32) -> bool {
+    let prefix = format!("Map.events[id={new_id}].Event");
+    let fingerprints = |report: &AuditReport| {
+        let mut chunks = BTreeMap::new();
+        for chunk in &report.chunks {
+            if chunk.logical_path.starts_with("Map.events[id=")
+                && !chunk.logical_path.starts_with(&prefix)
+            {
+                *chunks
+                    .entry((
+                        chunk.logical_path.clone(),
+                        chunk.id,
+                        chunk.size,
+                        chunk.payload_sha256.clone(),
+                    ))
+                    .or_insert(0_usize) += 1;
+            }
+        }
+        chunks
+    };
+    fingerprints(before) == fingerprints(after)
+}
+
+fn chunks_outside_events_preserved(before: &AuditReport, after: &AuditReport) -> bool {
+    let fingerprints = |report: &AuditReport| {
+        let mut chunks = BTreeMap::new();
+        for chunk in &report.chunks {
+            if !chunk.logical_path.starts_with("Map.events") {
+                *chunks
+                    .entry((
+                        chunk.logical_path.clone(),
+                        chunk.id,
+                        chunk.size,
+                        chunk.payload_sha256.clone(),
+                    ))
+                    .or_insert(0_usize) += 1;
+            }
+        }
+        chunks
+    };
+    fingerprints(before) == fingerprints(after)
+}
+
+fn scan_event_array(array: &[u8]) -> Result<(u32, u32, usize, usize), LosslessEditError> {
+    let mut cursor = 0;
+    let count = read_varint(array, &mut cursor, array.len())
+        .map_err(|_| error("event_array_invalid", "The map event count is malformed."))?;
+    if count > 65_535 {
+        return Err(error(
+            "event_array_invalid",
+            "The map event count is outside the supported limit.",
+        ));
+    }
+    let records_start = cursor;
+    let mut maximum_id = 0;
+    for _ in 0..count {
+        let id = read_varint(array, &mut cursor, array.len())
+            .map_err(|_| error("event_array_invalid", "A map event ID is malformed."))?;
+        if id == 0 || id <= maximum_id {
+            return Err(error(
+                "event_array_invalid",
+                "Map event IDs must be positive and strictly increasing.",
+            ));
+        }
+        maximum_id = id;
+        cursor = scan_object_end(array, cursor)?;
+    }
+    if cursor != array.len() {
+        return Err(error(
+            "event_array_invalid",
+            "The map event array has trailing or malformed bytes.",
+        ));
+    }
+    let next_id = maximum_id.checked_add(1).ok_or_else(|| {
+        error(
+            "event_array_count_overflow",
+            "The next event ID exceeds u32.",
+        )
+    })?;
+    Ok((count, next_id, records_start, cursor))
+}
+
+fn scan_object_end(input: &[u8], mut cursor: usize) -> Result<usize, LosslessEditError> {
+    loop {
+        let id = read_varint(input, &mut cursor, input.len())
+            .map_err(|_| error("event_array_invalid", "An event object is truncated."))?;
+        if id == 0 {
+            return Ok(cursor);
+        }
+        let size = read_varint(input, &mut cursor, input.len())
+            .map_err(|_| error("event_array_invalid", "An event chunk size is malformed."))?
+            as usize;
+        cursor = cursor
+            .checked_add(size)
+            .filter(|end| *end <= input.len())
+            .ok_or_else(|| error("event_array_invalid", "An event chunk exceeds its array."))?;
+    }
+}
+
+fn encode_npc_event_record(
+    event: &NewNpcEvent<'_>,
+    name: &[u8],
+    graphic: &[u8],
+    commands: &[u8],
+) -> Result<Vec<u8>, LosslessEditError> {
+    let mut condition = Vec::new();
+    push_chunk(&mut condition, 0x01, &[0]);
+    for (id, value) in [
+        (0x02, 1),
+        (0x03, 1),
+        (0x04, 1),
+        (0x05, 0),
+        (0x06, 1),
+        (0x07, 1),
+        (0x08, 0),
+        (0x09, 0),
+        (0x0a, 1),
+    ] {
+        push_chunk(&mut condition, id, &encode_varint(value));
+    }
+    condition.push(0);
+
+    let mut route = Vec::new();
+    push_chunk(&mut route, 0x0b, &encode_varint(0));
+    push_chunk(&mut route, 0x0c, &[]);
+    push_chunk(&mut route, 0x15, &encode_varint(1));
+    push_chunk(&mut route, 0x16, &encode_varint(0));
+    route.push(0);
+
+    let mut page = Vec::new();
+    push_chunk(&mut page, 0x02, &condition);
+    push_chunk(&mut page, 0x15, graphic);
+    push_chunk(
+        &mut page,
+        0x16,
+        &encode_varint(u32::from(event.character_index)),
+    );
+    push_chunk(&mut page, 0x17, &encode_varint(2));
+    push_chunk(&mut page, 0x18, &encode_varint(1));
+    push_chunk(&mut page, 0x19, &encode_varint(0));
+    push_chunk(&mut page, 0x1f, &encode_varint(0));
+    push_chunk(&mut page, 0x20, &encode_varint(3));
+    push_chunk(&mut page, 0x21, &encode_varint(0));
+    push_chunk(&mut page, 0x22, &encode_varint(u32::from(event.layer)));
+    push_chunk(&mut page, 0x23, &encode_varint(0));
+    push_chunk(&mut page, 0x24, &encode_varint(0));
+    push_chunk(&mut page, 0x25, &encode_varint(3));
+    push_chunk(&mut page, 0x29, &route);
+    push_chunk(
+        &mut page,
+        0x33,
+        &encode_varint(u32::try_from(commands.len()).map_err(|_| {
+            error(
+                "event_commands_too_large",
+                "The NPC event commands exceed u32.",
+            )
+        })?),
+    );
+    push_chunk(&mut page, 0x34, commands);
+    page.push(0);
+
+    let mut pages = encode_varint(1);
+    pages.extend(encode_varint(1));
+    pages.extend(page);
+
+    let mut event_record = Vec::new();
+    push_chunk(&mut event_record, 0x01, name);
+    push_chunk(&mut event_record, 0x02, &encode_varint(event.x));
+    push_chunk(&mut event_record, 0x03, &encode_varint(event.y));
+    push_chunk(&mut event_record, 0x05, &pages);
+    event_record.push(0);
+    Ok(event_record)
+}
+
+fn encode_greeting_commands(greeting: &[u8]) -> Result<Vec<u8>, LosslessEditError> {
+    let mut commands = Vec::new();
+    for (code, text) in [(SHOW_MESSAGE_CODE, &[][..]), (MESSAGE_LINE_CODE, greeting)] {
+        commands.extend(encode_varint(code));
+        commands.extend(encode_varint(0));
+        commands.extend(encode_varint(u32::try_from(text.len()).map_err(|_| {
+            error("message_line_too_large", "The greeting line exceeds u32.")
+        })?));
+        commands.extend_from_slice(text);
+        commands.extend(encode_varint(0));
+    }
+    commands.extend_from_slice(&EVENT_COMMAND_TERMINATOR);
+    if commands.len() > MAX_EVENT_COMMAND_BYTES {
+        return Err(error(
+            "event_commands_too_large",
+            "The NPC greeting commands exceed the experimental limit.",
+        ));
+    }
+    Ok(commands)
+}
+
+fn push_chunk(output: &mut Vec<u8>, id: u32, payload: &[u8]) {
+    output.extend(encode_varint(id));
+    output.extend(encode_varint(payload.len() as u32));
+    output.extend_from_slice(payload);
 }
 
 fn unmodified_chunks_preserved(
@@ -668,6 +1043,137 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn appends_fresh_npc_event_and_preserves_existing_records_and_unknown_chunks() {
+        let original = lmu_fixture(b"Hello");
+        let before = lcf_audit::audit_bytes(&original);
+        let event = NewNpcEvent {
+            id: 8,
+            name: "Comerciante",
+            x: 4,
+            y: 5,
+            layer: 1,
+            character_name: "People2",
+            character_index: 3,
+            greeting: "Olá, viajante!",
+        };
+
+        let rewritten = append_npc_event(&original, &event, "windows-1252").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+
+        assert_eq!(after.status, "ok");
+        assert!(
+            after
+                .chunks
+                .iter()
+                .any(|chunk| chunk.logical_path == "Map.events[id=7].Event.name")
+        );
+        assert!(
+            after
+                .chunks
+                .iter()
+                .any(|chunk| chunk.logical_path == "Map.events[id=8].Event.name")
+        );
+        assert!(existing_event_chunks_preserved(&before, &after, 8));
+        assert!(chunks_outside_events_preserved(&before, &after));
+        assert!(after.chunks.iter().any(|chunk| {
+            chunk.logical_path == "Map.events[id=7].Event.unknown_0x7c" && !chunk.recognized
+        }));
+        assert!(after.chunks.iter().any(|chunk| {
+            chunk.logical_path == "Map.events[id=8].Event.pages[id=1].EventPage.event_commands"
+        }));
+        let changed_again =
+            replace_event_message_line(&rewritten, 8, 1, 1, "Até logo!", "windows-1252").unwrap();
+        assert_ne!(changed_again, rewritten);
+    }
+
+    #[test]
+    fn rejects_unsafe_or_noncanonical_new_npc_event_requests() {
+        let original = lmu_fixture(b"Hello");
+        let mut event = NewNpcEvent {
+            id: 8,
+            name: "Comerciante",
+            x: 4,
+            y: 5,
+            layer: 1,
+            character_name: "People2",
+            character_index: 3,
+            greeting: "Hello",
+        };
+        assert_eq!(
+            append_npc_event(
+                &original,
+                &NewNpcEvent {
+                    id: 9,
+                    ..event.clone()
+                },
+                "windows-1252"
+            )
+            .unwrap_err()
+            .code,
+            "npc_event_id_not_next"
+        );
+        assert_eq!(
+            append_npc_event(
+                &original,
+                &NewNpcEvent {
+                    layer: 3,
+                    ..event.clone()
+                },
+                "windows-1252"
+            )
+            .unwrap_err()
+            .code,
+            "npc_event_invalid"
+        );
+        assert_eq!(
+            append_npc_event(
+                &original,
+                &NewNpcEvent {
+                    name: "NPC with a long name",
+                    ..event.clone()
+                },
+                "windows-1252"
+            )
+            .unwrap_err()
+            .code,
+            "npc_event_name_too_large"
+        );
+        assert_eq!(
+            append_npc_event(
+                &original,
+                &NewNpcEvent {
+                    greeting: "Olá 😀",
+                    ..event.clone()
+                },
+                "windows-1252"
+            )
+            .unwrap_err()
+            .code,
+            "text_not_representable"
+        );
+        assert_eq!(
+            append_npc_event(
+                &original,
+                &NewNpcEvent {
+                    greeting: "line 1\nline 2",
+                    ..event.clone()
+                },
+                "windows-1252"
+            )
+            .unwrap_err()
+            .code,
+            "npc_event_text_invalid"
+        );
+        event.character_name = "../People2";
+        assert_eq!(
+            append_npc_event(&original, &event, "windows-1252")
+                .unwrap_err()
+                .code,
+            "npc_graphic_reference_invalid"
+        );
+    }
+
+    #[test]
     fn message_edit_detects_reordered_known_fields_in_an_unmodified_object() {
         let original = lmu_fixture(b"Hello");
         let before = lcf_audit::audit_bytes(&original);
@@ -795,5 +1301,79 @@ pub(crate) mod tests {
         assert!(xml.contains("R03: Olá, viajante!"));
         assert_eq!(fs::read(&source_path).unwrap(), original);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn real_disposable_fixture_npc_preview_preserves_existing_events_when_configured() {
+        let Ok(source_path) = std::env::var("SGD_MAKER_NPC_PREVIEW_LMU") else {
+            return;
+        };
+        let source_path = PathBuf::from(source_path);
+        let original = fs::read(&source_path).unwrap();
+        let before = lcf_audit::audit_bytes(&original);
+        assert_eq!(before.status, "ok");
+        let max_id = before
+            .chunks
+            .iter()
+            .filter_map(|chunk| {
+                let id = chunk.logical_path.strip_prefix("Map.events[id=")?;
+                let (id, _) = id.split_once("].Event")?;
+                id.parse::<u32>().ok()
+            })
+            .max()
+            .expect("the disposable fixture map must contain at least one event");
+        let event = NewNpcEvent {
+            id: max_id + 1,
+            name: "Comerciante",
+            x: 8,
+            y: 6,
+            layer: 1,
+            character_name: "People2",
+            character_index: 3,
+            greeting: "Olá, viajante!",
+        };
+        let rewritten = append_npc_event(&original, &event, "windows-1252").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+
+        assert_eq!(after.status, "ok");
+        assert!(existing_event_chunks_preserved(&before, &after, event.id));
+        assert!(chunks_outside_events_preserved(&before, &after));
+        assert!(after.chunks.iter().any(|chunk| {
+            chunk.logical_path == format!("Map.events[id={}].Event.name", event.id)
+        }));
+        let trigger = unique_chunk(
+            &after,
+            &format!(
+                "Map.events[id={}].Event.pages[id=1].EventPage.trigger",
+                event.id
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            rewritten[trigger.payload_offset], 0,
+            "action-button trigger"
+        );
+        assert_eq!(fs::read(&source_path).unwrap(), original);
+
+        if let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") {
+            let directory = unique_temp_directory();
+            let map_path = directory.join("Map0002.lmu");
+            fs::write(&map_path, rewritten).unwrap();
+            let result = Command::new(converter)
+                .args(["--2k3", "--encoding", "windows-1252"])
+                .arg(&map_path)
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let xml = fs::read_to_string(directory.join("Map0002.emu")).unwrap();
+            assert!(xml.contains("Comerciante"));
+            assert!(xml.contains("Olá, viajante!"));
+            fs::remove_dir_all(directory).unwrap();
+        }
     }
 }
