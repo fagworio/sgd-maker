@@ -2535,6 +2535,54 @@ mod tests {
     }
 
     #[test]
+    fn move_from_zero_mask_autotile_is_blocked_when_destination_allows_direction() {
+        let mut data = open_project_data(1, 2);
+        let map = data.maps.get_mut(&1).unwrap();
+        map.lower_layer = Some(vec![4143, 4172]);
+        let chipset = data.chipsets.get_mut(&1).unwrap();
+        let lower_masks = chipset.lower.as_mut().unwrap();
+        lower_masks.fill(0);
+        lower_masks[8] = PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP;
+        lower_masks[9] = 0;
+        chipset
+            .upper
+            .as_mut()
+            .unwrap()
+            .fill(PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP | PASS_ABOVE);
+
+        let map = data.maps.get(&1).unwrap();
+        let chipset = data.chipsets.get(&1).unwrap();
+        let events = event_collision_index(&json!({"events": []}), 1, &RuntimeState::default());
+        let result = check_move(
+            map,
+            chipset,
+            &events,
+            Position { x: 0, y: 1 },
+            Position { x: 0, y: 0 },
+            &[],
+        );
+
+        assert_eq!(result.verdict, Verdict::Blocked);
+        assert_eq!(result.detail["direction"], "up");
+        assert_eq!(result.detail["source"]["lower_tile_id"], 4172);
+        assert_eq!(result.detail["source"]["lower_autotile_id"], 22);
+        assert_eq!(result.detail["source"]["lower_passability_index"], 9);
+        assert_eq!(result.detail["source"]["lower_mask"], 0);
+        assert_eq!(
+            result.detail["source"]["rule"],
+            "lower_layer_direction_block"
+        );
+        assert_eq!(result.detail["destination"]["lower_tile_id"], 4143);
+        assert_eq!(result.detail["destination"]["lower_autotile_id"], 43);
+        assert_eq!(result.detail["destination"]["lower_passability_index"], 8);
+        assert_eq!(result.detail["destination"]["lower_mask"], 15);
+        assert_eq!(
+            result.detail["destination"]["rule"],
+            "lower_layer_direction_allow"
+        );
+    }
+
+    #[test]
     fn wall_autotile_openings_cover_all_supported_shapes_and_chipset_blocks() {
         let supported_shapes = [20, 21, 22, 23, 33, 34, 35, 36, 37, 42, 43, 45, 46];
 
