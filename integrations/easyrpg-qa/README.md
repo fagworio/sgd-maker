@@ -38,7 +38,29 @@ The executable reads one JSON object from stdin and prints one JSON result to
 stdout. It loads only `RPG_RT.ldb`, `RPG_RT.lmt`, and the selected `MapNNNN.lmu`;
 it does not write into the project. The request schema is version 1 and requires
 `case_id`, `project`, `map_id`, `from`, `direction`, and explicit `switches` /
-`variables` objects.
+`variables` objects. Optional `items` and `actors` objects map positive database
+IDs to booleans; true adds one copy of an item or the actor to the fresh in-memory
+party, while false leaves it absent. The helper validates IDs against the loaded
+database and reports the effective state in its JSON result. MockGame starts with
+an empty party, so callers must pass every state relevant to a differential case.
+The R01 source clone has no item/actor-conditioned pages; two already existing
+disposable experiment copies provide those cases.
+
+Repeat their read-only differential checks (page 1 of ALEX requires either Brian
+(actor 1) or Potion (item 1)) with:
+
+```sh
+python3 scripts/qa_runner_easyrpg_party_conditions.py \
+  --mcp target/release/sgd-maker-mcp \
+  --runner /tmp/sgd-easyrpg-qa-build/sgd-maker-easyrpg-qa-runner \
+  --output /tmp/sgd-r07-party-conditions.json
+```
+
+The script is restricted to those two existing experiment-copy paths, passes
+the state explicitly to Rust MCP and EasyRPG, checks both absent/present states,
+and verifies their seven core project-input hashes before and after. This is
+not a new RPG Maker Test Play; the original visual evidence remains in the
+R07 DEVLOG entries.
 
 ## R01 differential batch
 

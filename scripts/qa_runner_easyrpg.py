@@ -261,8 +261,10 @@ def run_easy_case(runner: Path, project: Path, case: dict[str, Any]) -> tuple[di
         "map_id": case["map_id"],
         "from": case["from"],
         "direction": case["direction"],
-        "switches": {},
-        "variables": case["variables"],
+        "switches": case.get("switches", {}),
+        "variables": case.get("variables", {}),
+        "items": case.get("items", {}),
+        "actors": case.get("actors", {}),
     }
     started = time.perf_counter()
     completed = subprocess.run(
@@ -340,7 +342,12 @@ def run(mcp: Path, runner: Path, project: Path) -> dict[str, Any]:
                     "mode": "move",
                     "from": case["from"],
                     "to": case["to"],
-                    "runtime_state": {"variables": case["variables"]},
+                    "runtime_state": {
+                        "switches": case.get("switches", {}),
+                        "variables": case.get("variables", {}),
+                        "items": case.get("items", {}),
+                        "actors": case.get("actors", {}),
+                    },
                 },
             )
             rust_data = rust.get("data", {})

@@ -131,6 +131,38 @@ void configure_runtime(const Json& request) {
 		}
 		Main_Data::game_variables->Set(id, it.value().get<int>());
 	}
+
+	const auto configure_party_presence = [&request](const char* field, bool actors) {
+		const auto& states = request.value(field, Json::object());
+		if (!states.is_object()) {
+			throw std::runtime_error(std::string(field) + " must be an object of positive IDs and booleans");
+		}
+		for (auto it = states.begin(); it != states.end(); ++it) {
+			std::size_t parsed = 0;
+			int id = 0;
+			try {
+				id = std::stoi(it.key(), &parsed);
+			} catch (const std::exception&) {
+				throw std::runtime_error(std::string(field) + " IDs must be positive integers");
+			}
+			if (parsed != it.key().size() || id <= 0 || !it.value().is_boolean()) {
+				throw std::runtime_error(std::string(field) + " entries must use positive IDs and boolean values");
+			}
+			if (actors) {
+				if (!Main_Data::game_actors->ActorExists(id)) {
+					throw std::runtime_error(std::string(field) + " references an actor absent from the database");
+				}
+				if (it.value().get<bool>()) Main_Data::game_party->AddActor(id);
+			} else {
+				if (id > static_cast<int>(lcf::Data::items.size())) {
+					throw std::runtime_error("items references an item absent from the database");
+				}
+				if (it.value().get<bool>()) Main_Data::game_party->AddItem(id, 1);
+			}
+		}
+	};
+	configure_party_presence("items", false);
+	configure_party_presence("actors", true);
 }
 
 Json run_case(const Json& request) {
@@ -169,6 +201,8 @@ Json run_case(const Json& request) {
 	}
 	lcf::Data::data = std::move(*database);
 	lcf::Data::treemap = std::move(*treemap);
+	Main_Data::game_actors = std::make_unique<Game_Actors>();
+	Main_Data::game_actors->ReloadActors();
 	Main_Data::game_player->SetMapId(map_id);
 	configure_runtime(request);
 	Game_Map::Setup(std::move(map));
@@ -191,6 +225,12 @@ Json run_case(const Json& request) {
 		{"map_id", map_id},
 		{"from", {{"x", from_x}, {"y", from_y}}},
 		{"direction", request.at("direction")},
+		{"runtime_state", {
+			{"switches", request.value("switches", Json::object())},
+			{"variables", request.value("variables", Json::object())},
+			{"items", request.value("items", Json::object())},
+			{"actors", request.value("actors", Json::object())},
+		}},
 		{"to", {{"x", to_x}, {"y", to_y}}},
 		{"moved", moved},
 		{"move_accepted", accepted},

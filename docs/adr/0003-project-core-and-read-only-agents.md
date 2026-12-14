@@ -70,6 +70,8 @@ O teste stdio release confirmou a integração e preservou os hashes do clone e 
 
 O helper C++ separado usa `MockGame` do EasyRPG Player para comparar movimento programático com o Rust MCP; não entra no Project Core nem no catálogo MCP de produção. A varredura de todas as arestas internas do mapa 2 da fixture R01 comparou 1.128 resultados conclusivos sem divergência; duas entradas no evento `Basement` permaneceram `UNKNOWN`. Os hashes de entrada ficaram estáveis. A comparação apoia os testes de terreno, mas não estabelece equivalência geral nem substitui Test Play no RPG Maker original. Mantemos Rust como implementação canônica, EasyRPG como referência sob GPLv3 e PASS-02/03/04/06 parciais. Comando, relatório e limites estão em [QA Runner POC](../QA_RUNNER_POC.md) e [ROADMAP R07](../ROADMAP_R07_PASSABILITY.md).
 
+**Adendo — condições de item/ator:** o processo QA recebe também presença explícita de atores/itens. Quatro casos em duas cópias descartáveis com páginas de ALEX condicionadas a Brian ou Potion concordaram entre Rust e EasyRPG; os sete hashes de entrada por cópia ficaram estáveis. O helper valida IDs existentes e não persiste party/inventário. Essa POC amplia somente o oráculo de QA; não altera o MCP de produção nem conclui suporte geral a condições.
+
 ## R07 — comparação funcional no Test Play — 2026-12-13
 
 O analisador foi comparado com o RPG Maker no clone R01 por meio do Test Play em Xephyr. Movimento cardinal leste/norte e página condicional de ALEX com variável 100 em 0/1 concordaram com as respostas MCP. A rota até um tile adjacente também foi percorrida enquanto a posição do evento permanecia bloqueada. Não houve alteração persistida; os hashes dos projetos protegidos coincidiram com os manifestos.

@@ -117,6 +117,24 @@ amostral; prioridade de páginas, condições/efeitos não modelados, rotas e ma
 1/3 permanecem gates parciais. PASS-02/03/04/06 continuam **PARTIAL** e R07
 continua **IN_PROGRESS**.
 
+### Estados de item e ator no QA Runner
+
+O helper EasyRPG agora aceita `items` e `actors` como mapas explícitos de ID
+para booleano, configura a party em memória e rejeita IDs ausentes do banco.
+O orquestrador diferencial encaminha os quatro tipos de estado (`switches`,
+`variables`, `items`, `actors`) tanto ao Rust quanto ao helper. Build CMake,
+smoke positivo e rejeições de IDs inválidos passaram; o lote existente de 23
+arestas também repetiu sem divergências e preservou os hashes da fixture.
+
+Usei as duas cópias descartáveis já existentes, com páginas de ALEX configuradas
+para exigir Brian (ator 1) ou Potion (item 1). `scripts/qa_runner_easyrpg_party_conditions.py`
+comparou os estados falso/verdadeiro: ambos os motores retornaram `PASSABLE`
+sem o requisito e `BLOCKED` com ele, em snapshots consistentes e sem mudança
+nos sete hashes de entrada de cada cópia. O Test Play histórico dessas cópias
+também havia confirmado os ramos condicionais, conforme DEVLOG. São quatro
+comparações localizadas; não generalizam as demais condições de evento e não
+homologam todos os efeitos do RPG Maker. PASS-03/PASS-06 continuam **PARTIAL**.
+
 ## Contratos de consulta
 
 `map_passability` mantém o mesmo envelope versionado, identidade/revisão do projeto, timeout e limite MCP de resposta.

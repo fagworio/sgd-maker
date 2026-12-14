@@ -135,3 +135,19 @@ observations. The helper's measured per-case time was 17.25–74.928 ms, mean
 28.007 ms, without a comparable graphical timing. R07 remains `IN_PROGRESS`;
 PASS-02/03/04/06 remain partial, and the map-2 sweep is not original-engine
 homologation.
+
+## Explicit actor and item conditions — 2026-12-14
+
+The helper and differential orchestrator now accept explicit actor/item state.
+`scripts/qa_runner_easyrpg_party_conditions.py` reuses two prior disposable
+experiment copies and refuses unrelated roots. One ALEX page requires Brian
+(actor 1); the other requires Potion (item 1). Both Rust and EasyRPG returned
+`PASSABLE` when the required state was absent and `BLOCKED` when present (four
+comparisons total). Snapshots were consistent and seven input hashes per copy
+were unchanged. The earlier RPG Maker Test Play evidence for those copies is
+recorded in DEVLOG; this turn ran no GUI test.
+
+Build and direct helper smoke passed, including rejection of actor/item IDs
+absent from the database. The base R01 clone still contains no such pages, so
+these cases depend on the two existing experiment copies. They do not establish
+general condition semantics or close PASS-03/PASS-06.
