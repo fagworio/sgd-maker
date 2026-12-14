@@ -95,7 +95,7 @@ O editor e o Test Play foram usados em clones separados para preservar a raiz da
 
 **R04-HARDEN passou na fronteira do código em 2026-12-13:** recibos v1.1 vinculam connection/root/project name+ID/revision/transaction/operation/hashes; recibo e journal de approval são reconciliáveis após interrupção; falhas mutáveis retornam efeito indeterminado e proíbem replay automático. Testes de subprocesso encerram workers em oito pontos de approval/apply/undo e exercitam recovery pelo dispatcher MCP sem repetir o rename. Os checkpoints existem somente no build de testes. Isso não amplia a única operação experimental de diálogo em cópia descartável nem remove a confirmação humana individual. Veja os resultados em [DEVLOG](docs/DEVLOG.md).
 
-Para repetir um smoke MCP stdio contra a fixture R01 descartável, use `--passability-check` para consultar nove amostras diferenciais de movimento, uma rota e limites de estado dinâmico já registrados. A verificação é read-only e usa somente o clone QA:
+Para repetir um smoke MCP stdio contra a fixture R01 descartável, use `--passability-check` para consultar dez amostras diferenciais de movimento, uma rota e limites de estado dinâmico já registrados. A verificação é read-only e usa somente o clone QA:
 
 ```sh
 cargo build --release -p sgd-maker-mcp
@@ -138,6 +138,8 @@ A busca candidata no ponto `(8,6)`, com origem `(10,6)`, manteve o candidato blo
 No clone R01, a página 2 de ALEX requer variável 100 exatamente igual a 1: MCP e Test Play bloquearam a entrada em `(10,5)` com valor 0 e 2, e permitiram com 1; sem estado explícito, MCP retornou `UNKNOWN`. Esse caso específico não completa a cobertura dinâmica; PASS-03/PASS-06 e R07 seguem parciais. Veja o registro e as evidências locais em [DEVLOG](docs/DEVLOG.md) e [ROADMAP R07](docs/ROADMAP_R07_PASSABILITY.md).
 
 O smoke MCP `--passability-check` também confere a fronteira do evento Auto Start no World Map em `(10,6)→(10,7)`: variável 100 ausente resulta em `UNKNOWN`, 0 em `PASSABLE`, 1 em `UNKNOWN` por movimento dinâmico e 2 em `UNKNOWN` por evento autônomo. Esse é um teste read-only do contrato; não substitui Test Play.
+
+Em 2026-12-14, numa cópia descartável, Test Play e MCP também concordaram que `(18,2)→(17,2)` é bloqueado pelo lower autotile ID 32/máscara 48 e que o controle de piso ID 16/máscara 15 para `(18,2)→(18,3)` passa. O smoke e o teste local da fixture protegem as duas amostras. R07 continua parcial; veja as evidências e limites no [roadmap](docs/ROADMAP_R07_PASSABILITY.md) e [DEVLOG](docs/DEVLOG.md).
 
 `actor_list` retorna resumos compactos (identidade, nível, classe e referências visuais/equipamento); use `actor_read` para consultar a progressão completa de atributos e habilidades de um ator.
 

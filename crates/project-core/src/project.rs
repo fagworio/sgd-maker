@@ -1702,6 +1702,48 @@ mod tests {
             Some(48)
         );
 
+        let autotile_32_blocked_entry =
+            move_data(2, Position { x: 18, y: 2 }, Position { x: 17, y: 2 }, 0);
+        assert_eq!(autotile_32_blocked_entry["data"]["status"], "BLOCKED");
+        assert_eq!(
+            autotile_32_blocked_entry["data"]["details"]["destination"]["lower_tile_id"].as_u64(),
+            Some(4532)
+        );
+        assert_eq!(
+            autotile_32_blocked_entry["data"]["details"]["destination"]["lower_autotile_id"]
+                .as_u64(),
+            Some(32)
+        );
+        assert_eq!(
+            autotile_32_blocked_entry["data"]["details"]["destination"]["lower_mask"].as_u64(),
+            Some(48)
+        );
+        assert_eq!(
+            autotile_32_blocked_entry["data"]["details"]["destination"]["rule"],
+            "lower_layer_direction_block"
+        );
+        assert_eq!(
+            autotile_32_blocked_entry["data"]["details"]["event_collision"]["status"],
+            "NOT_NEEDED"
+        );
+
+        let autotile_32_floor_control =
+            move_data(2, Position { x: 18, y: 2 }, Position { x: 18, y: 3 }, 0);
+        assert_eq!(autotile_32_floor_control["data"]["status"], "PASSABLE");
+        assert_eq!(
+            autotile_32_floor_control["data"]["details"]["destination"]["lower_tile_id"].as_u64(),
+            Some(4066)
+        );
+        assert_eq!(
+            autotile_32_floor_control["data"]["details"]["destination"]["lower_autotile_id"]
+                .as_u64(),
+            Some(16)
+        );
+        assert_eq!(
+            autotile_32_floor_control["data"]["details"]["destination"]["lower_mask"].as_u64(),
+            Some(15)
+        );
+
         let autotile_39_blocked_entry =
             move_data(2, Position { x: 18, y: 9 }, Position { x: 17, y: 9 }, 0);
         assert_eq!(autotile_39_blocked_entry["data"]["status"], "BLOCKED");

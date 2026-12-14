@@ -229,6 +229,8 @@ def run_passability_samples(
         ({"x": 5, "y": 1}, {"x": 4, "y": 1}, 0, "PASSABLE", "autotile_35_west"),
         ({"x": 4, "y": 1}, {"x": 5, "y": 1}, 0, "PASSABLE", "autotile_35_reverse_east"),
         ({"x": 4, "y": 1}, {"x": 3, "y": 1}, 0, "BLOCKED", "upper_layer_wall"),
+        ({"x": 18, "y": 2}, {"x": 17, "y": 2}, 0, "BLOCKED", "autotile_32_solid_wall"),
+        ({"x": 18, "y": 2}, {"x": 18, "y": 3}, 0, "PASSABLE", "autotile_16_floor_control"),
     ]
     results = []
     for request_id, (origin, destination, variable_100, expected, case) in enumerate(
@@ -258,6 +260,33 @@ def run_passability_samples(
             raise RuntimeError(
                 f"A amostra de passabilidade {case} divergiu: esperado {expected}, recebido {data}."
             )
+        if case in {"autotile_32_solid_wall", "autotile_16_floor_control"}:
+            destination_details = data.get("details", {}).get("destination", {})
+            expected_destination = (
+                {
+                    "lower_tile_id": 4532,
+                    "lower_autotile_id": 32,
+                    "lower_mask": 48,
+                    "rule": "lower_layer_direction_block",
+                }
+                if case == "autotile_32_solid_wall"
+                else {
+                    "lower_tile_id": 4066,
+                    "lower_autotile_id": 16,
+                    "lower_mask": 15,
+                }
+            )
+            if any(
+                destination_details.get(key) != value
+                for key, value in expected_destination.items()
+            ):
+                raise RuntimeError(
+                    f"A amostra {case} retornou detalhes de tile inesperados: {destination_details}."
+                )
+            if case == "autotile_32_solid_wall" and data.get("details", {}).get(
+                "event_collision", {}
+            ).get("status") != "NOT_NEEDED":
+                raise RuntimeError("O bloqueio autotile 32 deve independer de colisão de evento.")
         results.append(
             {
                 "case": case,
@@ -266,11 +295,12 @@ def run_passability_samples(
                 "variable_100": variable_100,
                 "expected": expected,
                 "actual": data["status"],
+                "destination": data.get("details", {}).get("destination", {}),
             }
         )
     route_response = call_tool(
         process,
-        37,
+        50,
         "map_passability",
         {
             "map_id": 2,
