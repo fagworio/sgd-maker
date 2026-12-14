@@ -989,18 +989,7 @@ fn candidate_positions(
 
 fn analyze_candidate(context: &AnalysisContext<'_>, position: Position, max_nodes: usize) -> Value {
     let event_index = context.event_index;
-    let occupancy = if !event_index.available {
-        json!({"status": "UNKNOWN", "reason": "event_index_unavailable"})
-    } else if event_index.unknown_locations {
-        json!({"status": "UNKNOWN", "reason": "event_position_unavailable"})
-    } else if event_index
-        .occupied_positions
-        .contains(&(position.x, position.y))
-    {
-        json!({"status": "BLOCKED", "reason": "event_occupies_candidate_position"})
-    } else {
-        json!({"status": "PASSABLE", "reason": "no_existing_event_at_position"})
-    };
+    let occupancy = candidate_occupancy_status(event_index, position);
 
     let entry = if occupancy["status"] == "PASSABLE" {
         candidate_entry_status(
@@ -1045,6 +1034,29 @@ fn analyze_candidate(context: &AnalysisContext<'_>, position: Position, max_node
         "interaction_access": interaction,
         "occupies_player_tile_after_creation": true,
     })
+}
+
+fn candidate_occupancy_status(event_index: &EventCollisionIndex, position: Position) -> Value {
+    let coordinates = (position.x, position.y);
+    if !event_index.available {
+        json!({"status": "UNKNOWN", "reason": "event_index_unavailable"})
+    } else if event_index.occupied_positions.contains(&coordinates) {
+        json!({"status": "BLOCKED", "reason": "event_occupies_candidate_position"})
+    } else if event_index.unknown_locations {
+        json!({"status": "UNKNOWN", "reason": "event_position_unavailable"})
+    } else if event_index
+        .by_position
+        .get(&coordinates)
+        .is_some_and(|events| {
+            events
+                .iter()
+                .any(|event| matches!(event.page, IndexedEventPage::Unknown(_)))
+        })
+    {
+        json!({"status": "UNKNOWN", "reason": "event_page_state_unknown"})
+    } else {
+        json!({"status": "PASSABLE", "reason": "no_active_event_at_position"})
+    }
 }
 
 fn candidate_entry_status(
@@ -1690,18 +1702,6 @@ fn event_collision_index(
         .filter(|event| event.get("map_id").and_then(Value::as_u64) == Some(u64::from(map_id)))
     {
         let id = event.get("id").and_then(Value::as_u64);
-        let (Some(x), Some(y)) = (
-            event.get("x").and_then(Value::as_u64),
-            event.get("y").and_then(Value::as_u64),
-        ) else {
-            index.unknown_locations = true;
-            continue;
-        };
-        let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
-            index.unknown_locations = true;
-            continue;
-        };
-        index.occupied_positions.insert((x, y));
         let page = match select_active_page(event, runtime) {
             Ok(Some(page)) => {
                 let graphic = page.get("graphic");
@@ -1730,6 +1730,20 @@ fn event_collision_index(
             Ok(None) => continue,
             Err(reason) => IndexedEventPage::Unknown(reason),
         };
+        let (Some(x), Some(y)) = (
+            event.get("x").and_then(Value::as_u64),
+            event.get("y").and_then(Value::as_u64),
+        ) else {
+            index.unknown_locations = true;
+            continue;
+        };
+        let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+            index.unknown_locations = true;
+            continue;
+        };
+        if matches!(&page, IndexedEventPage::Active { .. }) {
+            index.occupied_positions.insert((x, y));
+        }
         index
             .by_position
             .entry((x, y))
@@ -2575,6 +2589,120 @@ mod tests {
     }
 
     #[test]
+    fn candidate_occupancy_tracks_only_active_event_pages() {
+        let event = json!({
+            "map_id": 1,
+            "id": 9,
+            "x": 1,
+            "y": 0,
+            "page_details": [{
+                "condition": {
+                    "flags_present": true,
+                    "switch_a": false,
+                    "switch_b": false,
+                    "variable": true,
+                    "variable_id": 100,
+                    "variable_value": 1,
+                    "variable_comparison": {"code": 0},
+                    "item": false,
+                    "actor": false,
+                    "timer": false,
+                    "timer2": false
+                },
+                "layer": {"code": 1},
+                "trigger": {"code": 0},
+                "movement": {"move_type": {"code": 0}},
+                "graphic": {"tile_id": 0, "character_name": "", "character_index": 0}
+            }]
+        });
+        let report = json!({"events": [event.clone()]});
+        let position = Position { x: 1, y: 0 };
+        let data = open_project_data(2, 1);
+        let query = candidate_query(position, 0, Some(Position { x: 0, y: 0 }));
+
+        let inactive_runtime = RuntimeState {
+            switches: BTreeMap::new(),
+            variables: BTreeMap::from([(100, 0)]),
+        };
+        let mut inactive_query = query.clone();
+        inactive_query.runtime_state = inactive_runtime;
+        let inactive = analyze(&data, &report, &inactive_query).unwrap();
+        assert_eq!(inactive["candidates"][0]["occupancy"]["status"], "PASSABLE");
+        assert_eq!(inactive["candidates"][0]["status"], "PASSABLE");
+
+        let inactive_without_location = analyze(
+            &data,
+            &json!({"events": [{
+                "map_id": 1,
+                "id": 10,
+                "page_details": event["page_details"].clone()
+            }]}),
+            &inactive_query,
+        )
+        .unwrap();
+        assert_eq!(
+            inactive_without_location["candidates"][0]["occupancy"]["status"],
+            "PASSABLE"
+        );
+
+        let active_runtime = RuntimeState {
+            switches: BTreeMap::new(),
+            variables: BTreeMap::from([(100, 1)]),
+        };
+        let mut active_query = query.clone();
+        active_query.runtime_state = active_runtime;
+        let active = analyze(&data, &report, &active_query).unwrap();
+        assert_eq!(
+            active["blocked_candidates"][0]["occupancy"]["status"],
+            "BLOCKED"
+        );
+        assert_eq!(
+            active["blocked_candidates"][0]["occupancy"]["reason"],
+            "event_occupies_candidate_position"
+        );
+
+        let active_with_unknown_location = analyze(
+            &data,
+            &json!({"events": [
+                event.clone(),
+                {
+                    "map_id": 1,
+                    "id": 10,
+                    "page_details": event["page_details"].clone()
+                }
+            ]}),
+            &active_query,
+        )
+        .unwrap();
+        assert_eq!(
+            active_with_unknown_location["blocked_candidates"][0]["occupancy"]["status"],
+            "BLOCKED"
+        );
+
+        let unknown = analyze(&data, &report, &query).unwrap();
+        assert_eq!(unknown["candidates"][0]["occupancy"]["status"], "UNKNOWN");
+        assert_eq!(
+            unknown["candidates"][0]["occupancy"]["reason"],
+            "event_page_state_unknown"
+        );
+
+        let unknown_without_location = analyze(
+            &data,
+            &json!({"events": [{
+                "map_id": 1,
+                "id": 10,
+                "page_details": event["page_details"].clone()
+            }]}),
+            &query,
+        )
+        .unwrap();
+        assert_eq!(
+            unknown_without_location["candidates"][0]["occupancy"]["reason"],
+            "event_position_unavailable"
+        );
+    }
+
+    #[test]
     fn event_layers_and_triggers_are_not_overclaimed() {
         let event = |layer: i64, trigger: i64, tile_id: i64| {
             json!({
@@ -2730,7 +2858,18 @@ mod tests {
         let runtime = RuntimeState::default();
         let position = Position { x: 4, y: 2 };
         let missing_location = event_collision_index(
-            &json!({"events": [{"map_id": 1, "id": 2, "x": null, "y": null, "page_details": []}]}),
+            &json!({"events": [{
+                "map_id": 1,
+                "id": 2,
+                "x": null,
+                "y": null,
+                "page_details": [{
+                    "condition": null,
+                    "layer": {"code": 1},
+                    "trigger": {"code": 0},
+                    "movement": {"move_type": {"code": 0}}
+                }]
+            }]}),
             1,
             &runtime,
         );
@@ -3616,7 +3755,19 @@ mod tests {
         let query = candidate_query(Position { x: 2, y: 2 }, 0, None);
         let occupied = analyze(
             &data,
-            &json!({"events": [{"map_id": 1, "id": 7, "x": 2, "y": 2, "page_details": []}]}),
+            &json!({"events": [{
+                "map_id": 1,
+                "id": 7,
+                "x": 2,
+                "y": 2,
+                "page_details": [{
+                    "condition": null,
+                    "layer": {"code": 1},
+                    "trigger": {"code": 0},
+                    "movement": {"move_type": {"code": 0}},
+                    "graphic": {"tile_id": 0, "character_name": "", "character_index": 0}
+                }]
+            }]}),
             &query,
         )
         .unwrap();
@@ -3626,7 +3777,16 @@ mod tests {
 
         let unknown = analyze(
             &data,
-            &json!({"events": [{"map_id": 1, "id": 8, "page_details": []}]}),
+            &json!({"events": [{
+                "map_id": 1,
+                "id": 8,
+                "page_details": [{
+                    "condition": null,
+                    "layer": {"code": 1},
+                    "trigger": {"code": 0},
+                    "movement": {"move_type": {"code": 0}}
+                }]
+            }]}),
             &query,
         )
         .unwrap();
