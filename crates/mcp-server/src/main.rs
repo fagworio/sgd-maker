@@ -823,7 +823,7 @@ fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
     if staging_enabled {
         tools.push(stateful_tool(
             "change_set_stage",
-            "Valida novamente a proposta e grava na pasta externa um bundle before/after somente para substituição de diálogo; criação de NPC permanece em preview de memória. Verifica o readback e retorna confirmation_context para revisão humana. Não altera o projeto, não aprova, não aplica e não desfaz.",
+            "Valida novamente a proposta e grava na pasta externa um bundle before/after para substituição de diálogo ou criação tipada de NPC do zero. Verifica o readback e retorna confirmation_context para revisão humana. Não altera o projeto, não aprova, não aplica e não desfaz.",
             change_set_preview_args_schema(),
         ));
     }
@@ -842,7 +842,7 @@ fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
         ));
         tools.push(destructive_tool(
             "change_set_apply",
-            "Recalcula proposta e ChangeSet, confere novamente todo o confirmation_context e aplica atomicamente uma única substituição de diálogo em cópia descartável. Criação de NPC ainda não está habilitada para escrita. Exige confirmação nova do cliente Codex para esta chamada.",
+            "Recalcula proposta e ChangeSet, confere novamente todo o confirmation_context e aplica atomicamente uma única substituição de diálogo ou criação tipada de NPC do zero em cópia descartável. Exige confirmação nova do cliente Codex para esta chamada.",
             apply_args_schema(),
         ));
         tools.push(destructive_tool(
@@ -1581,7 +1581,7 @@ fn stage_change_set(
     if !operation_supported_for_staging(&preview.operation) {
         return error_result(
             "operation_unsupported_for_staging",
-            "A criação de NPC pode ser pré-visualizada em memória, mas o staging continua limitado à substituição de diálogo até concluir os gates próprios de escrita e homologação do NPC.",
+            "O staging aceita somente substituição de diálogo e criação tipada de NPC; outras operações permanecem indisponíveis.",
         );
     }
     let receipt = match sgd_maker_transaction_store::stage_preview_cancellable(
@@ -1647,7 +1647,10 @@ fn stage_change_set(
 }
 
 fn operation_supported_for_staging(operation: &Value) -> bool {
-    operation.get("operation").and_then(Value::as_str) == Some("event.message_line.replace")
+    matches!(
+        operation.get("operation").and_then(Value::as_str),
+        Some("event.message_line.replace" | "event.npc.create")
+    )
 }
 
 fn recover_change_sets(
@@ -4236,12 +4239,31 @@ mod tests {
     }
 
     #[test]
-    fn npc_change_set_can_preview_but_cannot_enter_existing_dialogue_staging_gate() {
+    fn staging_allowlist_includes_fresh_npc_and_rejects_other_operations() {
         assert!(operation_supported_for_staging(&json!({
             "operation": "event.message_line.replace"
         })));
-        assert!(!operation_supported_for_staging(&json!({
+        assert!(operation_supported_for_staging(&json!({
             "operation": "event.npc.create"
+        })));
+        assert!(!operation_supported_for_staging(&json!({
+            "operation": "event.npc.create_from_template"
+        })));
+        assert!(!operation_supported_for_staging(&json!({
+            "operation": "project.delete"
+        })));
+    }
+
+    #[test]
+    fn npc_change_set_allows_only_fresh_creation_into_the_staging_gate() {
+        assert!(operation_supported_for_staging(&json!({
+            "operation": "event.message_line.replace"
+        })));
+        assert!(operation_supported_for_staging(&json!({
+            "operation": "event.npc.create"
+        })));
+        assert!(!operation_supported_for_staging(&json!({
+            "operation": "event.npc.create_from_template"
         })));
     }
 

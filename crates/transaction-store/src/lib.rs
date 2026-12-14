@@ -612,7 +612,7 @@ pub fn record_human_approval(
     Ok(approval)
 }
 
-/// Atomically applies the one staged dialogue replacement after a matching approval
+/// Atomically applies one staged, allowlisted ChangeSet after a matching approval
 /// record exists. The MCP startup scope must equal the project path exactly.
 pub fn apply_staged_preview(
     project_root: impl AsRef<Path>,
@@ -695,7 +695,7 @@ fn apply_staged_preview_inner(
         ));
     }
     let verified = verify_staged_preview(&project_root, &staging_root, &staged)?;
-    ensure_dialogue_replacement(&verified.operation)?;
+    ensure_supported_operation(&verified.operation)?;
     if let Some(review) = authorization.expected_review {
         if review.canonical_project_root != project_root.to_string_lossy()
             || review.connection_name != authorization.connection_name
@@ -1490,21 +1490,20 @@ fn validate_review(receipt: &StagingReceipt, review: &ApprovalReview) -> Result<
             "The approval request does not bind every field of the staged transaction.",
         ));
     }
-    ensure_dialogue_replacement(&receipt.operation)
+    ensure_supported_operation(&receipt.operation)
 }
 
-fn ensure_dialogue_replacement(operation: &serde_json::Value) -> Result<(), StagingError> {
-    if operation
+fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), StagingError> {
+    match operation
         .get("operation")
         .and_then(serde_json::Value::as_str)
-        != Some("event.message_line.replace")
     {
-        return Err(error(
+        Some("event.message_line.replace" | "event.npc.create") => Ok(()),
+        _ => Err(error(
             "operation_unsupported_for_apply",
-            "Only a single reviewed event.message_line.replace operation can be applied.",
-        ));
+            "Only a single reviewed dialogue replacement or fresh NPC creation can be transacted.",
+        )),
     }
-    Ok(())
 }
 
 fn read_approval(directory: &Path) -> Result<HumanApprovalReceipt, StagingError> {
@@ -1526,7 +1525,7 @@ fn verify_approval(
 ) -> Result<(), StagingError> {
     validate_digest(expected_digest, "approval_hash_invalid")?;
     validate_connection_name(connection_name)?;
-    ensure_dialogue_replacement(&receipt.operation)?;
+    ensure_supported_operation(&receipt.operation)?;
     if approval.approval_version != "1.1"
         || approval.approval_channel != "mcp.change_set_approve"
         || approval.connection_name != connection_name
@@ -1907,7 +1906,7 @@ fn recover_journaled_transaction(
             "The transaction bundle changed and cannot be recovered safely.",
         ));
     }
-    ensure_dialogue_replacement(&staged.operation)?;
+    ensure_supported_operation(&staged.operation)?;
     let target = authorized_map_path(project_root, &staged.source_file)?;
     let current = read_regular_file(&target, "source_file_invalid")?;
     let current_hash = sha256(&current);
@@ -2224,6 +2223,7 @@ fn validate_preview(preview: &ChangePreview) -> Result<(), StagingError> {
             "The preview does not change the source LMU.",
         ));
     }
+    ensure_supported_operation(&preview.operation)?;
     if preview.planned_bytes.len() as u64 > MAX_STAGED_FILE_BYTES {
         return Err(error(
             "planned_file_too_large",
@@ -2733,6 +2733,83 @@ mod tests {
             preview.planned_bytes
         );
         assert!(!transaction_dir.join(PENDING_FILE).exists());
+    }
+
+    #[test]
+    fn fresh_npc_operation_stages_approves_applies_and_undoes_with_exact_hashes() {
+        let (project, staging, mut preview) = fixture(b"planned fresh NPC LMU");
+        preview.operation = serde_json::json!({
+            "operation": "event.npc.create",
+            "map_id": 1,
+            "new_event_id": 12,
+            "name": "Mercador",
+            "position": { "x": 12, "y": 4 },
+            "layer": "same",
+            "origin": { "x": 11, "y": 4 },
+            "runtime_state": { "switches": {}, "variables": {}, "items": {}, "actors": {} },
+            "graphic": { "filename": "People2", "index": 7 },
+            "dialogue_text": "Ola, viajante!"
+        });
+        let original = fs::read(project.0.join("Map0001.lmu")).unwrap();
+
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &receipt).unwrap();
+        let approval = record_human_approval(
+            &project.0,
+            &staging.0,
+            &verified,
+            &approval_review(&project, &verified),
+        )
+        .unwrap();
+
+        assert_eq!(receipt.operation["operation"], "event.npc.create");
+        assert_eq!(approval.operation, receipt.operation);
+        assert_eq!(fs::read(project.0.join("Map0001.lmu")).unwrap(), original);
+
+        let applied = apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &receipt.transaction_id,
+            &approval.approval_sha256,
+            "unit-test",
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            preview.planned_bytes
+        );
+
+        let undone = undo_applied_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &receipt.transaction_id,
+            &approval.approval_sha256,
+            "unit-test",
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(undone.state, "undone");
+        assert_eq!(undone.restored_sha256, preview.before_sha256);
+        assert_eq!(fs::read(project.0.join("Map0001.lmu")).unwrap(), original);
+    }
+
+    #[test]
+    fn rejects_unknown_operations_before_creating_a_staging_bundle() {
+        let (project, staging, mut preview) = fixture(b"planned mutation");
+        preview.operation = serde_json::json!({ "operation": "project.delete" });
+
+        let error = stage_preview(&project.0, &staging.0, &preview).unwrap_err();
+
+        assert_eq!(error.code, "operation_unsupported_for_apply");
+        assert_eq!(
+            fs::read_dir(&staging.0).unwrap().count(),
+            0,
+            "unsupported operations must be rejected before writing staging artifacts"
+        );
     }
 
     #[test]

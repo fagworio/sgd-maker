@@ -1,6 +1,6 @@
 # ADR 0008 — Preview tipado de NPC novo em memória
 
-- **Status:** Implementado experimentalmente para preview; staging/apply permanecem bloqueados
+- **Status:** Preview implementado; a decisão de staging/apply NPC foi supersedida pelo ADR 0009
 - **Data:** 2026-12-14
 - **Escopo:** integração R07-B01 do candidato e serializer LCF ao ChangeSet existente
 
@@ -30,7 +30,9 @@ substituição de diálogo.
 - Bloquear a operação antes do staging. Approval/apply/recovery/undo continuam
   limitados a `event.message_line.replace` pelo transaction-store. Não ampliar
   esses gates até a nova operação passar revisão de formato, liblcf, editor,
-  Test Play e testes transacionais específicos.
+  Test Play e testes transacionais específicos. **Esta decisão foi substituída
+  pelo ADR 0009 em 2026-12-14:** a allowlist agora inclui a criação tipada em
+  cópia descartável, sem habilitar a conexão normal ou declarar homologação.
 
 ## Consequências e limites
 
@@ -47,7 +49,7 @@ substituição de diálogo.
 
 Testes unitários cobrem vínculo de cada campo de NPC, mismatch de candidato,
 preservação de eventos preexistentes, schema da operação e rejeições do
-runtime state. Testes focais passaram localmente em 2026-12-14. Ainda faltam
-preview positivo pelo processo MCP atualizado, readback no editor original,
-Test Play da fala e integração transacional NPC; portanto o estado é
-experimental, não homologado.
+runtime state. Testes focais passaram localmente em 2026-12-14. O MCP read-only
+local validou draft e preview positivo na cópia QA. A transação NPC em MCP
+Desktop, readback no editor original, Test Play da fala e ciclo real de undo
+continuam pendentes; portanto o estado é experimental, não homologado.
