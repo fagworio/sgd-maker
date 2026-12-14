@@ -140,7 +140,7 @@ struct MoveCheck {
     detail: Value,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 enum ConditionResult {
     True,
     False,
@@ -2680,6 +2680,60 @@ mod tests {
             select_active_page(&conditional, &runtime)
                 .unwrap()
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn variable_page_conditions_cover_supported_comparisons_and_fail_closed() {
+        let condition = |comparison, expected| {
+            json!({
+                "flags_present": true,
+                "switch_a": false,
+                "switch_b": false,
+                "variable": true,
+                "variable_id": 7,
+                "variable_value": expected,
+                "variable_comparison": {"code": comparison},
+                "item": false,
+                "actor": false,
+                "timer": false,
+                "timer2": false
+            })
+        };
+        let cases = [
+            (0, 5, 5, ConditionResult::True),
+            (0, 4, 5, ConditionResult::False),
+            (1, 5, 5, ConditionResult::True),
+            (1, 4, 5, ConditionResult::False),
+            (2, 5, 5, ConditionResult::True),
+            (2, 6, 5, ConditionResult::False),
+            (3, 6, 5, ConditionResult::True),
+            (3, 5, 5, ConditionResult::False),
+            (4, 4, 5, ConditionResult::True),
+            (4, 5, 5, ConditionResult::False),
+            (5, 4, 5, ConditionResult::True),
+            (5, 5, 5, ConditionResult::False),
+        ];
+
+        for (comparison, actual, expected, expected_result) in cases {
+            let runtime = RuntimeState {
+                switches: BTreeMap::new(),
+                variables: BTreeMap::from([(7, actual)]),
+            };
+            assert_eq!(
+                evaluate_condition(Some(&condition(comparison, expected)), &runtime),
+                expected_result,
+                "comparison code {comparison}, actual {actual}, expected {expected}"
+            );
+        }
+
+        let runtime = RuntimeState {
+            switches: BTreeMap::new(),
+            variables: BTreeMap::from([(7, 5)]),
+        };
+        assert_eq!(
+            evaluate_condition(Some(&condition(6, 5)), &runtime),
+            ConditionResult::Unknown("variable_comparison_unsupported".to_owned())
         );
     }
 
