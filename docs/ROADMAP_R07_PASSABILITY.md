@@ -127,13 +127,17 @@ smoke positivo e rejeições de IDs inválidos passaram; o lote existente de 23
 arestas também repetiu sem divergências e preservou os hashes da fixture.
 
 Usei as duas cópias descartáveis já existentes, com páginas de ALEX configuradas
-para exigir Brian (ator 1) ou Potion (item 1). `scripts/qa_runner_easyrpg_party_conditions.py`
-comparou os estados falso/verdadeiro: ambos os motores retornaram `PASSABLE`
-sem o requisito e `BLOCKED` com ele, em snapshots consistentes e sem mudança
-nos sete hashes de entrada de cada cópia. O Test Play histórico dessas cópias
-também havia confirmado os ramos condicionais, conforme DEVLOG. São quatro
-comparações localizadas; não generalizam as demais condições de evento e não
-homologam todos os efeitos do RPG Maker. PASS-03/PASS-06 continuam **PARTIAL**.
+para exigir Brian (ator 1) ou Potion (item 1). Em seguida,
+`scripts/qa_runner_easyrpg_event_conditions.py` reutilizou também cópias com
+conjunção de switches 1/2 e prioridade entre duas páginas de ALEX. Foram 10
+comparações conclusivas Rust/EasyRPG: ausência/presença de ator e item, as
+quatro combinações dos switches e variável 100 igual a 0/1 para a página
+prioritária. Todas concordaram. Dois estados incompletos (switch 2 e variável
+100 omitidos) retornaram `UNKNOWN` no Rust com diagnósticos `switch_2_state_unknown`
+e `variable_100_state_unknown` no evento 11, e não foram comparados ao helper.
+Snapshots MCP consistentes e sete hashes por cópia idênticos antes/depois.
+Essa ampliação não executou GUI e não generaliza as demais condições ou efeitos
+de evento; PASS-03/PASS-06 continuam **PARTIAL**.
 
 ## Contratos de consulta
 

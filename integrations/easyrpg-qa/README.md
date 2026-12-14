@@ -43,24 +43,29 @@ IDs to booleans; true adds one copy of an item or the actor to the fresh in-memo
 party, while false leaves it absent. The helper validates IDs against the loaded
 database and reports the effective state in its JSON result. MockGame starts with
 an empty party, so callers must pass every state relevant to a differential case.
-The R01 source clone has no item/actor-conditioned pages; two already existing
-disposable experiment copies provide those cases.
+The R01 source clone has no item/actor-conditioned pages. Existing disposable
+experiment copies also cover a two-switch conjunction and page selection where
+a higher-priority conditioned page falls through to a lower-priority page.
+Missing runtime values are intentionally kept `UNKNOWN` in Rust and are not
+compared with EasyRPG, because the helper request models explicit values only.
 
-Repeat their read-only differential checks (page 1 of ALEX requires either Brian
-(actor 1) or Potion (item 1)) with:
+Repeat the read-only differential checks (ALEX pages conditioned on Brian
+(actor 1), Potion (item 1), switches 1 AND 2, and variable 100 page priority)
+with:
 
 ```sh
-python3 scripts/qa_runner_easyrpg_party_conditions.py \
+python3 scripts/qa_runner_easyrpg_event_conditions.py \
   --mcp target/release/sgd-maker-mcp \
   --runner /tmp/sgd-easyrpg-qa-build/sgd-maker-easyrpg-qa-runner \
-  --output /tmp/sgd-r07-party-conditions.json
+  --output /tmp/sgd-r07-event-conditions.json
 ```
 
-The script is restricted to those two existing experiment-copy paths, passes
-the state explicitly to Rust MCP and EasyRPG, checks both absent/present states,
-and verifies their seven core project-input hashes before and after. This is
-not a new RPG Maker Test Play; the original visual evidence remains in the
-R07 DEVLOG entries.
+The script is restricted to four existing experiment-copy paths, verifies the
+page-condition flags and IDs, passes explicit states to Rust MCP and EasyRPG,
+and checks seven core project-input hashes before and after. It compares 10
+conclusive states; two omitted-state probes are required to stay `UNKNOWN` in
+Rust and are not sent to EasyRPG. This is not a new RPG Maker Test Play; any
+prior visual evidence remains recorded in the R07 DEVLOG.
 
 ## R01 differential batch
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differentially check existing disposable item/actor-conditioned event copies."""
+"""Differentially check existing disposable event-condition and page-priority copies."""
 
 import argparse
 import json
@@ -16,16 +16,58 @@ CASES = (
     {
         "kind": "actor",
         "project": EXPERIMENT_ROOT / "r07-item-actor-conditions-2026-12-14/SGD Maker QA Fixture Item Actor",
-        "condition": "actor",
+        "page1_condition": {"actor": True, "actor_id": 1},
         "state_key": "actors",
         "state_id": "1",
     },
     {
         "kind": "item",
         "project": EXPERIMENT_ROOT / "r07-item-condition-testplay-2026-12-14/project/SGD Maker QA Fixture",
-        "condition": "item",
+        "page1_condition": {"item": True, "item_id": 1},
         "state_key": "items",
         "state_id": "1",
+    },
+    {
+        "kind": "switch_conjunction",
+        "project": EXPERIMENT_ROOT / "r07-switch-ab-condition-2026-12-14/SGD Maker QA Fixture",
+        "page1_condition": {"switch_a": True, "switch_a_id": 1, "switch_b": True, "switch_b_id": 2},
+        "scenarios": [
+            {"state": {"switches": {"1": False, "2": False}}, "expected": "PASSABLE"},
+            {"state": {"switches": {"1": False, "2": True}}, "expected": "PASSABLE"},
+            {"state": {"switches": {"1": True, "2": False}}, "expected": "PASSABLE"},
+            {"state": {"switches": {"1": True, "2": True}}, "expected": "BLOCKED"},
+            {
+                "state": {"switches": {"1": True}},
+                "expected": "UNKNOWN",
+                "expected_diagnostic": {"event_id": 11, "reason": "switch_2_state_unknown"},
+                "compare": False,
+            },
+        ],
+    },
+    {
+        "kind": "higher_page_priority",
+        "project": EXPERIMENT_ROOT / "r07-upper-priority-2026-12-14/project/SGD Maker QA Fixture",
+        "page1_condition": {
+            "switch_a": False,
+            "switch_b": False,
+            "variable": False,
+            "item": False,
+            "actor": False,
+            "timer": False,
+            "timer2": False,
+        },
+        "page2_condition": {"variable": True, "variable_id": 100},
+        "default_runtime": {},
+        "scenarios": [
+            {"state": {"variables": {"100": 0}}, "expected": "BLOCKED"},
+            {"state": {"variables": {"100": 1}}, "expected": "PASSABLE"},
+            {
+                "state": {},
+                "expected": "UNKNOWN",
+                "expected_diagnostic": {"event_id": 11, "reason": "variable_100_state_unknown"},
+                "compare": False,
+            },
+        ],
     },
 )
 
@@ -53,7 +95,7 @@ def run_project(mcp: Path, runner: Path, case: dict[str, Any]) -> dict[str, Any]
             {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
-                "clientInfo": {"name": "sgd-maker-party-condition-qa", "version": "1.0"},
+                "clientInfo": {"name": "sgd-maker-event-condition-qa", "version": "1.0"},
             },
         )
         if initialized.get("protocolVersion") != PROTOCOL_VERSION:
@@ -72,17 +114,25 @@ def run_project(mcp: Path, runner: Path, case: dict[str, Any]) -> dict[str, Any]
         if inspect.get("snapshot_consistent") is not True:
             raise RuntimeError("Project snapshot is inconsistent.")
         event = call_tool(process, 4, "event_read", {"map_id": 2, "event_id": 11})["data"]["event"]
-        page = next(p for p in event["page_details"] if p["id"] == 1)
-        condition = page["condition"]
-        if condition.get(case["condition"]) is not True:
-            raise RuntimeError(f"Page 1 is not conditioned on {case['condition']} in this copy.")
+        pages = {p["id"]: p for p in event["page_details"]}
+        for page_key in ("page1_condition", "page2_condition"):
+            if page_key in case:
+                page_id = int(page_key[4])
+                for field, expected_value in case[page_key].items():
+                    if pages[page_id]["condition"].get(field) != expected_value:
+                        raise RuntimeError(f"Page {page_id} condition {field} differs from the reviewed case.")
 
-        for value in (False, True):
-            state = {case["state_key"]: {case["state_id"]: value}}
-            runtime = {"variables": {"100": 0}, **state}
+        scenarios = case.get("scenarios")
+        if scenarios is None:
+            scenarios = [
+                {"state": {case["state_key"]: {case["state_id"]: value}}, "expected": "BLOCKED" if value else "PASSABLE"}
+                for value in (False, True)
+            ]
+        for index, scenario in enumerate(scenarios):
+            runtime = {**case.get("default_runtime", {"variables": {"100": 0}}), **scenario["state"]}
             response = call_tool(
                 process,
-                5 + int(value),
+                5 + index,
                 "map_passability",
                 {
                     "map_id": 2,
@@ -99,17 +149,47 @@ def run_project(mcp: Path, runner: Path, case: dict[str, Any]) -> dict[str, Any]
             ):
                 raise RuntimeError("Passability response changed project identity or revision.")
             rust = response.get("data", {}).get("status")
+            if rust != scenario["expected"]:
+                raise RuntimeError(f"{case['kind']} scenario {index}: expected {scenario['expected']}, Rust={rust}")
+            if "expected_diagnostic" in scenario:
+                data = response.get("data", {})
+                diagnostics = data.get("details", {}).get("event_collision", {}).get("diagnostics", [])
+                expected_diagnostic = scenario["expected_diagnostic"]
+                if (
+                    data.get("analysis_complete") is not False
+                    or data.get("details", {}).get("event_collision", {}).get("status") != "UNKNOWN"
+                    or not any(
+                        diagnostic.get("event_id") == expected_diagnostic["event_id"]
+                        and diagnostic.get("reason") == expected_diagnostic["reason"]
+                        for diagnostic in diagnostics
+                    )
+                ):
+                    raise RuntimeError(
+                        f"{case['kind']} scenario {index}: UNKNOWN lacked expected missing-state diagnostic "
+                        f"{expected_diagnostic}; data={data}"
+                    )
+            if scenario.get("compare", True) is False:
+                results.append(
+                    {
+                        "state": scenario["state"],
+                        "rust": rust,
+                        "diagnostic": scenario.get("expected_diagnostic"),
+                        "comparison": "not_compared",
+                        "matches": True,
+                    }
+                )
+                continue
             easy_request = {
                 "schema_version": 1,
-                "case_id": f"{case['kind']}-{str(value).lower()}",
+                "case_id": f"{case['kind']}-{index}",
                 "project": str(project),
                 "map_id": 2,
                 "from": {"x": 10, "y": 6},
                 "direction": "up",
-                "variables": {"100": 0},
-                "switches": {},
-                "items": state.get("items", {}),
-                "actors": state.get("actors", {}),
+                "variables": runtime.get("variables", {}),
+                "switches": runtime.get("switches", {}),
+                "items": runtime.get("items", {}),
+                "actors": runtime.get("actors", {}),
             }
             completed = subprocess.run(
                 [str(runner.resolve(strict=True))],
@@ -122,12 +202,12 @@ def run_project(mcp: Path, runner: Path, case: dict[str, Any]) -> dict[str, Any]
             if completed.returncode:
                 raise RuntimeError(completed.stderr[-1000:])
             easy = json.loads(completed.stdout)
-            expected = "BLOCKED" if value else "PASSABLE"
+            expected = scenario["expected"]
             if rust != expected or easy.get("status") != expected:
                 raise RuntimeError(
-                    f"{case['kind']}={value}: expected {expected}, Rust={rust}, EasyRPG={easy.get('status')}"
+                    f"{case['kind']} scenario {index}: expected {expected}, Rust={rust}, EasyRPG={easy.get('status')}"
                 )
-            results.append({"state": value, "rust": rust, "easyrpg": easy.get("status"), "matches": True})
+            results.append({"state": scenario["state"], "rust": rust, "easyrpg": easy.get("status"), "matches": True})
     finally:
         if process.stdin is not None:
             process.stdin.close()
@@ -162,7 +242,7 @@ def main() -> int:
     try:
         report = {"status": "PASS", "experiments": [run_project(args.mcp, args.runner, case) for case in CASES]}
     except Exception as error:
-        print(f"QA party-condition comparison failed: {error}", file=sys.stderr)
+        print(f"QA event-condition comparison failed: {error}", file=sys.stderr)
         return 2
     serialized = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output:

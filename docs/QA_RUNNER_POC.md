@@ -136,18 +136,22 @@ observations. The helper's measured per-case time was 17.25–74.928 ms, mean
 PASS-02/03/04/06 remain partial, and the map-2 sweep is not original-engine
 homologation.
 
-## Explicit actor and item conditions — 2026-12-14
+## Event conditions and page priority — 2026-12-14
 
-The helper and differential orchestrator now accept explicit actor/item state.
-`scripts/qa_runner_easyrpg_party_conditions.py` reuses two prior disposable
-experiment copies and refuses unrelated roots. One ALEX page requires Brian
-(actor 1); the other requires Potion (item 1). Both Rust and EasyRPG returned
-`PASSABLE` when the required state was absent and `BLOCKED` when present (four
-comparisons total). Snapshots were consistent and seven input hashes per copy
-were unchanged. The earlier RPG Maker Test Play evidence for those copies is
-recorded in DEVLOG; this turn ran no GUI test.
+`scripts/qa_runner_easyrpg_event_conditions.py` is restricted to four already
+existing disposable experiment copies and checks the expected event-page flags
+and IDs before running. The differential batch covers actor presence (Brian,
+ID 1), item possession (Potion, ID 1), a page requiring switches 1 AND 2, and
+page priority where variable 100 selects between a higher blocked page and a
+lower passable page.
 
-Build and direct helper smoke passed, including rejection of actor/item IDs
-absent from the database. The base R01 clone still contains no such pages, so
-these cases depend on the two existing experiment copies. They do not establish
-general condition semantics or close PASS-03/PASS-06.
+The 10 conclusive Rust/EasyRPG comparisons agreed: actor/item absent versus
+present; all four switch combinations; and variable 100 equal to 0 versus 1.
+Two additional omitted-state checks returned `UNKNOWN` in Rust with the exact
+event diagnostics `switch_2_state_unknown` and `variable_100_state_unknown`,
+and were deliberately not compared to EasyRPG, whose test input represents
+explicit runtime values. Every MCP snapshot was
+consistent and the seven core input hashes for each copy were unchanged. This
+turn ran no GUI test; prior RPG Maker evidence remains as individually scoped in
+DEVLOG and does not establish general condition semantics or close
+PASS-03/PASS-06.
