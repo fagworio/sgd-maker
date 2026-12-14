@@ -92,6 +92,11 @@ foi aberta no editor e também não mostrou o Mercador. O RPG Maker normalizou
 a raiz transacional não foi aberta pelo editor. Capturas e inventários ficam
 fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r07-b03-merchant-2026-12-14/evidence/`.
 
+**Cobertura posterior ao Undo:** editor reaberto e ausência do evento confirmada;
+não há evidência de um segundo Test Play depois da restauração. A codificação
+efetiva do projeto também não foi confirmada, então essa homologação permanece
+limitada ao texto ASCII usado.
+
 Esta evidência fecha o primeiro ciclo B02/B03 na fixture autorizada. Não
 homologa NPCs arbitrários, outras codificações, outros gráficos/comandos,
 criação em projetos reais ou o escopo estendido de passabilidade. Cada nova

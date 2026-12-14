@@ -1,0 +1,82 @@
+# ADR 0010 — Perfil experimental de NPC com duas páginas
+
+- **Status:** implementação em validação; preview e Test Play originais pendentes
+- **Data:** 2026-12-14
+- **Escopo:** R07-B04A, primeira visita e retorno condicionados por um switch existente
+
+## Contexto
+
+O primeiro NPC criado do zero foi homologado com uma página simples. A próxima
+evolução precisa alterar o diálogo após a primeira interação, sem clonar eventos
+nem transformar o ChangeSet em um interpretador aberto. O perfil deve continuar
+usando o Project Core, o serializador lossless, o MCP e o Transaction Store já
+existentes.
+
+## Decisão
+
+- Adicionar ao draft e ao `event.npc.create` uma sequência opcional de exatamente
+  duas páginas. Sem `pages`, a operação simples já homologada mantém seu contrato.
+- Aceitar somente página 1 incondicional com uma mensagem seguida da ativação de
+  um switch, e página 2 condicionada ao mesmo switch ON com uma mensagem. Ambas
+  mantêm a mesma referência gráfica, camada, trigger de ação e movimento
+  estacionário. Página, ordem, condições e comandos são validados no Project
+  Core; a proposta e o ChangeSet precisam conter páginas idênticas.
+- A lista de comandos não aceita IDs ou parâmetros LCF arbitrários. A
+  serialização usa `10110` para iniciar a mensagem, `20110` para o texto e
+  `10210` para ligar um switch existente, com parâmetros `[0, switch_id, 0, 1]`.
+  A condição switch-on usa os chunks de condição do schema LCF. O readback
+  independente por `lcf2xml` confirma esses campos e a ordem dos comandos.
+- A camada dentro do objeto de página usa os códigos RM2K3 `0` (abaixo), `1`
+  (mesma) e `2` (acima), iguais aos aceitos pelo tipo Rust `NpcPageSpec`; a
+  camada principal existente do NPC continua usando o enum textual do ChangeSet.
+- Só referenciar switch presente no LDB. O switch não pode ser presumido livre
+  por estar sem nome; a verificação de usos precisa abranger eventos de mapa,
+  eventos comuns e condições de batalha da mesma revisão. Se não houver evidência
+  de ausência de efeitos colaterais, não preparar a proposta para aplicação.
+- Preview não grava bytes. Staging, approval, apply e undo permanecem no fluxo
+  transacional já existente, limitado à cópia QA, com confirmações humanas
+  individuais para approval, apply e undo.
+- O EasyRPG continua ferramenta opcional de QA, sem dependência no Project Core
+  ou MCP de produção. O `MockGame` da revisão investigada permite construir um
+  mapa sintético, setar switches, atualizar o mapa e consultar eventos; não foi
+  comprovado que a infraestrutura atual execute a conversa inteira e o comando
+  de switch como Test Play. Essa extensão ainda não foi feita.
+
+## Evidência atual
+
+Na cópia QA conectada, `project_inspect` retornou snapshot consistente,
+`project_id=sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab`
+e revisão
+`sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`.
+`map_read(2)` identificou `Brian's House` (20×15), 19 eventos e ID livre 20.
+`People2` aparece como referência gráfica existente. A posição `(8,6)` com
+origem `(8,5)` e o gráfico People2 índice 7 passou por `npc_candidate_plan`:
+ocupação, entrada e acesso adjacente `PASSABLE`, preservação dos 19 eventos e
+nenhuma alteração aplicada. Consultas explícitas de candidato retornaram
+`PASSABLE` com switch 1 tanto OFF quanto ON; isso mede o mapa atual antes de o
+novo evento existir, não executa nem verifica a seleção das páginas novas.
+
+Uma auditoria anterior da mesma identidade e revisão QA encontrou switch 1
+existente sem referências em eventos de mapa, eventos comuns ou condições de
+batalha. A lista MCP atual mostra switches 1–100 sem nomes. A confirmação da
+seleção e do estado inicial para Test Play ainda é necessária.
+
+Os testes `sgd-maker-project-core` passaram: 115 aprovados, 3 testes locais
+ignorados; incluem perfil de serialização, rejeição de switch divergente/nulo,
+referências inexistentes e compatibilidade sem `pages`. Testes com `lcf2xml`
+precisam ser repetidos com o conversor explicitamente configurado nesta
+validação. O schema agora declara a camada numérica de página correspondente ao
+tipo Rust.
+
+## Consequências e gates pendentes
+
+- O escopo é limitado a duas mensagens e uma ativação de switch. Escolhas,
+  variáveis, timers, movimentos, paralelismo e códigos genéricos ficam fora.
+- Nenhum stage, approval, apply ou undo de B04A foi executado ainda. O preview
+  completo precisa ser validado na instância MCP atualizada antes do staging.
+- A homologação no RPG Maker original ainda precisa confirmar primeira fala,
+  ativação automática e fala de retorno no segundo acionamento. Depois, exige
+  Undo separado, hash restaurado e confirmação de ausência do evento.
+- O primeiro ciclo B02/B03 continua válido para seu escopo, mas não há evidência
+  de Test Play após o Undo; o retorno foi verificado reabrindo a cópia no editor.
+- Codificação acentuada permanece não confirmada; esta amostra usa texto ASCII.

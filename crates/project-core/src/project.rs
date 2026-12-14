@@ -158,6 +158,7 @@ fn bind_proposal_to_change_set(
             runtime_state,
             graphic,
             dialogue_text,
+            pages,
             ..
         } => {
             let encoded_layer = serde_json::to_value(layer).ok();
@@ -185,6 +186,12 @@ fn bind_proposal_to_change_set(
                     .is_some_and(|value| payload.get("graphic") == Some(value))
                 && payload.get("dialogue_text").and_then(Value::as_str)
                     == Some(dialogue_text.as_str())
+                && match pages {
+                    Some(pages) => serde_json::to_value(pages)
+                        .ok()
+                        .is_some_and(|value| payload.get("pages") == Some(&value)),
+                    None => payload.get("pages").is_none(),
+                }
         }
     };
 
@@ -718,6 +725,17 @@ impl ProjectSession {
             ));
         }
 
+        let changeset_has_pages = serde_json::from_slice::<Value>(change_set_json)
+            .ok()
+            .and_then(|change_set| change_set.get("operations").cloned())
+            .and_then(|operations| operations.as_array().cloned())
+            .and_then(|operations| operations.first().cloned())
+            .is_some_and(|operation| operation.get("pages").is_some());
+        let available_switch_ids = if changeset_has_pages {
+            Some(self.proposal_context_index()?.switch_ids)
+        } else {
+            None
+        };
         let preview = change_set::plan_change_set(
             change_set_json,
             &ChangeSetContext {
@@ -729,6 +747,7 @@ impl ProjectSession {
                 effective_encoding: self.effective_encoding.as_deref(),
                 source_lmu: &source_lmu,
                 npc_candidate: npc_candidate.as_ref(),
+                available_switch_ids: available_switch_ids.as_ref(),
             },
         )
         .map_err(|error| CoreError::new(error.code, error.message))?;

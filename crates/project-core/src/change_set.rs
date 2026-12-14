@@ -4,13 +4,15 @@
 //! This module has no filesystem, MCP, CLI, staging, approval, or apply operation.
 
 use crate::lcf_lossless::{
-    LosslessEditError, NewNpcEvent, append_npc_event, replace_event_message_line,
+    LosslessEditError, NewNpcEvent, NpcCommand, NpcPageCondition, NpcPageSpec, append_npc_event,
+    append_npc_event_with_pages, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 
 const CONTRACT_VERSION: &str = "1.0";
 const MAX_CHANGESET_OPERATIONS: usize = 1;
@@ -64,6 +66,8 @@ pub enum ExecutableOperation {
         runtime_state: RuntimeState,
         graphic: NpcGraphicReference,
         dialogue_text: String,
+        #[serde(default)]
+        pages: Option<Vec<NpcPageSpec>>,
         encoding: String,
     },
 }
@@ -77,6 +81,7 @@ pub struct ChangeSetContext<'a> {
     pub effective_encoding: Option<&'a str>,
     pub source_lmu: &'a [u8],
     pub npc_candidate: Option<&'a NpcCandidatePlan>,
+    pub available_switch_ids: Option<&'a BTreeSet<u32>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -265,6 +270,7 @@ pub fn plan_change_set(
             runtime_state,
             graphic,
             dialogue_text,
+            pages,
             encoding,
         } => {
             let encoding_validation =
@@ -288,20 +294,63 @@ pub fn plan_change_set(
                     graphic: &graphic,
                 },
             )?;
-            let planned = append_npc_event(
-                context.source_lmu,
-                &NewNpcEvent {
-                    id: new_event_id,
-                    name: &name,
-                    x,
-                    y,
-                    layer: npc_layer_code(layer),
-                    character_name: &graphic.filename,
-                    character_index: graphic.index,
-                    greeting: &dialogue_text,
-                },
-                &encoding,
-            )?;
+            let npc_event = NewNpcEvent {
+                id: new_event_id,
+                name: &name,
+                x,
+                y,
+                layer: npc_layer_code(layer),
+                character_name: &graphic.filename,
+                character_index: graphic.index,
+                greeting: &dialogue_text,
+            };
+            let planned = if let Some(pages) = &pages {
+                let switch_ids = context.available_switch_ids.ok_or_else(|| {
+                    error(
+                        "switch_inventory_unavailable",
+                        "The project switch inventory is unavailable for this multi-page NPC.",
+                    )
+                })?;
+                for page in pages {
+                    match page.condition {
+                        NpcPageCondition::SwitchOn { switch_id }
+                            if !switch_ids.contains(&switch_id) =>
+                        {
+                            return Err(error(
+                                "npc_switch_reference_missing",
+                                "A page condition references a switch that does not exist in the project.",
+                            ));
+                        }
+                        _ => {}
+                    }
+                    for command in &page.commands {
+                        if let NpcCommand::ActivateSwitch { switch_id } = command
+                            && !switch_ids.contains(switch_id)
+                        {
+                            return Err(error(
+                                "npc_switch_reference_missing",
+                                "A page command references a switch that does not exist in the project.",
+                            ));
+                        }
+                    }
+                }
+                let first_line = pages
+                    .first()
+                    .and_then(|page| page.commands.first())
+                    .and_then(|command| match command {
+                        NpcCommand::ShowMessage { lines } => lines.first().map(String::as_str),
+                        _ => None,
+                    });
+                if first_line != Some(dialogue_text.as_str()) {
+                    return Err(error(
+                        "npc_dialogue_mismatch",
+                        "dialogue_text must equal the first line of page 1 for proposal compatibility.",
+                    ));
+                }
+                append_npc_event_with_pages(context.source_lmu, &npc_event, pages, &encoding)?
+            } else {
+                append_npc_event(context.source_lmu, &npc_event, &encoding)?
+            };
             let runtime_state = json!({
                 "switches": runtime_state.switches,
                 "variables": runtime_state.variables,
@@ -321,6 +370,7 @@ pub fn plan_change_set(
                     "runtime_state": runtime_state,
                     "graphic": graphic,
                     "dialogue_text": dialogue_text,
+                    "pages": pages,
                     "encoding": encoding,
                     "encoding_validation": encoding_validation,
                     "passability": candidate.passability,
@@ -696,6 +746,7 @@ mod tests {
             effective_encoding: None,
             source_lmu,
             npc_candidate: None,
+            available_switch_ids: None,
         }
     }
 
@@ -765,6 +816,7 @@ mod tests {
             effective_encoding: Some("windows-1252"),
             source_lmu: &source,
             npc_candidate: None,
+            available_switch_ids: None,
         };
         let changeset = npc_change_set(&proposal);
         assert_eq!(
@@ -773,7 +825,9 @@ mod tests {
         );
 
         let candidate = npc_candidate();
+        let switch_ids = BTreeSet::new();
         context.npc_candidate = Some(&candidate);
+        context.available_switch_ids = Some(&switch_ids);
         let planned = plan_change_set(&changeset, &context).unwrap();
         let after = crate::lcf_audit::audit_bytes(&planned.planned_bytes);
         assert_eq!(after.status, "ok");
@@ -805,6 +859,85 @@ mod tests {
     }
 
     #[test]
+    fn two_page_npc_changeset_binds_pages_and_rejects_missing_switch_references() {
+        let page_specs = vec![
+            NpcPageSpec {
+                id: 1,
+                order: 1,
+                condition: NpcPageCondition::Unconditional,
+                layer: 1,
+                character_name: "People2".to_owned(),
+                character_index: 3,
+                trigger: crate::lcf_lossless::NpcTrigger::Action,
+                movement: crate::lcf_lossless::NpcMovement::Stationary,
+                commands: vec![
+                    NpcCommand::ShowMessage {
+                        lines: vec!["Ola, viajante! Esta e sua primeira visita?".to_owned()],
+                    },
+                    NpcCommand::ActivateSwitch { switch_id: 1 },
+                ],
+            },
+            NpcPageSpec {
+                id: 2,
+                order: 2,
+                condition: NpcPageCondition::SwitchOn { switch_id: 1 },
+                layer: 1,
+                character_name: "People2".to_owned(),
+                character_index: 3,
+                trigger: crate::lcf_lossless::NpcTrigger::Action,
+                movement: crate::lcf_lossless::NpcMovement::Stationary,
+                commands: vec![NpcCommand::ShowMessage {
+                    lines: vec!["Bem-vindo de volta, viajante!".to_owned()],
+                }],
+            },
+        ];
+        let mut proposal = npc_proposal();
+        proposal["proposal"]["dialogue_text"] = json!("Ola, viajante! Esta e sua primeira visita?");
+        proposal["proposal"]["pages"] = serde_json::to_value(&page_specs).unwrap();
+        let mut change_set_value: Value =
+            serde_json::from_slice(&npc_change_set(&proposal)).unwrap();
+        change_set_value["operations"][0]["dialogue_text"] =
+            proposal["proposal"]["dialogue_text"].clone();
+        change_set_value["operations"][0]["pages"] = serde_json::to_value(&page_specs).unwrap();
+        change_set_value["operations"][0]["encoding"] = json!("windows-1252");
+        let bytes = serde_json::to_vec(&change_set_value).unwrap();
+        let source = fixture_lmu_for_changeset();
+        let candidate = npc_candidate();
+        let switch_ids = BTreeSet::from([1]);
+        let context = ChangeSetContext {
+            project_id: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            project_revision: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            proposal: &proposal,
+            map_id: 1,
+            source_file: "Map0001.lmu",
+            effective_encoding: Some("windows-1252"),
+            source_lmu: &source,
+            npc_candidate: Some(&candidate),
+            available_switch_ids: Some(&switch_ids),
+        };
+        let preview = plan_change_set(&bytes, &context).unwrap();
+        assert_eq!(
+            preview.operation["pages"],
+            serde_json::to_value(&page_specs).unwrap()
+        );
+        assert_eq!(
+            preview.operation["preservation"]["preservation_verified"],
+            true
+        );
+        assert!(!preview.write_applied);
+
+        let missing_switches = BTreeSet::from([2]);
+        let missing_context = ChangeSetContext {
+            available_switch_ids: Some(&missing_switches),
+            ..context
+        };
+        assert_eq!(
+            plan_change_set(&bytes, &missing_context).unwrap_err().code,
+            "npc_switch_reference_missing"
+        );
+    }
+
+    #[test]
     fn fresh_npc_operation_rejects_candidate_mismatch_and_unreviewed_changes() {
         let proposal = npc_proposal();
         let source = fixture_lmu_for_changeset();
@@ -820,6 +953,7 @@ mod tests {
             effective_encoding: Some("windows-1252"),
             source_lmu: &source,
             npc_candidate: Some(&candidate),
+            available_switch_ids: None,
         };
         assert_eq!(
             plan_change_set(&changeset, &context).unwrap_err().code,

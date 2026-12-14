@@ -2177,8 +2177,54 @@ fn validate_proposal_project_context(
     }
     if kind == "npc" {
         errors.extend(map_position_context_errors(proposal, map, &context.events));
+        errors.extend(validate_npc_page_switch_references(context, proposal));
     }
     errors
+}
+
+fn validate_npc_page_switch_references(
+    context: &ProposalContextIndex,
+    proposal: &Value,
+) -> Vec<Value> {
+    let Some(pages) = proposal
+        .pointer("/proposal/pages")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut ids = Vec::new();
+    for page in pages {
+        if let Some(id) = page
+            .pointer("/condition/switch_id")
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+        {
+            ids.push(id);
+        }
+        if let Some(commands) = page.get("commands").and_then(Value::as_array) {
+            for command in commands {
+                if command.get("kind").and_then(Value::as_str) == Some("activate_switch")
+                    && let Some(id) = command
+                        .get("switch_id")
+                        .and_then(Value::as_u64)
+                        .and_then(|value| u32::try_from(value).ok())
+                {
+                    ids.push(id);
+                }
+            }
+        }
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids.into_iter()
+        .filter(|id| !context.switch_ids.contains(id))
+        .map(|id| json!({
+            "code": "record_reference_not_found",
+            "field": "pages",
+            "id": id,
+            "message": format!("A referência à switch {id} das páginas do NPC não existe no projeto autorizado."),
+        }))
+        .collect()
 }
 
 fn validate_actor_references(
@@ -4151,6 +4197,30 @@ mod tests {
     }
 
     #[test]
+    fn npc_two_page_schema_matches_the_typed_rust_contract() {
+        let mut proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "kind": "npc",
+            "title": "Mercador",
+            "summary": "NPC de duas páginas para QA.",
+            "evidence": [],
+            "proposal": {"name":"Mercador","role":"Comerciante de QA","map_id":2,"x":8,"y":6,"dialogue_concept":"Primeira visita e retorno","pages": [
+                {"id":1,"order":1,"condition":{"kind":"unconditional"},"layer":1,"character_name":"People2","character_index":7,"trigger":"action","movement":"stationary","commands":[{"kind":"show_message","lines":["Ola, viajante! Esta e sua primeira visita?"]},{"kind":"activate_switch","switch_id":1}]},
+                {"id":2,"order":2,"condition":{"kind":"switch_on","switch_id":1},"layer":1,"character_name":"People2","character_index":7,"trigger":"action","movement":"stationary","commands":[{"kind":"show_message","lines":["Bem-vindo de volta, viajante!"]}]}
+            ]},
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        proposal["proposal"]["pages"][0]["layer"] = json!("same");
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+    }
+
+    #[test]
     fn changeset_schema_allows_dialogue_replacement_and_fresh_npc_creation_only() {
         let base = json!({
             "contract_version": "1.0",
@@ -4452,6 +4522,24 @@ mod tests {
                 .len(),
             1
         );
+        let npc_pages = json!({
+            "kind": "npc",
+            "proposal": {"pages": [
+                {"condition": {"kind":"unconditional"}, "commands": [
+                    {"kind":"show_message", "lines":["first"]},
+                    {"kind":"activate_switch", "switch_id":3}
+                ]},
+                {"condition": {"kind":"switch_on", "switch_id":3}, "commands": [
+                    {"kind":"show_message", "lines":["again"]}
+                ]}
+            ]}
+        });
+        assert!(validate_npc_page_switch_references(&context, &npc_pages).is_empty());
+        let mut missing_page_switch = npc_pages.clone();
+        missing_page_switch["proposal"]["pages"][0]["commands"][1]["switch_id"] = json!(999);
+        let missing = validate_npc_page_switch_references(&context, &missing_page_switch);
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0]["id"], 999);
     }
 
     #[test]

@@ -7,10 +7,12 @@
 use crate::lcf_audit::{self, AuditReport, ChunkRecord};
 use crate::lcf_binary::{encode_varint, read_varint};
 use encoding_rs::Encoding;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 const MESSAGE_LINE_CODE: u32 = 20_110;
 const SHOW_MESSAGE_CODE: u32 = 10_110;
+const CONTROL_SWITCHES_CODE: u32 = 10_210;
 const MAX_MESSAGE_LINE_BYTES: usize = 4_096;
 const MAX_EVENT_NAME_BYTES: usize = 11;
 const MAX_GRAPHIC_FILENAME_BYTES: usize = 255;
@@ -33,6 +35,48 @@ pub struct NewNpcEvent<'a> {
     pub character_name: &'a str,
     pub character_index: u8,
     pub greeting: &'a str,
+}
+
+/// The small, typed event-page vocabulary supported for NPC authoring.
+/// It intentionally cannot carry arbitrary LCF command IDs or parameters.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NpcPageSpec {
+    pub id: u32,
+    pub order: u8,
+    pub condition: NpcPageCondition,
+    pub layer: u8,
+    pub character_name: String,
+    pub character_index: u8,
+    pub trigger: NpcTrigger,
+    pub movement: NpcMovement,
+    pub commands: Vec<NpcCommand>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum NpcPageCondition {
+    Unconditional,
+    SwitchOn { switch_id: u32 },
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NpcTrigger {
+    Action,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NpcMovement {
+    Stationary,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum NpcCommand {
+    ShowMessage { lines: Vec<String> },
+    ActivateSwitch { switch_id: u32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -371,6 +415,212 @@ pub fn append_npc_event(
     Ok(rewritten)
 }
 
+/// Appends the bounded two-page, switch-backed NPC profile used by R07-B04A.
+/// The switch must be verified against the authorized snapshot by the caller.
+pub fn append_npc_event_with_pages(
+    input: &[u8],
+    event: &NewNpcEvent<'_>,
+    pages: &[NpcPageSpec],
+    encoding: &str,
+) -> Result<Vec<u8>, LosslessEditError> {
+    let before = lcf_audit::audit_bytes(input);
+    if before.status != "ok" || before.format.as_deref() != Some("lmu") {
+        return Err(error(
+            "lcf_structure_unverified",
+            "The input is not a supported LMU.",
+        ));
+    }
+    if event.id == 0 || event.layer > 2 || pages.len() != 2 {
+        return Err(error(
+            "npc_pages_unsupported",
+            "This profile requires exactly two pages and a valid event ID/layer.",
+        ));
+    }
+    if event.name.trim().is_empty() || event.name.chars().any(char::is_control) {
+        return Err(error("npc_event_text_invalid", "The NPC name is invalid."));
+    }
+    if event.character_name.trim().is_empty()
+        || event.character_name.len() > MAX_GRAPHIC_FILENAME_BYTES
+        || event.character_name.contains('/')
+        || event.character_name.contains('\\')
+        || event.character_name.chars().any(char::is_control)
+    {
+        return Err(error(
+            "npc_graphic_reference_invalid",
+            "The NPC graphic must be a simple charset filename.",
+        ));
+    }
+    let [first, second] = pages else {
+        return Err(error(
+            "npc_pages_unsupported",
+            "This profile requires exactly two pages.",
+        ));
+    };
+    let switch_id = match (
+        &first.condition,
+        &first.commands[..],
+        &second.condition,
+        &second.commands[..],
+    ) {
+        (
+            NpcPageCondition::Unconditional,
+            [
+                NpcCommand::ShowMessage { lines: first_lines },
+                NpcCommand::ActivateSwitch { switch_id },
+            ],
+            NpcPageCondition::SwitchOn {
+                switch_id: page_switch,
+            },
+            [
+                NpcCommand::ShowMessage {
+                    lines: second_lines,
+                },
+            ],
+        ) if *switch_id == *page_switch && !first_lines.is_empty() && !second_lines.is_empty() => {
+            *switch_id
+        }
+        _ => {
+            return Err(error(
+                "npc_page_profile_invalid",
+                "Pages must be unconditional message+switch-on followed by switch-on message.",
+            ));
+        }
+    };
+    if switch_id == 0
+        || first.id != 1
+        || first.order != 1
+        || second.id != 2
+        || second.order != 2
+        || first.layer > 2
+        || second.layer > 2
+        || first.character_index > 7
+        || second.character_index > 7
+        || first.trigger != NpcTrigger::Action
+        || second.trigger != NpcTrigger::Action
+        || first.movement != NpcMovement::Stationary
+        || second.movement != NpcMovement::Stationary
+        || first.layer != event.layer
+        || second.layer != event.layer
+        || first.character_name != event.character_name
+        || second.character_name != event.character_name
+        || first.character_index != event.character_index
+        || second.character_index != event.character_index
+    {
+        return Err(error(
+            "npc_page_profile_invalid",
+            "Page order, condition, movement, trigger, graphic or switch reference is inconsistent.",
+        ));
+    }
+
+    let charset = Encoding::for_label(encoding.trim().as_bytes()).ok_or_else(|| {
+        error(
+            "encoding_unsupported",
+            "The requested text encoding is unsupported.",
+        )
+    })?;
+    let encode_text = |text: &str, limit: usize| -> Result<Vec<u8>, LosslessEditError> {
+        if text.trim().is_empty() || text.chars().any(|c| matches!(c, '\0' | '\n' | '\r')) {
+            return Err(error(
+                "npc_event_text_invalid",
+                "NPC message lines must be non-empty single lines.",
+            ));
+        }
+        let (bytes, _, had_errors) = charset.encode(text);
+        if had_errors {
+            return Err(error(
+                "text_not_representable",
+                "NPC text cannot be represented in the project encoding.",
+            ));
+        }
+        if bytes.len() > limit {
+            return Err(error(
+                "message_line_too_large",
+                "An NPC message exceeds the encoded byte limit.",
+            ));
+        }
+        Ok(bytes.into_owned())
+    };
+    let name = encode_text(event.name, MAX_EVENT_NAME_BYTES)?;
+    let mut encoded_pages = Vec::with_capacity(2);
+    for (page_index, page) in pages.iter().enumerate() {
+        let lines = match &page.commands[0] {
+            NpcCommand::ShowMessage { lines } if !lines.is_empty() && lines.len() <= 4 => lines,
+            _ => {
+                return Err(error(
+                    "npc_page_profile_invalid",
+                    "Each page must begin with one to four message lines.",
+                ));
+            }
+        };
+        let encoded_lines = lines
+            .iter()
+            .map(|line| encode_text(line, MAX_MESSAGE_LINE_BYTES))
+            .collect::<Result<Vec<_>, _>>()?;
+        let commands =
+            encode_page_commands(&encoded_lines, (page_index == 0).then_some(switch_id))?;
+        encoded_pages.push(encode_npc_page_record(page, &commands)?);
+    }
+
+    let events_chunk = unique_chunk(&before, "Map.events")?;
+    let array_start = events_chunk.payload_offset;
+    let array_end = array_start
+        .checked_add(events_chunk.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| error("lcf_range_invalid", "The map event array range is invalid."))?;
+    let array = input
+        .get(array_start..array_end)
+        .ok_or_else(|| error("lcf_range_invalid", "The map event array range is invalid."))?;
+    let (count, next_id, records_start, existing_end) = scan_event_array(array)?;
+    if count == 0 || event.id != next_id {
+        return Err(error(
+            "npc_event_id_not_next",
+            "The NPC ID must be the next sequential event ID.",
+        ));
+    }
+    let event_record = encode_npc_event_record_pages(event, &name, &encoded_pages)?;
+    let mut new_array = Vec::with_capacity(array.len() + event_record.len() + 5);
+    new_array.extend(encode_varint(count.checked_add(1).ok_or_else(|| {
+        error(
+            "event_array_count_overflow",
+            "The map event count exceeds u32.",
+        )
+    })?));
+    new_array.extend_from_slice(array.get(records_start..existing_end).ok_or_else(|| {
+        error(
+            "event_array_invalid",
+            "The existing event array is malformed.",
+        )
+    })?);
+    new_array.extend(encode_varint(event.id));
+    new_array.extend_from_slice(&event_record);
+    let rewritten = apply_replacements(
+        input,
+        0,
+        input.len(),
+        &[Replacement {
+            start: events_chunk.offset,
+            end: array_end,
+            bytes: rebuild_chunk(input, events_chunk, &new_array)?,
+        }],
+    )?;
+    let after = lcf_audit::audit_bytes(&rewritten);
+    if after.status != "ok" || after.format.as_deref() != Some("lmu") {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The two-page NPC LMU failed structural readback.",
+        ));
+    }
+    if !existing_event_chunks_preserved(&before, &after, event.id)
+        || !chunks_outside_events_preserved(&before, &after)
+    {
+        return Err(error(
+            "unmodified_chunk_changed",
+            "An existing event record or chunk outside Map.events changed while appending the NPC.",
+        ));
+    }
+    Ok(rewritten)
+}
+
 fn existing_event_chunks_preserved(before: &AuditReport, after: &AuditReport, new_id: u32) -> bool {
     let prefix = format!("Map.events[id={new_id}].Event");
     let fingerprints = |report: &AuditReport| {
@@ -543,6 +793,133 @@ fn encode_npc_event_record(
     push_chunk(&mut event_record, 0x05, &pages);
     event_record.push(0);
     Ok(event_record)
+}
+
+fn encode_npc_event_record_pages(
+    event: &NewNpcEvent<'_>,
+    name: &[u8],
+    pages: &[Vec<u8>],
+) -> Result<Vec<u8>, LosslessEditError> {
+    let mut page_array = encode_varint(
+        u32::try_from(pages.len())
+            .map_err(|_| error("npc_pages_unsupported", "The page count exceeds u32."))?,
+    );
+    for (index, page) in pages.iter().enumerate() {
+        page_array
+            .extend(encode_varint(u32::try_from(index + 1).map_err(|_| {
+                error("npc_pages_unsupported", "A page ID exceeds u32.")
+            })?));
+        page_array.extend_from_slice(page);
+    }
+    let mut record = Vec::new();
+    push_chunk(&mut record, 0x01, name);
+    push_chunk(&mut record, 0x02, &encode_varint(event.x));
+    push_chunk(&mut record, 0x03, &encode_varint(event.y));
+    push_chunk(&mut record, 0x05, &page_array);
+    record.push(0);
+    Ok(record)
+}
+
+fn encode_npc_page_record(
+    spec: &NpcPageSpec,
+    commands: &[u8],
+) -> Result<Vec<u8>, LosslessEditError> {
+    let mut condition = Vec::new();
+    let (flags, switch_id) = match spec.condition {
+        NpcPageCondition::Unconditional => (0, 1),
+        NpcPageCondition::SwitchOn { switch_id } => (1, switch_id),
+    };
+    push_chunk(&mut condition, 0x01, &[flags]);
+    for (id, value) in [
+        (0x02, switch_id),
+        (0x03, 1),
+        (0x04, 1),
+        (0x05, 0),
+        (0x06, 1),
+        (0x07, 1),
+        (0x08, 0),
+        (0x09, 0),
+        (0x0a, 1),
+    ] {
+        push_chunk(&mut condition, id, &encode_varint(value));
+    }
+    condition.push(0);
+
+    let graphic = spec.character_name.as_bytes();
+    let mut route = Vec::new();
+    push_chunk(&mut route, 0x0b, &encode_varint(0));
+    push_chunk(&mut route, 0x0c, &[]);
+    push_chunk(&mut route, 0x15, &encode_varint(1));
+    push_chunk(&mut route, 0x16, &encode_varint(0));
+    route.push(0);
+
+    let mut page = Vec::new();
+    push_chunk(&mut page, 0x02, &condition);
+    push_chunk(&mut page, 0x15, graphic);
+    push_chunk(
+        &mut page,
+        0x16,
+        &encode_varint(u32::from(spec.character_index)),
+    );
+    push_chunk(&mut page, 0x17, &encode_varint(2));
+    push_chunk(&mut page, 0x18, &encode_varint(1));
+    push_chunk(&mut page, 0x19, &encode_varint(0));
+    push_chunk(&mut page, 0x1f, &encode_varint(0));
+    push_chunk(&mut page, 0x20, &encode_varint(3));
+    push_chunk(&mut page, 0x21, &encode_varint(0));
+    push_chunk(&mut page, 0x22, &encode_varint(u32::from(spec.layer)));
+    push_chunk(&mut page, 0x23, &encode_varint(0));
+    push_chunk(&mut page, 0x24, &encode_varint(0));
+    push_chunk(&mut page, 0x25, &encode_varint(3));
+    push_chunk(&mut page, 0x29, &route);
+    push_chunk(
+        &mut page,
+        0x33,
+        &encode_varint(
+            u32::try_from(commands.len())
+                .map_err(|_| error("event_commands_too_large", "The NPC commands exceed u32."))?,
+        ),
+    );
+    push_chunk(&mut page, 0x34, commands);
+    page.push(0);
+    Ok(page)
+}
+
+fn encode_page_commands(
+    lines: &[Vec<u8>],
+    activate_switch: Option<u32>,
+) -> Result<Vec<u8>, LosslessEditError> {
+    let mut commands = Vec::new();
+    for (code, text) in std::iter::once((SHOW_MESSAGE_CODE, &[][..])).chain(
+        lines
+            .iter()
+            .map(|line| (MESSAGE_LINE_CODE, line.as_slice())),
+    ) {
+        commands.extend(encode_varint(code));
+        commands.extend(encode_varint(0));
+        commands.extend(encode_varint(u32::try_from(text.len()).map_err(|_| {
+            error("message_line_too_large", "An NPC message line exceeds u32.")
+        })?));
+        commands.extend_from_slice(text);
+        commands.extend(encode_varint(0));
+    }
+    if let Some(switch_id) = activate_switch {
+        commands.extend(encode_varint(CONTROL_SWITCHES_CODE));
+        commands.extend(encode_varint(0));
+        commands.extend(encode_varint(0));
+        commands.extend(encode_varint(4));
+        for parameter in [0, switch_id, 0, 1] {
+            commands.extend(encode_varint(parameter));
+        }
+    }
+    commands.extend_from_slice(&EVENT_COMMAND_TERMINATOR);
+    if commands.len() > MAX_EVENT_COMMAND_BYTES {
+        return Err(error(
+            "event_commands_too_large",
+            "The NPC commands exceed the experimental limit.",
+        ));
+    }
+    Ok(commands)
 }
 
 fn encode_greeting_commands(greeting: &[u8]) -> Result<Vec<u8>, LosslessEditError> {
@@ -1084,6 +1461,186 @@ pub(crate) mod tests {
         let changed_again =
             replace_event_message_line(&rewritten, 8, 1, 1, "Até logo!", "windows-1252").unwrap();
         assert_ne!(changed_again, rewritten);
+    }
+
+    #[test]
+    fn appends_two_page_switch_npc_with_typed_commands_and_preserves_existing_events() {
+        let original = lmu_fixture(b"Hello");
+        let before = lcf_audit::audit_bytes(&original);
+        let event = NewNpcEvent {
+            id: 8,
+            name: "Mercador",
+            x: 4,
+            y: 5,
+            layer: 1,
+            character_name: "People2",
+            character_index: 7,
+            greeting: "Ola, viajante! Esta e sua primeira visita?",
+        };
+        let pages = [
+            NpcPageSpec {
+                id: 1,
+                order: 1,
+                condition: NpcPageCondition::Unconditional,
+                layer: 1,
+                character_name: "People2".to_owned(),
+                character_index: 7,
+                trigger: NpcTrigger::Action,
+                movement: NpcMovement::Stationary,
+                commands: vec![
+                    NpcCommand::ShowMessage {
+                        lines: vec!["Ola, viajante! Esta e sua primeira visita?".to_owned()],
+                    },
+                    NpcCommand::ActivateSwitch { switch_id: 1 },
+                ],
+            },
+            NpcPageSpec {
+                id: 2,
+                order: 2,
+                condition: NpcPageCondition::SwitchOn { switch_id: 1 },
+                layer: 1,
+                character_name: "People2".to_owned(),
+                character_index: 7,
+                trigger: NpcTrigger::Action,
+                movement: NpcMovement::Stationary,
+                commands: vec![NpcCommand::ShowMessage {
+                    lines: vec!["Bem-vindo de volta, viajante!".to_owned()],
+                }],
+            },
+        ];
+
+        let rewritten =
+            append_npc_event_with_pages(&original, &event, &pages, "windows-1252").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(after.status, "ok");
+        assert!(existing_event_chunks_preserved(&before, &after, event.id));
+        assert!(chunks_outside_events_preserved(&before, &after));
+        let page_2_condition = unique_chunk(
+            &after,
+            "Map.events[id=8].Event.pages[id=2].EventPage.condition.EventPageCondition.flags",
+        )
+        .unwrap();
+        assert_eq!(rewritten[page_2_condition.payload_offset], 1);
+        let page_2_switch = unique_chunk(
+            &after,
+            "Map.events[id=8].Event.pages[id=2].EventPage.condition.EventPageCondition.switch_a_id",
+        )
+        .unwrap();
+        let mut cursor = page_2_switch.payload_offset;
+        assert_eq!(
+            read_varint(
+                &rewritten,
+                &mut cursor,
+                page_2_switch.payload_offset + page_2_switch.size
+            )
+            .unwrap(),
+            1
+        );
+        let page_1_commands = unique_chunk(
+            &after,
+            "Map.events[id=8].Event.pages[id=1].EventPage.event_commands",
+        )
+        .unwrap();
+        let commands = &rewritten
+            [page_1_commands.payload_offset..page_1_commands.payload_offset + page_1_commands.size];
+        let switch_command_prefix = [
+            encode_varint(CONTROL_SWITCHES_CODE),
+            encode_varint(0),
+            encode_varint(0),
+            encode_varint(4),
+        ]
+        .concat();
+        assert!(
+            commands
+                .windows(switch_command_prefix.len())
+                .any(|window| window == switch_command_prefix)
+        );
+        assert!(commands.ends_with(&EVENT_COMMAND_TERMINATOR));
+
+        if let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") {
+            let directory = unique_temp_directory();
+            let map_path = directory.join("Map0002.lmu");
+            fs::write(&map_path, rewritten).unwrap();
+            let result = Command::new(converter)
+                .args(["--2k3", "--encoding", "windows-1252"])
+                .arg(&map_path)
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let xml = fs::read_to_string(directory.join("Map0002.emu")).unwrap();
+            assert!(xml.contains("switch_a>T"));
+            assert!(xml.contains("<code>10210</code>"));
+            assert!(xml.contains("<switch_a_id>1</switch_a_id>"));
+            assert!(xml.contains("<parameters>0 1 0 1</parameters>"));
+            assert!(xml.contains("Bem-vindo de volta, viajante!"));
+            fs::remove_dir_all(directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn two_page_npc_rejects_wrong_switch_order_and_unsupported_command_payloads() {
+        let original = lmu_fixture(b"Hello");
+        let event = NewNpcEvent {
+            id: 8,
+            name: "Merchant",
+            x: 4,
+            y: 5,
+            layer: 1,
+            character_name: "People2",
+            character_index: 7,
+            greeting: "Hello",
+        };
+        let mut pages = [
+            NpcPageSpec {
+                id: 1,
+                order: 1,
+                condition: NpcPageCondition::Unconditional,
+                layer: 1,
+                character_name: "People2".to_owned(),
+                character_index: 7,
+                trigger: NpcTrigger::Action,
+                movement: NpcMovement::Stationary,
+                commands: vec![
+                    NpcCommand::ShowMessage {
+                        lines: vec!["Hello".to_owned()],
+                    },
+                    NpcCommand::ActivateSwitch { switch_id: 1 },
+                ],
+            },
+            NpcPageSpec {
+                id: 2,
+                order: 2,
+                condition: NpcPageCondition::SwitchOn { switch_id: 1 },
+                layer: 1,
+                character_name: "People2".to_owned(),
+                character_index: 7,
+                trigger: NpcTrigger::Action,
+                movement: NpcMovement::Stationary,
+                commands: vec![NpcCommand::ShowMessage {
+                    lines: vec!["Again".to_owned()],
+                }],
+            },
+        ];
+        pages[1].condition = NpcPageCondition::SwitchOn { switch_id: 2 };
+        assert_eq!(
+            append_npc_event_with_pages(&original, &event, &pages, "windows-1252")
+                .unwrap_err()
+                .code,
+            "npc_page_profile_invalid"
+        );
+        pages[1].condition = NpcPageCondition::SwitchOn { switch_id: 1 };
+        pages[0].commands[1] = NpcCommand::ActivateSwitch { switch_id: 0 };
+        assert_eq!(
+            append_npc_event_with_pages(&original, &event, &pages, "windows-1252")
+                .unwrap_err()
+                .code,
+            "npc_page_profile_invalid"
+        );
     }
 
     #[test]
