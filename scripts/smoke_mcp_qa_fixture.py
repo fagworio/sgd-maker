@@ -834,6 +834,38 @@ def run_passability_position_check(
             f"com o tile do candidato ocupado: {observed_candidate_data}."
         )
 
+    occupied_event_candidate = call_tool(
+        process,
+        46,
+        "map_passability",
+        {
+            "map_id": map_id,
+            "mode": "candidates",
+            "center": {"x": 12, "y": 4},
+            "origin": {"x": 10, "y": 6},
+            "radius": 0,
+            "candidate_limit": 1,
+        },
+    )
+    occupied_event_data = occupied_event_candidate.get("data", {})
+    occupied_candidates = occupied_event_data.get("blocked_candidates", [])
+    occupied_candidate = occupied_candidates[0] if occupied_candidates else {}
+    if (
+        occupied_event_candidate.get("project_id") != project_id
+        or occupied_event_candidate.get("project_revision") != revision
+        or occupied_event_candidate.get("snapshot_consistent") is not True
+        or occupied_event_data.get("status") != "BLOCKED"
+        or occupied_event_data.get("candidates") != []
+        or occupied_candidate.get("position") != {"x": 12, "y": 4}
+        or occupied_candidate.get("occupancy", {}).get("status") != "BLOCKED"
+        or occupied_candidate.get("occupancy", {}).get("reason")
+        != "event_occupies_candidate_position"
+    ):
+        raise RuntimeError(
+            "A posição ocupada pelo evento Basement não foi rejeitada como candidata: "
+            f"{occupied_event_data}."
+        )
+
     proposal = {
         "contract_version": "1.0",
         "project_id": project_id,
@@ -886,6 +918,8 @@ def run_passability_position_check(
         "observed_route_candidate_status": observed_candidate_data.get("status"),
         "observed_route_candidate_position": observed_candidate.get("position"),
         "observed_route_candidate_interaction_access": observed_access.get("status"),
+        "occupied_event_candidate_status": occupied_event_data.get("status"),
+        "occupied_event_candidate_reason": occupied_candidate.get("occupancy", {}).get("reason"),
         "proposal_valid": validation_data["valid"],
         "proposal_passability_status": diagnostic["status"],
         "unknown_access_due_to_missing_origin": diagnostic["analysis"]["candidates"][0]["interaction_access"]["reason"],

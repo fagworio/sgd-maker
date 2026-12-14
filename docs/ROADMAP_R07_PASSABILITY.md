@@ -38,6 +38,8 @@ Esta matriz delimita o que o analisador pode concluir hoje. Amostras do RPG Make
 
 **Consulta de posição na rota observada:** no smoke read-only, o candidato `(6,8)` foi consultado com origem `(10,6)`. Ocupação, entrada e acesso de interação retornaram `PASSABLE`; o resultado também confirmou `candidate_blocked_during_route=true` para que a rota chegue a um tile adjacente. A revisão e os hashes da fixture permaneceram estáveis. É uma consulta estática de candidato sobre um tile alcançado no Test Play já documentado; nenhum NPC foi criado ou executado, portanto a homologação de autoria e interação real permanece pendente.
 
+**Conflito de ocupação em evento real:** o smoke também consulta `(12,4)`, que `map_read` associa ao evento touch `Basement`. O mapa mantém a posição em `blocked_candidates` (a lista de posições elegíveis fica vazia), com status geral `BLOCKED` e motivo `event_occupies_candidate_position`. O Test Play anterior confirma o evento real nesse local; nenhuma alteração foi feita.
+
 | Recurso | Resultado implementado | Evidência e limite |
 |---|---|---|
 | Camadas LMU e máscaras LDB | Reutiliza um snapshot e valida dimensões, tamanhos, IDs e referências antes de analisar. | Três mapas da fixture, máscaras de 162/144 entradas, validações negativas e leitura repetida com hashes estáveis. |

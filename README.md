@@ -137,7 +137,7 @@ Em uma cópia descartável, o Test Play percorreu `(10,6)→(10,7)→(10,8)→(9
 
 Na mesma fixture, uma consulta consultiva de candidato para `(6,8)`, com origem `(10,6)`, retornou ocupação, entrada e acesso de interação `PASSABLE`, mantendo `(6,8)` ocupado durante a rota até um tile adjacente. Não foi criado um evento; a validação confirma somente a análise read-only de posição.
 
-A busca candidata no ponto `(8,6)`, com origem `(10,6)`, manteve o candidato bloqueado durante a rota e encontrou acesso adjacente consultivo `PASSABLE`. Nas sondagens read-only de Basement e World Map, páginas Auto Start/Parallel ou movimento dinâmico sem estado suficiente continuam `UNKNOWN`; isso não foi tratado como homologação de Test Play nesses mapas.
+A busca candidata no ponto `(8,6)`, com origem `(10,6)`, manteve o candidato bloqueado durante a rota e encontrou acesso adjacente consultivo `PASSABLE`. O smoke read-only também rejeita `(12,4)`, ocupado pelo evento `Basement`, com motivo `event_occupies_candidate_position`. Nas sondagens read-only de Basement e World Map, páginas Auto Start/Parallel ou movimento dinâmico sem estado suficiente continuam `UNKNOWN`; isso não foi tratado como homologação de Test Play nesses mapas.
 
 No clone R01, a página 2 de ALEX requer variável 100 exatamente igual a 1: MCP e Test Play bloquearam a entrada em `(10,5)` com valor 0 e 2, e permitiram com 1; sem estado explícito, MCP retornou `UNKNOWN`. Esse caso específico não completa a cobertura dinâmica; PASS-03/PASS-06 e R07 seguem parciais. Veja o registro e as evidências locais em [DEVLOG](docs/DEVLOG.md) e [ROADMAP R07](docs/ROADMAP_R07_PASSABILITY.md).
 
