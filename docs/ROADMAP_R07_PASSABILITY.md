@@ -1,7 +1,7 @@
 # SGD Maker — R07-PASSABILITY
 
 - **Prioridade:** P0
-- **Estado:** IN_PROGRESS
+- **Estado:** MVP finito **CONCLUÍDO**; compatibilidade estendida **IN_PROGRESS**
 - **Escopo:** análise de movimento, rota e posicionamento em modo somente leitura
 - **Baseline R04-HARDEN:** `main@996e8df`
 - **Baseline R07 desta evolução:** `main@dbe7262`
@@ -15,6 +15,14 @@
 R04-HARDEN foi implementada antes desta trilha (`9640aef`, `996e8df`) e recebeu testes adicionais de interrupção real de subprocessos: approval/journal, apply e undo são encerrados em oito pontos e recovery é exercitado pelo dispatcher MCP. A reconciliação transacional e as confirmações humanas continuam obrigatórias antes de qualquer expansão futura de escrita. R04 não é dependência do analisador read-only. R01-QA-FINAL está concluída no escopo registrado em `docs/QA_FIXTURE_R01.md`; os casos funcionais já observados são reutilizados sem repetir Test Play.
 
 R07 reutiliza o snapshot e o parser do Project Core. Não cria outro parser, não grava LCF, não executa eventos e não habilita ChangeSet de NPC.
+
+## Estado atual e gates do MVP — 2026-12-14
+
+- **MVP analítico finito:** concluído para as regras, cenários e evidências explicitamente inventariados neste roadmap. O registro histórico de QA Runner examinou 3.390 arestas: 2.258 comparações conclusivas, zero divergências e 1.132 `UNKNOWN`. A única alteração de regra após essa medição foi a classificação neutra do comando visual 11110 do evento paralelo no mapa `Basement`; não houve retotalização nem varredura repetida. Esses totais não alegam cobertura integral.
+- **Basement:** evento `MgicCircle` (mapa 1, evento 3), página incondicional, trigger `parallel`, movimento estacionário e camada `below`. O conjunto comprovado não altera movimento, posição, switches/variáveis, seleção de página nem colisão same-layer; a regra neutra aceita somente o comando adicional 11110. Eventos com efeitos não modelados continuam `UNKNOWN`.
+- **QA Runner:** execução do helper, comparação parcial/conclusiva e homologação no RPG Maker são estados distintos. Destinos protegidos são recusados; EasyRPG continua opcional e não substitui Test Play do motor original.
+- **R07-B01:** o candidato tipado em memória está implementado no Project Core e na ferramenta read-only `npc_candidate_plan`. Na fixture existente, mapa 2, `(8,6)` desde `(10,6)` teve ocupação, entrada e acesso adjacente conhecidos; os 19 eventos preexistentes e hashes dos arquivos permaneceram iguais. O plano não contém comandos, não cria bytes LCF, não persiste NPC e não habilita staging/apply/undo.
+- **Pendências reais:** a conexão MCP Codex disponível neste estado ainda anuncia 15 ferramentas e não inclui `npc_candidate_plan`; o smoke release local anuncia 16, portanto a invocação pelo Codex Desktop segue `NOT_RUN` até recarregar a conexão. Homologação visual de interação permanece em R07-B03 após existir um fluxo de persistência autorizado. Cobertura integral de terreno, runtime, eventos e mapas pertence a **R07-PASSABILITY-EXTENDED** e não bloqueia o fechamento do MVP finito.
 
 ## Estado das fases
 
@@ -237,7 +245,7 @@ No clone descartável, o editor salvou temporariamente o início em Brian's Hous
 - **Integridade:** a edição afetou somente `Map0002.lmu` da cópia descartável (SHA-256 `b24ea023…ac810e4f` → `282b6234…40eba3e`). Não houve arquivos extras/ausentes nem symlinks. O clone operacional permaneceu 47/47 e o projeto original 7/7 idênticos aos respectivos preflight; nenhum projeto protegido mudou.
 - **Limite:** o Test Play comprova um único caso de bloqueio neste projeto e versão. A análise permanece conservadora para gráficos upper ChipSet e não modela interação, prioridade e máscara desse tipo. PASS-02/03/06 continuam **PARTIAL** e R07 permanece **IN_PROGRESS**.
 
-## Gates ainda pendentes
+## Registro histórico — gates e status antes da consolidação finita (2026-12-13)
 
 1. **Integração Codex Desktop: comprovada.** Após reciclar os processos MCP obsoletos, uma conversa Desktop nova carregou o release atual (15 ferramentas) e consultou o projeto original de modo somente leitura. A consulta usou identidade/revisão consistentes e chamou `map_passability`. O MCP QA com escopo da fixture não apareceu nessa conversa; a evidência Desktop atual é do projeto original, não da fixture.
 2. Homologar no RPG Maker direções adicionais, combinações de prioridade entre camadas e outras classes de autotile. O par de lower autotiles 4533/ID 33 (abertura permitida) e 4541/ID 41 (parede sólida bloqueada), ambos com máscara 48, foi confirmado no Test Play; a abertura 4533 foi percorrida em `(10,8)↔(10,9)`, e a abertura entre ID 35/4535 e ID 33/4533 foi percorrida em `(5,1)↔(4,1)`. Cópias descartáveis também confirmaram: ID 39/tile 4539/máscara 48 bloqueado em `(18,9)→(17,9)` com piso de controle; ID 42 transitável nos dois sentidos entre `(10,13)` e `(10,12)`; IDs 43 e 45 transitáveis em `(6,1)→(5,1)→(6,1)` no mapa 3; ID 34/tile 4234/máscara 15 transitável em `(9,13)↔(9,14)` com controle adjacente `(9,14)↔(10,14)`; e ID 32/tile 4532/máscara 48 bloqueado em `(18,2)→(17,2)`, com o controle de piso ID 16 para `(18,2)→(18,3)`. O contraste inferior `(11,5)→(11,4)` bloqueado / `(11,5)→(12,5)` permitido e as amostras superiores acrescentam evidência. Outras formas, máscaras e prioridades continuam pendentes; as amostras não constituem cobertura geral.
@@ -248,7 +256,7 @@ O inventário read-only de 2026-12-13 contou 11 páginas em `Basement`, 20 em `B
 
 **Avanço PASS-04 — rota observada ao tile superior, 2026-12-14:** no Test Play de uma cópia descartável, o percurso `(10,6)→(10,7)→(10,8)→(9,8)→(8,8)→(7,8)→(6,8)` foi realizado antes do movimento vertical sobre a borda de camada superior. O MCP retornou `PASSABLE` para a rota entre os mesmos extremos, com sequência de direções `down, down, left, left, left, left`; as arestas desconhecidas do evento Basement não afetaram esse caminho conhecido. O teste de fixture e o smoke MCP agora fixam o status, a revisão consistente e o caminho exato. O smoke também verifica limite de um nó: a mesma rota incompleta retorna `UNKNOWN/node_limit_reached`, sem alegar que seja inalcançável. A evidência da sessão gráfica e os resultados JSON ficam fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r07-upper-priority-layer-2026-12-14/evidence/`. Isso avança uma rota conhecida e sua fronteira de custo; buscas de candidatos, outros eventos e cobertura geral de acessibilidade seguem parciais.
 
-R07 permanece **IN_PROGRESS** porque a evidência diferencial de terreno, camadas, prioridades, autotiles, rotas e eventos ainda é parcial. A integração Desktop está comprovada, mas a consulta no projeto original não substitui os casos de referência da fixture. Depois da conclusão dessa fase, a próxima evolução prevista é R07-B01 — criação tipada de NPC do zero; ela não faz parte deste trabalho.
+Naquele estado, R07 permanecia **IN_PROGRESS** porque a evidência diferencial de terreno, camadas, prioridades, autotiles, rotas e eventos era parcial, e B01 ainda era a próxima etapa. A decisão posterior fechou o escopo finito do MVP sem declarar cobertura geral e implementou R07-B01 somente em memória; o estado atual está resumido no início deste documento.
 
 ### Validação de evento touch — 2026-12-13
 
