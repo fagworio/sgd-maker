@@ -17,19 +17,18 @@ from smoke_mcp_qa_fixture import (
     rpc_request,
 )
 
-MAP_ID = 2
 RUNTIME_VARIABLES = {"100": 0}
 DIRECTIONS = (("up", 0, -1), ("right", 1, 0), ("down", 0, 1), ("left", -1, 0))
 
 
 def run_easy_case(
-    runner: Path, project: Path, case_id: str, x: int, y: int, direction: str
+    runner: Path, project: Path, map_id: int, case_id: str, x: int, y: int, direction: str
 ) -> dict[str, Any]:
     request = {
         "schema_version": 1,
         "case_id": case_id,
         "project": str(project),
-        "map_id": MAP_ID,
+        "map_id": map_id,
         "from": {"x": x, "y": y},
         "direction": direction,
         "switches": {},
@@ -51,7 +50,13 @@ def run_easy_case(
     return result
 
 
-def run(mcp: Path, runner: Path, project: Path, edge_limit: int | None) -> dict[str, Any]:
+def run(
+    mcp: Path,
+    runner: Path,
+    project: Path,
+    map_id: int,
+    edge_limit: int | None,
+) -> dict[str, Any]:
     project = project.resolve(strict=True)
     allowed_root = (Path.home() / ".local/share/sgd-maker/qa-fixtures/experiments/r01-final").resolve(strict=True)
     if project != (allowed_root / "SGD Maker QA Fixture").resolve(strict=True):
@@ -73,7 +78,7 @@ def run(mcp: Path, runner: Path, project: Path, edge_limit: int | None) -> dict[
     report: dict[str, Any] = {
         "schema_version": 1,
         "status": "INCOMPLETE",
-        "map_id": MAP_ID,
+        "map_id": map_id,
         "runtime_state": {"variables": RUNTIME_VARIABLES},
         "mcp_read_only": True,
         "easyrpg_player_commit": PLAYER_COMMIT,
@@ -125,7 +130,7 @@ def run(mcp: Path, runner: Path, project: Path, edge_limit: int | None) -> dict[
             snapshot_consistent=True,
             mcp_tool_count=len(tools),
         )
-        map_data = call_tool(process, 4, "map_read", {"id": MAP_ID})["data"]["map"]
+        map_data = call_tool(process, 4, "map_read", {"id": map_id})["data"]["map"]
         report.update(map_name=map_data["name"], width=map_data["width"], height=map_data["height"])
         full_edge_count = sum(
             1
@@ -151,7 +156,7 @@ def run(mcp: Path, runner: Path, project: Path, edge_limit: int | None) -> dict[
                         request_id,
                         "map_passability",
                         {
-                            "map_id": MAP_ID,
+                            "map_id": map_id,
                             "mode": "move",
                             "from": {"x": x, "y": y},
                             "to": {"x": nx, "y": ny},
@@ -179,9 +184,24 @@ def run(mcp: Path, runner: Path, project: Path, edge_limit: int | None) -> dict[
                     }
                     if status == "UNKNOWN" or data.get("analysis_complete") is not True:
                         if len(report["unknown_edges"]) < 64:
-                            report["unknown_edges"].append({**edge, "diagnostics": data.get("diagnostics", [])})
+                            report["unknown_edges"].append(
+                                {
+                                    **edge,
+                                    "reason": data.get("reason"),
+                                    "details": data.get("details"),
+                                    "diagnostics": data.get("diagnostics", []),
+                                }
+                            )
                     elif status in ("PASSABLE", "BLOCKED"):
-                        easy = run_easy_case(runner, project, f"m{MAP_ID}-{x}-{y}-{direction}", x, y, direction)
+                        easy = run_easy_case(
+                            runner,
+                            project,
+                            map_id,
+                            f"m{map_id}-{x}-{y}-{direction}",
+                            x,
+                            y,
+                            direction,
+                        )
                         expected_position = {"x": nx, "y": ny} if status == "PASSABLE" else {"x": x, "y": y}
                         report["compared"] += 1
                         if easy.get("status") != status or easy.get("to") != expected_position:
@@ -226,14 +246,14 @@ def run(mcp: Path, runner: Path, project: Path, edge_limit: int | None) -> dict[
     report["hashes_after"] = after_hashes
     report["project_inputs_unchanged"] = before_hashes == after_hashes
     complete = report["edge_count"] == full_edge_count
-    report["status"] = (
-        "PASS"
-        if complete and not report["mismatches"] and report["project_inputs_unchanged"]
-        else "DIVERGENCE"
-        if report["mismatches"]
-        else "INCOMPLETE"
-    )
+    if report["mismatches"]:
+        report["status"] = "DIVERGENCE"
+    elif complete and report["project_inputs_unchanged"]:
+        report["status"] = "PASS" if report["compared"] else "NO_COMPARABLE_EDGES"
+    else:
+        report["status"] = "INCOMPLETE"
     report["analysis_complete"] = complete
+    report["unknown_edges_truncated"] = report["status_counts"]["UNKNOWN"] > len(report["unknown_edges"])
     return report
 
 
@@ -242,11 +262,12 @@ def main() -> int:
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--mcp", type=Path, required=True)
     parser.add_argument("--runner", type=Path, required=True)
+    parser.add_argument("--map-id", type=int, choices=(1, 2, 3), default=2)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--edge-limit", type=int, help="Run a bounded smoke prefix instead of the full map.")
     args = parser.parse_args()
     try:
-        report = run(args.mcp, args.runner, args.project, args.edge_limit)
+        report = run(args.mcp, args.runner, args.project, args.map_id, args.edge_limit)
     except Exception as error:
         print(f"QA map sweep failed: {error}", file=sys.stderr)
         return 2
@@ -254,7 +275,12 @@ def main() -> int:
     if args.output:
         args.output.write_text(serialized, encoding="utf-8")
     print(serialized, end="")
-    return 0 if report["status"] in ("PASS", "INCOMPLETE") and report["project_inputs_unchanged"] else 1
+    return (
+        0
+        if report["status"] in ("PASS", "INCOMPLETE", "NO_COMPARABLE_EDGES")
+        and report["project_inputs_unchanged"]
+        else 1
+    )
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # QA Runner POC — EasyRPG differential movement
 
-**State: four-case gate, 23-case batch, and map-2 directed-edge sweep passed; R07 remains IN_PROGRESS.**
+**State: four-case gate, 23-case batch, and map-2/map-3 directed-edge sweeps passed; R07 remains IN_PROGRESS.**
 
 ## Why this approach
 
@@ -101,7 +101,7 @@ and [upstream license summary](https://github.com/EasyRPG/Player/tree/546b1bb690
 ## Decision and remaining limits
 
 Keep the helper as an optional QA-only differential oracle. The first four R01
-cases and the later map-2 sweep establish that the approach works; they do not
+cases and the map-2/map-3 sweeps establish that the approach works; they do not
 prove broad compatibility, every map, all runtime states, every event trigger,
 or all EasyRPG/RPG Maker differences. The original RPG Maker remains authoritative
 for final compatibility. R07 passability coverage, direct runtime testing, and
@@ -110,12 +110,14 @@ graphical isolation requirements remain governed by their existing gates.
 ## Full internal edge sweep — 2026-12-14
 
 Added `scripts/qa_runner_easyrpg_map_sweep.py`, a repeatable read-only batch
-limited to the existing R01-final clone and map 2. It enumerates every internal
-cardinal edge, supplies variable 100 = 0 explicitly to both engines, verifies
+limited to the existing R01-final clone and maps 1, 2, or 3 (`--map-id`, default
+2). It enumerates every internal cardinal edge, supplies variable 100 = 0 explicitly to both engines, verifies
 the 15-tool read-only MCP catalog and project identity/revision on each response,
 and hashes the seven core inputs before and after. It cannot select another
 project or enable transaction tools. `--edge-limit` supports a bounded harness
-smoke; omitting it runs the full map.
+smoke; omitting it runs the full map. Unknown-edge samples retain the top-level
+causal reason, details, and diagnostics. A complete scan with no comparable
+edges reports `NO_COMPARABLE_EDGES`, never `PASS`.
 
 The full run queried all 1,130 directed edges: Rust returned 235 `PASSABLE`,
 893 `BLOCKED`, and 2 `UNKNOWN`. The 1,128 conclusive outcomes matched EasyRPG's
@@ -128,6 +130,22 @@ The run took 331.8 seconds end-to-end; this includes repeated MCP source-integri
 checks and isolated helper launches, and is not directly comparable to GUI
 Test Play. All seven hashes matched before and after. The JSON report is outside
 Git at `/tmp/sgd-r07-map2-sweep.json`.
+
+The same sweep was extended to map 3 (`World Map`, 20×15) with `--map-id 3`.
+All 1,130 directed edges were comparable: 224 `PASSABLE`, 906 `BLOCKED`, 0
+`UNKNOWN`, and 0 divergences against the EasyRPG actor's actual coordinates.
+The snapshot had the same project ID and revision as the map-2 run, remained
+consistent, and the 15-tool catalog was read-only. All seven input hashes
+matched before and after. End-to-end time was 333.710 seconds; report:
+`/tmp/sgd-r07-map3-sweep.json`. This is a differential result, not a new
+original-engine observation.
+
+The full map-1 sweep (`Basement`) returned 1,130 `UNKNOWN`, 0 comparisons, and
+0 divergences. The retained 64 causal samples all report
+`autonomous_event_unmodeled`: an active Auto Start/Parallel event has commands
+outside the analyzer's neutral set. Snapshot and input hashes stayed
+consistent. The status is `NO_COMPARABLE_EDGES`, not a pass; report outside Git
+at `/tmp/sgd-r07-map1-sweep.json` (305.941 seconds).
 
 The 23-case differential command was also rerun: all 23 matched Rust, EasyRPG,
 and the expected result; only the original four cases have historical RPG Maker
