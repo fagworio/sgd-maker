@@ -757,7 +757,7 @@ fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
         ),
         tool(
             "npc_candidate_plan",
-            "Planeja um NPC estacionário novo em memória usando posição, acesso adjacente e referências de charset conhecidos. A página não contém comandos de interação; não cria bytes LCF, staging, aprovação ou escrita.",
+            "Planeja um candidato de NPC estacionário novo em memória usando posição, acesso adjacente e referências de charset conhecidos. A página ainda não contém comandos de interação; não cria bytes LCF, staging, aprovação ou escrita.",
             npc_candidate_plan_schema(),
         ),
         tool(
@@ -816,14 +816,14 @@ fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
         ),
         tool(
             "change_set_preview",
-            "Valida uma proposta conceitual antes de planejar um único ChangeSet tipado em memória. Retorna hashes e diff limitado; não grava, não faz staging, não prova passabilidade e não aplica alterações.",
+            "Valida uma proposta conceitual antes de planejar em memória uma substituição de diálogo ou a criação de um evento NPC do zero, sem clonar template. Para NPC, exige candidato atual com passabilidade PASSABLE, origem, estado de runtime e charset existente. Retorna hashes e diff limitado; não grava nem faz staging, não prova interação visual, não aprova e não aplica alterações.",
             change_set_preview_args_schema(),
         ),
     ];
     if staging_enabled {
         tools.push(stateful_tool(
             "change_set_stage",
-            "Valida novamente a proposta, grava o bundle before/after somente na pasta externa configurada no startup e verifica o readback. Retorna confirmation_context com connection_name, canonical_project_root, projeto, revisão, transação, operação e hashes para revisão humana posterior. Não altera o projeto, não aprova, não aplica e não desfaz.",
+            "Valida novamente a proposta e grava na pasta externa um bundle before/after somente para substituição de diálogo; criação de NPC permanece em preview de memória. Verifica o readback e retorna confirmation_context para revisão humana. Não altera o projeto, não aprova, não aplica e não desfaz.",
             change_set_preview_args_schema(),
         ));
     }
@@ -842,7 +842,7 @@ fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
         ));
         tools.push(destructive_tool(
             "change_set_apply",
-            "Recalcula proposta e ChangeSet, confere novamente todo o confirmation_context e aplica atomicamente uma única substituição de diálogo em cópia descartável. Exige confirmação nova do cliente Codex para esta chamada.",
+            "Recalcula proposta e ChangeSet, confere novamente todo o confirmation_context e aplica atomicamente uma única substituição de diálogo em cópia descartável. Criação de NPC ainda não está habilitada para escrita. Exige confirmação nova do cliente Codex para esta chamada.",
             apply_args_schema(),
         ));
         tools.push(destructive_tool(
@@ -1049,10 +1049,10 @@ fn map_passability_schema() -> Arc<JsonObject> {
                 "runtime_state": {
                     "type": "object",
                     "properties": {
-                        "switches": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "additionalProperties": false },
-                        "variables": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "integer" } }, "additionalProperties": false },
-                        "items": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "additionalProperties": false },
-                        "actors": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "additionalProperties": false }
+                        "switches": { "type": "object", "patternProperties": { "^[1-9][0-9]*$": { "type": "boolean" } }, "additionalProperties": false },
+                        "variables": { "type": "object", "patternProperties": { "^[1-9][0-9]*$": { "type": "integer" } }, "additionalProperties": false },
+                        "items": { "type": "object", "patternProperties": { "^[1-9][0-9]*$": { "type": "boolean" } }, "additionalProperties": false },
+                        "actors": { "type": "object", "patternProperties": { "^[1-9][0-9]*$": { "type": "boolean" } }, "additionalProperties": false }
                     },
                     "additionalProperties": false
                 },
@@ -1115,7 +1115,7 @@ fn npc_candidate_plan_schema() -> Arc<JsonObject> {
     let runtime_map = json!({
         "type": "object",
         "patternProperties": {
-        "^[0-9]+$": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
+        "^[1-9][0-9]*$": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
         },
         "maxProperties": 256,
         "additionalProperties": false
@@ -1135,10 +1135,10 @@ fn npc_candidate_plan_schema() -> Arc<JsonObject> {
                 "runtime_state": {
                     "type": "object",
                     "properties": {
-                        "switches": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "maxProperties": 256, "additionalProperties": false },
+                        "switches": { "type": "object", "patternProperties": { "^[1-9][0-9]*$": { "type": "boolean" } }, "maxProperties": 256, "additionalProperties": false },
                         "variables": runtime_map.clone(),
-                        "items": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "maxProperties": 256, "additionalProperties": false },
-                        "actors": { "type": "object", "patternProperties": { "^[0-9]+$": { "type": "boolean" } }, "maxProperties": 256, "additionalProperties": false }
+                        "items": { "type": "object", "patternProperties": { "^[1-9][0-9]*$": { "type": "boolean" } }, "maxProperties": 256, "additionalProperties": false },
+                        "actors": { "type": "object", "patternProperties": { "^[1-9][0-9]*$": { "type": "boolean" } }, "maxProperties": 256, "additionalProperties": false }
                     },
                     "additionalProperties": false
                 },
@@ -1578,6 +1578,12 @@ fn stage_change_set(
         Ok(preview) => preview,
         Err(error) => return core_error_result(error),
     };
+    if !operation_supported_for_staging(&preview.operation) {
+        return error_result(
+            "operation_unsupported_for_staging",
+            "A criação de NPC pode ser pré-visualizada em memória, mas o staging continua limitado à substituição de diálogo até concluir os gates próprios de escrita e homologação do NPC.",
+        );
+    }
     let receipt = match sgd_maker_transaction_store::stage_preview_cancellable(
         project_root,
         staging_root,
@@ -1638,6 +1644,10 @@ fn stage_change_set(
             "undo_available": false,
         }
     }))
+}
+
+fn operation_supported_for_staging(operation: &Value) -> bool {
+    operation.get("operation").and_then(Value::as_str) == Some("event.message_line.replace")
 }
 
 fn recover_change_sets(
@@ -2749,6 +2759,8 @@ mod tests {
             json!({"map_id": 2, "mode": "candidates", "center": {"x": 1, "y": 2}, "hypothetical_blocked_positions": [{"x": 2, "y": 2}]}),
             json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}, "candidate_limit": 10}),
             json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}, "runtime_state": {"items": {"12": "yes"}}}),
+            json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}, "runtime_state": {"switches": {"0": true}}}),
+            json!({"map_id": 2, "mode": "move", "from": {"x": 1, "y": 2}, "to": {"x": 1, "y": 3}, "runtime_state": {"switches": {"01": true}}}),
         ] {
             assert!(!validator.is_valid(&arguments));
         }
@@ -4136,7 +4148,7 @@ mod tests {
     }
 
     #[test]
-    fn changeset_schema_only_allows_dialogue_replacement_until_npc_authoring_is_safe() {
+    fn changeset_schema_allows_dialogue_replacement_and_fresh_npc_creation_only() {
         let base = json!({
             "contract_version": "1.0",
             "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -4158,6 +4170,28 @@ mod tests {
         assert!(
             change_set_validator()
                 .iter_errors(&supported)
+                .next()
+                .is_none()
+        );
+
+        let mut fresh_npc = base.clone();
+        fresh_npc["operations"] = json!([{
+            "operation": "event.npc.create",
+            "map_id": 2,
+            "new_event_id": 20,
+            "name": "Mercador",
+            "x": 8,
+            "y": 6,
+            "layer": "same",
+            "origin": { "x": 10, "y": 6 },
+            "runtime_state": { "variables": { "100": 0 } },
+            "graphic": { "filename": "People2", "index": 3 },
+            "dialogue_text": "Olá, viajante!",
+            "encoding": "windows-1252"
+        }]);
+        assert!(
+            change_set_validator()
+                .iter_errors(&fresh_npc)
                 .next()
                 .is_none()
         );
@@ -4199,6 +4233,16 @@ mod tests {
                 .next()
                 .is_some()
         );
+    }
+
+    #[test]
+    fn npc_change_set_can_preview_but_cannot_enter_existing_dialogue_staging_gate() {
+        assert!(operation_supported_for_staging(&json!({
+            "operation": "event.message_line.replace"
+        })));
+        assert!(!operation_supported_for_staging(&json!({
+            "operation": "event.npc.create"
+        })));
     }
 
     #[test]

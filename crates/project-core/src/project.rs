@@ -147,6 +147,45 @@ fn bind_proposal_to_change_set(
                 })
                 && payload.get("dialogue_text").and_then(Value::as_str) == Some(text.as_str())
         }
+        ExecutableOperation::CreateNpc {
+            map_id,
+            new_event_id,
+            name,
+            x,
+            y,
+            layer,
+            origin,
+            runtime_state,
+            graphic,
+            dialogue_text,
+            ..
+        } => {
+            let encoded_layer = serde_json::to_value(layer).ok();
+            let encoded_origin = serde_json::to_value(origin).ok();
+            let encoded_graphic = serde_json::to_value(graphic).ok();
+            let requested_runtime_state = payload.get("runtime_state").cloned().and_then(|value| {
+                serde_json::from_value::<crate::passability::RuntimeState>(value).ok()
+            });
+            proposal.get("kind").and_then(Value::as_str) == Some("npc")
+                && proposal_map_id == Some(*map_id)
+                && payload.get("new_event_id").and_then(Value::as_u64)
+                    == Some(u64::from(*new_event_id))
+                && payload.get("name").and_then(Value::as_str) == Some(name.as_str())
+                && payload.get("x").and_then(Value::as_u64) == Some(u64::from(*x))
+                && payload.get("y").and_then(Value::as_u64) == Some(u64::from(*y))
+                && encoded_layer
+                    .as_ref()
+                    .is_some_and(|value| payload.get("layer") == Some(value))
+                && encoded_origin
+                    .as_ref()
+                    .is_some_and(|value| payload.get("origin") == Some(value))
+                && requested_runtime_state.as_ref() == Some(runtime_state)
+                && encoded_graphic
+                    .as_ref()
+                    .is_some_and(|value| payload.get("graphic") == Some(value))
+                && payload.get("dialogue_text").and_then(Value::as_str)
+                    == Some(dialogue_text.as_str())
+        }
     };
 
     if !matches {
@@ -580,6 +619,36 @@ impl ProjectSession {
             )
         })?;
         bind_proposal_to_change_set(proposal, &change_set, &self.project_id, &self.revision)?;
+        let npc_candidate = match change_set.operations.as_slice() {
+            [
+                ExecutableOperation::CreateNpc {
+                    map_id,
+                    new_event_id,
+                    name,
+                    x,
+                    y,
+                    layer,
+                    origin,
+                    runtime_state,
+                    graphic,
+                    ..
+                },
+            ] => Some(
+                self.plan_npc_candidate(crate::npc_authoring::NpcCandidateRequest {
+                    project_id: change_set.project_id.clone(),
+                    project_revision: change_set.project_revision.clone(),
+                    map_id: *map_id,
+                    event_id: *new_event_id,
+                    name: name.clone(),
+                    position: crate::passability::Position { x: *x, y: *y },
+                    layer: *layer,
+                    origin: *origin,
+                    runtime_state: runtime_state.clone(),
+                    graphic: Some(graphic.clone()),
+                })?,
+            ),
+            _ => None,
+        };
         let map_id = change_set::target_map_id(change_set_json)
             .map_err(|error| CoreError::new(error.code, error.message))?;
         let proposal_map_id = proposal
@@ -659,6 +728,7 @@ impl ProjectSession {
                 source_file: &source.relative_path,
                 effective_encoding: self.effective_encoding.as_deref(),
                 source_lmu: &source_lmu,
+                npc_candidate: npc_candidate.as_ref(),
             },
         )
         .map_err(|error| CoreError::new(error.code, error.message))?;
@@ -1653,6 +1723,74 @@ mod tests {
                 .code,
             "proposal_revision_mismatch"
         );
+    }
+
+    #[test]
+    fn fresh_npc_change_set_must_match_every_reviewed_creation_field() {
+        let project_id = format!("sha256:{}", "a".repeat(64));
+        let revision = format!("sha256:{}", "b".repeat(64));
+        let proposal = json!({
+            "project_id": project_id,
+            "project_revision": revision,
+            "kind": "npc",
+            "proposal": {
+                "map_id": 2,
+                "new_event_id": 20,
+                "name": "Mercador",
+                "x": 8,
+                "y": 6,
+                "layer": "same",
+                "origin": { "x": 10, "y": 6 },
+                "runtime_state": { "variables": { "100": 0 } },
+                "graphic": { "filename": "People2", "index": 3 },
+                "dialogue_text": "Olá, viajante!"
+            }
+        });
+        let change_set: ChangeSet = serde_json::from_value(json!({
+            "contract_version": "1.0",
+            "project_id": format!("sha256:{}", "a".repeat(64)),
+            "project_revision": format!("sha256:{}", "b".repeat(64)),
+            "proposal_sha256": format!("sha256:{}", "c".repeat(64)),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "event.npc.create",
+                "map_id": 2,
+                "new_event_id": 20,
+                "name": "Mercador",
+                "x": 8,
+                "y": 6,
+                "layer": "same",
+                "origin": { "x": 10, "y": 6 },
+                "runtime_state": { "variables": { "100": 0 } },
+                "graphic": { "filename": "People2", "index": 3 },
+                "dialogue_text": "Olá, viajante!",
+                "encoding": "windows-1252"
+            }]
+        }))
+        .unwrap();
+
+        bind_proposal_to_change_set(&proposal, &change_set, &project_id, &revision).unwrap();
+
+        for (field, value) in [
+            ("new_event_id", json!(21)),
+            ("name", json!("Outro nome")),
+            ("x", json!(9)),
+            ("layer", json!("below")),
+            ("origin", json!({ "x": 9, "y": 6 })),
+            ("runtime_state", json!({ "variables": { "100": 1 } })),
+            ("graphic", json!({ "filename": "People2", "index": 4 })),
+            ("dialogue_text", json!("Outra fala")),
+        ] {
+            let mut changed = proposal.clone();
+            changed["proposal"][field] = value;
+            assert_eq!(
+                bind_proposal_to_change_set(&changed, &change_set, &project_id, &revision)
+                    .unwrap_err()
+                    .code,
+                "proposal_operation_mismatch",
+                "field {field} must be bound to the reviewed executable operation"
+            );
+        }
     }
 
     #[test]

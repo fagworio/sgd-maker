@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sgd-maker-ai-studio",
-  "version": "0.3.5",
-  "description": "RPG Maker 2003 analysis, memory-only NPC candidate planning, and structured proposals, with opt-in, human-approved dialogue transactions for disposable project copies through SGD Maker MCP.",
+  "version": "0.3.6",
+  "description": "RPG Maker 2003 analysis and structured proposals, with experimental in-memory NPC ChangeSet previews and opt-in, human-approved dialogue transactions for disposable project copies through SGD Maker MCP.",
   "author": {
     "name": "SGD Maker contributors"
   },

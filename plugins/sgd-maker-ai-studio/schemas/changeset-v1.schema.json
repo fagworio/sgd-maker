@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/fagworio/sgd-maker/blob/main/plugins/sgd-maker-ai-studio/schemas/changeset-v1.schema.json",
   "title": "SGD Maker experimental executable ChangeSet v1",
-  "description": "Typed contract for one bounded dialogue operation. The ChangeSet itself grants no authorization; the MCP server validates it before preview, staging, separate human approval, and any enabled write transaction.",
+  "description": "Typed contract for one bounded dialogue replacement or fresh NPC event creation. The ChangeSet itself grants no authorization; the MCP server validates it before preview, staging, separate human approval, and any enabled write transaction.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,19 +24,85 @@
       "minItems": 1,
       "maxItems": 1,
       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["operation", "map_id", "event_id", "page_id", "command_index", "text", "encoding"],
-        "properties": {
-          "operation": { "const": "event.message_line.replace" },
-          "map_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
-          "event_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
-          "page_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
-          "command_index": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
-          "text": { "type": "string", "maxLength": 4096 },
-          "encoding": { "enum": ["utf-8", "windows-1252", "shift_jis", "windows-31j"] }
-        }
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operation", "map_id", "event_id", "page_id", "command_index", "text", "encoding"],
+            "properties": {
+              "operation": { "const": "event.message_line.replace" },
+              "map_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "event_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "page_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "command_index": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              "text": { "type": "string", "maxLength": 4096 },
+              "encoding": { "enum": ["utf-8", "windows-1252", "shift_jis", "windows-31j"] }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operation", "map_id", "new_event_id", "name", "x", "y", "layer", "origin", "runtime_state", "graphic", "dialogue_text", "encoding"],
+            "properties": {
+              "operation": { "const": "event.npc.create" },
+              "map_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "new_event_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "x": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              "y": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+              "layer": { "enum": ["below", "same", "above"] },
+              "origin": { "$ref": "#/$defs/position" },
+              "runtime_state": { "$ref": "#/$defs/runtime_state" },
+              "graphic": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["filename", "index"],
+                "properties": {
+                  "filename": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^/\\\\]+$" },
+                  "index": { "type": "integer", "minimum": 0, "maximum": 7 }
+                }
+              },
+              "dialogue_text": { "type": "string", "minLength": 1, "maxLength": 4096 },
+              "encoding": { "enum": ["utf-8", "windows-1252", "shift_jis", "windows-31j"] }
+            }
+          }
+        ]
       }
+    }
+  },
+  "$defs": {
+    "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "y": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+      }
+    },
+    "runtime_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "switches": { "$ref": "#/$defs/boolean_records" },
+        "variables": { "$ref": "#/$defs/integer_records" },
+        "items": { "$ref": "#/$defs/boolean_records" },
+        "actors": { "$ref": "#/$defs/boolean_records" }
+      }
+    },
+    "boolean_records": {
+      "type": "object",
+      "maxProperties": 256,
+      "patternProperties": { "^[1-9][0-9]*$": { "type": "boolean" } },
+      "additionalProperties": false
+    },
+    "integer_records": {
+      "type": "object",
+      "maxProperties": 256,
+      "patternProperties": {
+        "^[1-9][0-9]*$": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
+      },
+      "additionalProperties": false
     }
   }
 }

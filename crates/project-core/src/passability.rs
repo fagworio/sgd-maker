@@ -1,3 +1,4 @@
+use serde::de::{DeserializeOwned, Deserializer, Error as DeError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -77,17 +78,37 @@ impl MoveDirection {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimeState {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_numeric_key_map")]
     pub switches: BTreeMap<u32, bool>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_numeric_key_map")]
     pub variables: BTreeMap<u32, i32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_numeric_key_map")]
     pub items: BTreeMap<u32, bool>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_numeric_key_map")]
     pub actors: BTreeMap<u32, bool>,
+}
+
+fn deserialize_numeric_key_map<'de, D, V>(deserializer: D) -> Result<BTreeMap<u32, V>, D::Error>
+where
+    D: Deserializer<'de>,
+    V: DeserializeOwned,
+{
+    let entries = BTreeMap::<String, V>::deserialize(deserializer)?;
+    let mut parsed = BTreeMap::new();
+    for (raw_id, value) in entries {
+        let id = raw_id
+            .parse::<u32>()
+            .map_err(|_| D::Error::custom("runtime state keys must be positive integer IDs"))?;
+        if id == 0 || raw_id != id.to_string() || parsed.insert(id, value).is_some() {
+            return Err(D::Error::custom(
+                "runtime state keys must be unique positive integer IDs",
+            ));
+        }
+    }
+    Ok(parsed)
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -2266,6 +2287,32 @@ fn position_from_index(index: usize, width: u32) -> Position {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn runtime_state_accepts_positive_numeric_json_object_keys() {
+        let state: RuntimeState = serde_json::from_value(json!({
+            "switches": { "12": true },
+            "variables": { "100": 0 },
+            "items": {},
+            "actors": { "3": false }
+        }))
+        .unwrap();
+        assert_eq!(state.switches.get(&12), Some(&true));
+        assert_eq!(state.variables.get(&100), Some(&0));
+        assert_eq!(state.actors.get(&3), Some(&false));
+    }
+
+    #[test]
+    fn runtime_state_rejects_zero_invalid_and_aliased_numeric_keys() {
+        for value in [
+            json!({ "switches": { "0": true } }),
+            json!({ "switches": { "01": true } }),
+            json!({ "variables": { "not-an-id": 2 } }),
+            json!({ "actors": { "01": true, "1": false } }),
+        ] {
+            assert!(serde_json::from_value::<RuntimeState>(value).is_err());
+        }
+    }
 
     fn map_and_chipset(
         lower_id: u32,

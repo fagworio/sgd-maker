@@ -14,17 +14,17 @@
 
 R04-HARDEN foi implementada antes desta trilha (`9640aef`, `996e8df`) e recebeu testes adicionais de interrupção real de subprocessos: approval/journal, apply e undo são encerrados em oito pontos e recovery é exercitado pelo dispatcher MCP. A reconciliação transacional e as confirmações humanas continuam obrigatórias antes de qualquer expansão futura de escrita. R04 não é dependência do analisador read-only. R01-QA-FINAL está concluída no escopo registrado em `docs/QA_FIXTURE_R01.md`; os casos funcionais já observados são reutilizados sem repetir Test Play.
 
-R07 reutiliza o snapshot e o parser do Project Core. Não cria outro parser, não grava LCF, não executa eventos e não habilita ChangeSet de NPC.
+R07 reutiliza o snapshot e o parser do Project Core. Não cria outro parser, não grava LCF no projeto, não executa eventos e não habilita staging/apply de NPC. O preview tipado de um ChangeSet NPC permanece somente em memória.
 
 ## Estado atual e gates do MVP — 2026-12-14
 
 - **MVP analítico finito:** concluído para as regras, cenários e evidências explicitamente inventariados neste roadmap. O registro histórico de QA Runner examinou 3.390 arestas: 2.258 comparações conclusivas, zero divergências e 1.132 `UNKNOWN`. A única alteração de regra após essa medição foi a classificação neutra do comando visual 11110 do evento paralelo no mapa `Basement`; não houve retotalização nem varredura repetida. Esses totais não alegam cobertura integral.
 - **Basement:** evento `MgicCircle` (mapa 1, evento 3), página incondicional, trigger `parallel`, movimento estacionário e camada `below`. O conjunto comprovado não altera movimento, posição, switches/variáveis, seleção de página nem colisão same-layer; a regra neutra aceita somente o comando adicional 11110. Eventos com efeitos não modelados continuam `UNKNOWN`.
 - **QA Runner:** execução do helper, comparação parcial/conclusiva e homologação no RPG Maker são estados distintos. Destinos protegidos são recusados; EasyRPG continua opcional e não substitui Test Play do motor original.
-- **R07-B01:** o candidato tipado em memória está implementado no Project Core e na ferramenta read-only `npc_candidate_plan`. Na fixture existente, mapa 2, `(8,6)` desde `(10,6)` teve ocupação, entrada e acesso adjacente conhecidos; os 19 eventos preexistentes e hashes dos arquivos permaneceram iguais. O plano não contém comandos, não cria bytes LCF, não persiste NPC e não habilita staging/apply/undo.
-- **Preview binário R07-B01:** uma função experimental separada consegue acrescentar um evento novo a um buffer LMU em memória, sem clonar registros existentes. O teste focal na cópia descartável `R03 editor-validation`, mapa 2, adicionou o evento 20 em `(8,6)`, preservou os eventos/chunks anteriores e passou pelo readback de `lcf2xml`/liblcf 0.8.1. O teste compara o arquivo fonte byte a byte antes/depois e grava o buffer convertido somente em `/tmp`. A função não está ligada ao planner, MCP, staging ou fluxo de escrita; não verifica ocupação, dimensões ou existência do charset e não comprova funcionamento no editor/Test Play.
+- **R07-B01:** o candidato tipado em memória está implementado no Project Core e na ferramenta read-only `npc_candidate_plan`. Na fixture existente, mapa 2, `(8,6)` desde `(10,6)` teve ocupação, entrada e acesso adjacente conhecidos; os 19 eventos preexistentes e hashes dos arquivos permaneceram iguais. O candidato sem comandos não persiste NPC nem habilita staging/apply/undo.
+- **Preview binário R07-B01:** o ChangeSet tipado `event.npc.create` agora liga o `append_npc_event` ao candidato recalculado para o mesmo projeto/revisão. O contrato exige ID/nome/posição/layer/origem/runtime state/charset/fala iguais entre proposta e operação; os critérios de passabilidade e hashes de eventos também precisam continuar válidos. `change_set_preview` devolve apenas hashes e diff limitado; buffers LCF ficam na memória. O MCP bloqueia esse tipo no staging existente, que permanece só para substituição de diálogo. Testes sintéticos cobrem vínculo de campos e rejeições; o parser de runtime state agora aceita IDs positivos JSON e rejeita chaves inválidas/duplicadas.
 - **Integração Codex Desktop:** após reiniciar o app e atualizar o plugin local para 0.3.5, uma conversa nova anunciou `npc_candidate_plan` no catálogo de 16 ferramentas. `project_inspect`/`map_list` e uma chamada real da ferramenta usaram a conexão escopada ao projeto original `SegaMegaDriveMaker` (mapa 1, 100×100). A chamada de prova em `(0,0)` foi rejeitada com `npc_position_not_verified` / “A posição candidata está bloqueada”; nenhum arquivo foi alterado. Isso verifica chamada e recusa conservadora no Desktop, mas não homologa candidato positivo nele. O smoke release positivo continua sendo na fixture QA e confirma 19 eventos/hashes preservados.
-- **Pendências reais:** para uma chamada positiva via Desktop, a conexão precisa estar explicitamente escopada à fixture QA. A configuração local lista `sgd-maker-r03-qa` habilitado, mas duas conversas novas (uma no projeto e outra projectless) receberam somente `sgd-maker`, ligado ao projeto original; ambas pararam antes do planejador por falta das pré-condições do mapa 2. O `app-server` observado iniciou antes da atualização dessa configuração e ainda não recarregou o catálogo QA. Homologação visual de interação permanece em R07-B03 após existir um fluxo de persistência autorizado. Cobertura integral de terreno, runtime, eventos e mapas pertence a **R07-PASSABILITY-EXTENDED** e não bloqueia o fechamento do MVP finito.
+- **Pendências reais:** a conexão Desktop visível após o reinício ainda anuncia schema antigo de `change_set_preview`, limitado a troca de diálogo; é preciso publicar e reiniciar/reconectar o MCP para validar a nova ferramenta. Para uma chamada positiva via Desktop, a conexão precisa estar explicitamente escopada à fixture QA. A configuração local lista `sgd-maker-r03-qa` habilitado, mas duas conversas novas (uma no projeto e outra projectless) receberam somente `sgd-maker`, ligado ao projeto original; ambas pararam antes do planejador por falta das pré-condições do mapa 2. A homologação visual de interação permanece em R07-B03 após gates de persistência próprios. R04 apply/undo atualmente só aceita troca de diálogo; o evento NPC ainda não entra em staging. Cobertura integral de terreno, runtime, eventos e mapas pertence a **R07-PASSABILITY-EXTENDED** e não bloqueia o fechamento do MVP finito.
 
 ## Estado das fases
 
@@ -664,3 +664,28 @@ charset ou repete a análise de passabilidade; portanto não é consumível como
 operação de autoria até estar ligado ao plano validado e aos gates próprios.
 R07-B03 continua necessário para homologar um NPC persistido em cópia
 descartável, e nenhum gate de escrita foi relaxado.
+
+### R07-B01: ChangeSet tipado de NPC — integração de preview
+
+O preview experimental de bytes agora está ligado ao contrato executável
+`event.npc.create` dentro do Project Core. `ProjectSession::change_set_plan`
+primeiro vincula todos os campos de criação do ChangeSet à proposta e então
+recalcula o candidato no snapshot atual, incluindo passabilidade, origem,
+charset e preservação dos registros existentes. A operação produz o mesmo
+buffer temporário com `append_npc_event`; MCP retorna hashes e diff limitado,
+nunca o buffer.
+
+O schema MCP/plugin agora admite diálogo ou NPC criado do zero. A escrita
+continua limitada: `change_set_stage` recusa `event.npc.create` antes de tocar
+no staging, e o transaction-store continua aceitando aprovação/apply/undo
+somente para troca de diálogo. Não foi chamado nenhum método transacional para
+NPC. A identidade e o mapa ainda precisam ser selecionados explicitamente em
+uma conexão QA autorizada; a conexão Desktop desta conversa conserva catálogo
+antigo e não é evidência de execução da nova operação.
+
+Testes focais passaram para o vínculo de evento, posição, layer, origem,
+runtime state, gráfico e fala; rejeição de candidato não `PASSABLE`; schema
+MCP; e chaves numéricas JSON válidas/inválidas no runtime state. Isso ainda é
+evidência de código e parser, não leitura/preview MCP conectado, editor, Test
+Play ou NPC funcional. R07-B03 permanece pendente; não ampliar escrita antes
+da revisão, liblcf, editor e gates de aprovação/transação específicos.

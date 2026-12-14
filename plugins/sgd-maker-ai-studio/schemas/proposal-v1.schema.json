@@ -80,6 +80,27 @@
               "actor_id": { "type": ["integer", "null"], "minimum": 1, "maximum": 4294967295 },
               "dialogue_concept": { "type": "string", "maxLength": 2000 },
               "dialogue_text": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Exact proposed dialogue text; the user must review it before any later application." },
+              "new_event_id": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Sequential ID for the new event, read from the current map snapshot." },
+              "layer": { "enum": ["below", "same", "above"] },
+              "origin": {
+                "type": "object",
+                "required": ["x", "y"],
+                "properties": {
+                  "x": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+                  "y": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+                },
+                "additionalProperties": false
+              },
+              "runtime_state": { "$ref": "#/$defs/runtime_state" },
+              "graphic": {
+                "type": "object",
+                "required": ["filename", "index"],
+                "properties": {
+                  "filename": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^/\\\\]+$" },
+                  "index": { "type": "integer", "minimum": 0, "maximum": 7 }
+                },
+                "additionalProperties": false
+              },
               "target_event_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
               "target_page_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
               "target_command_index": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
@@ -150,5 +171,31 @@
         }
       }
     }
-  ]
+  ],
+  "$defs": {
+    "runtime_state": {
+      "type": "object",
+      "properties": {
+        "switches": { "$ref": "#/$defs/boolean_records" },
+        "variables": { "$ref": "#/$defs/integer_records" },
+        "items": { "$ref": "#/$defs/boolean_records" },
+        "actors": { "$ref": "#/$defs/boolean_records" }
+      },
+      "additionalProperties": false
+    },
+    "boolean_records": {
+      "type": "object",
+      "maxProperties": 256,
+      "patternProperties": { "^[1-9][0-9]*$": { "type": "boolean" } },
+      "additionalProperties": false
+    },
+    "integer_records": {
+      "type": "object",
+      "maxProperties": 256,
+      "patternProperties": {
+        "^[1-9][0-9]*$": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
+      },
+      "additionalProperties": false
+    }
+  }
 }

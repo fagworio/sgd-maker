@@ -3,7 +3,11 @@
 //! Planning is performed on caller-provided bytes and returns a new buffer in memory.
 //! This module has no filesystem, MCP, CLI, staging, approval, or apply operation.
 
-use crate::lcf_lossless::{LosslessEditError, replace_event_message_line};
+use crate::lcf_lossless::{
+    LosslessEditError, NewNpcEvent, append_npc_event, replace_event_message_line,
+};
+use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
+use crate::passability::{Position, RuntimeState};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -48,6 +52,20 @@ pub enum ExecutableOperation {
         dialogue_line: String,
         encoding: String,
     },
+    #[serde(rename = "event.npc.create")]
+    CreateNpc {
+        map_id: u32,
+        new_event_id: u32,
+        name: String,
+        x: u32,
+        y: u32,
+        layer: NpcLayer,
+        origin: Position,
+        runtime_state: RuntimeState,
+        graphic: NpcGraphicReference,
+        dialogue_text: String,
+        encoding: String,
+    },
 }
 
 pub struct ChangeSetContext<'a> {
@@ -58,6 +76,7 @@ pub struct ChangeSetContext<'a> {
     pub source_file: &'a str,
     pub effective_encoding: Option<&'a str>,
     pub source_lmu: &'a [u8],
+    pub npc_candidate: Option<&'a NpcCandidatePlan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,7 +194,8 @@ pub fn plan_change_set(
     })?;
     let operation_map_id = match &operation {
         ExecutableOperation::ReplaceEventMessageLine { map_id, .. }
-        | ExecutableOperation::CreateNpcFromTemplate { map_id, .. } => *map_id,
+        | ExecutableOperation::CreateNpcFromTemplate { map_id, .. }
+        | ExecutableOperation::CreateNpc { map_id, .. } => *map_id,
     };
     if context.map_id != operation_map_id {
         return Err(error(
@@ -234,6 +254,80 @@ pub fn plan_change_set(
                 "Creating an NPC by cloning an existing event is disabled because the source pages and commands would carry unrequested behavior.",
             ));
         }
+        ExecutableOperation::CreateNpc {
+            map_id,
+            new_event_id,
+            name,
+            x,
+            y,
+            layer,
+            origin,
+            runtime_state,
+            graphic,
+            dialogue_text,
+            encoding,
+        } => {
+            let encoding_validation =
+                validate_project_encoding(&dialogue_text, &encoding, context.effective_encoding)?;
+            let candidate = context.npc_candidate.ok_or_else(|| {
+                error(
+                    "npc_candidate_unverified",
+                    "NPC byte planning requires a matching passability and occupancy plan from the authorized project snapshot.",
+                )
+            })?;
+            validate_npc_candidate_linkage(
+                candidate,
+                NpcCandidateLinkage {
+                    project_id: context.project_id,
+                    project_revision: context.project_revision,
+                    map_id,
+                    event_id: new_event_id,
+                    name: &name,
+                    position: Position { x, y },
+                    layer,
+                    graphic: &graphic,
+                },
+            )?;
+            let planned = append_npc_event(
+                context.source_lmu,
+                &NewNpcEvent {
+                    id: new_event_id,
+                    name: &name,
+                    x,
+                    y,
+                    layer: npc_layer_code(layer),
+                    character_name: &graphic.filename,
+                    character_index: graphic.index,
+                    greeting: &dialogue_text,
+                },
+                &encoding,
+            )?;
+            let runtime_state = json!({
+                "switches": runtime_state.switches,
+                "variables": runtime_state.variables,
+                "items": runtime_state.items,
+                "actors": runtime_state.actors,
+            });
+            (
+                planned,
+                json!({
+                    "operation": "event.npc.create",
+                    "map_id": map_id,
+                    "new_event_id": new_event_id,
+                    "name": name,
+                    "position": { "x": x, "y": y },
+                    "layer": layer,
+                    "origin": origin,
+                    "runtime_state": runtime_state,
+                    "graphic": graphic,
+                    "dialogue_text": dialogue_text,
+                    "encoding": encoding,
+                    "encoding_validation": encoding_validation,
+                    "passability": candidate.passability,
+                    "preservation": candidate.preservation,
+                }),
+            )
+        }
     };
     let before_sha256 = sha256(context.source_lmu);
     let after_sha256 = sha256(&planned_bytes);
@@ -276,11 +370,84 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
     }
     match change_set.operations.into_iter().next() {
         Some(ExecutableOperation::ReplaceEventMessageLine { map_id, .. })
-        | Some(ExecutableOperation::CreateNpcFromTemplate { map_id, .. }) => Ok(map_id),
+        | Some(ExecutableOperation::CreateNpcFromTemplate { map_id, .. })
+        | Some(ExecutableOperation::CreateNpc { map_id, .. }) => Ok(map_id),
         None => Err(error(
             "operation_count_unsupported",
             "The experimental planner accepts exactly one operation.",
         )),
+    }
+}
+
+struct NpcCandidateLinkage<'a> {
+    project_id: &'a str,
+    project_revision: &'a str,
+    map_id: u32,
+    event_id: u32,
+    name: &'a str,
+    position: Position,
+    layer: NpcLayer,
+    graphic: &'a NpcGraphicReference,
+}
+
+fn validate_npc_candidate_linkage(
+    candidate: &NpcCandidatePlan,
+    linkage: NpcCandidateLinkage<'_>,
+) -> Result<(), ChangeSetError> {
+    let page_matches = candidate
+        .candidate
+        .pages
+        .as_slice()
+        .first()
+        .is_some_and(|page| {
+            candidate.candidate.pages.len() == 1
+                && page.id == 1
+                && page.condition == "unconditional"
+                && page.movement == "stationary"
+                && page.trigger == "action"
+                && page.layer == linkage.layer
+                && page.graphic.as_ref() == Some(linkage.graphic)
+                && matches!(
+                    page.interaction,
+                    crate::npc_authoring::NpcInteractionPlan::NoCommands
+                )
+        });
+    let linked_to_current_snapshot = candidate.project_id == linkage.project_id
+        && candidate.project_revision == linkage.project_revision
+        && candidate.candidate.map_id == linkage.map_id
+        && candidate.candidate.id == linkage.event_id
+        && candidate.candidate.name == linkage.name
+        && candidate.candidate.position == linkage.position
+        && page_matches
+        && candidate.passability.status == "PASSABLE"
+        && candidate.passability.occupancy == "PASSABLE"
+        && candidate.passability.entry == "PASSABLE"
+        && candidate.passability.interaction_access == "PASSABLE"
+        && candidate
+            .passability
+            .reachable_interaction_position
+            .is_some()
+        && candidate.preservation.preservation_verified
+        && candidate.preservation.before_events_sha256
+            == candidate.preservation.after_events_sha256
+        && candidate.output_scope == "memory_only"
+        && !candidate.lcf_bytes_created
+        && !candidate.write_applied
+        && candidate.human_review_required;
+    if !linked_to_current_snapshot {
+        return Err(error(
+            "npc_candidate_mismatch",
+            "The NPC ChangeSet does not exactly match the validated, passable candidate for the current project snapshot.",
+        ));
+    }
+    Ok(())
+}
+
+fn npc_layer_code(layer: NpcLayer) -> u8 {
+    match layer {
+        NpcLayer::Below => 0,
+        NpcLayer::Same => 1,
+        NpcLayer::Above => 2,
     }
 }
 
@@ -406,6 +573,119 @@ mod tests {
         .unwrap()
     }
 
+    fn npc_candidate() -> NpcCandidatePlan {
+        NpcCandidatePlan {
+            contract_version: "1.0",
+            project_id: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                .to_owned(),
+            project_revision:
+                "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_owned(),
+            candidate: crate::npc_authoring::NpcEventCandidate {
+                map_id: 1,
+                id: 8,
+                name: "Comerciante".to_owned(),
+                position: Position { x: 4, y: 5 },
+                pages: vec![crate::npc_authoring::NpcPageCandidate {
+                    id: 1,
+                    condition: "unconditional",
+                    movement: "stationary",
+                    trigger: "action",
+                    layer: NpcLayer::Same,
+                    graphic: Some(NpcGraphicReference {
+                        filename: "People2".to_owned(),
+                        index: 3,
+                    }),
+                    interaction: crate::npc_authoring::NpcInteractionPlan::NoCommands,
+                }],
+            },
+            passability: crate::npc_authoring::NpcPassabilityEvidence {
+                status: "PASSABLE".to_owned(),
+                occupancy: "PASSABLE".to_owned(),
+                entry: "PASSABLE".to_owned(),
+                interaction_access: "PASSABLE".to_owned(),
+                reachable_interaction_position: Some(Position { x: 4, y: 4 }),
+            },
+            preservation: crate::npc_authoring::NpcPreservationEvidence {
+                existing_event_count: 1,
+                before_events_sha256: "sha256:events".to_owned(),
+                after_events_sha256: "sha256:events".to_owned(),
+                preservation_verified: true,
+            },
+            output_scope: "memory_only",
+            lcf_bytes_created: false,
+            write_applied: false,
+            human_review_required: true,
+        }
+    }
+
+    fn npc_proposal() -> Value {
+        json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "npc",
+            "proposal": {
+                "map_id": 1,
+                "new_event_id": 8,
+                "name": "Comerciante",
+                "x": 4,
+                "y": 5,
+                "layer": "same",
+                "origin": { "x": 4, "y": 4 },
+                "runtime_state": {
+                    "switches": {}, "variables": {}, "items": {}, "actors": {}
+                },
+                "graphic": { "filename": "People2", "index": 3 },
+                "dialogue_text": "Olá, viajante!"
+            }
+        })
+    }
+
+    fn npc_change_set(proposal: &Value) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256": proposal_sha256(proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "event.npc.create",
+                "map_id": 1,
+                "new_event_id": 8,
+                "name": "Comerciante",
+                "x": 4,
+                "y": 5,
+                "layer": "same",
+                "origin": { "x": 4, "y": 4 },
+                "runtime_state": {},
+                "graphic": { "filename": "People2", "index": 3 },
+                "dialogue_text": "Olá, viajante!",
+                "encoding": "windows-1252"
+            }]
+        }))
+        .unwrap()
+    }
+
+    fn event_fingerprints(bytes: &[u8], event_id: u32) -> Vec<(String, u32, usize, String)> {
+        crate::lcf_audit::audit_bytes(bytes)
+            .chunks
+            .into_iter()
+            .filter(|chunk| {
+                chunk
+                    .logical_path
+                    .starts_with(&format!("Map.events[id={event_id}]."))
+            })
+            .map(|chunk| {
+                (
+                    chunk.logical_path,
+                    chunk.id,
+                    chunk.size,
+                    chunk.payload_sha256,
+                )
+            })
+            .collect()
+    }
+
     fn planning_context<'a>(proposal: &'a Value, source_lmu: &'a [u8]) -> ChangeSetContext<'a> {
         ChangeSetContext {
             project_id: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -415,6 +695,7 @@ mod tests {
             source_file: "Map0001.lmu",
             effective_encoding: None,
             source_lmu,
+            npc_candidate: None,
         }
     }
 
@@ -469,6 +750,81 @@ mod tests {
         assert!(planned.human_approval_required);
         assert_eq!(planned.source_file, "Map0001.lmu");
         assert_eq!(planned.operation["operation"], "event.message_line.replace");
+    }
+
+    #[test]
+    fn fresh_npc_operation_requires_matching_candidate_and_only_returns_buffer() {
+        let proposal = npc_proposal();
+        let source = fixture_lmu_for_changeset();
+        let mut context = ChangeSetContext {
+            project_id: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            project_revision: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            proposal: &proposal,
+            map_id: 1,
+            source_file: "Map0001.lmu",
+            effective_encoding: Some("windows-1252"),
+            source_lmu: &source,
+            npc_candidate: None,
+        };
+        let changeset = npc_change_set(&proposal);
+        assert_eq!(
+            plan_change_set(&changeset, &context).unwrap_err().code,
+            "npc_candidate_unverified"
+        );
+
+        let candidate = npc_candidate();
+        context.npc_candidate = Some(&candidate);
+        let planned = plan_change_set(&changeset, &context).unwrap();
+        let after = crate::lcf_audit::audit_bytes(&planned.planned_bytes);
+        assert_eq!(after.status, "ok");
+        assert!(
+            after
+                .chunks
+                .iter()
+                .any(|chunk| { chunk.logical_path == "Map.events[id=8].Event.name" })
+        );
+        assert!(
+            after
+                .chunks
+                .iter()
+                .any(|chunk| { chunk.logical_path == "Map.events[id=7].Event.name" })
+        );
+        assert_eq!(
+            event_fingerprints(&source, 7),
+            event_fingerprints(&planned.planned_bytes, 7)
+        );
+        assert_eq!(planned.operation["operation"], "event.npc.create");
+        assert_eq!(
+            planned.operation["passability"]["interaction_access"],
+            "PASSABLE"
+        );
+        assert_eq!(planned.readback_status, "structural_pass");
+        assert_eq!(planned.staging_status, "not_staged");
+        assert!(!planned.write_applied);
+        assert!(planned.human_approval_required);
+    }
+
+    #[test]
+    fn fresh_npc_operation_rejects_candidate_mismatch_and_unreviewed_changes() {
+        let proposal = npc_proposal();
+        let source = fixture_lmu_for_changeset();
+        let changeset = npc_change_set(&proposal);
+        let mut candidate = npc_candidate();
+        candidate.passability.interaction_access = "UNKNOWN".to_owned();
+        let context = ChangeSetContext {
+            project_id: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            project_revision: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            proposal: &proposal,
+            map_id: 1,
+            source_file: "Map0001.lmu",
+            effective_encoding: Some("windows-1252"),
+            source_lmu: &source,
+            npc_candidate: Some(&candidate),
+        };
+        assert_eq!(
+            plan_change_set(&changeset, &context).unwrap_err().code,
+            "npc_candidate_mismatch"
+        );
     }
 
     #[test]
