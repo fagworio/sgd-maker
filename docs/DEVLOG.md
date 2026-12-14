@@ -1172,3 +1172,10 @@ Referências R02: [site Maniacs](https://bingshan1024.github.io/steam2003_maniac
 - **Regressão e integridade:** `scripts/smoke_mcp_qa_fixture.py --passability-check` agora fixa a posição acessível, as três respostas e o conflito de ocupação do evento. A execução completa teve 15 ferramentas, 22 movimentos e 3 rotas, `write_applied=false` e hashes de entrada inalterados. Não houve alteração da fixture nem criação de evento.
 - **Verificação:** `PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke_mcp_qa_fixture.py --project '/home/joaofagner/.local/share/sgd-maker/qa-fixtures/experiments/r01-final/SGD Maker QA Fixture' --mcp target/release/sgd-maker-mcp --passability-check` passou; `git diff --check` passou.
 - **Limite:** isto prova um candidato no clone e uma origem/rota específica pelo MCP. Não comprova interação de um novo NPC no RPG Maker e não fecha PASS-04/PASS-06; R07 permanece `IN_PROGRESS`.
+
+## 2026-12-14 — R07: comparação pontual com EasyRPG Player
+
+- **Referência fixada:** `git ls-remote https://github.com/EasyRPG/Player.git refs/heads/master` retornou `546b1bb690e9eafc0da8bd6e987bff517703e01b`. Comparei `src/game_map.cpp` nesse commit (funções `IsPassableLowerTile` e `IsPassableTile`, linhas 960–1065) ao `lower_passability_index` e `check_cell` do Project Core.
+- **Resultado:** a classe de índices lower e a lista de autotiles que abrem a camada inferior por `PASS_WALL` (20–23, 33–37, 42, 43, 45, 46) coincidem. A ordem de checagem da direção upper, retorno imediato quando não há `PASS_ABOVE` e delegação para lower quando há `PASS_ABOVE` também coincidem.
+- **Limite:** o EasyRPG também processa veículos, eventos ativos e eventos below com gráfico de tile. O Project Core não alega cobrir essas regras; estados de evento não modelados permanecem `UNKNOWN`. Esta é uma revisão comparativa de fonte, não um novo Test Play nem prova de compatibilidade integral com RPG Maker 2003. PASS-02/03/04/06 seguem `PARTIAL`; R07 permanece `IN_PROGRESS` e somente leitura.
+- **Verificação:** `git ls-remote` identificou o commit da referência; a inspeção foi limitada ao trecho citado. Não houve alteração em código ou projeto de jogo.
