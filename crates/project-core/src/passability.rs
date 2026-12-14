@@ -598,11 +598,9 @@ fn analyze_route(
             let next_x = i64::from(current.x) + i64::from(dx);
             let next_y = i64::from(current.y) + i64::from(dy);
             let horizontal_wrap = (next_x < 0 || next_x >= i64::from(width))
-                && map.scroll_type == Some(2)
-                && width > 1;
+                && supports_wrapping(map.scroll_type, direction, width);
             let vertical_wrap = (next_y < 0 || next_y >= i64::from(height))
-                && map.scroll_type == Some(1)
-                && height > 1;
+                && supports_wrapping(map.scroll_type, direction, height);
             if horizontal_wrap || vertical_wrap {
                 let next = Position {
                     x: if horizontal_wrap {
@@ -1006,9 +1004,9 @@ fn candidate_entry_status(
     position: Position,
     dimensions: MapDimensions,
 ) -> Value {
-    let adjacent = adjacent_positions(position, dimensions);
+    let adjacent = adjacent_positions(map, position, dimensions);
     let mut unknown = has_unmodeled_adjacent_edge(map, position, dimensions);
-    for neighbor in adjacent {
+    for (neighbor, from_candidate_direction) in adjacent {
         match check_events(event_index, neighbor, "entry_origin")["status"].as_str() {
             Some("BLOCKED") => continue,
             Some("UNKNOWN") => {
@@ -1017,7 +1015,15 @@ fn candidate_entry_status(
             }
             _ => {}
         }
-        let movement = check_move(map, chipset, event_index, neighbor, position, &[]);
+        let movement = check_move_directed(
+            map,
+            chipset,
+            event_index,
+            neighbor,
+            position,
+            &[],
+            opposite_direction(from_candidate_direction),
+        );
         match movement.verdict {
             Verdict::Passable => {
                 return json!({"status": "PASSABLE", "from": {"x": neighbor.x, "y": neighbor.y}});
@@ -1044,7 +1050,8 @@ fn interaction_access(
     }
     let mut unknown = has_unmodeled_adjacent_edge(context.map, candidate, context.dimensions);
     let mut nodes_visited = 0usize;
-    for interaction_position in adjacent_positions(candidate, context.dimensions) {
+    for (interaction_position, _) in adjacent_positions(context.map, candidate, context.dimensions)
+    {
         match check_events(context.event_index, interaction_position, "interaction")["status"]
             .as_str()
         {
@@ -1106,41 +1113,120 @@ fn has_unmodeled_adjacent_edge(
     dimensions: MapDimensions,
 ) -> bool {
     [
-        (position.x == 0, "left"),
-        (position.x + 1 == dimensions.width, "right"),
-        (position.y == 0, "up"),
-        (position.y + 1 == dimensions.height, "down"),
+        (position.x == 0, "left", dimensions.width),
+        (
+            position.x + 1 == dimensions.width,
+            "right",
+            dimensions.width,
+        ),
+        (position.y == 0, "up", dimensions.height),
+        (
+            position.y + 1 == dimensions.height,
+            "down",
+            dimensions.height,
+        ),
     ]
     .into_iter()
-    .any(|(at_edge, direction)| {
-        at_edge && check_map_edge(map.scroll_type, direction).verdict == Verdict::Unknown
+    .any(|(at_edge, direction, axis_length)| {
+        at_edge
+            && !supports_wrapping(map.scroll_type, direction, axis_length)
+            && check_map_edge(map.scroll_type, direction).verdict == Verdict::Unknown
     })
 }
 
-fn adjacent_positions(position: Position, dimensions: MapDimensions) -> Vec<Position> {
-    [
-        position
-            .y
-            .checked_sub(1)
-            .map(|y| Position { x: position.x, y }),
-        position
-            .x
-            .checked_add(1)
-            .filter(|x| *x < dimensions.width)
-            .map(|x| Position { x, y: position.y }),
-        position
-            .y
-            .checked_add(1)
-            .filter(|y| *y < dimensions.height)
-            .map(|y| Position { x: position.x, y }),
-        position
-            .x
-            .checked_sub(1)
-            .map(|x| Position { x, y: position.y }),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+fn adjacent_positions(
+    map: &MapGeometry,
+    position: Position,
+    dimensions: MapDimensions,
+) -> Vec<(Position, &'static str)> {
+    let mut adjacent = Vec::with_capacity(4);
+    if position.y > 0 {
+        adjacent.push((
+            Position {
+                x: position.x,
+                y: position.y - 1,
+            },
+            "up",
+        ));
+    } else if supports_wrapping(map.scroll_type, "up", dimensions.height) {
+        adjacent.push((
+            Position {
+                x: position.x,
+                y: dimensions.height - 1,
+            },
+            "up",
+        ));
+    }
+    if position.x + 1 < dimensions.width {
+        adjacent.push((
+            Position {
+                x: position.x + 1,
+                y: position.y,
+            },
+            "right",
+        ));
+    } else if supports_wrapping(map.scroll_type, "right", dimensions.width) {
+        adjacent.push((
+            Position {
+                x: 0,
+                y: position.y,
+            },
+            "right",
+        ));
+    }
+    if position.y + 1 < dimensions.height {
+        adjacent.push((
+            Position {
+                x: position.x,
+                y: position.y + 1,
+            },
+            "down",
+        ));
+    } else if supports_wrapping(map.scroll_type, "down", dimensions.height) {
+        adjacent.push((
+            Position {
+                x: position.x,
+                y: 0,
+            },
+            "down",
+        ));
+    }
+    if position.x > 0 {
+        adjacent.push((
+            Position {
+                x: position.x - 1,
+                y: position.y,
+            },
+            "left",
+        ));
+    } else if supports_wrapping(map.scroll_type, "left", dimensions.width) {
+        adjacent.push((
+            Position {
+                x: dimensions.width - 1,
+                y: position.y,
+            },
+            "left",
+        ));
+    }
+    adjacent
+}
+
+fn supports_wrapping(scroll_type: Option<i32>, direction: &str, axis_length: u32) -> bool {
+    axis_length > 1
+        && matches!(
+            (scroll_type, direction),
+            (Some(1), "up" | "down") | (Some(2), "left" | "right")
+        )
+}
+
+fn opposite_direction(direction: &str) -> &'static str {
+    match direction {
+        "up" => "down",
+        "right" => "left",
+        "down" => "up",
+        "left" => "right",
+        _ => "unknown",
+    }
 }
 
 fn check_explicit_move(
@@ -1181,8 +1267,10 @@ fn check_explicit_move(
             "A direção não leva à coordenada de destino informada.".to_owned(),
         ));
     }
-    let horizontal_wrap = dy == 0 && context.map.scroll_type == Some(2) && width > 1;
-    let vertical_wrap = dx == 0 && context.map.scroll_type == Some(1) && height > 1;
+    let horizontal_wrap =
+        dy == 0 && supports_wrapping(context.map.scroll_type, name, context.dimensions.width);
+    let vertical_wrap =
+        dx == 0 && supports_wrapping(context.map.scroll_type, name, context.dimensions.height);
     if (horizontal_wrap || vertical_wrap) && is_wrapped_target {
         return Ok(check_move_directed(
             context.map,
@@ -3111,6 +3199,133 @@ mod tests {
             result["candidates"][0]["occupies_player_tile_after_creation"],
             true
         );
+    }
+
+    #[test]
+    fn candidate_entry_and_interaction_access_follow_horizontal_loop_direction() {
+        let mut data = open_project_data(2, 1);
+        let map = data.maps.get_mut(&1).unwrap();
+        map.scroll_type = Some(2);
+        map.upper_layer = Some(vec![10_000, 10_001]);
+        let masks = data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap();
+        masks[0] = PASS_LEFT;
+        masks[1] = PASS_RIGHT;
+
+        let candidate = Position { x: 0, y: 0 };
+        let origin = Position { x: 1, y: 0 };
+        let query = candidate_query(candidate, 0, Some(origin));
+        let result = analyze(&data, &json!({"events": []}), &query).unwrap();
+
+        assert_eq!(
+            result["candidates"][0]["entry_status"]["status"],
+            "PASSABLE"
+        );
+        assert_eq!(
+            result["candidates"][0]["entry_status"]["from"],
+            json!(origin)
+        );
+        assert_eq!(
+            result["candidates"][0]["interaction_access"]["status"],
+            "PASSABLE"
+        );
+        assert_eq!(
+            result["candidates"][0]["interaction_access"]["reachable_interaction_position"],
+            json!(origin)
+        );
+    }
+
+    #[test]
+    fn candidate_entry_and_interaction_access_follow_vertical_loop_direction() {
+        let mut data = open_project_data(1, 2);
+        let map = data.maps.get_mut(&1).unwrap();
+        map.scroll_type = Some(1);
+        map.upper_layer = Some(vec![10_000, 10_001]);
+        let masks = data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap();
+        masks[0] = PASS_UP;
+        masks[1] = PASS_DOWN;
+
+        let candidate = Position { x: 0, y: 0 };
+        let origin = Position { x: 0, y: 1 };
+        let query = candidate_query(candidate, 0, Some(origin));
+        let result = analyze(&data, &json!({"events": []}), &query).unwrap();
+
+        assert_eq!(
+            result["candidates"][0]["entry_status"]["status"],
+            "PASSABLE"
+        );
+        assert_eq!(
+            result["candidates"][0]["entry_status"]["from"],
+            json!(origin)
+        );
+        assert_eq!(
+            result["candidates"][0]["interaction_access"]["status"],
+            "PASSABLE"
+        );
+        assert_eq!(
+            result["candidates"][0]["interaction_access"]["reachable_interaction_position"],
+            json!(origin)
+        );
+    }
+
+    #[test]
+    fn candidate_adjacency_keeps_distinct_directions_and_unknown_loops_unmodeled() {
+        let mut data = open_project_data(2, 1);
+        let dimensions = MapDimensions {
+            width: 2,
+            height: 1,
+            cell_count: 2,
+        };
+        let candidate = Position { x: 0, y: 0 };
+        let map = data.maps.get_mut(&1).unwrap();
+        map.scroll_type = Some(2);
+        assert_eq!(
+            adjacent_positions(map, candidate, dimensions),
+            vec![
+                (Position { x: 1, y: 0 }, "right"),
+                (Position { x: 1, y: 0 }, "left"),
+            ]
+        );
+        assert!(!has_unmodeled_adjacent_edge(map, candidate, dimensions));
+
+        map.scroll_type = Some(3);
+        assert_eq!(
+            adjacent_positions(map, candidate, dimensions),
+            vec![(Position { x: 1, y: 0 }, "right")]
+        );
+        assert!(has_unmodeled_adjacent_edge(map, candidate, dimensions));
+
+        map.scroll_type = Some(2);
+        let single_tile_axis = MapDimensions {
+            width: 1,
+            height: 1,
+            cell_count: 1,
+        };
+        assert!(has_unmodeled_adjacent_edge(
+            map,
+            Position { x: 0, y: 0 },
+            single_tile_axis
+        ));
+    }
+
+    #[test]
+    fn candidate_access_does_not_assume_wrapping_on_both_axes() {
+        let mut data = open_project_data(3, 1);
+        let map = data.maps.get_mut(&1).unwrap();
+        map.scroll_type = Some(3);
+        map.upper_layer = Some(vec![10_000, 10_001, 10_002]);
+        let masks = data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap();
+        masks[0] = PASS_LEFT;
+        masks[2] = PASS_RIGHT;
+
+        let query = candidate_query(Position { x: 0, y: 0 }, 0, Some(Position { x: 2, y: 0 }));
+        let result = analyze(&data, &json!({"events": []}), &query).unwrap();
+
+        assert_eq!(result["candidates"][0]["entry_status"]["status"], "UNKNOWN");
+        assert_eq!(
+            result["candidates"][0]["interaction_access"]["status"],
+            "UNKNOWN"
+        );
+        assert_eq!(result["candidates"][0]["status"], "UNKNOWN");
     }
 
     #[test]
