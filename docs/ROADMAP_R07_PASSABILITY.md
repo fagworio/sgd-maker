@@ -36,6 +36,8 @@ Esta matriz delimita o que o analisador pode concluir hoje. Amostras do RPG Make
 
 **Evidência diferencial de `PASS_ABOVE`:** os Test Plays já registrados exercitam ambos os ramos em tiles com a camada superior presente. Em `(6,8)→(6,9)`, o tile de origem upper 10100/máscara 15 não tem `PASS_ABOVE`; no tile de destino, upper 10000/máscara 31 tem a flag, e a abertura lower 4533/ID 33 permite a passagem. A amostra negativa `(18,2)→(17,2)` usa o mesmo upper 10000/máscara 31, mas o lower 4532/ID 32 bloqueia a entrada. As regressões agora verificam explicitamente essas máscaras upper além dos tiles lower; o smoke MCP mantém a revisão e os hashes consistentes. A validação desta revisão reutiliza os Test Plays documentados; não é um novo ensaio gráfico.
 
+**Consulta de posição na rota observada:** no smoke read-only, o candidato `(6,8)` foi consultado com origem `(10,6)`. Ocupação, entrada e acesso de interação retornaram `PASSABLE`; o resultado também confirmou `candidate_blocked_during_route=true` para que a rota chegue a um tile adjacente. A revisão e os hashes da fixture permaneceram estáveis. É uma consulta estática de candidato sobre um tile alcançado no Test Play já documentado; nenhum NPC foi criado ou executado, portanto a homologação de autoria e interação real permanece pendente.
+
 | Recurso | Resultado implementado | Evidência e limite |
 |---|---|---|
 | Camadas LMU e máscaras LDB | Reutiliza um snapshot e valida dimensões, tamanhos, IDs e referências antes de analisar. | Três mapas da fixture, máscaras de 162/144 entradas, validações negativas e leitura repetida com hashes estáveis. |

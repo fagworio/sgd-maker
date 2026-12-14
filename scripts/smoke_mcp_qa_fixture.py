@@ -802,6 +802,38 @@ def run_passability_position_check(
     ):
         raise RuntimeError("O acesso adjacente explícito não foi confirmado pelo MCP.")
 
+    observed_route_candidate = call_tool(
+        process,
+        45,
+        "map_passability",
+        {
+            "map_id": map_id,
+            "mode": "candidates",
+            "center": {"x": 6, "y": 8},
+            "origin": {"x": 10, "y": 6},
+            "radius": 0,
+            "candidate_limit": 1,
+        },
+    )
+    observed_candidate_data = observed_route_candidate.get("data", {})
+    observed_candidate = observed_candidate_data.get("candidates", [{}])[0]
+    observed_access = observed_candidate.get("interaction_access", {})
+    if (
+        observed_route_candidate.get("project_id") != project_id
+        or observed_route_candidate.get("project_revision") != revision
+        or observed_route_candidate.get("snapshot_consistent") is not True
+        or observed_candidate_data.get("status") != "PASSABLE"
+        or observed_candidate.get("position") != {"x": 6, "y": 8}
+        or observed_candidate.get("occupancy", {}).get("status") != "PASSABLE"
+        or observed_candidate.get("entry_status", {}).get("status") != "PASSABLE"
+        or observed_access.get("status") != "PASSABLE"
+        or observed_access.get("candidate_blocked_during_route") is not True
+    ):
+        raise RuntimeError(
+            "A posição livre na rota observada não validou acesso de interação "
+            f"com o tile do candidato ocupado: {observed_candidate_data}."
+        )
+
     proposal = {
         "contract_version": "1.0",
         "project_id": project_id,
@@ -851,6 +883,9 @@ def run_passability_position_check(
         "selected_position": position,
         "hypothetical_route_status": route_data.get("status"),
         "explicit_origin_adjacent_access_status": access_data.get("status"),
+        "observed_route_candidate_status": observed_candidate_data.get("status"),
+        "observed_route_candidate_position": observed_candidate.get("position"),
+        "observed_route_candidate_interaction_access": observed_access.get("status"),
         "proposal_valid": validation_data["valid"],
         "proposal_passability_status": diagnostic["status"],
         "unknown_access_due_to_missing_origin": diagnostic["analysis"]["candidates"][0]["interaction_access"]["reason"],

@@ -135,6 +135,8 @@ No clone R01, o Test Play também percorreu a rota oeste `(10,6)→(9,6)→(8,6)
 
 Em uma cópia descartável, o Test Play percorreu `(10,6)→(10,7)→(10,8)→(9,8)→(8,8)→(7,8)→(6,8)`. A rota MCP correspondente retornou `PASSABLE` com o mesmo caminho e direções; a volta imediata `(6,8)→(6,9)→(6,8)` também concordou. Nas arestas verticais, as regressões registram upper tile 10100/máscara 15 sem `PASS_ABOVE` e upper tile 10000/máscara 31 com `PASS_ABOVE`, além do lower autotile ID 33/máscara 48. A amostra contrasta com o bloqueio do lower ID 32/máscara 48 sob o mesmo upper tile com `PASS_ABOVE`. Isso acrescenta uma rota observada e uma comparação de camada, sem comprovar acessibilidade geral.
 
+Na mesma fixture, uma consulta consultiva de candidato para `(6,8)`, com origem `(10,6)`, retornou ocupação, entrada e acesso de interação `PASSABLE`, mantendo `(6,8)` ocupado durante a rota até um tile adjacente. Não foi criado um evento; a validação confirma somente a análise read-only de posição.
+
 A busca candidata no ponto `(8,6)`, com origem `(10,6)`, manteve o candidato bloqueado durante a rota e encontrou acesso adjacente consultivo `PASSABLE`. Nas sondagens read-only de Basement e World Map, páginas Auto Start/Parallel ou movimento dinâmico sem estado suficiente continuam `UNKNOWN`; isso não foi tratado como homologação de Test Play nesses mapas.
 
 No clone R01, a página 2 de ALEX requer variável 100 exatamente igual a 1: MCP e Test Play bloquearam a entrada em `(10,5)` com valor 0 e 2, e permitiram com 1; sem estado explícito, MCP retornou `UNKNOWN`. Esse caso específico não completa a cobertura dinâmica; PASS-03/PASS-06 e R07 seguem parciais. Veja o registro e as evidências locais em [DEVLOG](docs/DEVLOG.md) e [ROADMAP R07](docs/ROADMAP_R07_PASSABILITY.md).
