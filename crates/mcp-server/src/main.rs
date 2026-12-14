@@ -751,7 +751,7 @@ fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
         ),
         tool(
             "map_passability",
-            "Analisa movimento, rota intramapa ou posições candidatas para NPC usando camadas, máscaras do ChipSet e estado explícito. Rotas podem simular ocupação hipotética; candidatos com origem verificam acesso a um tile adjacente mantendo o tile do NPC bloqueado. UNKNOWN significa dados ou semântica insuficientes; não executa eventos nem escreve arquivos.",
+            "Analisa movimento, rota intramapa ou posições candidatas para NPC usando camadas, máscaras do ChipSet e estado explícito. Rotas podem simular ocupação hipotética; candidatos com origem verificam acesso a um tile adjacente mantendo o tile do NPC bloqueado. O raio Manhattan de candidatos envolve apenas os eixos cíclicos configurados em scroll_type e deduplica posições pela menor distância. UNKNOWN significa dados ou semântica insuficientes; não executa eventos nem escreve arquivos.",
             map_passability_schema(),
         ),
         tool(

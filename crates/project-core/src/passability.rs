@@ -853,21 +853,7 @@ fn analyze_candidates(
     candidate_limit: usize,
     max_nodes: usize,
 ) -> Value {
-    let MapDimensions { width, height, .. } = context.dimensions;
-    let mut positions = Vec::new();
-    let min_x = center.x.saturating_sub(radius);
-    let min_y = center.y.saturating_sub(radius);
-    let max_x = center.x.saturating_add(radius).min(width - 1);
-    let max_y = center.y.saturating_add(radius).min(height - 1);
-    for y in min_y..=max_y {
-        for x in min_x..=max_x {
-            let distance = center.x.abs_diff(x).saturating_add(center.y.abs_diff(y));
-            if distance <= radius {
-                positions.push((distance, Position { x, y }));
-            }
-        }
-    }
-    positions.sort_by_key(|(distance, position)| (*distance, position.y, position.x));
+    let positions = candidate_positions(context.map, center, radius, context.dimensions);
 
     let mut candidates = Vec::new();
     let mut blocked_candidates = Vec::new();
@@ -935,6 +921,70 @@ fn analyze_candidates(
         "candidates": candidates,
         "diagnostics": data_diagnostics(context.map, context.chipset),
     })
+}
+
+fn candidate_positions(
+    map: &MapGeometry,
+    center: Position,
+    radius: u32,
+    dimensions: MapDimensions,
+) -> Vec<(u32, Position)> {
+    let radius = i64::from(radius);
+    let width = i64::from(dimensions.width);
+    let height = i64::from(dimensions.height);
+    let mut positions = BTreeMap::<Position, u32>::new();
+
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
+            let distance = dx.unsigned_abs() + dy.unsigned_abs();
+            if distance > radius as u64 {
+                continue;
+            }
+
+            let mut x = i64::from(center.x) + dx;
+            if x < 0 {
+                if !supports_wrapping(map.scroll_type, "left", dimensions.width) {
+                    continue;
+                }
+                x = x.rem_euclid(width);
+            } else if x >= width {
+                if !supports_wrapping(map.scroll_type, "right", dimensions.width) {
+                    continue;
+                }
+                x = x.rem_euclid(width);
+            }
+
+            let mut y = i64::from(center.y) + dy;
+            if y < 0 {
+                if !supports_wrapping(map.scroll_type, "up", dimensions.height) {
+                    continue;
+                }
+                y = y.rem_euclid(height);
+            } else if y >= height {
+                if !supports_wrapping(map.scroll_type, "down", dimensions.height) {
+                    continue;
+                }
+                y = y.rem_euclid(height);
+            }
+
+            let position = Position {
+                x: x as u32,
+                y: y as u32,
+            };
+            let distance = distance as u32;
+            positions
+                .entry(position)
+                .and_modify(|known_distance| *known_distance = (*known_distance).min(distance))
+                .or_insert(distance);
+        }
+    }
+
+    let mut positions = positions
+        .into_iter()
+        .map(|(position, distance)| (distance, position))
+        .collect::<Vec<_>>();
+    positions.sort_by_key(|(distance, position)| (*distance, position.y, position.x));
+    positions
 }
 
 fn analyze_candidate(context: &AnalysisContext<'_>, position: Position, max_nodes: usize) -> Value {
@@ -3245,6 +3295,99 @@ mod tests {
         assert_eq!(
             result["candidates"][0]["occupies_player_tile_after_creation"],
             true
+        );
+    }
+
+    #[test]
+    fn candidate_search_radius_wraps_only_configured_axes() {
+        let dimensions = MapDimensions {
+            width: 3,
+            height: 3,
+            cell_count: 9,
+        };
+        let center = Position { x: 0, y: 0 };
+        let mut map = MapGeometry {
+            scroll_type: Some(2),
+            ..MapGeometry::default()
+        };
+
+        assert_eq!(
+            candidate_positions(&map, center, 1, dimensions),
+            vec![
+                (0, Position { x: 0, y: 0 }),
+                (1, Position { x: 1, y: 0 }),
+                (1, Position { x: 2, y: 0 }),
+                (1, Position { x: 0, y: 1 }),
+            ]
+        );
+
+        map.scroll_type = Some(3);
+        assert_eq!(
+            candidate_positions(&map, center, 1, dimensions),
+            vec![
+                (0, Position { x: 0, y: 0 }),
+                (1, Position { x: 1, y: 0 }),
+                (1, Position { x: 2, y: 0 }),
+                (1, Position { x: 0, y: 1 }),
+                (1, Position { x: 0, y: 2 }),
+            ]
+        );
+
+        map.scroll_type = Some(1);
+        assert_eq!(
+            candidate_positions(&map, center, 1, dimensions),
+            vec![
+                (0, Position { x: 0, y: 0 }),
+                (1, Position { x: 1, y: 0 }),
+                (1, Position { x: 0, y: 1 }),
+                (1, Position { x: 0, y: 2 }),
+            ]
+        );
+
+        map.scroll_type = Some(0);
+        assert_eq!(
+            candidate_positions(&map, center, 1, dimensions),
+            vec![
+                (0, Position { x: 0, y: 0 }),
+                (1, Position { x: 1, y: 0 }),
+                (1, Position { x: 0, y: 1 }),
+            ]
+        );
+    }
+
+    #[test]
+    fn candidate_search_deduplicates_short_loop_axes_and_keeps_shortest_distance() {
+        let mut data = open_project_data(2, 2);
+        data.maps.get_mut(&1).unwrap().scroll_type = Some(3);
+        let dimensions = MapDimensions {
+            width: 2,
+            height: 2,
+            cell_count: 4,
+        };
+        assert_eq!(
+            candidate_positions(&data.maps[&1], Position { x: 0, y: 0 }, 4, dimensions),
+            vec![
+                (0, Position { x: 0, y: 0 }),
+                (1, Position { x: 1, y: 0 }),
+                (1, Position { x: 0, y: 1 }),
+                (2, Position { x: 1, y: 1 }),
+            ]
+        );
+
+        let mut unit_axis = open_project_data(1, 3);
+        unit_axis.maps.get_mut(&1).unwrap().scroll_type = Some(3);
+        let dimensions = MapDimensions {
+            width: 1,
+            height: 3,
+            cell_count: 3,
+        };
+        assert_eq!(
+            candidate_positions(&unit_axis.maps[&1], Position { x: 0, y: 0 }, 2, dimensions,),
+            vec![
+                (0, Position { x: 0, y: 0 }),
+                (1, Position { x: 0, y: 1 }),
+                (1, Position { x: 0, y: 2 }),
+            ]
         );
     }
 
