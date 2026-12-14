@@ -171,3 +171,9 @@ Para `mode=candidates`, a adjacência de entrada e interação também atravessa
 #### Diagnóstico de rotas inconclusivas
 
 O BFS mantém `UNKNOWN` quando arestas desconhecidas podem afetar a conclusão. A resposta route inclui até 16 exemplos observados, com coordenadas, direção e motivos resumidos; diagnósticos de evento são limitados a quatro por exemplo, com indicadores de truncamento. A amostra melhora a rastreabilidade, mas não prova rota nem impossibilidade e não avalia efeitos do evento. Na fixture R01, duas arestas em direção ao tile touch `Basement` ID 18 explicaram a rota `UNKNOWN` para `(5,1)`. O status e a leitura permanecem conservadores.
+
+## Atualização R07 — `scroll_type=3` nos dois eixos — 2026-12-14
+
+A implementação somente leitura agora aplica wrapping em ambos os eixos para movimento direto com direção explícita, BFS intramapa e adjacência de entrada/interação de candidatos quando a dimensão do eixo é maior que um. Testes Rust cobrem as quatro direções de movimento/rota e candidatos nas bordas. Dimensões unitárias, valores ausentes ou desconhecidos e demais semânticas não comprovadas continuam conservadores.
+
+Em uma cópia descartável aberta no RPG Maker 2003 Steam 1.1.2.1 via Wine 10.0/Xephyr, o mapa 2 (20×15) foi salvo com `scroll_type=3`. `lcf2xml` confirmou a gravação. Test Play e MCP read-only concordaram nos cruzamentos `(0,4)↔(19,4)` e `(11,0)↔(11,14)`, no retorno visual à cena inicial, nas rotas de uma aresta e em duas consultas de acesso candidato. Essa evidência valida uma amostra do mapa e não libera escrita, NPC, outras máscaras ou estados de evento. O clone de referência (47 arquivos) e o projeto protegido (7 arquivos) permaneceram iguais ao preflight; somente `Map0002.lmu` e `RPG_RT.lmt` da cópia descartável foram alterados. Respostas, hashes, XML e capturas ficam fora do Git no diretório de evidências local descrito em [ROADMAP R07](../ROADMAP_R07_PASSABILITY.md).

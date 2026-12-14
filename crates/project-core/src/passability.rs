@@ -1215,7 +1215,9 @@ fn supports_wrapping(scroll_type: Option<i32>, direction: &str, axis_length: u32
     axis_length > 1
         && matches!(
             (scroll_type, direction),
-            (Some(1), "up" | "down") | (Some(2), "left" | "right")
+            (Some(1), "up" | "down")
+                | (Some(2), "left" | "right")
+                | (Some(3), "up" | "right" | "down" | "left")
         )
 }
 
@@ -2838,10 +2840,10 @@ mod tests {
     }
 
     #[test]
-    fn explicit_move_remains_unknown_for_unverified_loop_axes_and_single_tile() {
+    fn explicit_move_keeps_single_tile_loop_axes_unknown() {
         for (scroll_type, width, height, from, to, direction) in [
-            (3, 2, 3, json!({"x":0,"y":0}), json!({"x":0,"y":2}), "up"),
-            (3, 3, 2, json!({"x":0,"y":0}), json!({"x":2,"y":0}), "left"),
+            (3, 2, 1, json!({"x":0,"y":0}), json!({"x":0,"y":0}), "up"),
+            (3, 1, 2, json!({"x":0,"y":0}), json!({"x":0,"y":0}), "left"),
             (2, 1, 1, json!({"x":0,"y":0}), json!({"x":0,"y":0}), "left"),
         ] {
             let mut data = open_project_data(width, height);
@@ -2856,6 +2858,51 @@ mod tests {
                 result["details"]["reason"],
                 "map_loop_semantics_unavailable"
             );
+        }
+    }
+
+    #[test]
+    fn double_loop_supports_direct_moves_and_routes_on_both_axes() {
+        let mut data = open_project_data(3, 3);
+        data.maps.get_mut(&1).unwrap().scroll_type = Some(3);
+        let report = json!({"events": []});
+
+        for (from, to, direction) in [
+            (Position { x: 0, y: 1 }, Position { x: 2, y: 1 }, "left"),
+            (Position { x: 2, y: 1 }, Position { x: 0, y: 1 }, "right"),
+            (Position { x: 1, y: 0 }, Position { x: 1, y: 2 }, "up"),
+            (Position { x: 1, y: 2 }, Position { x: 1, y: 0 }, "down"),
+        ] {
+            let query: MapPassabilityQuery = serde_json::from_value(json!({
+                "map_id": 1,
+                "mode": "move",
+                "from": from,
+                "to": to,
+                "direction": direction
+            }))
+            .unwrap();
+            let result = analyze(&data, &report, &query).unwrap();
+            assert_eq!(result["status"], "PASSABLE", "{direction}");
+            assert_eq!(result["details"]["direction"], direction);
+        }
+
+        for (start, goal, expected_direction) in [
+            (Position { x: 0, y: 1 }, Position { x: 2, y: 1 }, "left"),
+            (Position { x: 2, y: 1 }, Position { x: 0, y: 1 }, "right"),
+            (Position { x: 1, y: 0 }, Position { x: 1, y: 2 }, "up"),
+            (Position { x: 1, y: 2 }, Position { x: 1, y: 0 }, "down"),
+        ] {
+            let query: MapPassabilityQuery = serde_json::from_value(json!({
+                "map_id": 1,
+                "mode": "route",
+                "start": start,
+                "goal": goal,
+                "max_nodes": 16
+            }))
+            .unwrap();
+            let result = analyze(&data, &report, &query).unwrap();
+            assert_eq!(result["status"], "PASSABLE");
+            assert_eq!(result["step_directions"], json!([expected_direction]));
         }
     }
 
@@ -3290,7 +3337,10 @@ mod tests {
         map.scroll_type = Some(3);
         assert_eq!(
             adjacent_positions(map, candidate, dimensions),
-            vec![(Position { x: 1, y: 0 }, "right")]
+            vec![
+                (Position { x: 1, y: 0 }, "right"),
+                (Position { x: 1, y: 0 }, "left"),
+            ]
         );
         assert!(has_unmodeled_adjacent_edge(map, candidate, dimensions));
 
@@ -3308,24 +3358,35 @@ mod tests {
     }
 
     #[test]
-    fn candidate_access_does_not_assume_wrapping_on_both_axes() {
-        let mut data = open_project_data(3, 1);
+    fn candidate_access_uses_double_loop_edges_and_keeps_unit_axis_conservative() {
+        let mut data = open_project_data(3, 3);
         let map = data.maps.get_mut(&1).unwrap();
         map.scroll_type = Some(3);
-        map.upper_layer = Some(vec![10_000, 10_001, 10_002]);
-        let masks = data.chipsets.get_mut(&1).unwrap().upper.as_mut().unwrap();
-        masks[0] = PASS_LEFT;
-        masks[2] = PASS_RIGHT;
-
-        let query = candidate_query(Position { x: 0, y: 0 }, 0, Some(Position { x: 2, y: 0 }));
+        let query = candidate_query(Position { x: 0, y: 1 }, 0, Some(Position { x: 2, y: 1 }));
         let result = analyze(&data, &json!({"events": []}), &query).unwrap();
 
-        assert_eq!(result["candidates"][0]["entry_status"]["status"], "UNKNOWN");
+        assert_eq!(
+            result["candidates"][0]["entry_status"]["status"],
+            "PASSABLE"
+        );
         assert_eq!(
             result["candidates"][0]["interaction_access"]["status"],
-            "UNKNOWN"
+            "PASSABLE"
         );
-        assert_eq!(result["candidates"][0]["status"], "UNKNOWN");
+        assert_eq!(result["candidates"][0]["status"], "PASSABLE");
+
+        let mut unit_axis = open_project_data(3, 1);
+        unit_axis.maps.get_mut(&1).unwrap().scroll_type = Some(3);
+        let query = candidate_query(Position { x: 0, y: 0 }, 0, Some(Position { x: 2, y: 0 }));
+        let result = analyze(&unit_axis, &json!({"events": []}), &query).unwrap();
+        assert_eq!(
+            result["candidates"][0]["entry_status"]["status"],
+            "PASSABLE"
+        );
+        assert_eq!(
+            result["candidates"][0]["interaction_access"]["status"],
+            "PASSABLE"
+        );
     }
 
     #[test]
