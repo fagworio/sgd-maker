@@ -1,5 +1,64 @@
 # Diário de desenvolvimento
 
+## 2026-12-14 — R07-B02/B03: primeiro NPC aplicado, testado e desfeito
+
+- **Escopo/alvo:** baseline `main@98fbe7b`. Usei exclusivamente a conexão
+  transacional `sgd-maker-r03-qa`, escopada à cópia descartável
+  `~/.local/share/sgd-maker/qa-fixtures/experiments/r03-dialogue/SGD Maker QA Fixture`.
+  O projeto real e a instalação Steam não foram alvos de escrita. A identidade
+  MCP foi `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab`;
+  snapshot consistente, engine 1.1.2.1.
+- **Draft/preview/staging:** `event.npc.create` gerou o evento 12 `Mercador`
+  no mapa 1 `Basement`, `(12,4)`, origem `(11,4)`, interação prevista `(12,5)`,
+  charset People2 índice 7, layer `same`, movimento estacionário e trigger
+  `action`. A saudação foi exatamente `Ola, viajante! Quer ver minhas
+  mercadorias?`. O preview foi ASCII seguro sem afirmar o encoding efetivo;
+  preservou hashes dos 11 eventos existentes. Staging ficou externo e não
+  alterou a raiz do projeto.
+- **Approval/apply:** transação `tx-38e14dd17c8091541b43a852`; approval e apply
+  receberam confirmações humanas individuais. Apply retornou
+  `atomic_replace=true`, `backup_verified=true`, `readback_verified=true` e
+  revisão `sha256:7c6edb4526a4d15218e974fcac6851d29af7707e81312021a63593dca3de2c29`.
+  `Map0001.lmu` foi de
+  `sha256:e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04` a
+  `sha256:b52ca8ae2fb9425c91a68795719e3bfa6232f3ef63d03144f3a6dab519c19a29`.
+  O `event_read` confirmou um evento novo com 2 comandos: cabeçalho 10110 e
+  texto 20110, sem comandos herdados.
+- **RPG Maker/Test Play:** copiei os bytes aplicados para uma cópia de
+  validação independente dentro do prefixo Wine descartável. RPG Maker 2003
+  Steam 1.1.2.1 via `/usr/bin/wine` 10.0 foi executado em Xephyr `:100`
+  (1280×900, Xauthority privada, TCP desabilitado). Confirmei PID, `DISPLAY`,
+  `WINEPREFIX`, `STEAM_COMPAT_DATA_PATH` e descritor do projeto antes da entrada.
+  O editor mostrou a página incondicional, People2 índice 7, camada same,
+  stationary, Action Button e a fala completa. O Test Play alcançou Basement
+  pelo evento de transferência existente; o Mercador exibiu a saudação sem
+  corrupção/corte. Após fechar a caixa, Right tentou entrar no tile ocupado e
+  a posição permaneceu igual. Capturas externas e SHA-256 incluem
+  `editor-event12-dialog.png` (`248d0de4…badc173`),
+  `testplay-merchant-greeting.png` (`bc4ca371…8adf0a6`) e
+  `testplay-after-collision.png` (`a1550ad6…e65e1ba3`).
+- **Comparação programática:** para uma única aresta, o helper EasyRPG Player
+  `546b1bb690e9eafc0da8bd6e987bff517703e01b` recebeu
+  `merchant_entry_from_west` e retornou `BLOCKED`, `move_accepted=false`,
+  `(11,4)→(11,4)`. Uma instância MCP local read-only, iniciada somente com
+  `--project` para a cópia aplicada, expôs 16 ferramentas sem escrita e retornou
+  `BLOCKED` por `active_same_layer_event`, evento 12; snapshot consistente.
+  Não houve varredura ampla.
+- **Undo e cópia restaurada:** com autorização humana separada, o Undo oficial
+  retornou `state=undone`, `undo_verified=true`, hash restaurado
+  `sha256:e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04` e
+  revisão `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`.
+  `map_read` retornou 11 eventos e nenhum evento 12. Abri uma cópia restaurada
+  no RPG Maker e confirmei visualmente que o Mercador não existe. O editor
+  normalizou o título em `RPG_RT.lmt` e renomeou o `.r3proj` em cada cópia de
+  validação aberta; os efeitos ficaram fora da raiz transacional. O hash do
+  `Map0001.lmu` e a revisão MCP voltaram aos valores iniciais. Evidências completas em
+  `~/.local/share/sgd-maker/qa-fixtures/experiments/r07-b03-merchant-2026-12-14/evidence/`.
+- **Status/limites:** primeiro ciclo B02/B03 passou na cópia QA. Isso não
+  homologa encoding não ASCII, outras combinações de evento, NPCs arbitrários,
+  escrita no MCP normal ou aplicação em projetos reais. R07-PASSABILITY
+  estendida continua `IN_PROGRESS`; nenhuma varredura foi repetida.
+
 ## 2026-12-11 — Bootstrap R00 e leitor inicial R01
 
 **Base:** `main@0a949d057feb1e60c1bbb1febc97b05271b255cf` (`chore: bootstrap project setup`).

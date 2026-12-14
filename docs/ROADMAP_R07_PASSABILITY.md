@@ -696,3 +696,58 @@ MCP; e chaves numéricas JSON válidas/inválidas no runtime state. Isso ainda �
 evidência de código e parser, não leitura/preview MCP conectado, editor, Test
 Play ou NPC funcional. R07-B03 permanece pendente; não ampliar escrita antes
 da revisão, liblcf, editor e gates de aprovação/transação específicos.
+
+### R07-B02/B03 — primeiro ciclo transacional e visual de NPC — 2026-12-14
+
+Este registro supersede as pendências acima para o primeiro NPC e para esta
+transação somente. Não altera o estado `IN_PROGRESS` da compatibilidade
+estendida de R07 nem libera a conexão MCP read-only para escrita.
+
+- **MCP/revisão:** `sgd-maker-r03-qa` confirmou projeto
+  `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab`,
+  snapshot consistente e revisão aplicada
+  `sha256:7c6edb4526a4d15218e974fcac6851d29af7707e81312021a63593dca3de2c29`.
+  `project_inspect`/`map_read` localizaram o evento após apply e os 11 eventos
+  originais depois do Undo.
+- **Staging/approval/apply:** transação
+  `tx-38e14dd17c8091541b43a852`, evento novo 12 `Mercador` em Basement, mapa 1,
+  `(12,4)`, origem `(11,4)`, ponto de interação `(12,5)`, People2 índice 7,
+  layer `same`, estacionário, botão de ação. A proposta continha exatamente
+  `Ola, viajante! Quer ver minhas mercadorias?`; a variante não ASCII continuou
+  bloqueada porque o encoding efetivo não foi comprovado. O staging verificou
+  preservação dos 11 eventos e não escreveu na raiz. Approval e apply tiveram
+  confirmações humanas separadas. Apply foi atômico, com backup e readback
+  verificados; `Map0001.lmu` passou de
+  `sha256:e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04` para
+  `sha256:b52ca8ae2fb9425c91a68795719e3bfa6232f3ef63d03144f3a6dab519c19a29`.
+- **RPG Maker/Test Play:** RPG Maker 2003 1.1.2.1 rodou via Wine 10.0 em Xephyr
+  `:100` (1280×900, Xauthority privada). Editor e Test Play apontaram para uma
+  cópia de validação no prefixo descartável, nunca para a raiz transacional.
+  O evento mostrou nome, gráfico, página incondicional, camada `same`, trigger
+  de ação e a saudação completa. O jogador alcançou Basement pela transferência
+  existente; a saudação apareceu em Test Play e caminhar contra o NPC não mudou
+  a posição, confirmando colisão para esta configuração. Não se infere suporte
+  geral a eventos ou tiles.
+- **QA Runner diferencial:** uma única aresta de entrada para o tile ocupado
+  `(11,4)→(12,4)` foi `BLOCKED` no EasyRPG `MockGame` (`move_accepted=false`,
+  coordenada mantida) e no Project Core (`active_same_layer_event`, evento 12).
+  A instância MCP usada na comparação iniciou somente com `--project`, anunciou
+  16 ferramentas e não expôs operações mutáveis. Relatório/capturas externos
+  estão em `~/.local/share/sgd-maker/qa-fixtures/experiments/r07-b03-merchant-2026-12-14/evidence/`.
+- **Undo/restauração:** após confirmação humana independente, o MCP retornou
+  `state=undone`, `undo_verified=true` e o hash original
+  `sha256:e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04`;
+  a revisão voltou a
+  `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`.
+  O readback mostrou 11 eventos sem Mercador. A cópia restaurada abriu no
+  editor sem o evento 12. Como comportamento já observado do editor, somente
+  as cópias de validação tiveram o título de `RPG_RT.lmt` normalizado e o nome
+  do `.r3proj` ajustado; na raiz transacional, o hash de `Map0001.lmu` ficou
+  restaurado e a revisão voltou à inicial.
+
+**Resultado do gate:** primeiro NPC aprovado e revertido em cópia descartável.
+Permanecem fora do escopo NPCs adicionais, semântica/encoding não verificados,
+interação com outros estados e qualquer aplicação em projeto real. A etapa
+seguinte do roadmap continua sendo R07-B01/B02/B03 generalização controlada
+somente após definir outra operação e suas confirmações; não expandir a matriz
+de passabilidade como condição para este ciclo.

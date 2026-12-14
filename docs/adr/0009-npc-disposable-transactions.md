@@ -1,6 +1,6 @@
 # ADR 0009 — Transação experimental para criação de NPC do zero
 
-- **Status:** Implementada no código; homologação MCP/editor/Test Play pendente
+- **Status:** Primeiro ciclo homologado em cópia descartável; uso em projetos reais continua bloqueado
 - **Data:** 2026-12-14
 - **Escopo:** R07-B02, `event.npc.create` em uma cópia descartável
 
@@ -62,3 +62,37 @@ Testes sintéticos verificaram a passagem do tipo `event.npc.create` pelo
 staging, contexto de approval, apply e undo com hashes exatos, além da rejeição
 de operações desconhecidas antes de gravar artefatos. Isso não substitui a
 transação MCP/Desktop e a homologação no RPG Maker ainda pendentes.
+
+## Homologação do primeiro NPC — 2026-12-14
+
+A conexão MCP `sgd-maker-r03-qa` executou o ciclo real na cópia descartável
+autorizada. A transação `tx-38e14dd17c8091541b43a852` staged e aprovou a criação
+do evento 12 `Mercador` no mapa 1, Basement, em `(12,4)`, origem `(11,4)`,
+People2 índice 7, camada `same`, movimento estacionário, trigger de botão de
+ação e a fala `Ola, viajante! Quer ver minhas mercadorias?`. A saudação ficou
+ASCII; a codificação efetiva do projeto continua sem confirmação.
+
+O apply retornou `atomic_replace=true`, `backup_verified=true` e
+`readback_verified=true`. `Map0001.lmu` mudou de
+`sha256:e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04` para
+`sha256:b52ca8ae2fb9425c91a68795719e3bfa6232f3ef63d03144f3a6dab519c19a29`.
+No RPG Maker 2003 1.1.2.1 sob Wine 10.0/Xephyr `:100`, a página mostrou nome,
+gráfico, trigger, camada e fala. O Test Play acessou Basement pela transferência
+existente; o diálogo apareceu completo e uma tentativa de caminhar para o
+Mercador não alterou a posição do jogador. O helper EasyRPG e uma instância
+MCP read-only compararam a entrada para o tile ocupado como `BLOCKED`, sem
+ferramentas mutáveis no catálogo dessa instância.
+
+Após confirmação humana separada, o Undo oficial retornou `state=undone` e
+`undo_verified=true`, restaurando o hash original e a revisão
+`sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`.
+`map_read` confirmou 11 eventos e ausência do evento 12. Uma cópia restaurada
+foi aberta no editor e também não mostrou o Mercador. O RPG Maker normalizou
+`RPG_RT.lmt` e renomeou o `.r3proj` somente nas cópias de validação abertas;
+a raiz transacional não foi aberta pelo editor. Capturas e inventários ficam
+fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r07-b03-merchant-2026-12-14/evidence/`.
+
+Esta evidência fecha o primeiro ciclo B02/B03 na fixture autorizada. Não
+homologa NPCs arbitrários, outras codificações, outros gráficos/comandos,
+criação em projetos reais ou o escopo estendido de passabilidade. Cada nova
+operação destrutiva continua exigindo sua confirmação humana individual.
