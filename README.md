@@ -95,7 +95,7 @@ O editor e o Test Play foram usados em clones separados para preservar a raiz da
 
 **R04-HARDEN passou na fronteira do código em 2026-12-13:** recibos v1.1 vinculam connection/root/project name+ID/revision/transaction/operation/hashes; recibo e journal de approval são reconciliáveis após interrupção; falhas mutáveis retornam efeito indeterminado e proíbem replay automático. Testes de subprocesso encerram workers em oito pontos de approval/apply/undo e exercitam recovery pelo dispatcher MCP sem repetir o rename. Os checkpoints existem somente no build de testes. Isso não amplia a única operação experimental de diálogo em cópia descartável nem remove a confirmação humana individual. Veja os resultados em [DEVLOG](docs/DEVLOG.md).
 
-Para repetir um smoke MCP stdio contra a fixture R01 descartável, use `--passability-check` para consultar dez amostras diferenciais de movimento, uma rota e limites de estado dinâmico já registrados. A verificação é read-only e usa somente o clone QA:
+Para repetir um smoke MCP stdio contra a fixture R01 descartável, use `--passability-check` para consultar 16 amostras diferenciais de movimento, uma rota e limites de estado dinâmico já registrados. A verificação é read-only e usa somente o clone QA:
 
 ```sh
 cargo build --release -p sgd-maker-mcp
@@ -231,3 +231,5 @@ Em uma cópia descartável separada, o Test Play confirmou que `(18,9)→(17,9)`
 Em 2026-12-14, outra cópia descartável confirmou no mapa 3 `World Map` a passagem nos dois sentidos entre `(10,8)` e `(9,8)`: a aresta entra no lower autotile ID 46/tile 4096, máscara 15. O jogador avançou uma casa com Left e retornou com Right; MCP read-only concordou no mesmo snapshot. A amostra amplia a matriz, sem fechar PASS-02 ou PASS-06.
 
 Uma segunda cópia confirmou o contraste do mesmo autotile ID 46 com máscara 0: `(4,2)→(3,2)` foi bloqueado ao entrar no tile 4196, partindo do autotile ID 42/tile 4142, máscara 15. No Test Play, o jogador chegou a `(4,2)` com Up, permaneceu ali após tentar Left e voltou com Down; o MCP retornou `BLOCKED` sem precisar avaliar colisão de evento. A cobertura geral segue parcial.
+
+Uma terceira cópia testou a direção inversa: `(3,2)→(4,2)` foi bloqueado ao sair do ID 46/tile 4196/máscara 0, embora o destino seja piso ID 42/tile 4142/máscara 15. O Test Play manteve o jogador em `(3,2)` após Right, em acordo com `map_passability` (`BLOCKED`, `lower_layer_direction_block`, `event_collision=NOT_NEEDED`). A revisão adiciona essa aresta ao teste R01 e ao smoke read-only; veja a evidência e os limites no [roadmap R07](docs/ROADMAP_R07_PASSABILITY.md) e no [DEVLOG](docs/DEVLOG.md).

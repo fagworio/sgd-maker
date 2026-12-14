@@ -236,6 +236,7 @@ def run_passability_samples(
         (3, {"x": 4, "y": 3}, {"x": 4, "y": 2}, 0, "PASSABLE", "autotile_42_approach"),
         (3, {"x": 4, "y": 2}, {"x": 4, "y": 3}, 0, "PASSABLE", "autotile_42_return"),
         (3, {"x": 4, "y": 2}, {"x": 3, "y": 2}, 0, "BLOCKED", "autotile_46_mask0_solid"),
+        (3, {"x": 3, "y": 2}, {"x": 4, "y": 2}, 0, "BLOCKED", "autotile_46_mask0_exit_solid"),
     ]
     results = []
     for request_id, (map_id, origin, destination, variable_100, expected, case) in enumerate(
@@ -273,6 +274,7 @@ def run_passability_samples(
             "autotile_42_approach",
             "autotile_42_return",
             "autotile_46_mask0_solid",
+            "autotile_46_mask0_exit_solid",
         }:
             destination_details = data.get("details", {}).get("destination", {})
             expected_destination = {
@@ -316,6 +318,12 @@ def run_passability_samples(
                     "lower_mask": 0,
                     "rule": "lower_layer_direction_block",
                 },
+                "autotile_46_mask0_exit_solid": {
+                    "lower_tile_id": 4142,
+                    "lower_autotile_id": 42,
+                    "lower_mask": 15,
+                    "rule": "lower_layer_direction_allow",
+                },
             }[case]
             if any(
                 destination_details.get(key) != value
@@ -334,6 +342,7 @@ def run_passability_samples(
                 "autotile_42_approach",
                 "autotile_42_return",
                 "autotile_46_mask0_solid",
+                "autotile_46_mask0_exit_solid",
             }:
                 source_details = data.get("details", {}).get("source", {})
                 expected_source = {
@@ -364,6 +373,12 @@ def run_passability_samples(
                         "lower_autotile_id": 42,
                         "lower_mask": 15,
                     },
+                    "autotile_46_mask0_exit_solid": {
+                        "lower_tile_id": 4196,
+                        "lower_autotile_id": 46,
+                        "lower_mask": 0,
+                        "rule": "lower_layer_direction_block",
+                    },
                 }[case]
                 if any(
                     source_details.get(key) != value
@@ -373,7 +388,9 @@ def run_passability_samples(
                         f"A amostra {case} retornou tile de origem inesperado: {source_details}."
                     )
                 expected_collision = (
-                    "NOT_NEEDED" if case == "autotile_46_mask0_solid" else "PASSABLE"
+                    "NOT_NEEDED"
+                    if case in {"autotile_46_mask0_solid", "autotile_46_mask0_exit_solid"}
+                    else "PASSABLE"
                 )
                 if data.get("details", {}).get("event_collision", {}).get(
                     "status"

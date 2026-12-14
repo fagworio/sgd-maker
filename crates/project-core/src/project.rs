@@ -1970,6 +1970,81 @@ mod tests {
             "NOT_NEEDED"
         );
 
+        let autotile_46_mask_zero_source_blocked =
+            move_data(3, Position { x: 3, y: 2 }, Position { x: 4, y: 2 }, 0);
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["snapshot_consistent"],
+            true
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["status"],
+            "BLOCKED"
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["direction"],
+            "right"
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["source"]["x"].as_u64(),
+            Some(3)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["source"]["y"].as_u64(),
+            Some(2)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["source"]["lower_tile_id"]
+                .as_u64(),
+            Some(4196)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["source"]["lower_autotile_id"]
+                .as_u64(),
+            Some(46)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["source"]["lower_mask"]
+                .as_u64(),
+            Some(0)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["source"]["rule"],
+            "lower_layer_direction_block"
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["destination"]["lower_tile_id"]
+                .as_u64(),
+            Some(4142)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["destination"][
+                "lower_autotile_id"
+            ]
+                .as_u64(),
+            Some(42)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["destination"]["lower_mask"]
+                .as_u64(),
+            Some(15)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["destination"]["rule"],
+            "lower_layer_direction_allow"
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["destination"]["x"].as_u64(),
+            Some(4)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["destination"]["y"].as_u64(),
+            Some(2)
+        );
+        assert_eq!(
+            autotile_46_mask_zero_source_blocked["data"]["details"]["event_collision"]["status"],
+            "NOT_NEEDED"
+        );
+
         project.ensure_unchanged().unwrap();
 
         let route_query = MapPassabilityQuery {
