@@ -151,7 +151,7 @@ fn collect_report() -> Value {
         "installed_schemas": schemas,
         "active_catalog": {
             "status": "UNVERIFIED",
-            "note": "O host atual não expõe ao doctor uma consulta suportada ao catálogo e schemas ativos."
+            "note": "O doctor é um processo separado e não consulta o catálogo da instância Desktop ativa. O App Server instalado oferece mcpServerStatus/list para a sessão que o atende."
         },
         "transport": {
             "status": "UNVERIFIED",
@@ -159,7 +159,7 @@ fn collect_report() -> Value {
         },
         "host_config": {
             "status": "UNVERIFIED",
-            "note": "Não há resposta suportada do App Server atual confirmando reload da configuração."
+            "note": "O App Server instalado oferece config/mcpServer/reload. Este doctor não está conectado à instância App Server do Desktop e não pode confirmar que ela recarregou a configuração."
         },
         "project": project,
         "staging": staging,

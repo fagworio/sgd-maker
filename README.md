@@ -66,7 +66,7 @@ Para fazer preflight read-only da conexão QA do Codex:
 cargo run -p sgd-maker -- doctor mcp-qa
 ```
 
-O comando retorna JSON com hash/versão do MCP configurado, processos Linux que ainda usam inodes removidos, plugin e schemas instalados, identidade/revisão do único projeto `sgd-maker-r03-qa` e inventário de transações. Ele só abre a raiz se estiver sob `~/.local/share/sgd-maker/qa-fixtures` e tiver marcador válido de cópia descartável; não lê manifests via symlink, não valida bundles, não executa recovery e não altera projeto/staging. Exit code 0 significa `READY`; qualquer status não resolvido retorna 1. Catálogo ativo, transporte e aprovação efetiva do Codex permanecem `UNVERIFIED` quando o host não os expõe por uma API suportada; `approval_mode="prompt"` no arquivo não libera operações.
+O comando retorna JSON com hash/versão do MCP configurado, processos Linux que ainda usam inodes removidos, plugin e schemas instalados, identidade/revisão do único projeto `sgd-maker-r03-qa` e inventário de transações. Ele só abre a raiz se estiver sob `~/.local/share/sgd-maker/qa-fixtures` e tiver marcador válido de cópia descartável; não lê manifests via symlink, não valida bundles, não executa recovery e não altera projeto/staging. Exit code 0 significa `READY`; qualquer status não resolvido retorna 1. O App Server instalado oferece `mcpServerStatus/list` e `config/mcpServer/reload`, mas este processo doctor não está ligado à instância ativa do Desktop; por isso catálogo, transporte e aprovação efetiva permanecem `UNVERIFIED`. `approval_mode="prompt"` no arquivo não comprova a política ativa nem libera operações.
 
 Para ler um projeto sem alterá-lo:
 

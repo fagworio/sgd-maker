@@ -8,6 +8,8 @@
 
 O Codex Desktop pode manter um App Server/MCP antigo após a configuração local mudar. Em 2026-12-15, o processo App Server observado iniciou em 2026-12-14 23:50:40, enquanto `~/.codex/config.toml` foi modificado em 2026-12-15 01:01:54 -0300. A configuração atual contém `approval_mode = "prompt"` nas quatro ferramentas de escrita do MCP QA, mas a conexão do Desktop não expõe um campo que confirme a política efetiva. Reiniciar somente a conexão MCP atualiza o filho MCP, mas não comprova que o host de aprovação recarregou a configuração.
 
+**Correção de protocolo (2026-12-15):** os CLIs instalados (`0.175.0` e Desktop bundled `0.177.4`) incluem os métodos oficiais `mcpServerStatus/list` e `config/mcpServer/reload`. Uma nova sessão App Server listou as 21 ferramentas QA e aceitou reload. Isso não fornece um endpoint suportado para consultar ou recarregar a instância já ativa do Desktop a partir do doctor. Uma sessão TUI isolada confirmou que o CLI `0.175.0` mostra o prompt nativo para uma ferramenta sintética; a chamada foi cancelada. O Desktop ativo continua sem confirmação verificável de seu estado de aprovação.
+
 Uma sessão interativa isolada do Codex CLI 0.175.0, com um MCP sintético sem acesso ao filesystem ou rede, apresentou a confirmação nativa `Allow the qa_probe MCP server to run tool "harmless_probe"?`. A chamada foi cancelada e não executou. Isso confirma que o CLI pode apresentar o prompt; não confirma o estado do host Desktop.
 
 ## Contrato proposto
