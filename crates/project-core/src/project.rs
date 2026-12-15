@@ -539,11 +539,40 @@ impl ProjectSession {
         self.list_field("variables", offset, limit)
     }
 
-    /// Reports conservative variable-reference mentions from all converted map and database
-    /// event commands. Numeric parameter matches are possible references, not semantic proof.
+    /// Reports conservative switch-reference mentions from converted event data.
+    pub fn switch_usage(
+        &self,
+        switch_id: Option<u32>,
+        offset: usize,
+        requested_limit: Option<usize>,
+    ) -> Result<Value, CoreError> {
+        self.state_usage(
+            inspect::StateUsageKind::Switch,
+            switch_id,
+            offset,
+            requested_limit,
+        )
+    }
+
+    /// Reports conservative variable-reference mentions from converted event data.
     pub fn variable_usage(
         &self,
         variable_id: Option<u32>,
+        offset: usize,
+        requested_limit: Option<usize>,
+    ) -> Result<Value, CoreError> {
+        self.state_usage(
+            inspect::StateUsageKind::Variable,
+            variable_id,
+            offset,
+            requested_limit,
+        )
+    }
+
+    fn state_usage(
+        &self,
+        kind: inspect::StateUsageKind,
+        id: Option<u32>,
         offset: usize,
         requested_limit: Option<usize>,
     ) -> Result<Value, CoreError> {
@@ -557,23 +586,33 @@ impl ProjectSession {
 
         let snapshot = self.inspection_snapshot()?;
         let report = &snapshot.report;
-        let variables = report
-            .get("variables")
+        let (records_field, record_field, scan) = match kind {
+            inspect::StateUsageKind::Switch => ("switches", "switch", &snapshot.switch_usage_scan),
+            inspect::StateUsageKind::Variable => {
+                ("variables", "variable", &snapshot.variable_usage_scan)
+            }
+        };
+        let records = report
+            .get(records_field)
             .and_then(Value::as_array)
             .ok_or_else(|| {
                 CoreError::new(
                     "inspection_unavailable",
-                    "A lista de variáveis não está disponível.",
+                    "A lista solicitada não está disponível.",
                 )
             })?;
-        if let Some(id) = variable_id {
+        if let Some(id) = id {
             if id == 0 {
                 return Err(CoreError::new(
-                    "invalid_variable_id",
-                    "O ID da variável deve ser maior que zero.",
+                    if matches!(kind, inspect::StateUsageKind::Switch) {
+                        "invalid_switch_id"
+                    } else {
+                        "invalid_variable_id"
+                    },
+                    "O ID deve ser maior que zero.",
                 ));
             }
-            find_by_id(report, "variables", id)?;
+            find_by_id(report, records_field, id)?;
         }
 
         let validation = self.project_validate()?;
@@ -594,7 +633,6 @@ impl ProjectSession {
                     })
             })
             .count();
-        let scan = &snapshot.variable_usage_scan;
         let scan_complete = scan.parse_complete
             && report.get("status").and_then(Value::as_str) == Some("ok")
             && report
@@ -603,17 +641,25 @@ impl ProjectSession {
                 .is_some_and(Vec::is_empty)
             && validation_complete
             && scan.scanned_sources.len() == expected_sources;
+        let basis = match kind {
+            inspect::StateUsageKind::Switch => {
+                "all converted RPG_RT.ldb and LMU explicit switch fields, event page switch conditions, and event-command parameters; numeric parameter equality is deliberately treated as a possible reference"
+            }
+            inspect::StateUsageKind::Variable => {
+                "all converted RPG_RT.ldb and LMU event commands, page variable conditions, and \\V[n] text escapes; numeric parameter equality is deliberately treated as a possible reference"
+            }
+        };
         let scan_info = json!({
             "complete": scan_complete,
-            "basis": "all converted RPG_RT.ldb and LMU event commands, page variable conditions, and \\V[n] text escapes; numeric parameter equality is deliberately treated as a possible reference",
+            "basis": basis,
             "scanned_sources": scan.scanned_sources,
             "diagnostics": scan.diagnostics,
             "structural_validation": if validation_complete { "ok" } else { "review_required" },
         });
 
-        if let Some(id) = variable_id {
-            let record = scan.by_variable.get(&id).cloned().unwrap_or_default();
-            let reference_status = variable_reference_status(record.mention_count, scan_complete);
+        if let Some(id) = id {
+            let record = scan.by_id.get(&id).cloned().unwrap_or_default();
+            let reference_status = state_reference_status(record.mention_count, scan_complete);
             let references = record
                 .references
                 .iter()
@@ -631,44 +677,47 @@ impl ProjectSession {
                 })
                 .collect::<Vec<_>>();
             self.ensure_unchanged()?;
-            return self.bounded_envelope(json!({
-                "scan": scan_info,
-                "variable": find_by_id(report, "variables", id)?,
-                "reference_status": reference_status,
-                "reference_count": record.mention_count,
-                "references": references,
-                "references_truncated": record.mention_count > record.references.len(),
-            }));
+            let mut result = serde_json::Map::new();
+            result.insert("scan".to_owned(), scan_info);
+            result.insert(
+                record_field.to_owned(),
+                find_by_id(report, records_field, id)?.clone(),
+            );
+            result.insert("reference_status".to_owned(), json!(reference_status));
+            result.insert("reference_count".to_owned(), json!(record.mention_count));
+            result.insert("references".to_owned(), json!(references));
+            result.insert(
+                "references_truncated".to_owned(),
+                json!(record.mention_count > record.references.len()),
+            );
+            return self.bounded_envelope(Value::Object(result));
         }
 
-        let items = variables
+        let items = records
             .iter()
             .skip(offset)
             .take(limit)
-            .map(|variable| {
-                let id = variable
+            .map(|item| {
+                let id = item
                     .get("id")
                     .and_then(Value::as_u64)
                     .and_then(|id| u32::try_from(id).ok());
-                let record = id
-                    .and_then(|id| scan.by_variable.get(&id))
+                let usage = id
+                    .and_then(|id| scan.by_id.get(&id))
                     .cloned()
                     .unwrap_or_default();
                 let mut summary = serde_json::Map::new();
-                if let Some(object) = variable.as_object() {
+                if let Some(object) = item.as_object() {
                     for field in ["id", "name"] {
                         if let Some(value) = object.get(field) {
                             summary.insert(field.to_owned(), value.clone());
                         }
                     }
                 }
-                summary.insert("reference_count".to_owned(), json!(record.mention_count));
+                summary.insert("reference_count".to_owned(), json!(usage.mention_count));
                 summary.insert(
                     "reference_status".to_owned(),
-                    json!(variable_reference_status(
-                        record.mention_count,
-                        scan_complete
-                    )),
+                    json!(state_reference_status(usage.mention_count, scan_complete)),
                 );
                 Value::Object(summary)
             })
@@ -680,8 +729,8 @@ impl ProjectSession {
             "pagination": {
                 "offset": offset,
                 "limit": limit,
-                "total": variables.len(),
-                "has_more": offset.saturating_add(limit) < variables.len(),
+                "total": records.len(),
+                "has_more": offset.saturating_add(limit) < records.len(),
             }
         }))
     }
@@ -1235,7 +1284,7 @@ impl ProjectSession {
     }
 }
 
-fn variable_reference_status(mention_count: usize, scan_complete: bool) -> &'static str {
+fn state_reference_status(mention_count: usize, scan_complete: bool) -> &'static str {
     if mention_count > 0 {
         "possible_reference_found"
     } else if scan_complete {
@@ -1673,7 +1722,7 @@ mod tests {
     fn variable_usage_never_claims_no_references_when_lcf_audit_is_incomplete() {
         let temp = fixture();
         let project = ProjectSession::open(&temp.0).unwrap();
-        let scan = inspect::VariableUsageScan {
+        let scan = inspect::StateUsageScan {
             parse_complete: true,
             scanned_sources: BTreeSet::from(["RPG_RT.ldb".to_owned(), "Map0001.lmu".to_owned()]),
             ..Default::default()
@@ -1687,6 +1736,7 @@ mod tests {
                     "variables": [{"id": 1, "name": "QA"}]
                 }),
                 passability: Default::default(),
+                switch_usage_scan: Default::default(),
                 variable_usage_scan: scan,
             })
             .unwrap();
@@ -1707,6 +1757,49 @@ mod tests {
         assert_eq!(
             project.variable_usage(Some(0), 0, None).unwrap_err().code,
             "invalid_variable_id"
+        );
+    }
+
+    #[test]
+    fn switch_usage_never_claims_no_references_when_lcf_audit_is_incomplete() {
+        let temp = fixture();
+        let project = ProjectSession::open(&temp.0).unwrap();
+        let scan = inspect::StateUsageScan {
+            parse_complete: true,
+            scanned_sources: BTreeSet::from(["RPG_RT.ldb".to_owned(), "Map0001.lmu".to_owned()]),
+            ..Default::default()
+        };
+        project
+            .inspection
+            .set(inspect::InspectionSnapshot {
+                report: json!({
+                    "status": "ok",
+                    "diagnostics": [],
+                    "switches": [{"id": 5, "name": "QA"}]
+                }),
+                passability: Default::default(),
+                switch_usage_scan: scan,
+                variable_usage_scan: Default::default(),
+            })
+            .unwrap();
+
+        let usage = project.switch_usage(Some(5), 0, None).unwrap();
+
+        assert_eq!(usage["data"]["scan"]["complete"], false);
+        assert_eq!(usage["data"]["reference_status"], "unknown_incomplete_scan");
+        assert_eq!(usage["data"]["reference_count"], 0);
+        assert_eq!(usage["data"]["switch"]["id"], 5);
+        assert_eq!(
+            project.switch_usage(None, 0, Some(0)).unwrap_err().code,
+            "invalid_page_size"
+        );
+        assert_eq!(
+            project.switch_usage(Some(0), 0, None).unwrap_err().code,
+            "invalid_switch_id"
+        );
+        assert_eq!(
+            project.switch_usage(Some(6), 0, None).unwrap_err().code,
+            "item_not_found"
         );
     }
 

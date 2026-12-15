@@ -32,32 +32,41 @@ struct InspectReport {
     #[serde(skip)]
     passability: PassabilityProjectData,
     #[serde(skip)]
-    variable_usage_scan: VariableUsageScan,
+    switch_usage_scan: StateUsageScan,
+    #[serde(skip)]
+    variable_usage_scan: StateUsageScan,
 }
 
 #[derive(Debug)]
 pub(crate) struct InspectionSnapshot {
     pub report: serde_json::Value,
     pub passability: PassabilityProjectData,
-    pub variable_usage_scan: VariableUsageScan,
+    pub switch_usage_scan: StateUsageScan,
+    pub variable_usage_scan: StateUsageScan,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum StateUsageKind {
+    Switch,
+    Variable,
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct VariableUsageScan {
+pub(crate) struct StateUsageScan {
     pub parse_complete: bool,
     pub scanned_sources: BTreeSet<String>,
     pub diagnostics: BTreeSet<String>,
-    pub by_variable: BTreeMap<u32, VariableUsageRecord>,
+    pub by_id: BTreeMap<u32, StateUsageRecord>,
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct VariableUsageRecord {
+pub(crate) struct StateUsageRecord {
     pub mention_count: usize,
-    pub references: Vec<VariableUsageMention>,
+    pub references: Vec<StateUsageMention>,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct VariableUsageMention {
+pub(crate) struct StateUsageMention {
     pub source: String,
     pub owner_kind: String,
     pub owner_id: Option<u32>,
@@ -296,6 +305,7 @@ pub fn inspect_value(project: &Path) -> serde_json::Value {
 pub(crate) fn inspect_snapshot(project: &Path) -> InspectionSnapshot {
     let report = finalized_report(inspect_project(project));
     let passability = report.passability.clone();
+    let switch_usage_scan = report.switch_usage_scan.clone();
     let variable_usage_scan = report.variable_usage_scan.clone();
     let report = serde_json::to_value(report).unwrap_or_else(|_| {
         serde_json::json!({
@@ -311,6 +321,7 @@ pub(crate) fn inspect_snapshot(project: &Path) -> InspectionSnapshot {
     InspectionSnapshot {
         report,
         passability,
+        switch_usage_scan,
         variable_usage_scan,
     }
 }
@@ -524,7 +535,10 @@ fn inspect_project_with_converter(
                 ),
             );
         }
-        Ok(_) => report.variable_usage_scan.parse_complete = true,
+        Ok(_) => {
+            report.switch_usage_scan.parse_complete = true;
+            report.variable_usage_scan.parse_complete = true;
+        }
         Err(ConverterFailure::Timeout) => error(
             &mut report,
             "lcf_conversion_timeout",
@@ -850,7 +864,18 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
     }
 
     collect_references(document.root_element(), "RPG_RT.ldb", report);
-    collect_variable_usage(document.root_element(), "RPG_RT.ldb", report);
+    collect_state_usage(
+        document.root_element(),
+        "RPG_RT.ldb",
+        report,
+        StateUsageKind::Switch,
+    );
+    collect_state_usage(
+        document.root_element(),
+        "RPG_RT.ldb",
+        report,
+        StateUsageKind::Variable,
+    );
 }
 
 fn parse_chipsets(document: &roxmltree::Document<'_>, report: &mut InspectReport) {
@@ -1003,10 +1028,17 @@ fn parse_map_events_document(
         &format!("Map{:04}.lmu", map_id),
         report,
     );
-    collect_variable_usage(
+    collect_state_usage(
         document.root_element(),
         &format!("Map{:04}.lmu", map_id),
         report,
+        StateUsageKind::Variable,
+    );
+    collect_state_usage(
+        document.root_element(),
+        &format!("Map{:04}.lmu", map_id),
+        report,
+        StateUsageKind::Switch,
     );
     for node in document
         .descendants()
@@ -1335,16 +1367,33 @@ fn parse_event_command(command: roxmltree::Node<'_, '_>) -> EventCommandInfo {
     }
 }
 
-const MAX_VARIABLE_USAGE_REFERENCES_PER_ID: usize = 20;
+const MAX_STATE_USAGE_REFERENCES_PER_ID: usize = 20;
 
-fn collect_variable_usage(root: roxmltree::Node<'_, '_>, source: &str, report: &mut InspectReport) {
-    let known_variable_ids = report
-        .variables
-        .iter()
-        .map(|variable| variable.id)
-        .collect::<BTreeSet<_>>();
-    report
-        .variable_usage_scan
+fn collect_state_usage(
+    root: roxmltree::Node<'_, '_>,
+    source: &str,
+    report: &mut InspectReport,
+    kind: StateUsageKind,
+) {
+    let (known_ids, noun) = match kind {
+        StateUsageKind::Switch => (
+            report
+                .switches
+                .iter()
+                .map(|record| record.id)
+                .collect::<BTreeSet<_>>(),
+            "switch",
+        ),
+        StateUsageKind::Variable => (
+            report
+                .variables
+                .iter()
+                .map(|record| record.id)
+                .collect::<BTreeSet<_>>(),
+            "variable",
+        ),
+    };
+    state_usage_scan_mut(report, kind)
         .scanned_sources
         .insert(source.to_owned());
 
@@ -1356,36 +1405,72 @@ fn collect_variable_usage(root: roxmltree::Node<'_, '_>, source: &str, report: &
             .descendants()
             .find(|node| node.has_tag_name("EventPageCondition_Flags"));
         let Some(flags) = flags else {
-            report
-                .variable_usage_scan
-                .diagnostics
-                .insert("page_condition_flags_missing".to_owned());
-            report.variable_usage_scan.parse_complete = false;
+            mark_state_usage_incomplete(report, kind, "page_condition_flags_missing");
             continue;
         };
-        if child_bool(flags, "variable") == Some(true) {
-            let variable_id = child_i32(condition, "variable_id")
+        let condition_fields: &[(&str, &str)] = match kind {
+            StateUsageKind::Switch => &[("switch_a", "switch_a_id"), ("switch_b", "switch_b_id")],
+            StateUsageKind::Variable => &[("variable", "variable_id")],
+        };
+        for (flag_name, id_name) in condition_fields {
+            if child_bool(flags, flag_name) != Some(true) {
+                continue;
+            }
+            let id = child_i32(condition, id_name)
                 .and_then(|id| u32::try_from(id).ok())
                 .filter(|id| *id > 0);
-            let Some(variable_id) = variable_id else {
-                report
-                    .variable_usage_scan
-                    .diagnostics
-                    .insert("page_condition_variable_id_invalid".to_owned());
-                report.variable_usage_scan.parse_complete = false;
+            let Some(id) = id else {
+                mark_state_usage_incomplete(
+                    report,
+                    kind,
+                    &format!("page_condition_{noun}_id_invalid"),
+                );
                 continue;
             };
-            if !known_variable_ids.contains(&variable_id) {
-                report
-                    .variable_usage_scan
-                    .diagnostics
-                    .insert("page_condition_variable_id_missing".to_owned());
-                report.variable_usage_scan.parse_complete = false;
+            if !known_ids.contains(&id) {
+                mark_state_usage_incomplete(
+                    report,
+                    kind,
+                    &format!("page_condition_{noun}_id_missing"),
+                );
             }
-            add_variable_usage_mention(
+            add_state_usage_mention(
                 report,
-                variable_id,
-                variable_usage_mention(condition, source, None, None, "page_condition"),
+                kind,
+                id,
+                state_usage_mention(condition, source, None, None, "page_condition"),
+            );
+        }
+    }
+
+    if matches!(kind, StateUsageKind::Switch) {
+        for field in root.descendants().filter(|node| {
+            node.is_element()
+                && matches!(
+                    node.tag_name().name(),
+                    "switch_id" | "switch_a_id" | "switch_b_id" | "switch_on_id" | "switch_off_id"
+                )
+                && !node
+                    .ancestors()
+                    .any(|ancestor| ancestor.has_tag_name("EventPageCondition"))
+        }) {
+            let id = field
+                .text()
+                .and_then(|text| text.trim().parse::<i64>().ok())
+                .and_then(|id| u32::try_from(id).ok())
+                .filter(|id| *id > 0);
+            let Some(id) = id else {
+                mark_state_usage_incomplete(report, kind, "database_switch_id_invalid");
+                continue;
+            };
+            if !known_ids.contains(&id) {
+                mark_state_usage_incomplete(report, kind, "database_switch_id_missing");
+            }
+            add_state_usage_mention(
+                report,
+                kind,
+                id,
+                state_usage_mention(field, source, None, None, "database_switch_field_match"),
             );
         }
     }
@@ -1396,32 +1481,29 @@ fn collect_variable_usage(root: roxmltree::Node<'_, '_>, source: &str, report: &
     {
         let command_code = child_text(command, "code").and_then(|code| code.parse::<u32>().ok());
         if command_code.is_none() {
-            report
-                .variable_usage_scan
-                .diagnostics
-                .insert("event_command_code_invalid".to_owned());
-            report.variable_usage_scan.parse_complete = false;
+            mark_state_usage_incomplete(report, kind, "event_command_code_invalid");
         }
         if let Some(parameters) = raw_child_text(command, "parameters") {
             for (parameter_index, token) in parameters.split_whitespace().enumerate() {
                 let Ok(value) = token.parse::<i64>() else {
-                    report
-                        .variable_usage_scan
-                        .diagnostics
-                        .insert("event_command_parameters_not_numeric".to_owned());
-                    report.variable_usage_scan.parse_complete = false;
+                    mark_state_usage_incomplete(
+                        report,
+                        kind,
+                        "event_command_parameters_not_numeric",
+                    );
                     continue;
                 };
-                let Ok(variable_id) = u32::try_from(value) else {
+                let Ok(id) = u32::try_from(value) else {
                     continue;
                 };
-                if variable_id == 0 || !known_variable_ids.contains(&variable_id) {
+                if id == 0 || !known_ids.contains(&id) {
                     continue;
                 }
-                add_variable_usage_mention(
+                add_state_usage_mention(
                     report,
-                    variable_id,
-                    variable_usage_mention(
+                    kind,
+                    id,
+                    state_usage_mention(
                         command,
                         source,
                         command_code,
@@ -1431,27 +1513,20 @@ fn collect_variable_usage(root: roxmltree::Node<'_, '_>, source: &str, report: &
                 );
             }
         }
-        if let Some(text) = raw_child_text(command, "string") {
+        if let (StateUsageKind::Variable, Some(text)) = (kind, raw_child_text(command, "string")) {
             let (variable_ids, escapes_complete) = variable_escape_ids(&text);
             if !escapes_complete {
-                report
-                    .variable_usage_scan
-                    .diagnostics
-                    .insert("variable_text_escape_invalid".to_owned());
-                report.variable_usage_scan.parse_complete = false;
+                mark_state_usage_incomplete(report, kind, "variable_text_escape_invalid");
             }
             for variable_id in variable_ids {
-                if !known_variable_ids.contains(&variable_id) {
-                    report
-                        .variable_usage_scan
-                        .diagnostics
-                        .insert("variable_text_escape_id_missing".to_owned());
-                    report.variable_usage_scan.parse_complete = false;
+                if !known_ids.contains(&variable_id) {
+                    mark_state_usage_incomplete(report, kind, "variable_text_escape_id_missing");
                 }
-                add_variable_usage_mention(
+                add_state_usage_mention(
                     report,
+                    kind,
                     variable_id,
-                    variable_usage_mention(
+                    state_usage_mention(
                         command,
                         source,
                         command_code,
@@ -1464,31 +1539,44 @@ fn collect_variable_usage(root: roxmltree::Node<'_, '_>, source: &str, report: &
     }
 }
 
-fn add_variable_usage_mention(
+fn add_state_usage_mention(
     report: &mut InspectReport,
-    variable_id: u32,
-    mention: VariableUsageMention,
+    kind: StateUsageKind,
+    id: u32,
+    mention: StateUsageMention,
 ) {
-    let record = report
-        .variable_usage_scan
-        .by_variable
-        .entry(variable_id)
+    let record = state_usage_scan_mut(report, kind)
+        .by_id
+        .entry(id)
         .or_default();
     record.mention_count = record.mention_count.saturating_add(1);
-    if record.references.len() < MAX_VARIABLE_USAGE_REFERENCES_PER_ID {
+    if record.references.len() < MAX_STATE_USAGE_REFERENCES_PER_ID {
         record.references.push(mention);
     }
 }
 
-fn variable_usage_mention(
+fn state_usage_scan_mut(report: &mut InspectReport, kind: StateUsageKind) -> &mut StateUsageScan {
+    match kind {
+        StateUsageKind::Switch => &mut report.switch_usage_scan,
+        StateUsageKind::Variable => &mut report.variable_usage_scan,
+    }
+}
+
+fn mark_state_usage_incomplete(report: &mut InspectReport, kind: StateUsageKind, diagnostic: &str) {
+    let scan = state_usage_scan_mut(report, kind);
+    scan.diagnostics.insert(diagnostic.to_owned());
+    scan.parse_complete = false;
+}
+
+fn state_usage_mention(
     node: roxmltree::Node<'_, '_>,
     source: &str,
     command_code: Option<u32>,
     parameter_index: Option<usize>,
     match_kind: &str,
-) -> VariableUsageMention {
+) -> StateUsageMention {
     let owner = node.ancestors().find(|ancestor| {
-        ["CommonEvent", "Event", "BattleCommand"]
+        ["CommonEvent", "Event", "BattleCommand", "Enemy"]
             .iter()
             .any(|tag| ancestor.has_tag_name(*tag))
     });
@@ -1514,7 +1602,7 @@ fn variable_usage_mention(
             })
         })
         .flatten();
-    VariableUsageMention {
+    StateUsageMention {
         source: source.to_owned(),
         owner_kind,
         owner_id,
@@ -2365,7 +2453,7 @@ mod tests {
 
         parse_database_document(&document, &mut report);
 
-        let numeric = report.variable_usage_scan.by_variable.get(&4).unwrap();
+        let numeric = report.variable_usage_scan.by_id.get(&4).unwrap();
         assert!(numeric.mention_count > 0);
         assert!(numeric.references.iter().any(|reference| {
             reference.source == "RPG_RT.ldb"
@@ -2374,7 +2462,7 @@ mod tests {
                 && reference.command_code == Some(10220)
                 && reference.match_kind == "possible_numeric_parameter_match"
         }));
-        let escaped = report.variable_usage_scan.by_variable.get(&3).unwrap();
+        let escaped = report.variable_usage_scan.by_id.get(&3).unwrap();
         assert!(escaped.references.iter().any(|reference| {
             reference.owner_kind == "CommonEvent"
                 && reference.owner_id == Some(7)
@@ -2409,7 +2497,7 @@ mod tests {
         let map = roxmltree::Document::parse(map).unwrap();
         parse_map_events_document(&map, 2, &mut report);
 
-        let condition = report.variable_usage_scan.by_variable.get(&4).unwrap();
+        let condition = report.variable_usage_scan.by_id.get(&4).unwrap();
         assert!(condition.references.iter().any(|reference| {
             reference.source == "Map0002.lmu"
                 && reference.owner_kind == "Event"
@@ -2424,6 +2512,110 @@ mod tests {
                 .diagnostics
                 .contains("event_command_parameters_not_numeric")
         );
+    }
+
+    #[test]
+    fn switch_usage_scans_both_page_conditions_and_numeric_command_parameters() {
+        let database = r#"<LDB><Database><switches>
+            <Switch id="0003"><name>QA A</name></Switch>
+            <Switch id="0008"><name>QA B</name></Switch>
+        </switches>
+        <Skills><Skill id="0001"><switch_id>8</switch_id></Skill></Skills>
+        <Enemies><Enemy id="0002"><actions><EnemyAction>
+            <switch_on>T</switch_on><switch_on_id>3</switch_on_id>
+            <switch_off>T</switch_off><switch_off_id>8</switch_off_id>
+        </EnemyAction></actions></Enemy></Enemies>
+        </Database></LDB>"#;
+        let database = roxmltree::Document::parse(database).unwrap();
+        let mut report = InspectReport::default();
+        report.switch_usage_scan.parse_complete = true;
+        parse_database_document(&database, &mut report);
+
+        let map = r#"<LMU><Map><events><Event id="0012"><pages><EventPage id="0002">
+            <condition><EventPageCondition><flags><EventPageCondition_Flags>
+                <switch_a>T</switch_a><switch_b>T</switch_b><variable>F</variable>
+            </EventPageCondition_Flags></flags><switch_a_id>3</switch_a_id><switch_b_id>8</switch_b_id></EventPageCondition></condition>
+            <event_commands><EventCommand><code>10210</code><parameters>0 8 0 0</parameters></EventCommand></event_commands>
+        </EventPage></pages></Event></events></Map></LMU>"#;
+        let map = roxmltree::Document::parse(map).unwrap();
+        parse_map_events_document(&map, 2, &mut report);
+
+        let first = report.switch_usage_scan.by_id.get(&3).unwrap();
+        assert!(first.references.iter().any(|reference| {
+            reference.source == "Map0002.lmu"
+                && reference.owner_id == Some(12)
+                && reference.page_id == Some(2)
+                && reference.match_kind == "page_condition"
+        }));
+        assert!(first.references.iter().any(|reference| {
+            reference.owner_kind == "Enemy"
+                && reference.owner_id == Some(2)
+                && reference.match_kind == "database_switch_field_match"
+        }));
+        let second = report.switch_usage_scan.by_id.get(&8).unwrap();
+        assert!(second.mention_count >= 2);
+        assert!(second.references.iter().any(|reference| {
+            reference.command_code == Some(10210)
+                && reference.parameter_index == Some(1)
+                && reference.match_kind == "possible_numeric_parameter_match"
+        }));
+        assert!(second.references.iter().any(|reference| {
+            reference.source == "RPG_RT.ldb"
+                && reference.match_kind == "database_switch_field_match"
+        }));
+        assert!(second.references.iter().any(|reference| {
+            reference.owner_kind == "Enemy"
+                && reference.owner_id == Some(2)
+                && reference.match_kind == "database_switch_field_match"
+        }));
+        assert!(report.switch_usage_scan.parse_complete);
+        assert!(
+            report
+                .switch_usage_scan
+                .scanned_sources
+                .contains("RPG_RT.ldb")
+        );
+        assert!(
+            report
+                .switch_usage_scan
+                .scanned_sources
+                .contains("Map0002.lmu")
+        );
+    }
+
+    #[test]
+    fn switch_usage_marks_missing_ids_and_opaque_commands_incomplete() {
+        let database = r#"<LDB><Database><switches>
+            <Switch id="0003"><name>QA</name></Switch>
+        </switches></Database></LDB>"#;
+        let database = roxmltree::Document::parse(database).unwrap();
+        let mut report = InspectReport::default();
+        report.switch_usage_scan.parse_complete = true;
+        parse_database_document(&database, &mut report);
+
+        let map = r#"<LMU><Map><events><Event id="0012"><pages><EventPage id="0002">
+            <condition><EventPageCondition><flags><EventPageCondition_Flags>
+                <switch_a>T</switch_a><switch_b>F</switch_b>
+            </EventPageCondition_Flags></flags><switch_a_id>9</switch_a_id></EventPageCondition></condition>
+            <event_commands><EventCommand><code>999</code><parameters>opaque value</parameters></EventCommand></event_commands>
+        </EventPage></pages></Event></events></Map></LMU>"#;
+        let map = roxmltree::Document::parse(map).unwrap();
+        parse_map_events_document(&map, 2, &mut report);
+
+        assert!(!report.switch_usage_scan.parse_complete);
+        assert!(
+            report
+                .switch_usage_scan
+                .diagnostics
+                .contains("page_condition_switch_id_missing")
+        );
+        assert!(
+            report
+                .switch_usage_scan
+                .diagnostics
+                .contains("event_command_parameters_not_numeric")
+        );
+        assert!(report.switch_usage_scan.by_id.contains_key(&9));
     }
 
     #[test]

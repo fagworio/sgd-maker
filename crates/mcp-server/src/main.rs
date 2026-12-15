@@ -88,6 +88,16 @@ struct VariableUsageArgs {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SwitchUsageArgs {
+    #[serde(default)]
+    switch_id: Option<u32>,
+    #[serde(default)]
+    offset: usize,
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct IdArgs {
     id: u32,
 }
@@ -857,6 +867,11 @@ fn tool_catalog_for_mode(
             page_schema(),
         ),
         tool(
+            "switch_usage",
+            "Consulta read-only referências potenciais a um switch em campos LDB explícitos, condições de página e parâmetros de comandos dos eventos convertidos de RPG_RT.ldb e mapas LMU. Valores numéricos coincidentes são possíveis referências e podem ser falsos positivos. no_references_found_in_complete_scan cobre apenas dados LCF convertidos, quando a conversão e auditorias estão completas; não cobre extensões externas ao LCF. Com switch_id, retorna localizações limitadas; sem ID, lista contagens paginadas.",
+            switch_usage_schema(),
+        ),
+        tool(
             "variable_list",
             "Lista variáveis com paginação.",
             page_schema(),
@@ -1183,6 +1198,28 @@ fn variable_usage_schema() -> Arc<JsonObject> {
     )
 }
 
+fn switch_usage_schema() -> Arc<JsonObject> {
+    Arc::new(
+        json!({
+            "type": "object",
+            "properties": {
+                "switch_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295_u64,
+                    "description": "ID de switch existente. Quando omitido, lista os switches com contagens paginadas."
+                },
+                "offset": { "type": "integer", "minimum": 0, "description": "Índice inicial; padrão 0." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Itens por página, de 1 a 100; padrão 50." }
+            },
+            "additionalProperties": false
+        })
+        .as_object()
+        .expect("switch usage schema is an object")
+        .clone(),
+    )
+}
+
 fn map_passability_schema() -> Arc<JsonObject> {
     Arc::new(
         json!({
@@ -1485,6 +1522,8 @@ fn dispatch_for_mode(
             "actor_read" => parse::<IdArgs>(arguments).map(|args| project.actor_read(args.id)),
             "switch_list" => parse::<PageArgs>(arguments)
                 .map(|args| project.switch_list(args.offset, args.limit)),
+            "switch_usage" => parse::<SwitchUsageArgs>(arguments)
+                .map(|args| project.switch_usage(args.switch_id, args.offset, args.limit)),
             "variable_list" => parse::<PageArgs>(arguments)
                 .map(|args| project.variable_list(args.offset, args.limit)),
             "variable_usage" => parse::<VariableUsageArgs>(arguments)
@@ -2648,7 +2687,7 @@ fn validate_evidence_references(
                 .parse::<u32>()
                 .ok()
                 .is_some_and(|id| context.actor_ids.contains(&id)),
-            "switch_list" => record_id
+            "switch_list" | "switch_usage" => record_id
                 .parse::<u32>()
                 .ok()
                 .is_some_and(|id| context.switch_ids.contains(&id)),
@@ -3187,13 +3226,14 @@ mod tests {
                 "project_validate",
                 "proposal_validate",
                 "switch_list",
+                "switch_usage",
                 "variable_list",
                 "variable_usage",
             ]
         );
-        assert_eq!(tools.len(), 17);
-        assert_eq!(tool_catalog(true, false).len(), 18);
-        assert_eq!(tool_catalog(true, true).len(), 22);
+        assert_eq!(tools.len(), 18);
+        assert_eq!(tool_catalog(true, false).len(), 19);
+        assert_eq!(tool_catalog(true, true).len(), 23);
         let variable_usage = tools
             .iter()
             .find(|tool| tool.name.as_ref() == "variable_usage")
@@ -3221,6 +3261,18 @@ mod tests {
                             && annotations.open_world_hint == Some(false)
                     })
                 })
+        );
+        let switch_usage = tools
+            .iter()
+            .find(|tool| tool.name.as_ref() == "switch_usage")
+            .expect("switch_usage should be advertised");
+        assert_eq!(
+            switch_usage.annotations.as_ref().unwrap().read_only_hint,
+            Some(true)
+        );
+        assert_eq!(
+            switch_usage.annotations.as_ref().unwrap().destructive_hint,
+            Some(false)
         );
         let passability = tools
             .iter()
@@ -3287,6 +3339,41 @@ mod tests {
         }
         let defaults = parse::<VariableUsageArgs>(json!({})).unwrap();
         assert_eq!(defaults.variable_id, None);
+        assert_eq!(defaults.offset, 0);
+        assert_eq!(defaults.limit, None);
+    }
+
+    #[test]
+    fn switch_usage_contract_is_bounded_and_rejects_path_arguments() {
+        let validator =
+            jsonschema::draft202012::new(&Value::Object((*switch_usage_schema()).clone()))
+                .expect("switch usage schema is valid Draft 2020-12");
+        assert!(validator.is_valid(&json!({})));
+        assert!(validator.is_valid(&json!({
+            "switch_id": 81,
+            "offset": 100,
+            "limit": 50
+        })));
+        for arguments in [
+            json!({"switch_id": 0}),
+            json!({"switch_id": 4294967296_u64}),
+            json!({"offset": -1}),
+            json!({"limit": 101}),
+            json!({"project_path": "/tmp/other-project"}),
+        ] {
+            assert!(!validator.is_valid(&arguments));
+        }
+        assert!(parse::<SwitchUsageArgs>(json!({ "switch_id": 0 })).is_ok());
+        assert!(parse::<SwitchUsageArgs>(json!({ "limit": 101 })).is_ok());
+        for arguments in [
+            json!({"switch_id": 4294967296_u64}),
+            json!({"offset": -1}),
+            json!({"project_path": "/tmp/other-project"}),
+        ] {
+            assert!(parse::<SwitchUsageArgs>(arguments).is_err());
+        }
+        let defaults = parse::<SwitchUsageArgs>(json!({})).unwrap();
+        assert_eq!(defaults.switch_id, None);
         assert_eq!(defaults.offset, 0);
         assert_eq!(defaults.limit, None);
     }
