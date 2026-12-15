@@ -1,15 +1,16 @@
 # ADR 0012 — Perfil experimental de NPC com variáveis e condições de página
 
-- **Status:** implementação em validação; Test Play e transação QA pendentes
+- **Status:** homologação QA limitada concluída (2026-12-15)
 - **Data:** 2026-12-15
 - **Escopo:** R07-B04C, operações limitadas de variável em NPC de duas páginas
 
 ## Contexto
 
 Os perfis homologados B04A e B04B cobrem uma troca por switch e escolhas em uma
-página. A próxima evolução é contar interações e selecionar a página seguinte
-por estado de variável, sem criar uma VM de eventos nem permitir parâmetros LCF
-livres.
+página. B04C adiciona um contador de interações e seleção de página por variável,
+sem criar uma VM de eventos nem permitir parâmetros LCF livres. A homologação
+funcional limita-se ao perfil `add 1`, condição `>= 2` combinada com switch ON,
+duas páginas e mensagens ASCII numa cópia QA descartável.
 
 ## Decisão
 
@@ -38,12 +39,21 @@ livres.
 ## Consequências e gates
 
 Os testes Rust exercitam os seis comparadores, as três operações e a validação
-de referências. `lcf2xml`/liblcf 0.8.1 relê a estrutura gerada. Esses resultados
-confirmam a forma serializada, mas não a semântica funcional no editor. A
-prioridade entre páginas, a transição após alteração de variável, a saudação
-nas duas primeiras interações e a fala de retorno na terceira permanecem gates
-obrigatórios antes de marcar B04C como PASS.
+de referências. `lcf2xml`/liblcf 0.8.1 releu a estrutura aplicada. O RPG Maker
+2003 Steam 1.1.2.1 confirmou no Test Play os estados `OFF/0`, `ON/1`, `ON/2` e,
+após uma sondagem adicional, `OFF/2`. O Undo oficial restaurou o hash original
+do LMU e o evento criado deixou de existir. Os detalhes e capturas estão no
+[DEVLOG](../DEVLOG.md#r07-b04c04--homologacao-funcional-limitada--2026-12-15).
+
+Este resultado é **PASS limitado**: os demais comparadores e operações não
+foram homologados funcionalmente, o texto ASCII não confirma a codificação de
+acentos, e varreduras de referências cobrem somente dados LCF convertidos,
+nunca dependências de extensões externas. Nenhum projeto real foi escrito. O
+perfil não libera novos usos fora da raiz descartável autorizada.
 
 O formato continua restrito a perfis; nenhum cliente pode criar comandos
 arbitrários a partir dos novos tipos. O MCP normal permanece somente leitura e
-o Transaction Store não ganha uma nova fronteira de escrita.
+o Transaction Store não ganha uma nova fronteira de escrita. A operação de
+homologação usou `QA_AUTOMATIC` apenas na fixture descartável. A conexão MCP QA
+funcionou nesta sessão; autoria livre separada pela interface do plugin Codex
+Desktop não foi validada por esse ensaio.
