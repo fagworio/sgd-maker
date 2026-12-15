@@ -2426,29 +2426,34 @@ fn validate_proposal_project_context(
     }
     if kind == "npc" {
         errors.extend(map_position_context_errors(proposal, map, &context.events));
-        errors.extend(validate_npc_page_switch_references(context, proposal));
+        errors.extend(validate_npc_page_references(context, proposal));
     }
     errors
 }
 
-fn validate_npc_page_switch_references(
-    context: &ProposalContextIndex,
-    proposal: &Value,
-) -> Vec<Value> {
+fn validate_npc_page_references(context: &ProposalContextIndex, proposal: &Value) -> Vec<Value> {
     let Some(pages) = proposal
         .pointer("/proposal/pages")
         .and_then(Value::as_array)
     else {
         return Vec::new();
     };
-    let mut ids = Vec::new();
+    let mut switch_ids = Vec::new();
+    let mut variable_ids = Vec::new();
     for page in pages {
         if let Some(id) = page
             .pointer("/condition/switch_id")
             .and_then(Value::as_u64)
             .and_then(|value| u32::try_from(value).ok())
         {
-            ids.push(id);
+            switch_ids.push(id);
+        }
+        if let Some(id) = page
+            .pointer("/condition/variable_id")
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+        {
+            variable_ids.push(id);
         }
         if let Some(commands) = page.get("commands").and_then(Value::as_array) {
             for command in commands {
@@ -2458,14 +2463,23 @@ fn validate_npc_page_switch_references(
                         .and_then(Value::as_u64)
                         .and_then(|value| u32::try_from(value).ok())
                 {
-                    ids.push(id);
+                    switch_ids.push(id);
+                }
+                if command.get("kind").and_then(Value::as_str) == Some("modify_variable")
+                    && let Some(id) = command
+                        .get("variable_id")
+                        .and_then(Value::as_u64)
+                        .and_then(|value| u32::try_from(value).ok())
+                {
+                    variable_ids.push(id);
                 }
             }
         }
     }
-    ids.sort_unstable();
-    ids.dedup();
-    ids.into_iter()
+    switch_ids.sort_unstable();
+    switch_ids.dedup();
+    let mut errors = switch_ids
+        .into_iter()
         .filter(|id| !context.switch_ids.contains(id))
         .map(|id| json!({
             "code": "record_reference_not_found",
@@ -2473,7 +2487,21 @@ fn validate_npc_page_switch_references(
             "id": id,
             "message": format!("A referência à switch {id} das páginas do NPC não existe no projeto autorizado."),
         }))
-        .collect()
+        .collect::<Vec<_>>();
+    variable_ids.sort_unstable();
+    variable_ids.dedup();
+    errors.extend(
+        variable_ids
+            .into_iter()
+            .filter(|id| !context.variable_ids.contains(id))
+            .map(|id| json!({
+                "code": "record_reference_not_found",
+                "field": "pages",
+                "id": id,
+                "message": format!("A referência à variável {id} das páginas do NPC não existe no projeto autorizado."),
+            })),
+    );
+    errors
 }
 
 fn validate_actor_references(
@@ -4778,6 +4806,67 @@ mod tests {
     }
 
     #[test]
+    fn npc_variable_page_schema_accepts_supported_profiles_and_rejects_negative_values() {
+        let mut proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "kind": "npc",
+            "title": "Contador",
+            "summary": "NPC de visitas.",
+            "evidence": [],
+            "proposal": {"name":"Contador","role":"Contagem QA","map_id":2,"x":8,"y":6,"dialogue_concept":"Primeira visita e retorno","dialogue_text":"Ola! Volte novamente.","pages": [
+                {"id":1,"order":1,"condition":{"kind":"unconditional"},"layer":1,"character_name":"People2","character_index":7,"trigger":"action","movement":"stationary","commands":[
+                    {"kind":"show_message","lines":["Ola! Volte novamente."]},
+                    {"kind":"modify_variable","variable_id":100,"operation":"add","value":1},
+                    {"kind":"activate_switch","switch_id":5}
+                ]},
+                {"id":2,"order":2,"condition":{"kind":"switch_on_and_variable_compare","switch_id":5,"variable_id":100,"comparison":"greater_or_equal","value":2},"layer":1,"character_name":"People2","character_index":7,"trigger":"action","movement":"stationary","commands":[{"kind":"show_message","lines":["Agora voce pode entrar!"]}]}
+            ]},
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+
+        let change_set = json!({
+            "contract_version":"1.0",
+            "project_id":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required":true,
+            "operations":[{
+                "operation":"event.npc.create","map_id":2,"new_event_id":20,"name":"Contador",
+                "x":8,"y":6,"layer":"same","origin":{"x":8,"y":5},"runtime_state":{},
+                "graphic":{"filename":"People2","index":7},"dialogue_text":"Ola! Volte novamente.",
+                "encoding":"windows-1252","pages":proposal["proposal"]["pages"]
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&change_set)
+                .next()
+                .is_none()
+        );
+
+        proposal["proposal"]["pages"][0]["commands"][1]["value"] = json!(-1);
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["pages"][0]["commands"][1]["value"] = json!(1);
+        proposal["proposal"]["pages"][1]["condition"]["value"] = json!(-2);
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+
+        proposal["proposal"]["pages"][0]["commands"] = json!([
+            {"kind":"show_message","lines":["Ola! Volte novamente."]},
+            {"kind":"modify_variable","variable_id":100,"operation":"assign","value":0}
+        ]);
+        proposal["proposal"]["pages"][1]["condition"] = json!({
+            "kind":"variable_compare","variable_id":100,"comparison":"not_equal","value":0
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+    }
+
+    #[test]
     fn npc_choice_schema_is_bounded_and_rejects_nested_or_oversized_choices() {
         let mut proposal = json!({
             "contract_version": "1.0",
@@ -5145,10 +5234,30 @@ mod tests {
                 ]}
             ]}
         });
-        assert!(validate_npc_page_switch_references(&context, &npc_pages).is_empty());
+        assert!(validate_npc_page_references(&context, &npc_pages).is_empty());
         let mut missing_page_switch = npc_pages.clone();
         missing_page_switch["proposal"]["pages"][0]["commands"][1]["switch_id"] = json!(999);
-        let missing = validate_npc_page_switch_references(&context, &missing_page_switch);
+        let missing = validate_npc_page_references(&context, &missing_page_switch);
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0]["id"], 999);
+
+        let variable_pages = json!({
+            "kind": "npc",
+            "proposal": {"pages": [
+                {"condition": {"kind":"unconditional"}, "commands": [
+                    {"kind":"show_message", "lines":["Ola"]},
+                    {"kind":"modify_variable", "variable_id":4, "operation":"add", "value":1},
+                    {"kind":"activate_switch", "switch_id":3}
+                ]},
+                {"condition": {"kind":"switch_on_and_variable_compare", "switch_id":3, "variable_id":4, "comparison":"greater_or_equal", "value":2}, "commands": [
+                    {"kind":"show_message", "lines":["Pode entrar"]}
+                ]}
+            ]}
+        });
+        assert!(validate_npc_page_references(&context, &variable_pages).is_empty());
+        let mut missing_page_variable = variable_pages;
+        missing_page_variable["proposal"]["pages"][0]["commands"][1]["variable_id"] = json!(999);
+        let missing = validate_npc_page_references(&context, &missing_page_variable);
         assert_eq!(missing.len(), 1);
         assert_eq!(missing[0]["id"], 999);
     }

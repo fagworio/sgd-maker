@@ -731,11 +731,11 @@ impl ProjectSession {
             .and_then(|operations| operations.as_array().cloned())
             .and_then(|operations| operations.first().cloned())
             .is_some_and(|operation| operation.get("pages").is_some());
-        let available_switch_ids = if changeset_has_pages {
-            Some(self.proposal_context_index()?.switch_ids)
-        } else {
-            None
-        };
+        let record_ids = changeset_has_pages
+            .then(|| self.proposal_context_index())
+            .transpose()?;
+        let available_switch_ids = record_ids.as_ref().map(|ids| &ids.switch_ids);
+        let available_variable_ids = record_ids.as_ref().map(|ids| &ids.variable_ids);
         let preview = change_set::plan_change_set(
             change_set_json,
             &ChangeSetContext {
@@ -747,7 +747,8 @@ impl ProjectSession {
                 effective_encoding: self.effective_encoding.as_deref(),
                 source_lmu: &source_lmu,
                 npc_candidate: npc_candidate.as_ref(),
-                available_switch_ids: available_switch_ids.as_ref(),
+                available_switch_ids,
+                available_variable_ids,
             },
         )
         .map_err(|error| CoreError::new(error.code, error.message))?;

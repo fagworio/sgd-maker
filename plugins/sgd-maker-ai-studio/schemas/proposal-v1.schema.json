@@ -190,7 +190,9 @@
         "condition": {
           "oneOf": [
             { "type": "object", "additionalProperties": false, "required": ["kind"], "properties": { "kind": { "const": "unconditional" } } },
-            { "type": "object", "additionalProperties": false, "required": ["kind", "switch_id"], "properties": { "kind": { "const": "switch_on" }, "switch_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 } } }
+            { "type": "object", "additionalProperties": false, "required": ["kind", "switch_id"], "properties": { "kind": { "const": "switch_on" }, "switch_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 } } },
+            { "type": "object", "additionalProperties": false, "required": ["kind", "variable_id", "comparison", "value"], "properties": { "kind": { "const": "variable_compare" }, "variable_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 }, "comparison": { "$ref": "#/$defs/variable_comparison" }, "value": { "type": "integer", "minimum": 0, "maximum": 9999999, "description": "The initial profile accepts non-negative constants only; negative thresholds are not implemented." } } },
+            { "type": "object", "additionalProperties": false, "required": ["kind", "switch_id", "variable_id", "comparison", "value"], "properties": { "kind": { "const": "switch_on_and_variable_compare" }, "switch_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 }, "variable_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 }, "comparison": { "$ref": "#/$defs/variable_comparison" }, "value": { "type": "integer", "minimum": 0, "maximum": 9999999, "description": "The initial profile accepts non-negative constants only; negative thresholds are not implemented." } } }
           ]
         },
         "layer": { "type": "integer", "enum": [0, 1, 2], "description": "RM2K3 event layer code: 0 below, 1 same, 2 above." },
@@ -198,13 +200,14 @@
         "character_index": { "type": "integer", "minimum": 0, "maximum": 7 },
         "trigger": { "const": "action" },
         "movement": { "const": "stationary" },
-        "commands": { "type": "array", "minItems": 1, "maxItems": 2, "items": { "$ref": "#/$defs/npc_command" } }
+        "commands": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "$ref": "#/$defs/npc_command" } }
       }
     },
     "npc_command": {
       "oneOf": [
         { "type": "object", "additionalProperties": false, "required": ["kind", "lines"], "properties": { "kind": { "const": "show_message" }, "lines": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "type": "string", "minLength": 1, "maxLength": 4096 } } } },
         { "type": "object", "additionalProperties": false, "required": ["kind", "switch_id"], "properties": { "kind": { "const": "activate_switch" }, "switch_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 } } },
+        { "type": "object", "additionalProperties": false, "required": ["kind", "variable_id", "operation", "value"], "properties": { "kind": { "const": "modify_variable" }, "variable_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 }, "operation": { "type": "string", "enum": ["assign", "add", "subtract"] }, "value": { "type": "integer", "minimum": 0, "maximum": 9999999, "description": "Assignment constants are non-negative; add/subtract use a positive amount. Negative operands and other native operations are unsupported in this profile." } } },
         {
           "type": "object",
           "additionalProperties": false,
@@ -239,6 +242,10 @@
         "kind": { "const": "show_message" },
         "lines": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "type": "string", "minLength": 1, "maxLength": 4096 } }
       }
+    },
+    "variable_comparison": {
+      "type": "string",
+      "enum": ["equal", "greater_or_equal", "less_or_equal", "greater", "less", "not_equal"]
     },
     "runtime_state": {
       "type": "object",

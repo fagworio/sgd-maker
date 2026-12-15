@@ -82,6 +82,7 @@ pub struct ChangeSetContext<'a> {
     pub source_lmu: &'a [u8],
     pub npc_candidate: Option<&'a NpcCandidatePlan>,
     pub available_switch_ids: Option<&'a BTreeSet<u32>>,
+    pub available_variable_ids: Option<&'a BTreeSet<u32>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -295,7 +296,8 @@ pub fn plan_change_set(
                                     }
                                 }
                             }
-                            NpcCommand::ActivateSwitch { .. } => {}
+                            NpcCommand::ActivateSwitch { .. }
+                            | NpcCommand::ModifyVariable { .. } => {}
                         }
                     }
                 }
@@ -382,6 +384,20 @@ pub fn plan_change_set(
                         }
                         _ => {}
                     }
+                    match page.condition {
+                        NpcPageCondition::VariableCompare { variable_id, .. }
+                        | NpcPageCondition::SwitchOnAndVariableCompare { variable_id, .. }
+                            if !context
+                                .available_variable_ids
+                                .is_some_and(|ids| ids.contains(&variable_id)) =>
+                        {
+                            return Err(error(
+                                "npc_variable_reference_missing",
+                                "A page condition references a variable that does not exist in the project.",
+                            ));
+                        }
+                        _ => {}
+                    }
                     for command in &page.commands {
                         if let NpcCommand::ActivateSwitch { switch_id } = command
                             && !context
@@ -393,6 +409,16 @@ pub fn plan_change_set(
                                 "A page command references a switch that does not exist in the project.",
                             ));
                         }
+                        if let NpcCommand::ModifyVariable { variable_id, .. } = command
+                            && !context
+                                .available_variable_ids
+                                .is_some_and(|ids| ids.contains(variable_id))
+                        {
+                            return Err(error(
+                                "npc_variable_reference_missing",
+                                "A command references a variable that does not exist in the project.",
+                            ));
+                        }
                     }
                 }
                 let first_line = pages
@@ -400,7 +426,9 @@ pub fn plan_change_set(
                     .and_then(|page| page.commands.first())
                     .and_then(|command| match command {
                         NpcCommand::ShowMessage { lines } => lines.first().map(String::as_str),
-                        NpcCommand::ActivateSwitch { .. } | NpcCommand::ShowChoices { .. } => None,
+                        NpcCommand::ActivateSwitch { .. }
+                        | NpcCommand::ModifyVariable { .. }
+                        | NpcCommand::ShowChoices { .. } => None,
                     });
                 if first_line != Some(dialogue_text.as_str()) {
                     return Err(error(
@@ -808,6 +836,7 @@ mod tests {
             source_lmu,
             npc_candidate: None,
             available_switch_ids: None,
+            available_variable_ids: None,
         }
     }
 
@@ -878,6 +907,7 @@ mod tests {
             source_lmu: &source,
             npc_candidate: None,
             available_switch_ids: None,
+            available_variable_ids: None,
         };
         let changeset = npc_change_set(&proposal);
         assert_eq!(
@@ -975,6 +1005,7 @@ mod tests {
             source_lmu: &source,
             npc_candidate: Some(&candidate),
             available_switch_ids: Some(&switch_ids),
+            available_variable_ids: None,
         };
         let preview = plan_change_set(&bytes, &context).unwrap();
         assert_eq!(
@@ -995,6 +1026,95 @@ mod tests {
         assert_eq!(
             plan_change_set(&bytes, &missing_context).unwrap_err().code,
             "npc_switch_reference_missing"
+        );
+    }
+
+    #[test]
+    fn visit_counter_changeset_binds_existing_switch_and_variable_references() {
+        let page_specs = vec![
+            NpcPageSpec {
+                id: 1,
+                order: 1,
+                condition: NpcPageCondition::Unconditional,
+                layer: 1,
+                character_name: "People2".to_owned(),
+                character_index: 3,
+                trigger: crate::lcf_lossless::NpcTrigger::Action,
+                movement: crate::lcf_lossless::NpcMovement::Stationary,
+                commands: vec![
+                    NpcCommand::ShowMessage {
+                        lines: vec!["Ola! Volte novamente.".to_owned()],
+                    },
+                    NpcCommand::ModifyVariable {
+                        variable_id: 100,
+                        operation: crate::lcf_lossless::NpcVariableOperation::Add,
+                        value: 1,
+                    },
+                    NpcCommand::ActivateSwitch { switch_id: 1 },
+                ],
+            },
+            NpcPageSpec {
+                id: 2,
+                order: 2,
+                condition: NpcPageCondition::SwitchOnAndVariableCompare {
+                    switch_id: 1,
+                    variable_id: 100,
+                    comparison: crate::lcf_lossless::NpcVariableComparison::GreaterOrEqual,
+                    value: 2,
+                },
+                layer: 1,
+                character_name: "People2".to_owned(),
+                character_index: 3,
+                trigger: crate::lcf_lossless::NpcTrigger::Action,
+                movement: crate::lcf_lossless::NpcMovement::Stationary,
+                commands: vec![NpcCommand::ShowMessage {
+                    lines: vec!["Agora voce pode entrar!".to_owned()],
+                }],
+            },
+        ];
+        let mut proposal = npc_proposal();
+        proposal["proposal"]["dialogue_text"] = json!("Ola! Volte novamente.");
+        proposal["proposal"]["pages"] = serde_json::to_value(&page_specs).unwrap();
+        let mut change_set_value: Value =
+            serde_json::from_slice(&npc_change_set(&proposal)).unwrap();
+        change_set_value["operations"][0]["dialogue_text"] =
+            proposal["proposal"]["dialogue_text"].clone();
+        change_set_value["operations"][0]["pages"] = serde_json::to_value(&page_specs).unwrap();
+        change_set_value["operations"][0]["encoding"] = json!("windows-1252");
+        let bytes = serde_json::to_vec(&change_set_value).unwrap();
+        let source = fixture_lmu_for_changeset();
+        let candidate = npc_candidate();
+        let switch_ids = BTreeSet::from([1]);
+        let variable_ids = BTreeSet::from([100]);
+        let context = ChangeSetContext {
+            project_id: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            project_revision: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            proposal: &proposal,
+            map_id: 1,
+            source_file: "Map0001.lmu",
+            effective_encoding: Some("windows-1252"),
+            source_lmu: &source,
+            npc_candidate: Some(&candidate),
+            available_switch_ids: Some(&switch_ids),
+            available_variable_ids: Some(&variable_ids),
+        };
+        let preview = plan_change_set(&bytes, &context).unwrap();
+        assert_eq!(
+            preview.operation["pages"],
+            serde_json::to_value(&page_specs).unwrap()
+        );
+        assert_eq!(preview.readback_status, "structural_pass");
+        assert_eq!(preview.staging_status, "not_staged");
+        assert!(!preview.write_applied);
+
+        let missing_variables = BTreeSet::from([101]);
+        let missing_context = ChangeSetContext {
+            available_variable_ids: Some(&missing_variables),
+            ..context
+        };
+        assert_eq!(
+            plan_change_set(&bytes, &missing_context).unwrap_err().code,
+            "npc_variable_reference_missing"
         );
     }
 
@@ -1053,6 +1173,7 @@ mod tests {
             source_lmu: &source,
             npc_candidate: Some(&candidate),
             available_switch_ids: None,
+            available_variable_ids: None,
         };
         let preview = plan_change_set(&bytes, &context).unwrap();
         assert_eq!(
@@ -1110,6 +1231,7 @@ mod tests {
             source_lmu: &source,
             npc_candidate: Some(&candidate),
             available_switch_ids: None,
+            available_variable_ids: None,
         };
         assert_eq!(
             plan_change_set(&changeset, &context).unwrap_err().code,

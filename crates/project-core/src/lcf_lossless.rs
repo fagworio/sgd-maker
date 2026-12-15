@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 const MESSAGE_LINE_CODE: u32 = 20_110;
 const SHOW_MESSAGE_CODE: u32 = 10_110;
 const CONTROL_SWITCHES_CODE: u32 = 10_210;
+const CONTROL_VARIABLES_CODE: u32 = 10_220;
 const SHOW_CHOICES_CODE: u32 = 10_140;
 const CHOICE_OPTION_CODE: u32 = 20_140;
 const CHOICE_END_CODE: u32 = 20_141;
@@ -56,11 +57,43 @@ pub struct NpcPageSpec {
     pub commands: Vec<NpcCommand>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NpcPageCondition {
     Unconditional,
-    SwitchOn { switch_id: u32 },
+    SwitchOn {
+        switch_id: u32,
+    },
+    VariableCompare {
+        variable_id: u32,
+        comparison: NpcVariableComparison,
+        value: u32,
+    },
+    SwitchOnAndVariableCompare {
+        switch_id: u32,
+        variable_id: u32,
+        comparison: NpcVariableComparison,
+        value: u32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NpcVariableComparison {
+    Equal,
+    GreaterOrEqual,
+    LessOrEqual,
+    Greater,
+    Less,
+    NotEqual,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NpcVariableOperation {
+    Assign,
+    Add,
+    Subtract,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -83,6 +116,11 @@ pub enum NpcCommand {
     },
     ActivateSwitch {
         switch_id: u32,
+    },
+    ModifyVariable {
+        variable_id: u32,
+        operation: NpcVariableOperation,
+        value: u32,
     },
     ShowChoices {
         cancel_behavior: NpcChoiceCancelBehavior,
@@ -512,7 +550,9 @@ pub fn append_npc_event_with_pages(
             NpcCommand::ShowMessage { lines } => {
                 lines.first().is_some_and(|line| line == event.greeting)
             }
-            NpcCommand::ActivateSwitch { .. } | NpcCommand::ShowChoices { .. } => false,
+            NpcCommand::ActivateSwitch { .. }
+            | NpcCommand::ModifyVariable { .. }
+            | NpcCommand::ShowChoices { .. } => false,
         });
     if !greeting_matches {
         return Err(error(
@@ -576,6 +616,7 @@ pub fn append_npc_event_with_pages(
                 .map(|line| encode_text(line, MAX_MESSAGE_LINE_BYTES))
                 .collect::<Result<Vec<_>, _>>()?,
             None,
+            None,
         )?;
         // The greeting encoder above ends the command list; remove that terminator
         // before appending the one-level native choice block.
@@ -597,44 +638,103 @@ pub fn append_npc_event_with_pages(
         let [first, second] = pages else {
             unreachable!()
         };
-        let switch_id = match (
-            &first.condition,
-            &first.commands[..],
-            &second.condition,
-            &second.commands[..],
-        ) {
-            (
-                NpcPageCondition::Unconditional,
-                [
-                    NpcCommand::ShowMessage { lines: first_lines },
-                    NpcCommand::ActivateSwitch { switch_id },
-                ],
-                NpcPageCondition::SwitchOn {
-                    switch_id: page_switch,
+        let NpcPageCondition::Unconditional = first.condition else {
+            return Err(error(
+                "npc_page_profile_invalid",
+                "The first page of a two-page NPC must be unconditional.",
+            ));
+        };
+        let Some(NpcCommand::ShowMessage { lines: first_lines }) = first.commands.first() else {
+            return Err(error(
+                "npc_page_profile_invalid",
+                "The first page must begin with a message.",
+            ));
+        };
+        let Some(NpcCommand::ShowMessage {
+            lines: second_lines,
+        }) = second.commands.first()
+        else {
+            return Err(error(
+                "npc_page_profile_invalid",
+                "The second page must contain a supported message.",
+            ));
+        };
+        if first_lines.is_empty() || second_lines.is_empty() {
+            return Err(error(
+                "npc_page_profile_invalid",
+                "Both pages require at least one message line.",
+            ));
+        }
+
+        let (variable_change, switch_id) = match first.commands.as_slice() {
+            [
+                NpcCommand::ShowMessage { .. },
+                NpcCommand::ActivateSwitch { switch_id },
+            ] => (None, Some(*switch_id)),
+            [
+                NpcCommand::ShowMessage { .. },
+                NpcCommand::ModifyVariable {
+                    variable_id,
+                    operation,
+                    value,
                 },
-                [
-                    NpcCommand::ShowMessage {
-                        lines: second_lines,
-                    },
-                ],
-            ) if *switch_id == *page_switch
-                && !first_lines.is_empty()
-                && !second_lines.is_empty() =>
-            {
-                *switch_id
+                NpcCommand::ActivateSwitch { switch_id },
+            ] => {
+                validate_variable_change(*variable_id, *operation, *value)?;
+                (Some((*variable_id, *operation, *value)), Some(*switch_id))
+            }
+            [
+                NpcCommand::ShowMessage { .. },
+                NpcCommand::ModifyVariable {
+                    variable_id,
+                    operation,
+                    value,
+                },
+            ] => {
+                validate_variable_change(*variable_id, *operation, *value)?;
+                (Some((*variable_id, *operation, *value)), None)
             }
             _ => {
                 return Err(error(
                     "npc_page_profile_invalid",
-                    "The two-page profile must be unconditional message+switch-on followed by switch-on message.",
+                    "Supported two-page profiles are message+switch, message+variable change, or message+variable change+switch on page 1.",
                 ));
             }
         };
-        if switch_id == 0 {
+        if switch_id == Some(0) {
             return Err(error(
                 "npc_page_profile_invalid",
-                "The page switch ID must be positive.",
+                "The page switch ID must be positive when present.",
             ));
+        }
+        match (&second.condition, variable_change) {
+            (
+                NpcPageCondition::SwitchOn {
+                    switch_id: page_switch,
+                },
+                None,
+            ) if Some(*page_switch) == switch_id => {}
+            (
+                NpcPageCondition::SwitchOnAndVariableCompare {
+                    switch_id: page_switch,
+                    variable_id: page_variable,
+                    ..
+                },
+                Some((variable_id, _, _)),
+            ) if Some(*page_switch) == switch_id && *page_variable == variable_id => {}
+            (
+                NpcPageCondition::VariableCompare {
+                    variable_id: page_variable,
+                    ..
+                },
+                Some((variable_id, _, _)),
+            ) if switch_id.is_none() && *page_variable == variable_id => {}
+            _ => {
+                return Err(error(
+                    "npc_page_profile_invalid",
+                    "The second page must match the first page switch and/or modified variable.",
+                ));
+            }
         }
         let mut encoded_pages = Vec::with_capacity(2);
         for (page_index, page) in pages.iter().enumerate() {
@@ -645,8 +745,11 @@ pub fn append_npc_event_with_pages(
                 .iter()
                 .map(|line| encode_text(line, MAX_MESSAGE_LINE_BYTES))
                 .collect::<Result<Vec<_>, _>>()?;
-            let commands =
-                encode_page_commands(&encoded_lines, (page_index == 0).then_some(switch_id))?;
+            let commands = encode_page_commands(
+                &encoded_lines,
+                (page_index == 0).then_some(variable_change).flatten(),
+                (page_index == 0).then_some(switch_id).flatten(),
+            )?;
             encoded_pages.push(encode_npc_page_record(page, &commands)?);
         }
         encoded_pages
@@ -916,21 +1019,44 @@ fn encode_npc_page_record(
     commands: &[u8],
 ) -> Result<Vec<u8>, LosslessEditError> {
     let mut condition = Vec::new();
-    let (flags, switch_id) = match spec.condition {
-        NpcPageCondition::Unconditional => (0, 1),
-        NpcPageCondition::SwitchOn { switch_id } => (1, switch_id),
+    let (flags, switch_a_id, variable_id, variable_value, comparison) = match spec.condition {
+        NpcPageCondition::Unconditional => (0, 1, 1, 0, 1),
+        NpcPageCondition::SwitchOn { switch_id } => (1, switch_id, 1, 0, 1),
+        NpcPageCondition::VariableCompare {
+            variable_id,
+            comparison,
+            value,
+        } => (4, 1, variable_id, value, comparison_code(comparison)),
+        NpcPageCondition::SwitchOnAndVariableCompare {
+            switch_id,
+            variable_id,
+            comparison,
+            value,
+        } => (
+            5,
+            switch_id,
+            variable_id,
+            value,
+            comparison_code(comparison),
+        ),
     };
+    if switch_a_id == 0 || variable_id == 0 || variable_value > 9_999_999 {
+        return Err(error(
+            "npc_page_condition_invalid",
+            "Page condition references and numeric values must fit the supported RM2K3 profile.",
+        ));
+    }
     push_chunk(&mut condition, 0x01, &[flags]);
     for (id, value) in [
-        (0x02, switch_id),
+        (0x02, switch_a_id),
         (0x03, 1),
-        (0x04, 1),
-        (0x05, 0),
+        (0x04, variable_id),
+        (0x05, variable_value),
         (0x06, 1),
         (0x07, 1),
         (0x08, 0),
         (0x09, 0),
-        (0x0a, 1),
+        (0x0a, comparison),
     ] {
         push_chunk(&mut condition, id, &encode_varint(value));
     }
@@ -978,6 +1104,7 @@ fn encode_npc_page_record(
 
 fn encode_page_commands(
     lines: &[Vec<u8>],
+    modify_variable: Option<(u32, NpcVariableOperation, u32)>,
     activate_switch: Option<u32>,
 ) -> Result<Vec<u8>, LosslessEditError> {
     let mut commands = Vec::new();
@@ -993,6 +1120,21 @@ fn encode_page_commands(
         })?));
         commands.extend_from_slice(text);
         commands.extend(encode_varint(0));
+    }
+    if let Some((variable_id, operation, value)) = modify_variable {
+        validate_variable_change(variable_id, operation, value)?;
+        let operation_code = match operation {
+            NpcVariableOperation::Assign => 0,
+            NpcVariableOperation::Add => 1,
+            NpcVariableOperation::Subtract => 2,
+        };
+        commands.extend(encode_varint(CONTROL_VARIABLES_CODE));
+        commands.extend(encode_varint(0));
+        commands.extend(encode_varint(0));
+        commands.extend(encode_varint(7));
+        for parameter in [0, variable_id, variable_id, operation_code, 0, value, 0] {
+            commands.extend(encode_varint(parameter));
+        }
     }
     if let Some(switch_id) = activate_switch {
         commands.extend(encode_varint(CONTROL_SWITCHES_CODE));
@@ -1011,6 +1153,37 @@ fn encode_page_commands(
         ));
     }
     Ok(commands)
+}
+
+fn validate_variable_change(
+    variable_id: u32,
+    operation: NpcVariableOperation,
+    value: u32,
+) -> Result<(), LosslessEditError> {
+    if variable_id == 0 || value > 9_999_999 {
+        return Err(error(
+            "npc_variable_change_invalid",
+            "Variable IDs must be positive and values must not exceed 9,999,999.",
+        ));
+    }
+    if operation != NpcVariableOperation::Assign && value == 0 {
+        return Err(error(
+            "npc_variable_change_invalid",
+            "Increment and decrement amounts must be positive.",
+        ));
+    }
+    Ok(())
+}
+
+fn comparison_code(comparison: NpcVariableComparison) -> u32 {
+    match comparison {
+        NpcVariableComparison::Equal => 0,
+        NpcVariableComparison::GreaterOrEqual => 1,
+        NpcVariableComparison::LessOrEqual => 2,
+        NpcVariableComparison::Greater => 3,
+        NpcVariableComparison::Less => 4,
+        NpcVariableComparison::NotEqual => 5,
+    }
 }
 
 fn encode_choice_block<F>(
@@ -1766,6 +1939,310 @@ pub(crate) mod tests {
             assert!(xml.contains("<switch_a_id>1</switch_a_id>"));
             assert!(xml.contains("<parameters>0 1 0 0</parameters>"));
             assert!(xml.contains("Bem-vindo de volta, viajante!"));
+            fs::remove_dir_all(directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn appends_visit_counter_with_switch_and_variable_page_condition() {
+        let original = lmu_fixture(b"Hello");
+        let before = lcf_audit::audit_bytes(&original);
+        let event = NewNpcEvent {
+            id: 8,
+            name: "Guardiao",
+            x: 4,
+            y: 5,
+            layer: 1,
+            character_name: "People2",
+            character_index: 7,
+            greeting: "Ola! Volte novamente.",
+        };
+        let page = |id, order, condition, commands| NpcPageSpec {
+            id,
+            order,
+            condition,
+            layer: 1,
+            character_name: "People2".to_owned(),
+            character_index: 7,
+            trigger: NpcTrigger::Action,
+            movement: NpcMovement::Stationary,
+            commands,
+        };
+        let pages = [
+            page(
+                1,
+                1,
+                NpcPageCondition::Unconditional,
+                vec![
+                    NpcCommand::ShowMessage {
+                        lines: vec!["Ola! Volte novamente.".to_owned()],
+                    },
+                    NpcCommand::ModifyVariable {
+                        variable_id: 100,
+                        operation: NpcVariableOperation::Add,
+                        value: 1,
+                    },
+                    NpcCommand::ActivateSwitch { switch_id: 5 },
+                ],
+            ),
+            page(
+                2,
+                2,
+                NpcPageCondition::SwitchOnAndVariableCompare {
+                    switch_id: 5,
+                    variable_id: 100,
+                    comparison: NpcVariableComparison::GreaterOrEqual,
+                    value: 2,
+                },
+                vec![NpcCommand::ShowMessage {
+                    lines: vec!["Agora voce pode entrar!".to_owned()],
+                }],
+            ),
+        ];
+
+        let rewritten =
+            append_npc_event_with_pages(&original, &event, &pages, "windows-1252").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(after.status, "ok");
+        assert!(existing_event_chunks_preserved(&before, &after, event.id));
+        assert!(chunks_outside_events_preserved(&before, &after));
+
+        let page_2_flags = unique_chunk(
+            &after,
+            "Map.events[id=8].Event.pages[id=2].EventPage.condition.EventPageCondition.flags",
+        )
+        .unwrap();
+        assert_eq!(rewritten[page_2_flags.payload_offset], 5);
+        for (field, expected) in [
+            ("variable_id", 100),
+            ("variable_value", 2),
+            ("compare_operator", 1),
+        ] {
+            let chunk = unique_chunk(
+                &after,
+                &format!(
+                    "Map.events[id=8].Event.pages[id=2].EventPage.condition.EventPageCondition.{field}"
+                ),
+            )
+            .unwrap();
+            let mut cursor = chunk.payload_offset;
+            assert_eq!(
+                read_varint(&rewritten, &mut cursor, chunk.payload_offset + chunk.size).unwrap(),
+                expected
+            );
+        }
+
+        let page_1_commands = unique_chunk(
+            &after,
+            "Map.events[id=8].Event.pages[id=1].EventPage.event_commands",
+        )
+        .unwrap();
+        let commands = &rewritten
+            [page_1_commands.payload_offset..page_1_commands.payload_offset + page_1_commands.size];
+        let variable_command = [CONTROL_VARIABLES_CODE, 0, 0, 7, 0, 100, 100, 1, 0, 1, 0]
+            .into_iter()
+            .flat_map(encode_varint)
+            .collect::<Vec<_>>();
+        assert!(
+            commands
+                .windows(variable_command.len())
+                .any(|window| window == variable_command)
+        );
+
+        let invalid = [
+            NpcCommand::ShowMessage {
+                lines: vec!["Ola! Volte novamente.".to_owned()],
+            },
+            NpcCommand::ModifyVariable {
+                variable_id: 100,
+                operation: NpcVariableOperation::Add,
+                value: 0,
+            },
+            NpcCommand::ActivateSwitch { switch_id: 5 },
+        ];
+        let invalid_pages = [
+            page(1, 1, NpcPageCondition::Unconditional, invalid.to_vec()),
+            pages[1].clone(),
+        ];
+        assert_eq!(
+            append_npc_event_with_pages(&original, &event, &invalid_pages, "windows-1252")
+                .unwrap_err()
+                .code,
+            "npc_variable_change_invalid"
+        );
+
+        if let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") {
+            let directory = unique_temp_directory();
+            let map_path = directory.join("Map0002.lmu");
+            fs::write(&map_path, rewritten).unwrap();
+            let result = Command::new(converter)
+                .args(["--2k3", "--encoding", "windows-1252"])
+                .arg(&map_path)
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let xml = fs::read_to_string(directory.join("Map0002.emu")).unwrap();
+            assert!(xml.contains("<switch_a>T</switch_a>"));
+            assert!(xml.contains("<variable>T</variable>"));
+            assert!(xml.contains("<variable_id>100</variable_id>"));
+            assert!(xml.contains("<variable_value>2</variable_value>"));
+            assert!(xml.contains("<compare_operator>1</compare_operator>"));
+            assert!(xml.contains("<code>10220</code>"));
+            assert!(xml.contains("<parameters>0 100 100 1 0 1 0</parameters>"));
+            fs::remove_dir_all(directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn appends_variable_only_page_condition_for_each_comparator() {
+        let original = lmu_fixture(b"Hello");
+        let event = NewNpcEvent {
+            id: 8,
+            name: "Contador",
+            x: 4,
+            y: 5,
+            layer: 1,
+            character_name: "People2",
+            character_index: 7,
+            greeting: "Primeira visita.",
+        };
+        let comparisons = [
+            (NpcVariableComparison::Equal, 0),
+            (NpcVariableComparison::GreaterOrEqual, 1),
+            (NpcVariableComparison::LessOrEqual, 2),
+            (NpcVariableComparison::Greater, 3),
+            (NpcVariableComparison::Less, 4),
+            (NpcVariableComparison::NotEqual, 5),
+        ];
+        let operations = [
+            (NpcVariableOperation::Assign, 3, 0),
+            (NpcVariableOperation::Add, 1, 1),
+            (NpcVariableOperation::Subtract, 1, 2),
+        ];
+        let mut last_rewritten = Vec::new();
+
+        for (comparison, expected_code) in comparisons {
+            for (operation, value, expected_operation_code) in operations {
+                let pages = [
+                    NpcPageSpec {
+                        id: 1,
+                        order: 1,
+                        condition: NpcPageCondition::Unconditional,
+                        layer: 1,
+                        character_name: "People2".to_owned(),
+                        character_index: 7,
+                        trigger: NpcTrigger::Action,
+                        movement: NpcMovement::Stationary,
+                        commands: vec![
+                            NpcCommand::ShowMessage {
+                                lines: vec!["Primeira visita.".to_owned()],
+                            },
+                            NpcCommand::ModifyVariable {
+                                variable_id: 100,
+                                operation,
+                                value,
+                            },
+                        ],
+                    },
+                    NpcPageSpec {
+                        id: 2,
+                        order: 2,
+                        condition: NpcPageCondition::VariableCompare {
+                            variable_id: 100,
+                            comparison,
+                            value: 3,
+                        },
+                        layer: 1,
+                        character_name: "People2".to_owned(),
+                        character_index: 7,
+                        trigger: NpcTrigger::Action,
+                        movement: NpcMovement::Stationary,
+                        commands: vec![NpcCommand::ShowMessage {
+                            lines: vec!["Visita registrada.".to_owned()],
+                        }],
+                    },
+                ];
+                last_rewritten =
+                    append_npc_event_with_pages(&original, &event, &pages, "windows-1252").unwrap();
+                let report = lcf_audit::audit_bytes(&last_rewritten);
+                let flags = unique_chunk(
+                    &report,
+                    "Map.events[id=8].Event.pages[id=2].EventPage.condition.EventPageCondition.flags",
+                )
+                .unwrap();
+                assert_eq!(last_rewritten[flags.payload_offset], 4);
+                let operator = unique_chunk(
+                    &report,
+                    "Map.events[id=8].Event.pages[id=2].EventPage.condition.EventPageCondition.compare_operator",
+                )
+                .unwrap();
+                let mut cursor = operator.payload_offset;
+                assert_eq!(
+                    read_varint(
+                        &last_rewritten,
+                        &mut cursor,
+                        operator.payload_offset + operator.size
+                    )
+                    .unwrap(),
+                    expected_code
+                );
+                let command_chunk = unique_chunk(
+                    &report,
+                    "Map.events[id=8].Event.pages[id=1].EventPage.event_commands",
+                )
+                .unwrap();
+                let command_bytes = &last_rewritten[command_chunk.payload_offset
+                    ..command_chunk.payload_offset + command_chunk.size];
+                let expected_command = [
+                    CONTROL_VARIABLES_CODE,
+                    0,
+                    0,
+                    7,
+                    0,
+                    100,
+                    100,
+                    expected_operation_code,
+                    0,
+                    value,
+                    0,
+                ]
+                .into_iter()
+                .flat_map(encode_varint)
+                .collect::<Vec<_>>();
+                assert!(
+                    command_bytes
+                        .windows(expected_command.len())
+                        .any(|window| window == expected_command)
+                );
+            }
+        }
+
+        if let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") {
+            let directory = unique_temp_directory();
+            let map_path = directory.join("Map0002.lmu");
+            fs::write(&map_path, last_rewritten).unwrap();
+            let result = Command::new(converter)
+                .args(["--2k3", "--encoding", "windows-1252"])
+                .arg(&map_path)
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let xml = fs::read_to_string(directory.join("Map0002.emu")).unwrap();
+            assert!(xml.contains("<variable>T</variable>"));
+            assert!(xml.contains("<variable_id>100</variable_id>"));
+            assert!(xml.contains("<compare_operator>5</compare_operator>"));
+            assert!(xml.contains("<code>10220</code>"));
+            assert!(xml.contains("<parameters>0 100 100 2 0 1 0</parameters>"));
             fs::remove_dir_all(directory).unwrap();
         }
     }
