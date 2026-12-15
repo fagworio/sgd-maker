@@ -6,6 +6,8 @@
 
 ## Contexto
 
+> O fluxo de confirmação por ferramenta descrito neste ADR é o modo manual padrão. A exceção descartável `QA_AUTOMATIC` e seu recibo de autorização não humano estão definidos em [ADR 0011](0011-qa-automatic-disposable-mode.md). Ela não altera a semântica das páginas nem libera projetos reais.
+
 O primeiro NPC criado do zero foi homologado com uma página simples. A próxima
 evolução precisa alterar o diálogo após a primeira interação, sem clonar eventos
 nem transformar o ChangeSet em um interpretador aberto. O perfil deve continuar
@@ -34,9 +36,9 @@ existentes.
   por estar sem nome; a verificação de usos precisa abranger eventos de mapa,
   eventos comuns e condições de batalha da mesma revisão. Se não houver evidência
   de ausência de efeitos colaterais, não preparar a proposta para aplicação.
-- Preview não grava bytes. Staging, approval, apply e undo permanecem no fluxo
-  transacional já existente, limitado à cópia QA, com confirmações humanas
-  individuais para approval, apply e undo.
+- Preview não grava bytes. Staging, autorização, apply e undo permanecem no fluxo
+  transacional já existente, limitado à cópia QA. O modo manual usa confirmações
+  humanas individuais; a execução B04A pode usar `QA_AUTOMATIC` conforme ADR 0011.
 - O EasyRPG continua ferramenta opcional de QA, sem dependência no Project Core
   ou MCP de produção. O runner QA existente agora tem consulta `event_page`: o
   `MockGame` carrega o mapa, recebe estados explícitos, atualiza o evento e

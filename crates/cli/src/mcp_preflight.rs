@@ -10,6 +10,12 @@ use toml::Value as TomlValue;
 const QA_SERVER: &str = "sgd-maker-r03-qa";
 const QA_PLUGIN: &str = "sgd-maker-ai-studio@sgd-maker-local";
 const MCP_BINARY: &str = "sgd-maker-mcp";
+const QA_AUTOMATIC_TOOLS: [&str; 4] = [
+    "change_set_recover",
+    "change_set_approve",
+    "change_set_apply",
+    "change_set_undo",
+];
 
 pub fn run() -> bool {
     let report = collect_report();
@@ -68,6 +74,18 @@ fn collect_report() -> Value {
     let configured_staging = value_after(&args, "--staging-root");
     let configured_write_root = value_after(&args, "--write-root");
     let configured_connection = value_after(&args, "--connection-name").unwrap_or(QA_SERVER);
+    let qa_automatic_enabled = args.contains(&"--qa-automatic");
+    let qa_automatic_tool_modes = declared_qa_automatic_tool_modes(server);
+    let qa_automatic_contract_declared = qa_automatic_contract_declared(server, &args);
+    let normal_connection_qa_automatic = config
+        .get("mcp_servers")
+        .and_then(|servers| servers.get("sgd-maker"))
+        .and_then(|normal| normal.get("args"))
+        .and_then(TomlValue::as_array)
+        .is_some_and(|args| {
+            args.iter()
+                .any(|arg| arg.as_str() == Some("--qa-automatic"))
+        });
     let tool_modes = server
         .get("tools")
         .and_then(TomlValue::as_table)
@@ -114,6 +132,7 @@ fn collect_report() -> Value {
         configured_connection,
         command_canonical.as_deref(),
         binary_hash.as_deref(),
+        qa_automatic_enabled,
     );
 
     let (plugin, schemas) = inspect_plugin(&config_home);
@@ -128,7 +147,12 @@ fn collect_report() -> Value {
         .and_then(Value::as_u64)
         .unwrap_or_default()
         > 0;
-    let overall_status = overall_status(stale_binary);
+    let stale_configuration = process_scan
+        .get("stale_configuration_count")
+        .and_then(Value::as_u64)
+        .unwrap_or_default()
+        > 0;
+    let overall_status = overall_status(stale_binary, stale_configuration);
 
     json!({
         "schema_version": "sgd-maker-mcp-preflight/1",
@@ -143,8 +167,12 @@ fn collect_report() -> Value {
             "global_approval_policy_configured": global_approval,
             "server_default_tools_approval_mode": configured_default_approval,
             "per_tool_approval_modes": tool_modes,
+            "qa_automatic_launch_flag": qa_automatic_enabled,
+            "qa_automatic_required_tool_modes": qa_automatic_tool_modes,
+            "qa_automatic_contract_declared": qa_automatic_contract_declared,
+            "normal_connection_qa_automatic_flag": normal_connection_qa_automatic,
             "effective_host_approval": effective_approval_status(),
-            "note": "Valores do arquivo são configuração declarada, não confirmação da política ativa no host Codex."
+            "note": "Valores do arquivo são configuração declarada, não confirmação da política ativa no host Codex. A aprovação efetiva continua UNVERIFIED."
         },
         "mcp_processes": process_scan,
         "plugin": plugin,
@@ -165,10 +193,11 @@ fn collect_report() -> Value {
         "staging": staging,
         "status_definitions": {
             "MCP_STALE_BINARY": "Processo do servidor para esta conexão usa executável removido ou hash diferente do arquivo configurado.",
+            "MCP_STALE_CONFIGURATION": "Processo do servidor para esta conexão foi iniciado com um modo QA_AUTOMATIC diferente do declarado no config.toml.",
             "MCP_STALE_CATALOG": "Só pode ser concluído com catálogo ativo obtido do host; comparação indisponível nesta execução.",
             "MCP_TRANSPORT_CLOSED": "Só pode ser concluído por estado de transporte do host; processo local isolado não é suficiente.",
             "HOST_CONFIG_STALE": "Só pode ser concluído quando o host informa que não aplicou a revisão atual da configuração.",
-            "HOST_APPROVAL_UNVERIFIED": "A política efetiva não foi confirmada pelo host, mesmo que config.toml declare prompt.",
+            "HOST_APPROVAL_UNVERIFIED": "A política efetiva não foi confirmada pelo host, mesmo que config.toml declare prompt ou approve.",
             "READY": "Exige binário, catálogo, transporte, projeto e política efetiva verificados por evidência atual."
         }
     })
@@ -456,27 +485,45 @@ fn inspect_qa_project(
                 .unwrap_or("unknown");
             bump_count(&mut state_counts, &format!("manifest:{state}"));
             let approval_present = is_regular_file(&directory.join("approval.json"));
+            let qa_authorization_present =
+                is_regular_file(&directory.join("qa_authorization.json"));
             if approval_present {
                 bump_count(&mut state_counts, "approval_present");
+            }
+            if qa_authorization_present {
+                bump_count(&mut state_counts, "qa_automatic_authorization_present");
             }
             let journal_state = read_regular_json(&directory.join("journal.json"), 1024 * 1024)
                 .as_deref()
                 .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
-                .and_then(|journal| {
-                    journal
+                .map(|journal| {
+                    let state = journal
                         .get("state")
                         .and_then(Value::as_str)
                         .filter(|state| valid_state_label(state))
-                        .map(str::to_owned)
+                        .map(str::to_owned);
+                    let authorization_mode = journal
+                        .get("authorization_mode")
+                        .and_then(Value::as_str)
+                        .filter(|mode| matches!(*mode, "human_approval" | "qa_automatic"))
+                        .map(str::to_owned);
+                    (state, authorization_mode)
                 });
+            let (journal_state, authorization_mode) = journal_state.unwrap_or((None, None));
             if let Some(state) = journal_state.as_deref() {
                 bump_count(&mut state_counts, &format!("journal:{state}"));
+            }
+            if let Some(mode) = authorization_mode.as_deref() {
+                bump_count(&mut state_counts, &format!("authorization_mode:{mode}"));
             }
             transactions.push(json!({
                 "transaction_id": transaction_id,
                 "manifest_state": state,
                 "manifest_sha256": sha256(&manifest_bytes),
                 "approval_present": approval_present,
+                "qa_authorization_present": qa_authorization_present,
+                "authorization_mode": authorization_mode,
+                "authorization_receipts_conflict": approval_present && qa_authorization_present,
                 "journal_state": journal_state
             }));
         }
@@ -593,12 +640,38 @@ fn effective_approval_status() -> &'static str {
     "HOST_APPROVAL_UNVERIFIED"
 }
 
-fn overall_status(stale_binary: bool) -> &'static str {
+fn overall_status(stale_binary: bool, stale_configuration: bool) -> &'static str {
     if stale_binary {
         "MCP_STALE_BINARY"
+    } else if stale_configuration {
+        "MCP_STALE_CONFIGURATION"
     } else {
         effective_approval_status()
     }
+}
+
+fn declared_qa_automatic_tool_modes(server: &TomlValue) -> serde_json::Map<String, Value> {
+    QA_AUTOMATIC_TOOLS
+        .into_iter()
+        .map(|name| {
+            let mode = server
+                .get("tools")
+                .and_then(|tools| tools.get(name))
+                .and_then(|tool| tool.get("approval_mode"))
+                .and_then(TomlValue::as_str)
+                .unwrap_or("unspecified");
+            (name.to_owned(), json!(mode))
+        })
+        .collect()
+}
+
+fn qa_automatic_contract_declared(server: &TomlValue, args: &[&str]) -> bool {
+    let connection = value_after(args, "--connection-name").unwrap_or(QA_SERVER);
+    args.contains(&"--qa-automatic")
+        && connection == QA_SERVER
+        && declared_qa_automatic_tool_modes(server)
+            .values()
+            .all(|mode| mode == "approve")
 }
 
 fn scan_mcp_processes(
@@ -606,11 +679,18 @@ fn scan_mcp_processes(
     connection: &str,
     configured_binary: Option<&Path>,
     expected_hash: Option<&str>,
+    expected_qa_automatic: bool,
 ) -> Value {
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (project, connection, configured_binary, expected_hash);
-        return json!({"status": "UNSUPPORTED_PLATFORM", "process_count": 0, "stale_count": 0});
+        let _ = (
+            project,
+            connection,
+            configured_binary,
+            expected_hash,
+            expected_qa_automatic,
+        );
+        return json!({"status": "UNSUPPORTED_PLATFORM", "process_count": 0, "stale_count": 0, "stale_configuration_count": 0});
     }
     #[cfg(target_os = "linux")]
     {
@@ -623,6 +703,7 @@ fn scan_mcp_processes(
         };
         let mut processes = Vec::new();
         let mut stale_count = 0_u64;
+        let mut stale_configuration_count = 0_u64;
         for entry in entries.flatten() {
             let Some(pid) = entry
                 .file_name()
@@ -643,6 +724,7 @@ fn scan_mcp_processes(
                 .collect::<Vec<_>>();
             let process_project = value_after(&arguments, "--project");
             let process_connection = value_after(&arguments, "--connection-name");
+            let process_qa_automatic = arguments.contains(&"--qa-automatic");
             if process_project
                 .map(|path| {
                     fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path)) != project
@@ -671,25 +753,33 @@ fn scan_mcp_processes(
                 .map(|(expected, loaded)| expected != loaded)
                 .unwrap_or(true);
             let stale = deleted || !same_path || hash_mismatch;
+            let stale_configuration = process_qa_automatic != expected_qa_automatic;
             if stale {
                 stale_count += 1;
+            }
+            if stale_configuration {
+                stale_configuration_count += 1;
             }
             processes.push(json!({
                 "pid": pid,
                 "executable_path": exe_link,
                 "loaded_sha256": loaded_hash,
                 "matches_configured_binary": !stale,
-                "deleted_inode": deleted
+                "deleted_inode": deleted,
+                "qa_automatic_enabled": process_qa_automatic,
+                "matches_declared_qa_automatic": !stale_configuration
             }));
         }
         let status = if stale_count > 0 {
             "MCP_STALE_BINARY"
+        } else if stale_configuration_count > 0 {
+            "MCP_STALE_CONFIGURATION"
         } else if processes.is_empty() {
             "NO_MATCHING_PROCESS"
         } else {
             "MATCHES_CONFIGURED_BINARY"
         };
-        json!({"status": status, "process_count": processes.len(), "stale_count": stale_count, "processes": processes})
+        json!({"status": status, "process_count": processes.len(), "stale_count": stale_count, "stale_configuration_count": stale_configuration_count, "processes": processes})
     }
 }
 
@@ -750,12 +840,59 @@ mod tests {
         let declared = config["mcp_servers"]["qa"]["default_tools_approval_mode"].as_str();
         assert_eq!(declared, Some("prompt"));
         assert_eq!(effective_approval_status(), "HOST_APPROVAL_UNVERIFIED");
-        assert_eq!(overall_status(false), "HOST_APPROVAL_UNVERIFIED");
+        assert_eq!(overall_status(false, false), "HOST_APPROVAL_UNVERIFIED");
     }
 
     #[test]
     fn stale_binary_blocks_ready_status() {
-        assert_eq!(overall_status(true), "MCP_STALE_BINARY");
+        assert_eq!(overall_status(true, false), "MCP_STALE_BINARY");
+    }
+
+    #[test]
+    fn qa_automatic_configuration_requires_explicit_flag_and_all_four_approve_modes() {
+        let valid: TomlValue = r#"
+            [mcp_servers.sgd-maker-r03-qa]
+            args = ["--project", "/qa/project", "--connection-name", "sgd-maker-r03-qa", "--qa-automatic"]
+            [mcp_servers.sgd-maker-r03-qa.tools.change_set_recover]
+            approval_mode = "approve"
+            [mcp_servers.sgd-maker-r03-qa.tools.change_set_approve]
+            approval_mode = "approve"
+            [mcp_servers.sgd-maker-r03-qa.tools.change_set_apply]
+            approval_mode = "approve"
+            [mcp_servers.sgd-maker-r03-qa.tools.change_set_undo]
+            approval_mode = "approve"
+        "#
+        .parse()
+        .unwrap();
+        let server = &valid["mcp_servers"][QA_SERVER];
+        let args = server["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert!(qa_automatic_contract_declared(server, &args));
+
+        let without_flag = args
+            .iter()
+            .copied()
+            .filter(|value| *value != "--qa-automatic")
+            .collect::<Vec<_>>();
+        assert!(!qa_automatic_contract_declared(server, &without_flag));
+
+        let mut incomplete = valid.clone();
+        incomplete["mcp_servers"][QA_SERVER]["tools"]["change_set_apply"]["approval_mode"] =
+            TomlValue::String("prompt".to_owned());
+        assert!(!qa_automatic_contract_declared(
+            &incomplete["mcp_servers"][QA_SERVER],
+            &args
+        ));
+    }
+
+    #[test]
+    fn qa_automatic_process_mode_mismatch_is_not_treated_as_host_approval() {
+        assert_eq!(overall_status(false, true), "MCP_STALE_CONFIGURATION");
+        assert_eq!(effective_approval_status(), "HOST_APPROVAL_UNVERIFIED");
     }
 
     #[test]

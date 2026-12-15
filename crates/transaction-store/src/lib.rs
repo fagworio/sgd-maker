@@ -1,8 +1,9 @@
 //! Staging and journaled application for reviewed ChangeSet previews.
 //!
 //! Project writes are available only to an MCP process explicitly configured with
-//! `--write-root` equal to its single authorized disposable project. Approval is a
-//! separate MCP action and each consequential tool must require client confirmation.
+//! `--write-root` equal to its single authorized disposable project. Human approval
+//! remains the default; the separate QA-automatic contract is available only when
+//! the MCP process explicitly enables and validates its disposable QA scope.
 
 use serde::{Deserialize, Serialize};
 use sgd_maker_project_core::ProjectSession;
@@ -22,6 +23,9 @@ const AFTER_FILE: &str = "after.lmu";
 const MANIFEST_FILE: &str = "manifest.json";
 const APPROVAL_FILE: &str = "approval.json";
 const APPROVAL_TEMP_FILE: &str = ".approval.tmp";
+const QA_AUTHORIZATION_FILE: &str = "qa_authorization.json";
+const QA_AUTHORIZATION_TEMP_FILE: &str = ".qa_authorization.tmp";
+const QA_AUTOMATIC_CONNECTION: &str = "sgd-maker-r03-qa";
 const JOURNAL_FILE: &str = "journal.json";
 const JOURNAL_TEMP_FILE: &str = ".journal.tmp";
 const PENDING_FILE: &str = ".pending.json";
@@ -129,17 +133,76 @@ pub struct HumanApprovalReceipt {
     pub approval_sha256: String,
 }
 
+/// A machine authorization bound to one staged transaction in an explicitly
+/// enabled disposable QA process. It is deliberately distinct from a human receipt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QaAutomaticAuthorizationReceipt {
+    pub authorization_version: String,
+    pub authorization_mode: String,
+    pub connection_name: String,
+    pub canonical_project_root: String,
+    pub project_name: String,
+    pub transaction_id: String,
+    pub project_id: String,
+    pub project_revision: String,
+    pub proposal_sha256: String,
+    pub operation: serde_json::Value,
+    pub source_file: String,
+    pub before_sha256: String,
+    pub after_sha256: String,
+    pub authorized_at_unix_ms: u128,
+    pub authorization_sha256: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransactionAuthorizationMode {
+    HumanApproval,
+    QaAutomatic,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TransactionAuthorization {
+    Human(HumanApprovalReceipt),
+    QaAutomatic(QaAutomaticAuthorizationReceipt),
+}
+
+impl TransactionAuthorization {
+    fn mode(&self) -> TransactionAuthorizationMode {
+        match self {
+            Self::Human(_) => TransactionAuthorizationMode::HumanApproval,
+            Self::QaAutomatic(_) => TransactionAuthorizationMode::QaAutomatic,
+        }
+    }
+
+    fn digest(&self) -> &str {
+        match self {
+            Self::Human(receipt) => &receipt.approval_sha256,
+            Self::QaAutomatic(receipt) => &receipt.authorization_sha256,
+        }
+    }
+
+    fn review(&self) -> ApprovalReview {
+        match self {
+            Self::Human(receipt) => approval_review_for(receipt),
+            Self::QaAutomatic(receipt) => qa_review_for(receipt),
+        }
+    }
+}
+
 struct ApplyAuthorization<'a> {
     expected_receipt: Option<&'a StagingReceipt>,
     expected_review: Option<&'a ApprovalReview>,
     transaction_id: &'a str,
-    approval_sha256: &'a str,
+    authorization_sha256: &'a str,
+    mode: TransactionAuthorizationMode,
     connection_name: &'a str,
 }
 
 struct UndoAuthorization<'a> {
     transaction_id: &'a str,
-    approval_sha256: &'a str,
+    authorization_sha256: &'a str,
+    mode: TransactionAuthorizationMode,
     connection_name: &'a str,
     expected_review: Option<&'a ApprovalReview>,
     expected_current_revision: Option<&'a str>,
@@ -157,7 +220,10 @@ pub struct ApplicationReceipt {
     pub source_file: String,
     pub before_sha256: String,
     pub after_sha256: String,
-    pub approval_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval_sha256: Option<String>,
+    pub authorization_mode: String,
+    pub authorization_sha256: String,
     pub state: String,
 }
 
@@ -168,6 +234,8 @@ pub struct UndoReceipt {
     pub project_id: String,
     pub project_revision: String,
     pub restored_sha256: String,
+    pub authorization_mode: String,
+    pub authorization_sha256: String,
     pub state: String,
 }
 
@@ -198,7 +266,12 @@ struct TransactionJournal {
     source_file: String,
     before_sha256: String,
     after_sha256: String,
-    approval_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    approval_sha256: Option<String>,
+    #[serde(default)]
+    authorization_mode: String,
+    #[serde(default)]
+    authorization_sha256: String,
     state: String,
     planned_applied_revision: Option<String>,
     applied_revision: Option<String>,
@@ -509,6 +582,12 @@ pub fn record_human_approval(
     let verified = verify_staged_preview(&project_root, &staging_root, expected_receipt)?;
     let directory = transaction_directory(&bucket, &verified.transaction_id);
     ensure_plain_directory(&directory)?;
+    if fs::symlink_metadata(directory.join(QA_AUTHORIZATION_FILE)).is_ok() {
+        return Err(error(
+            "authorization_mode_conflict",
+            "This transaction already has a QA automatic authorization; a human approval cannot relabel or coexist with it.",
+        ));
+    }
     let approval_path = directory.join(APPROVAL_FILE);
     if fs::symlink_metadata(&approval_path).is_ok() {
         let existing = read_approval(&directory)?;
@@ -531,7 +610,11 @@ pub fn record_human_approval(
         let journal_path = directory.join(JOURNAL_FILE);
         if fs::symlink_metadata(&journal_path).is_ok() {
             let journal = read_journal(&directory)?;
-            validate_journal(&journal, &verified, &existing)?;
+            validate_journal(
+                &journal,
+                &verified,
+                &TransactionAuthorization::Human(existing.clone()),
+            )?;
             if journal.state != "approved" {
                 return Err(error(
                     "transaction_already_started",
@@ -541,7 +624,11 @@ pub fn record_human_approval(
         } else {
             let manifest =
                 read_manifest(&directory.join(MANIFEST_FILE), "staging_manifest_invalid")?;
-            let mut journal = journal_from_manifest(&manifest, &existing, "approved");
+            let mut journal = journal_from_manifest(
+                &manifest,
+                &TransactionAuthorization::Human(existing.clone()),
+                "approved",
+            );
             journal.events.push(journal_event(
                 "approved",
                 Some(&verified.project_revision),
@@ -596,7 +683,11 @@ pub fn record_human_approval(
     process_test_checkpoint("approval_receipt_committed_before_journal");
 
     let manifest = read_manifest(&directory.join(MANIFEST_FILE), "staging_manifest_invalid")?;
-    let mut journal = journal_from_manifest(&manifest, &approval, "approved");
+    let mut journal = journal_from_manifest(
+        &manifest,
+        &TransactionAuthorization::Human(approval.clone()),
+        "approved",
+    );
     journal.events.push(journal_event(
         "approved",
         Some(&verified.project_revision),
@@ -610,6 +701,179 @@ pub fn record_human_approval(
     })?;
     process_test_checkpoint("approval_complete_before_response");
     Ok(approval)
+}
+
+/// Records a distinct, non-human authorization for a staged transaction. The
+/// caller must be an explicitly enabled QA-only MCP scope; this function repeats
+/// the project, revision, operation, bundle, and hash checks before persisting it.
+pub fn record_qa_automatic_authorization(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    expected_receipt: &StagingReceipt,
+    review: &ApprovalReview,
+) -> Result<QaAutomaticAuthorizationReceipt, StagingError> {
+    let project_root = canonical_directory(project_root.as_ref(), "project_unavailable")?;
+    let staging_root = canonical_directory(staging_root.as_ref(), "staging_root_invalid")?;
+    validate_separate_staging(&project_root, &staging_root)?;
+    validate_connection_name(&review.connection_name)?;
+    if review.connection_name != QA_AUTOMATIC_CONNECTION {
+        return Err(error(
+            "qa_automatic_scope_invalid",
+            "QA automatic authorization is limited to the dedicated sgd-maker-r03-qa connection.",
+        ));
+    }
+    if review.canonical_project_root != project_root.to_string_lossy() {
+        return Err(error(
+            "authorization_target_mismatch",
+            "The QA authorization does not name the canonical project root authorized by this process.",
+        ));
+    }
+    let project = ProjectSession::open(&project_root).map_err(|_| {
+        error(
+            "project_identity_unavailable",
+            "The project name could not be verified for this QA authorization target.",
+        )
+    })?;
+    if project.project_name().map_err(|_| {
+        error(
+            "project_identity_unavailable",
+            "The project name could not be verified for this QA authorization target.",
+        )
+    })? != Some(review.project_name.as_str())
+    {
+        return Err(error(
+            "authorization_target_mismatch",
+            "The QA authorization does not name the current project title for this revision.",
+        ));
+    }
+    validate_review(expected_receipt, review)?;
+    let bucket = project_bucket(&project_root, &staging_root)?;
+    let _lock = acquire_bucket_lock(&bucket)?;
+    let verified = verify_staged_preview(&project_root, &staging_root, expected_receipt)?;
+    ensure_supported_operation(&verified.operation)?;
+    let directory = transaction_directory(&bucket, &verified.transaction_id);
+    ensure_plain_directory(&directory)?;
+    if fs::symlink_metadata(directory.join(APPROVAL_FILE)).is_ok() {
+        return Err(error(
+            "authorization_mode_conflict",
+            "This transaction already has a human approval receipt; QA automatic authorization cannot replace or relabel it.",
+        ));
+    }
+
+    let authorization_path = directory.join(QA_AUTHORIZATION_FILE);
+    if fs::symlink_metadata(&authorization_path).is_ok() {
+        let existing = read_qa_authorization(&directory)?;
+        verify_qa_authorization(
+            &verified,
+            &existing,
+            &existing.authorization_sha256,
+            &project_root,
+            &review.connection_name,
+        )?;
+        if qa_review_for(&existing) != *review {
+            return Err(error(
+                "authorization_target_mismatch",
+                "The existing QA authorization is bound to a different connection, root, project, revision, or transaction.",
+            ));
+        }
+        if fs::symlink_metadata(directory.join(JOURNAL_FILE)).is_ok() {
+            let journal = read_journal(&directory)?;
+            validate_journal(
+                &journal,
+                &verified,
+                &TransactionAuthorization::QaAutomatic(existing.clone()),
+            )?;
+            if journal.state != "approved" {
+                return Err(error(
+                    "transaction_already_started",
+                    "The transaction has already advanced beyond its QA authorization state.",
+                ));
+            }
+        } else {
+            let manifest =
+                read_manifest(&directory.join(MANIFEST_FILE), "staging_manifest_invalid")?;
+            let mut journal = journal_from_manifest(
+                &manifest,
+                &TransactionAuthorization::QaAutomatic(existing.clone()),
+                "approved",
+            );
+            journal.events.push(journal_event(
+                "approved",
+                Some(&verified.project_revision),
+                &verified.before_sha256,
+            ));
+            write_journal(&directory, &journal).map_err(|_| {
+                error(
+                    "qa_authorization_commit_indeterminate",
+                    "The QA authorization exists, but its journal could not be reconciled; inspect this exact transaction before continuing.",
+                )
+            })?;
+        }
+        return Ok(existing);
+    }
+    if fs::symlink_metadata(directory.join(JOURNAL_FILE)).is_ok() {
+        return Err(error(
+            "transaction_already_started",
+            "The transaction already has a journal and cannot receive a new QA authorization.",
+        ));
+    }
+
+    let mut authorization = QaAutomaticAuthorizationReceipt {
+        authorization_version: "1.0".to_owned(),
+        authorization_mode: "qa_automatic".to_owned(),
+        connection_name: review.connection_name.clone(),
+        canonical_project_root: review.canonical_project_root.clone(),
+        project_name: review.project_name.clone(),
+        transaction_id: verified.transaction_id.clone(),
+        project_id: verified.project_id.clone(),
+        project_revision: verified.project_revision.clone(),
+        proposal_sha256: verified.proposal_sha256.clone(),
+        operation: verified.operation.clone(),
+        source_file: verified.source_file.clone(),
+        before_sha256: verified.before_sha256.clone(),
+        after_sha256: verified.after_sha256.clone(),
+        authorized_at_unix_ms: unix_time_millis(),
+        authorization_sha256: String::new(),
+    };
+    authorization.authorization_sha256 = qa_authorization_digest(&authorization)?;
+    let encoded = serde_json::to_vec_pretty(&authorization).map_err(|_| {
+        error(
+            "qa_authorization_encode_failed",
+            "The QA authorization record could not be encoded.",
+        )
+    })?;
+    write_atomic_new_synced(
+        &authorization_path,
+        &directory.join(QA_AUTHORIZATION_TEMP_FILE),
+        &encoded,
+    )
+    .map_err(|_| {
+        error(
+            "qa_authorization_commit_indeterminate",
+            "The QA authorization may have been committed; inspect/reconcile this exact transaction before continuing.",
+        )
+    })?;
+    process_test_checkpoint("qa_authorization_committed_before_journal");
+
+    let manifest = read_manifest(&directory.join(MANIFEST_FILE), "staging_manifest_invalid")?;
+    let mut journal = journal_from_manifest(
+        &manifest,
+        &TransactionAuthorization::QaAutomatic(authorization.clone()),
+        "approved",
+    );
+    journal.events.push(journal_event(
+        "approved",
+        Some(&verified.project_revision),
+        &verified.before_sha256,
+    ));
+    write_journal(&directory, &journal).map_err(|_| {
+        error(
+            "qa_authorization_commit_indeterminate",
+            "The QA authorization is committed, but its journal could not be reconciled; use targeted QA recovery before any apply.",
+        )
+    })?;
+    process_test_checkpoint("qa_authorization_complete_before_response");
+    Ok(authorization)
 }
 
 /// Atomically applies one staged, allowlisted ChangeSet after a matching approval
@@ -630,7 +894,34 @@ pub fn apply_staged_preview(
             expected_receipt: Some(expected_receipt),
             expected_review: Some(expected_review),
             transaction_id: &expected_review.transaction_id,
-            approval_sha256,
+            authorization_sha256: approval_sha256,
+            mode: TransactionAuthorizationMode::HumanApproval,
+            connection_name: &expected_review.connection_name,
+        },
+        ensure_editor_closed,
+    )
+}
+
+/// Applies a staged transaction authorized by the explicit QA-automatic contract.
+/// It never reads or writes a human approval receipt.
+pub fn apply_qa_automatic_preview(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    write_root: impl AsRef<Path>,
+    expected_receipt: &StagingReceipt,
+    expected_review: &ApprovalReview,
+    authorization_sha256: &str,
+) -> Result<ApplicationReceipt, StagingError> {
+    apply_staged_preview_inner(
+        project_root.as_ref(),
+        staging_root.as_ref(),
+        write_root.as_ref(),
+        ApplyAuthorization {
+            expected_receipt: Some(expected_receipt),
+            expected_review: Some(expected_review),
+            transaction_id: &expected_review.transaction_id,
+            authorization_sha256,
+            mode: TransactionAuthorizationMode::QaAutomatic,
             connection_name: &expected_review.connection_name,
         },
         ensure_editor_closed,
@@ -655,7 +946,8 @@ fn apply_staged_preview_with_editor_check(
             expected_receipt: None,
             expected_review: None,
             transaction_id,
-            approval_sha256,
+            authorization_sha256: approval_sha256,
+            mode: TransactionAuthorizationMode::HumanApproval,
             connection_name,
         },
         editor_check,
@@ -671,7 +963,10 @@ fn apply_staged_preview_inner(
 ) -> Result<ApplicationReceipt, StagingError> {
     validate_write_scope(project_root, write_root)?;
     validate_transaction_id_arg(authorization.transaction_id)?;
-    validate_digest(authorization.approval_sha256, "approval_hash_invalid")?;
+    validate_digest(
+        authorization.authorization_sha256,
+        authorization_hash_error_code(authorization.mode),
+    )?;
     editor_check()?;
 
     let project_root = canonical_directory(project_root, "project_unavailable")?;
@@ -707,21 +1002,21 @@ fn apply_staged_preview_inner(
         }
         validate_review(&verified, review)?;
     }
-    let approval = read_approval(&directory)?;
-    verify_approval(
+    let stored_authorization = read_transaction_authorization(&directory, authorization.mode)?;
+    verify_transaction_authorization(
         &verified,
-        &approval,
-        authorization.approval_sha256,
+        &stored_authorization,
+        authorization.authorization_sha256,
         &project_root,
         authorization.connection_name,
     )?;
     if authorization
         .expected_review
-        .is_some_and(|review| approval_review_for(&approval) != *review)
+        .is_some_and(|review| stored_authorization.review() != *review)
     {
         return Err(error(
-            "approval_review_mismatch",
-            "The stored approval does not match every field in the confirmation context.",
+            authorization_review_error_code(authorization.mode),
+            "The stored transaction authorization does not match every field in the target context.",
         ));
     }
     let before_bytes = read_regular_file(&directory.join(BEFORE_FILE), "staging_file_invalid")?;
@@ -738,7 +1033,7 @@ fn apply_staged_preview_inner(
     let journal_path = directory.join(JOURNAL_FILE);
     let mut journal = if fs::symlink_metadata(&journal_path).is_ok() {
         let journal = read_journal(&directory)?;
-        validate_journal(&journal, &verified, &approval)?;
+        validate_journal(&journal, &verified, &stored_authorization)?;
         if journal.state != "approved" {
             return Err(error(
                 "transaction_state_conflict",
@@ -747,7 +1042,7 @@ fn apply_staged_preview_inner(
         }
         journal
     } else {
-        journal_from_manifest(&manifest, &approval, "approved")
+        journal_from_manifest(&manifest, &stored_authorization, "approved")
     };
 
     let target = authorized_map_path(&project_root, &verified.source_file)?;
@@ -842,7 +1137,7 @@ fn apply_staged_preview_inner(
     })?;
     Ok(application_receipt(
         &verified,
-        &approval,
+        &stored_authorization,
         &planned_applied_revision,
     ))
 }
@@ -864,7 +1159,34 @@ pub fn undo_applied_preview(
         write_root.as_ref(),
         UndoAuthorization {
             transaction_id: expected_review.transaction_id.as_str(),
-            approval_sha256,
+            authorization_sha256: approval_sha256,
+            mode: TransactionAuthorizationMode::HumanApproval,
+            connection_name,
+            expected_review: Some(expected_review),
+            expected_current_revision: Some(current_project_revision),
+        },
+        ensure_editor_closed,
+    )
+}
+
+/// Undoes only the matching QA-automatically authorized transaction.
+pub fn undo_qa_automatic_preview(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    write_root: impl AsRef<Path>,
+    expected_review: &ApprovalReview,
+    authorization_sha256: &str,
+    current_project_revision: &str,
+    connection_name: &str,
+) -> Result<UndoReceipt, StagingError> {
+    undo_applied_preview_inner(
+        project_root.as_ref(),
+        staging_root.as_ref(),
+        write_root.as_ref(),
+        UndoAuthorization {
+            transaction_id: expected_review.transaction_id.as_str(),
+            authorization_sha256,
+            mode: TransactionAuthorizationMode::QaAutomatic,
             connection_name,
             expected_review: Some(expected_review),
             expected_current_revision: Some(current_project_revision),
@@ -889,7 +1211,8 @@ fn undo_applied_preview_with_editor_check(
         write_root,
         UndoAuthorization {
             transaction_id,
-            approval_sha256,
+            authorization_sha256: approval_sha256,
+            mode: TransactionAuthorizationMode::HumanApproval,
             connection_name,
             expected_review: None,
             expected_current_revision: None,
@@ -907,7 +1230,10 @@ fn undo_applied_preview_inner(
 ) -> Result<UndoReceipt, StagingError> {
     validate_write_scope(project_root, write_root)?;
     validate_transaction_id_arg(authorization.transaction_id)?;
-    validate_digest(authorization.approval_sha256, "approval_hash_invalid")?;
+    validate_digest(
+        authorization.authorization_sha256,
+        authorization_hash_error_code(authorization.mode),
+    )?;
     validate_connection_name(authorization.connection_name)?;
     editor_check()?;
 
@@ -933,25 +1259,25 @@ fn undo_applied_preview_inner(
         }
         validate_review(&staged, review)?;
     }
-    let approval = read_approval(&directory)?;
+    let stored_authorization = read_transaction_authorization(&directory, authorization.mode)?;
     if authorization
         .expected_review
-        .is_some_and(|review| approval_review_for(&approval) != *review)
+        .is_some_and(|review| stored_authorization.review() != *review)
     {
         return Err(error(
-            "approval_review_mismatch",
-            "The stored approval does not match every field in the undo confirmation context.",
+            authorization_review_error_code(authorization.mode),
+            "The stored transaction authorization does not match every field in the undo target context.",
         ));
     }
-    verify_approval(
+    verify_transaction_authorization(
         &staged,
-        &approval,
-        authorization.approval_sha256,
+        &stored_authorization,
+        authorization.authorization_sha256,
         &project_root,
         authorization.connection_name,
     )?;
     let mut journal = read_journal(&directory)?;
-    validate_journal(&journal, &staged, &approval)?;
+    validate_journal(&journal, &staged, &stored_authorization)?;
     if journal.state != "applied" {
         return Err(error(
             "transaction_state_conflict",
@@ -1065,6 +1391,8 @@ fn undo_applied_preview_inner(
         project_id: staged.project_id,
         project_revision: restored_session.project_revision().to_owned(),
         restored_sha256: staged.before_sha256,
+        authorization_mode: authorization_mode_label(authorization.mode).to_owned(),
+        authorization_sha256: authorization.authorization_sha256.to_owned(),
         state: "undone".to_owned(),
     })
 }
@@ -1086,6 +1414,7 @@ pub fn recover_staging(
         connection_name,
         None,
         None,
+        None,
         || false,
     )
 }
@@ -1101,6 +1430,7 @@ pub fn recover_staging_cancellable(
         project_root,
         staging_root,
         connection_name,
+        None,
         None,
         None,
         || cancelled.load(Ordering::Acquire),
@@ -1122,6 +1452,26 @@ pub fn recover_transaction_cancellable(
         &review.connection_name,
         Some(&review.transaction_id),
         Some(review),
+        Some(TransactionAuthorizationMode::HumanApproval),
+        || cancelled.load(Ordering::Acquire),
+    )
+}
+
+/// Reconciles exactly one QA-automatically authorized transaction without replaying
+/// an interrupted apply or undo operation.
+pub fn recover_qa_automatic_transaction_cancellable(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    review: &ApprovalReview,
+    cancelled: &AtomicBool,
+) -> Result<RecoveryReport, StagingError> {
+    recover_staging_with_cancel(
+        project_root,
+        staging_root,
+        &review.connection_name,
+        Some(&review.transaction_id),
+        Some(review),
+        Some(TransactionAuthorizationMode::QaAutomatic),
         || cancelled.load(Ordering::Acquire),
     )
 }
@@ -1132,6 +1482,7 @@ fn recover_staging_with_cancel(
     connection_name: &str,
     only_transaction: Option<&str>,
     expected_review: Option<&ApprovalReview>,
+    expected_authorization_mode: Option<TransactionAuthorizationMode>,
     is_cancelled: impl Fn() -> bool,
 ) -> Result<RecoveryReport, StagingError> {
     ensure_not_cancelled(&is_cancelled)?;
@@ -1273,27 +1624,38 @@ fn recover_staging_with_cancel(
                 }
                 validate_review(&staged, review)?;
             }
-            if contents.contains(&APPROVAL_FILE.to_string()) {
-                let approval = read_approval(&transaction_dir)?;
-                verify_approval(
+            let authorization_mode = authorization_mode_from_contents(&contents)?;
+            if let Some(expected_mode) = expected_authorization_mode
+                && authorization_mode.is_some_and(|actual_mode| actual_mode != expected_mode)
+            {
+                return Err(error(
+                    "authorization_mode_mismatch",
+                    "The transaction authorization mode does not match this MCP process.",
+                ));
+            }
+            if let Some(mode) = authorization_mode {
+                let authorization = read_transaction_authorization(&transaction_dir, mode)?;
+                verify_transaction_authorization(
                     &staged,
-                    &approval,
-                    &approval.approval_sha256,
+                    &authorization,
+                    authorization.digest(),
                     &project_root,
                     connection_name,
                 )?;
-                if expected_review.is_some_and(|review| review != &approval_review_for(&approval)) {
+                if expected_review.is_some_and(|review| review != &authorization.review()) {
                     return Err(error(
                         "recovery_target_mismatch",
-                        "The recovery review does not match the selected approval receipt.",
+                        "The recovery review does not match the selected transaction authorization.",
                     ));
                 }
             }
         }
 
-        if contents.contains(&APPROVAL_TEMP_FILE.to_string()) {
-            remove_regular_file_if_present(&transaction_dir.join(APPROVAL_TEMP_FILE))?;
-            sync_directory(&transaction_dir)?;
+        for temp_file in [APPROVAL_TEMP_FILE, QA_AUTHORIZATION_TEMP_FILE] {
+            if contents.contains(&temp_file.to_string()) {
+                remove_regular_file_if_present(&transaction_dir.join(temp_file))?;
+                sync_directory(&transaction_dir)?;
+            }
         }
 
         if contents.contains(&MANIFEST_FILE.to_string()) {
@@ -1313,11 +1675,11 @@ fn recover_staging_with_cancel(
                 }
                 validate_review(&expected_receipt, review)?;
                 if contents.contains(&JOURNAL_FILE.to_string())
-                    && !contents.contains(&APPROVAL_FILE.to_string())
+                    && authorization_mode_from_contents(&contents)?.is_none()
                 {
                     return Err(error(
-                        "approval_missing",
-                        "The journaled transaction has no committed approval receipt to recover.",
+                        "authorization_missing",
+                        "The journaled transaction has no committed authorization record to recover.",
                     ));
                 }
             }
@@ -1328,6 +1690,7 @@ fn recover_staging_with_cancel(
                     &staged_manifest,
                     connection_name,
                     expected_review,
+                    expected_authorization_mode,
                 )?;
                 report.project_files_modified |= project_file_removed;
                 if recovered == Some("applied") {
@@ -1341,22 +1704,29 @@ fn recover_staging_with_cancel(
             }
 
             let verified = verify_staged_preview(&project_root, &staging_root, &expected_receipt)?;
-            if contents.contains(&APPROVAL_FILE.to_string()) {
-                let approval = read_approval(&transaction_dir)?;
-                verify_approval(
+            if let Some(mode) = authorization_mode_from_contents(&contents)? {
+                if expected_authorization_mode.is_some_and(|expected| expected != mode) {
+                    return Err(error(
+                        "authorization_mode_mismatch",
+                        "The transaction authorization mode does not match this MCP process.",
+                    ));
+                }
+                let authorization = read_transaction_authorization(&transaction_dir, mode)?;
+                verify_transaction_authorization(
                     &verified,
-                    &approval,
-                    &approval.approval_sha256,
+                    &authorization,
+                    authorization.digest(),
                     &project_root,
                     connection_name,
                 )?;
-                if expected_review.is_some_and(|review| review != &approval_review_for(&approval)) {
+                if expected_review.is_some_and(|review| review != &authorization.review()) {
                     return Err(error(
                         "recovery_target_mismatch",
-                        "The recovery review does not match the selected approval receipt.",
+                        "The recovery review does not match the selected transaction authorization.",
                     ));
                 }
-                let mut journal = journal_from_manifest(&staged_manifest, &approval, "approved");
+                let mut journal =
+                    journal_from_manifest(&staged_manifest, &authorization, "approved");
                 journal.events.push(journal_event(
                     "approved",
                     Some(&verified.project_revision),
@@ -1516,6 +1886,51 @@ fn read_approval(directory: &Path) -> Result<HumanApprovalReceipt, StagingError>
     })
 }
 
+fn read_qa_authorization(
+    directory: &Path,
+) -> Result<QaAutomaticAuthorizationReceipt, StagingError> {
+    let bytes = read_regular_file(
+        &directory.join(QA_AUTHORIZATION_FILE),
+        "qa_authorization_missing",
+    )?;
+    serde_json::from_slice(&bytes).map_err(|_| {
+        error(
+            "qa_authorization_record_invalid",
+            "The QA authorization record is malformed or uses an unsupported version.",
+        )
+    })
+}
+
+fn authorization_mode_from_contents(
+    contents: &[String],
+) -> Result<Option<TransactionAuthorizationMode>, StagingError> {
+    let human = contents.contains(&APPROVAL_FILE.to_owned());
+    let qa = contents.contains(&QA_AUTHORIZATION_FILE.to_owned());
+    match (human, qa) {
+        (true, true) => Err(error(
+            "authorization_mode_conflict",
+            "A transaction contains both human and QA automatic authorization records; it was left untouched.",
+        )),
+        (true, false) => Ok(Some(TransactionAuthorizationMode::HumanApproval)),
+        (false, true) => Ok(Some(TransactionAuthorizationMode::QaAutomatic)),
+        (false, false) => Ok(None),
+    }
+}
+
+fn read_transaction_authorization(
+    directory: &Path,
+    mode: TransactionAuthorizationMode,
+) -> Result<TransactionAuthorization, StagingError> {
+    match mode {
+        TransactionAuthorizationMode::HumanApproval => {
+            Ok(TransactionAuthorization::Human(read_approval(directory)?))
+        }
+        TransactionAuthorizationMode::QaAutomatic => Ok(TransactionAuthorization::QaAutomatic(
+            read_qa_authorization(directory)?,
+        )),
+    }
+}
+
 fn verify_approval(
     receipt: &StagingReceipt,
     approval: &HumanApprovalReceipt,
@@ -1550,6 +1965,66 @@ fn verify_approval(
     Ok(())
 }
 
+fn verify_qa_authorization(
+    receipt: &StagingReceipt,
+    authorization: &QaAutomaticAuthorizationReceipt,
+    expected_digest: &str,
+    canonical_project_root: &Path,
+    connection_name: &str,
+) -> Result<(), StagingError> {
+    validate_digest(expected_digest, "qa_authorization_hash_invalid")?;
+    validate_connection_name(connection_name)?;
+    ensure_supported_operation(&receipt.operation)?;
+    if connection_name != QA_AUTOMATIC_CONNECTION
+        || authorization.authorization_version != "1.0"
+        || authorization.authorization_mode != "qa_automatic"
+        || authorization.connection_name != connection_name
+        || authorization.canonical_project_root != canonical_project_root.to_string_lossy()
+        || authorization.project_name.trim().is_empty()
+        || authorization.transaction_id != receipt.transaction_id
+        || authorization.project_id != receipt.project_id
+        || authorization.project_revision != receipt.project_revision
+        || authorization.proposal_sha256 != receipt.proposal_sha256
+        || authorization.operation != receipt.operation
+        || authorization.source_file != receipt.source_file
+        || authorization.before_sha256 != receipt.before_sha256
+        || authorization.after_sha256 != receipt.after_sha256
+        || authorization.authorization_sha256 != expected_digest
+        || qa_authorization_digest(authorization)? != expected_digest
+    {
+        return Err(error(
+            "qa_authorization_mismatch",
+            "The QA automatic authorization does not match the staged project, revision, proposal, operation, or file hashes.",
+        ));
+    }
+    Ok(())
+}
+
+fn verify_transaction_authorization(
+    receipt: &StagingReceipt,
+    authorization: &TransactionAuthorization,
+    expected_digest: &str,
+    canonical_project_root: &Path,
+    connection_name: &str,
+) -> Result<(), StagingError> {
+    match authorization {
+        TransactionAuthorization::Human(human) => verify_approval(
+            receipt,
+            human,
+            expected_digest,
+            canonical_project_root,
+            connection_name,
+        ),
+        TransactionAuthorization::QaAutomatic(authorization) => verify_qa_authorization(
+            receipt,
+            authorization,
+            expected_digest,
+            canonical_project_root,
+            connection_name,
+        ),
+    }
+}
+
 fn approval_review_for(approval: &HumanApprovalReceipt) -> ApprovalReview {
     ApprovalReview {
         connection_name: approval.connection_name.clone(),
@@ -1563,6 +2038,43 @@ fn approval_review_for(approval: &HumanApprovalReceipt) -> ApprovalReview {
         source_file: approval.source_file.clone(),
         before_sha256: approval.before_sha256.clone(),
         after_sha256: approval.after_sha256.clone(),
+    }
+}
+
+fn qa_review_for(authorization: &QaAutomaticAuthorizationReceipt) -> ApprovalReview {
+    ApprovalReview {
+        connection_name: authorization.connection_name.clone(),
+        canonical_project_root: authorization.canonical_project_root.clone(),
+        project_name: authorization.project_name.clone(),
+        transaction_id: authorization.transaction_id.clone(),
+        project_id: authorization.project_id.clone(),
+        project_revision: authorization.project_revision.clone(),
+        proposal_sha256: authorization.proposal_sha256.clone(),
+        operation: authorization.operation.clone(),
+        source_file: authorization.source_file.clone(),
+        before_sha256: authorization.before_sha256.clone(),
+        after_sha256: authorization.after_sha256.clone(),
+    }
+}
+
+fn authorization_mode_label(mode: TransactionAuthorizationMode) -> &'static str {
+    match mode {
+        TransactionAuthorizationMode::HumanApproval => "human_approval",
+        TransactionAuthorizationMode::QaAutomatic => "qa_automatic",
+    }
+}
+
+fn authorization_hash_error_code(mode: TransactionAuthorizationMode) -> &'static str {
+    match mode {
+        TransactionAuthorizationMode::HumanApproval => "approval_hash_invalid",
+        TransactionAuthorizationMode::QaAutomatic => "qa_authorization_hash_invalid",
+    }
+}
+
+fn authorization_review_error_code(mode: TransactionAuthorizationMode) -> &'static str {
+    match mode {
+        TransactionAuthorizationMode::HumanApproval => "approval_review_mismatch",
+        TransactionAuthorizationMode::QaAutomatic => "qa_authorization_review_mismatch",
     }
 }
 
@@ -1593,13 +2105,27 @@ fn approval_digest(approval: &HumanApprovalReceipt) -> Result<String, StagingErr
     Ok(sha256(&encoded))
 }
 
+fn qa_authorization_digest(
+    authorization: &QaAutomaticAuthorizationReceipt,
+) -> Result<String, StagingError> {
+    let mut payload = authorization.clone();
+    payload.authorization_sha256.clear();
+    let encoded = serde_json::to_vec(&payload).map_err(|_| {
+        error(
+            "qa_authorization_encode_failed",
+            "The QA authorization record could not be encoded for hashing.",
+        )
+    })?;
+    Ok(sha256(&encoded))
+}
+
 fn journal_from_manifest(
     manifest: &StagingManifest,
-    approval: &HumanApprovalReceipt,
+    authorization: &TransactionAuthorization,
     state: &str,
 ) -> TransactionJournal {
     TransactionJournal {
-        journal_version: "1.0".to_owned(),
+        journal_version: "1.1".to_owned(),
         transaction_id: manifest.transaction_id.clone(),
         project_id: manifest.project_id.clone(),
         project_revision: manifest.project_revision.clone(),
@@ -1608,7 +2134,12 @@ fn journal_from_manifest(
         source_file: manifest.source_file.clone(),
         before_sha256: manifest.before_sha256.clone(),
         after_sha256: manifest.after_sha256.clone(),
-        approval_sha256: approval.approval_sha256.clone(),
+        approval_sha256: match authorization {
+            TransactionAuthorization::Human(approval) => Some(approval.approval_sha256.clone()),
+            TransactionAuthorization::QaAutomatic(_) => None,
+        },
+        authorization_mode: authorization_mode_label(authorization.mode()).to_owned(),
+        authorization_sha256: authorization.digest().to_owned(),
         state: state.to_owned(),
         planned_applied_revision: None,
         applied_revision: None,
@@ -1684,9 +2215,23 @@ fn write_journal(directory: &Path, journal: &TransactionJournal) -> Result<(), S
 fn validate_journal(
     journal: &TransactionJournal,
     receipt: &StagingReceipt,
-    approval: &HumanApprovalReceipt,
+    authorization: &TransactionAuthorization,
 ) -> Result<(), StagingError> {
-    if journal.journal_version != "1.0"
+    let legacy_human_journal = journal.journal_version == "1.0"
+        && authorization.mode() == TransactionAuthorizationMode::HumanApproval
+        && journal.authorization_mode.is_empty()
+        && journal.authorization_sha256.is_empty()
+        && journal.approval_sha256.as_deref() == Some(authorization.digest());
+    let current_authorization_matches = journal.journal_version == "1.1"
+        && journal.authorization_mode == authorization_mode_label(authorization.mode())
+        && journal.authorization_sha256 == authorization.digest()
+        && match authorization {
+            TransactionAuthorization::Human(human) => {
+                journal.approval_sha256.as_deref() == Some(human.approval_sha256.as_str())
+            }
+            TransactionAuthorization::QaAutomatic(_) => journal.approval_sha256.is_none(),
+        };
+    if !(legacy_human_journal || current_authorization_matches)
         || journal.transaction_id != receipt.transaction_id
         || journal.project_id != receipt.project_id
         || journal.project_revision != receipt.project_revision
@@ -1695,7 +2240,6 @@ fn validate_journal(
         || journal.source_file != receipt.source_file
         || journal.before_sha256 != receipt.before_sha256
         || journal.after_sha256 != receipt.after_sha256
-        || journal.approval_sha256 != approval.approval_sha256
         || !matches!(
             journal.state.as_str(),
             "approved" | "applying" | "applied" | "undoing" | "undone"
@@ -1724,7 +2268,7 @@ fn validate_journal(
 
 fn application_receipt(
     receipt: &StagingReceipt,
-    approval: &HumanApprovalReceipt,
+    authorization: &TransactionAuthorization,
     applied_revision: &str,
 ) -> ApplicationReceipt {
     ApplicationReceipt {
@@ -1737,7 +2281,12 @@ fn application_receipt(
         source_file: receipt.source_file.clone(),
         before_sha256: receipt.before_sha256.clone(),
         after_sha256: receipt.after_sha256.clone(),
-        approval_sha256: approval.approval_sha256.clone(),
+        approval_sha256: match authorization {
+            TransactionAuthorization::Human(approval) => Some(approval.approval_sha256.clone()),
+            TransactionAuthorization::QaAutomatic(_) => None,
+        },
+        authorization_mode: authorization_mode_label(authorization.mode()).to_owned(),
+        authorization_sha256: authorization.digest().to_owned(),
         state: "applied".to_owned(),
     }
 }
@@ -1880,24 +2429,38 @@ fn recover_journaled_transaction(
     manifest: &StagingManifest,
     connection_name: &str,
     expected_review: Option<&ApprovalReview>,
+    expected_authorization_mode: Option<TransactionAuthorizationMode>,
 ) -> Result<(Option<&'static str>, bool), StagingError> {
     let staged = receipt(manifest);
-    let approval = read_approval(directory)?;
-    verify_approval(
+    let contents = transaction_contents(directory)?;
+    let mode = authorization_mode_from_contents(&contents)?.ok_or_else(|| {
+        error(
+            "authorization_missing",
+            "The journaled transaction has no committed authorization record.",
+        )
+    })?;
+    if expected_authorization_mode.is_some_and(|expected| expected != mode) {
+        return Err(error(
+            "authorization_mode_mismatch",
+            "The journaled authorization mode does not match this MCP process.",
+        ));
+    }
+    let authorization = read_transaction_authorization(directory, mode)?;
+    verify_transaction_authorization(
         &staged,
-        &approval,
-        &approval.approval_sha256,
+        &authorization,
+        authorization.digest(),
         project_root,
         connection_name,
     )?;
-    if expected_review.is_some_and(|review| review != &approval_review_for(&approval)) {
+    if expected_review.is_some_and(|review| review != &authorization.review()) {
         return Err(error(
             "recovery_target_mismatch",
-            "The recovery review does not match the journaled approval receipt.",
+            "The recovery review does not match the journaled transaction authorization.",
         ));
     }
     let mut journal = read_journal(directory)?;
-    validate_journal(&journal, &staged, &approval)?;
+    validate_journal(&journal, &staged, &authorization)?;
     let before = read_regular_file(&directory.join(BEFORE_FILE), "staging_file_invalid")?;
     let after = read_regular_file(&directory.join(AFTER_FILE), "staging_file_invalid")?;
     if sha256(&before) != staged.before_sha256 || sha256(&after) != staged.after_sha256 {
@@ -2162,9 +2725,11 @@ fn transaction_contents(directory: &Path) -> Result<Vec<String>, StagingError> {
             AFTER_FILE,
             MANIFEST_FILE,
             APPROVAL_FILE,
+            QA_AUTHORIZATION_FILE,
             JOURNAL_FILE,
             JOURNAL_TEMP_FILE,
             APPROVAL_TEMP_FILE,
+            QA_AUTHORIZATION_TEMP_FILE,
             PENDING_FILE,
         ]
         .contains(&name.as_str())
@@ -3149,7 +3714,8 @@ mod tests {
                 expected_receipt: Some(&altered_receipt),
                 expected_review: None,
                 transaction_id: &receipt.transaction_id,
-                approval_sha256: &approval.approval_sha256,
+                authorization_sha256: &approval.approval_sha256,
+                mode: TransactionAuthorizationMode::HumanApproval,
                 connection_name: "unit-test",
             },
             || Ok(()),
@@ -3161,6 +3727,225 @@ mod tests {
             fs::read(project.0.join("Map0001.lmu")).unwrap(),
             b"original disposable LMU"
         );
+    }
+
+    #[test]
+    fn qa_automatic_authorization_apply_and_undo_never_create_a_human_receipt() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let mut review = approval_review(&project, &receipt);
+        review.connection_name = "sgd-maker-r03-qa".to_owned();
+
+        let authorization =
+            record_qa_automatic_authorization(&project.0, &staging.0, &receipt, &review).unwrap();
+        let bundle = bundle_directory(&staging, &receipt);
+        assert_eq!(authorization.authorization_mode, "qa_automatic");
+        assert_eq!(authorization.transaction_id, receipt.transaction_id);
+        assert!(bundle.join(QA_AUTHORIZATION_FILE).is_file());
+        assert!(!bundle.join(APPROVAL_FILE).exists());
+        let human_conflict =
+            record_human_approval(&project.0, &staging.0, &receipt, &review).unwrap_err();
+        assert_eq!(human_conflict.code, "authorization_mode_conflict");
+        assert!(!bundle.join(APPROVAL_FILE).exists());
+
+        let applied = apply_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &receipt,
+            &review,
+            &authorization.authorization_sha256,
+        )
+        .unwrap();
+        assert_eq!(applied.authorization_mode, "qa_automatic");
+        assert_eq!(applied.approval_sha256, None);
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"changed disposable LMU"
+        );
+        assert!(!bundle.join(APPROVAL_FILE).exists());
+
+        let journal = read_journal(&bundle).unwrap();
+        assert_eq!(journal.authorization_mode, "qa_automatic");
+        assert_eq!(
+            journal.authorization_sha256,
+            authorization.authorization_sha256
+        );
+        assert_eq!(journal.approval_sha256, None);
+
+        let stale_digest = format!("sha256:{}", "0".repeat(64));
+        let error = undo_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &review,
+            &stale_digest,
+            &applied.applied_revision,
+            &review.connection_name,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "qa_authorization_mismatch");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"changed disposable LMU"
+        );
+
+        let undone = undo_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &review,
+            &authorization.authorization_sha256,
+            &applied.applied_revision,
+            &review.connection_name,
+        )
+        .unwrap();
+        assert_eq!(undone.authorization_mode, "qa_automatic");
+        assert_eq!(undone.restored_sha256, receipt.before_sha256);
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"original disposable LMU"
+        );
+        assert!(!bundle.join(APPROVAL_FILE).exists());
+    }
+
+    #[test]
+    fn qa_automatic_authorization_rejects_non_dedicated_connection() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let mut review = approval_review(&project, &receipt);
+        review.connection_name = "sgd-maker-other".to_owned();
+
+        let error = record_qa_automatic_authorization(&project.0, &staging.0, &receipt, &review)
+            .unwrap_err();
+        assert_eq!(error.code, "qa_automatic_scope_invalid");
+        let bundle = bundle_directory(&staging, &receipt);
+        assert!(!bundle.join(QA_AUTHORIZATION_FILE).exists());
+        assert!(!bundle.join(APPROVAL_FILE).exists());
+    }
+
+    #[test]
+    fn qa_automatic_authorization_rejects_a_stale_project_revision() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let mut review = approval_review(&project, &receipt);
+        review.connection_name = QA_AUTOMATIC_CONNECTION.to_owned();
+        fs::write(project.0.join("RPG_RT.lmt"), b"changed after staging").unwrap();
+
+        let error = record_qa_automatic_authorization(&project.0, &staging.0, &receipt, &review)
+            .unwrap_err();
+        assert_eq!(error.code, "project_revision_changed");
+        let bundle = bundle_directory(&staging, &receipt);
+        assert!(!bundle.join(QA_AUTHORIZATION_FILE).exists());
+        assert!(!bundle.join(APPROVAL_FILE).exists());
+    }
+
+    #[test]
+    fn qa_automatic_authorization_rejects_tampered_staged_hashes() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let mut review = approval_review(&project, &receipt);
+        review.connection_name = QA_AUTOMATIC_CONNECTION.to_owned();
+        let bundle = bundle_directory(&staging, &receipt);
+        fs::write(bundle.join(AFTER_FILE), b"tampered LMU").unwrap();
+
+        let error = record_qa_automatic_authorization(&project.0, &staging.0, &receipt, &review)
+            .unwrap_err();
+        assert_eq!(error.code, "staging_hash_mismatch");
+        assert!(!bundle.join(QA_AUTHORIZATION_FILE).exists());
+        assert!(!bundle.join(APPROVAL_FILE).exists());
+    }
+
+    #[test]
+    fn qa_automatic_authorization_rejects_unknown_operations_even_if_receipt_and_manifest_match() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let mut receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let bundle = bundle_directory(&staging, &receipt);
+        let operation = serde_json::json!({"operation":"event.unknown"});
+        let manifest_path = bundle.join(MANIFEST_FILE);
+        let mut manifest = read_manifest(&manifest_path, "staging_manifest_invalid").unwrap();
+        manifest.operation = operation.clone();
+        fs::write(
+            &manifest_path,
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        receipt.operation = operation;
+        let mut review = approval_review(&project, &receipt);
+        review.connection_name = QA_AUTOMATIC_CONNECTION.to_owned();
+
+        let error = record_qa_automatic_authorization(&project.0, &staging.0, &receipt, &review)
+            .unwrap_err();
+        assert_eq!(error.code, "operation_unsupported_for_apply");
+        assert!(!bundle.join(QA_AUTHORIZATION_FILE).exists());
+        assert!(!bundle.join(APPROVAL_FILE).exists());
+    }
+
+    #[test]
+    fn qa_automatic_recovery_reconciles_interrupted_apply_without_replay() {
+        let (project, staging, preview) = fixture(b"changed disposable LMU");
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let mut review = approval_review(&project, &receipt);
+        review.connection_name = "sgd-maker-r03-qa".to_owned();
+        let authorization =
+            record_qa_automatic_authorization(&project.0, &staging.0, &receipt, &review).unwrap();
+        let bundle = bundle_directory(&staging, &receipt);
+        let session = ProjectSession::open(&project.0).unwrap();
+        let applied_revision = session
+            .revision_after_map_file_replacement("Map0001.lmu", b"changed disposable LMU")
+            .unwrap();
+
+        fs::write(project.0.join("Map0001.lmu"), b"changed disposable LMU").unwrap();
+        fs::write(
+            project
+                .0
+                .join(format!(".sgd-maker-{}.tmp", receipt.transaction_id)),
+            b"interrupted temporary",
+        )
+        .unwrap();
+        let mut journal = read_journal(&bundle).unwrap();
+        journal.state = "applying".to_owned();
+        journal.planned_applied_revision = Some(applied_revision.clone());
+        journal.events.push(journal_event(
+            "applying",
+            Some(&receipt.project_revision),
+            &receipt.before_sha256,
+        ));
+        write_journal(&bundle, &journal).unwrap();
+
+        let report = recover_qa_automatic_transaction_cancellable(
+            &project.0,
+            &staging.0,
+            &review,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(
+            report.recovered_applications,
+            vec![receipt.transaction_id.clone()]
+        );
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"changed disposable LMU"
+        );
+        assert!(
+            !project
+                .0
+                .join(format!(".sgd-maker-{}.tmp", receipt.transaction_id))
+                .exists()
+        );
+        let recovered = read_journal(&bundle).unwrap();
+        assert_eq!(recovered.state, "applied");
+        assert_eq!(
+            recovered.applied_revision.as_deref(),
+            Some(applied_revision.as_str())
+        );
+        assert_eq!(
+            recovered.authorization_sha256,
+            authorization.authorization_sha256
+        );
+        assert_eq!(recovered.approval_sha256, None);
+        assert!(!bundle.join(APPROVAL_FILE).exists());
     }
 
     #[test]
@@ -3179,7 +3964,8 @@ mod tests {
                 expected_receipt: Some(&receipt),
                 expected_review: Some(&review),
                 transaction_id: &receipt.transaction_id,
-                approval_sha256: &approval.approval_sha256,
+                authorization_sha256: &approval.approval_sha256,
+                mode: TransactionAuthorizationMode::HumanApproval,
                 connection_name: &review.connection_name,
             },
             || Ok(()),

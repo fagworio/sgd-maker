@@ -15,6 +15,8 @@ reversível, mantendo o servidor normal read-only.
 
 ## Decisão
 
+> **Atualização de política — ADR 0011:** a afirmação histórica de confirmação humana nova para cada ferramenta refere-se ao fluxo manual. `QA_AUTOMATIC` pode executar transações somente na conexão QA dedicada, sob as restrições e recibos separados de [ADR 0011](0011-qa-automatic-disposable-mode.md); projetos reais continuam bloqueados.
+
 - Permitir somente a operação tipada `event.npc.create`, em conjunto com a
   substituição de diálogo já permitida. Clonagem por template e operações
   desconhecidas continuam rejeitadas antes de criar staging.
@@ -99,8 +101,9 @@ limitada ao texto ASCII usado.
 
 Esta evidência fecha o primeiro ciclo B02/B03 na fixture autorizada. Não
 homologa NPCs arbitrários, outras codificações, outros gráficos/comandos,
-criação em projetos reais ou o escopo estendido de passabilidade. Cada nova
-operação destrutiva continua exigindo sua confirmação humana individual.
+criação em projetos reais ou o escopo estendido de passabilidade. O modo manual
+continua exigindo confirmações humanas individuais; a exceção QA_AUTOMATIC para
+cópias descartáveis está definida em ADR 0011.
 
 ## Escopo posterior — R07-B04A
 

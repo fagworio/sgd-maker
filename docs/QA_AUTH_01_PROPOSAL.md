@@ -1,8 +1,10 @@
 # QA-AUTH-01 — Autorização local de plano de homologação
 
-**Estado:** proposta para revisão; não implementada.
-**Escopo:** uma autorização humana para um plano fechado de operações em uma única cópia descartável.
-**Política vigente:** inalterada. As confirmações individuais Codex para `change_set_recover`, `change_set_approve`, `change_set_apply` e `change_set_undo` continuam obrigatórias.
+**Estado:** proposta histórica; o produto escolheu e implementou uma modalidade mais simples, exclusivamente para QA descartável.
+**Escopo original:** autorização humana em lote para várias operações em uma cópia descartável.
+**Política atual:** ver [ADR 0011 — QA_AUTOMATIC](adr/0011-qa-automatic-disposable-mode.md). O modo novo não usa assinatura, FIDO2/WebAuthn ou infraestrutura de aprovação humana e nunca cria recibo humano. Ele não substitui as confirmações individuais do fluxo manual nem permite escrita em projetos reais.
+
+O texto abaixo registra a alternativa criptográfica avaliada em 2026-12-15. Seus requisitos de autorização em lote e presença humana não são a política implementada nem requisitos pendentes do modo `QA_AUTOMATIC`.
 
 ## Problema
 
@@ -132,4 +134,4 @@ Os valores zero/placeholder acima são marcadores de schema, não defaults execu
 
 ## Estado B04A
 
-A transação `tx-2fe7763f59d0acafa7f96c43` permanece `staged` com os hashes do manifesto verificados localmente. Não existe `approval.json` ou `journal.json` nessa transação. Nenhum staging foi recriado e nenhuma operação approval/apply/recovery/undo foi executada durante esta proposta.
+Esta proposta de autorização em lote foi substituída pela decisão mais simples registrada no [ADR 0011](adr/0011-qa-automatic-disposable-mode.md). A transação original `tx-2fe7763f59d0acafa7f96c43` continua preservada no estado `staged`; sua saída recalculada divergiu do hash registrado, então ela não foi aprovada nem aplicada. A transação compatível `tx-910e0eab21cd2a770dd8dd8f` completou autorização automática de QA, apply, Test Play das duas páginas, Undo e restauração dos hashes. A autorização e o journal indicam `qa_automatic`; nenhum recibo de aprovação humana foi criado. Evidências e capturas estão na cópia persistente local descrita no ADR 0011.

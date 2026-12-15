@@ -41,6 +41,7 @@ struct SgdMakerMcp {
     staging_root: Option<PathBuf>,
     write_root: Option<PathBuf>,
     connection_name: Option<String>,
+    qa_automatic: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -64,6 +65,7 @@ struct ServerArgs {
     staging_root: Option<PathBuf>,
     write_root: Option<PathBuf>,
     connection_name: Option<String>,
+    qa_automatic: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -119,7 +121,8 @@ struct ApprovalArgs {
 #[serde(deny_unknown_fields)]
 struct ApplyArgs {
     transaction_id: String,
-    approval_sha256: String,
+    #[serde(alias = "approval_sha256")]
+    authorization_sha256: String,
     confirmation_context: sgd_maker_transaction_store::ApprovalReview,
     proposal: Value,
     change_set: Value,
@@ -129,7 +132,8 @@ struct ApplyArgs {
 #[serde(deny_unknown_fields)]
 struct TransactionArgs {
     transaction_id: String,
-    approval_sha256: String,
+    #[serde(alias = "approval_sha256")]
+    authorization_sha256: String,
     confirmation_context: sgd_maker_transaction_store::ApprovalReview,
     current_project_revision: String,
 }
@@ -149,6 +153,8 @@ struct WorkerRequest {
     expected_project_id: String,
     expected_revision: String,
     connection_name: Option<String>,
+    #[serde(default)]
+    qa_automatic: bool,
     tool: String,
     arguments: Value,
 }
@@ -161,11 +167,19 @@ impl ServerHandler for SgdMakerMcp {
             " change_set_stage não está habilitada; o processo não tem uma pasta de staging configurada."
         };
         let write_instructions = if let Some(connection_name) = &self.connection_name {
-            format!(
-                " change_set_recover, change_set_approve, change_set_apply e change_set_undo estão habilitadas somente para a cópia descartável indicada em --write-root. O alvo canônico desta conexão é connection={} project_root={}. As chamadas transacionais exigem que o cliente repita e o servidor valide toda a identidade de conexão, raiz, projeto, revisão, transação, operação e hashes no próprio pedido. Recovery reconcilia o journal pelo hash e revisão observados, sem repetir apply/undo. O Codex precisa exigir approval_mode=prompt individual para recovery/approval/apply/undo; annotations MCP não são autorização e este servidor não autentica a identidade da pessoa. Se os prompts não estiverem ativos, não chamar essas ferramentas. O editor e Test Play precisam estar fechados para apply/undo.",
-                connection_name,
-                self.project_root.display()
-            )
+            if self.qa_automatic {
+                format!(
+                    " QA_AUTOMATIC está habilitado apenas porque o processo recebeu --qa-automatic e validou o marcador, a raiz sem symlinks e o escopo descartável. As ferramentas recovery/approval/apply/undo registram authorization_mode=qa_automatic em arquivo e journal separados; nenhuma aprovação humana é criada ou alegada. O alvo desta conexão é connection={} project_root={}. Cada chamada revalida identidade, revisão, transação, operação, bundle e hashes. O recovery reconcilia pelo journal observado sem replay. Esta política não deve ser usada em projetos reais; o editor e Test Play precisam estar fechados durante apply/undo.",
+                    connection_name,
+                    self.project_root.display()
+                )
+            } else {
+                format!(
+                    " change_set_recover, change_set_approve, change_set_apply e change_set_undo estão habilitadas somente para a cópia descartável indicada em --write-root. O alvo canônico desta conexão é connection={} project_root={}. As chamadas transacionais exigem que o cliente repita e o servidor valide toda a identidade de conexão, raiz, projeto, revisão, transação, operação e hashes no próprio pedido. Recovery reconcilia o journal pelo hash e revisão observados, sem repetir apply/undo. O Codex precisa exigir approval_mode=prompt individual para recovery/approval/apply/undo; annotations MCP não são autorização e este servidor não autentica a identidade da pessoa. Se os prompts não estiverem ativos, não chamar essas ferramentas. O editor e Test Play precisam estar fechados para apply/undo.",
+                    connection_name,
+                    self.project_root.display()
+                )
+            }
         } else {
             " Recovery de transações, aprovação, aplicação e undo permanecem indisponíveis porque --write-root e --connection-name não foram configurados.".to_owned()
         };
@@ -181,9 +195,10 @@ impl ServerHandler for SgdMakerMcp {
         _request: Option<rmcp::model::PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        Ok(ListToolsResult::with_all_items(tool_catalog(
+        Ok(ListToolsResult::with_all_items(tool_catalog_for_mode(
             self.staging_root.is_some(),
             self.write_root.is_some(),
+            self.qa_automatic,
         )))
     }
 
@@ -229,6 +244,7 @@ impl ServerHandler for SgdMakerMcp {
             expected_project_id: authorized_project.project_id.clone(),
             expected_revision: authorized_project.project_revision.clone(),
             connection_name: self.connection_name.clone(),
+            qa_automatic: self.qa_automatic,
             tool: name,
             arguments,
         })
@@ -599,6 +615,35 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
                 "A manutenção do staging não foi habilitada na inicialização deste servidor.",
             );
         };
+        if request.qa_automatic {
+            let Some(staging_root) = request.staging_root.as_deref() else {
+                return error_result(
+                    "qa_automatic_scope_invalid",
+                    "QA_AUTOMATIC exige uma raiz externa de staging configurada.",
+                );
+            };
+            let Some(write_root) = request.write_root.as_deref() else {
+                return error_result(
+                    "qa_automatic_scope_invalid",
+                    "QA_AUTOMATIC exige write_root igual à cópia descartável autorizada.",
+                );
+            };
+            let Some(connection_name) = request.connection_name.as_deref() else {
+                return error_result(
+                    "qa_automatic_scope_invalid",
+                    "QA_AUTOMATIC exige o nome explícito da conexão QA.",
+                );
+            };
+            if let Err(message) = validate_qa_automatic_scope(
+                &request.project_root,
+                &project_root,
+                staging_root,
+                write_root,
+                connection_name,
+            ) {
+                return error_result("qa_automatic_scope_invalid", &message);
+            }
+        }
         let staging_root = match canonical_staging_root(&project_root, staging_root) {
             Ok(root) => root,
             Err(_) => {
@@ -641,6 +686,7 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
                     .expect("connection checked"),
                 request.arguments,
                 &cancellation,
+                request.qa_automatic,
             );
         }
         if request.tool == "change_set_approve" {
@@ -653,6 +699,7 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
                     .as_deref()
                     .expect("connection checked"),
                 request.arguments,
+                request.qa_automatic,
             );
         }
         if request.tool == "change_set_apply" {
@@ -667,6 +714,7 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
                     .expect("connection checked"),
                 request.arguments,
                 &cancellation,
+                request.qa_automatic,
             );
         }
         if request.tool == "change_set_undo" {
@@ -681,6 +729,7 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
                 request.expected_revision.as_str(),
                 request.arguments,
                 &cancellation,
+                request.qa_automatic,
             );
         }
         return stage_change_set(
@@ -690,9 +739,15 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
             request.connection_name.as_deref(),
             request.arguments,
             &cancellation,
+            request.qa_automatic,
         );
     }
-    dispatch(&project, &request.tool, request.arguments)
+    dispatch_for_mode(
+        &project,
+        &request.tool,
+        request.arguments,
+        request.qa_automatic,
+    )
 }
 
 fn refresh_project_report(
@@ -728,7 +783,16 @@ fn refresh_project_report(
     success_result(report)
 }
 
+#[cfg(test)]
 fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
+    tool_catalog_for_mode(staging_enabled, writing_enabled, false)
+}
+
+fn tool_catalog_for_mode(
+    staging_enabled: bool,
+    writing_enabled: bool,
+    qa_automatic: bool,
+) -> Vec<Tool> {
     let mut tools = vec![
         tool(
             "project_inspect",
@@ -830,25 +894,41 @@ fn tool_catalog(staging_enabled: bool, writing_enabled: bool) -> Vec<Tool> {
     if writing_enabled && staging_enabled {
         tools.push(recovery_tool(
             "change_set_recover",
-            "Reconcilia somente a transação identificada em confirmation_context, comparando hashes e revisão observados, sem repetir apply/undo. Pode remover somente o temporário dessa transação na raiz da cópia e atualizar seu journal no staging externo. Exige confirmação humana nova e o processo dedicado com --write-root.",
+            if qa_automatic {
+                "Reconcilia somente a transação identificada em confirmation_context. No modo QA_AUTOMATIC, valida o registro de autorização de QA e journal, compara hashes/revisão e nunca repete apply/undo."
+            } else {
+                "Reconcilia somente a transação identificada em confirmation_context, comparando hashes e revisão observados, sem repetir apply/undo. Pode remover somente o temporário dessa transação na raiz da cópia e atualizar seu journal no staging externo. Exige confirmação humana nova e o processo dedicado com --write-root."
+            },
             recovery_args_schema(),
         ));
     }
     if writing_enabled && staging_enabled {
         tools.push(stateful_tool(
             "change_set_approve",
-            "Recalcula proposta e ChangeSet no Project Core e registra aprovação humana somente se connection_name, canonical_project_root, projeto, revisão, transação, operação e hashes do confirmation_context corresponderem ao startup e bundle. O cliente Codex deve exigir confirmação nova para cada chamada.",
+            if qa_automatic {
+                "Recalcula proposta e ChangeSet no Project Core e grava autorização QA_AUTOMATIC separada de qualquer recibo humano; só aceita identidade, revisão, operação e hashes do bundle atual."
+            } else {
+                "Recalcula proposta e ChangeSet no Project Core e registra aprovação humana somente se connection_name, canonical_project_root, projeto, revisão, transação, operação e hashes do confirmation_context corresponderem ao startup e bundle. O cliente Codex deve exigir confirmação nova para cada chamada."
+            },
             approval_args_schema(),
         ));
         tools.push(destructive_tool(
             "change_set_apply",
-            "Recalcula proposta e ChangeSet, confere novamente todo o confirmation_context e aplica atomicamente uma única substituição de diálogo ou criação tipada de NPC do zero em cópia descartável. Exige confirmação nova do cliente Codex para esta chamada.",
-            apply_args_schema(),
+            if qa_automatic {
+                "Recalcula proposta e ChangeSet e aplica atomicamente uma única transação na cópia descartável após validar o hash de autorização QA_AUTOMATIC; journal, backup e readback continuam obrigatórios."
+            } else {
+                "Recalcula proposta e ChangeSet, confere novamente todo o confirmation_context e aplica atomicamente uma única substituição de diálogo ou criação tipada de NPC do zero em cópia descartável. Exige confirmação nova do cliente Codex para esta chamada."
+            },
+            apply_args_schema(qa_automatic),
         ));
         tools.push(destructive_tool(
             "change_set_undo",
-            "Restaura o backup somente se o confirmation_context identificar conexão, raiz, transação, operação e hashes aprovados e current_project_revision corresponder à revisão aplicada. Exige confirmação nova do cliente Codex para esta chamada.",
-            transaction_args_schema(),
+            if qa_automatic {
+                "Restaura o backup somente se a autorização QA_AUTOMATIC, o confirmation_context, os hashes e a revisão aplicada coincidirem exatamente."
+            } else {
+                "Restaura o backup somente se o confirmation_context identificar conexão, raiz, transação, operação e hashes aprovados e current_project_revision corresponder à revisão aplicada. Exige confirmação nova do cliente Codex para esta chamada."
+            },
+            transaction_args_schema(qa_automatic),
         ));
     }
     tools.sort_by(|left, right| left.name.cmp(&right.name));
@@ -899,37 +979,54 @@ fn destructive_tool(
     )
 }
 
-fn transaction_args_schema() -> Arc<JsonObject> {
-    Arc::new(
-        json!({
-            "type": "object",
-            "properties": {
-                "transaction_id": {
-                    "type": "string",
-                    "description": "ID da transação staged e aprovada."
-                },
-                "approval_sha256": {
-                    "type": "string",
-                    "description": "Hash do recibo de aprovação humana."
-                },
-                "confirmation_context": confirmation_context_schema(),
-                "current_project_revision": {
-                    "type": "string",
-                    "description": "Revisão completa observada para o undo, vinculada ao journal da aplicação."
-                }
+fn transaction_args_schema(qa_automatic: bool) -> Arc<JsonObject> {
+    let authorization_field = if qa_automatic {
+        "authorization_sha256"
+    } else {
+        "approval_sha256"
+    };
+    let authorization_description = if qa_automatic {
+        "Hash do registro de autorização QA_AUTOMATIC; não representa aprovação humana."
+    } else {
+        "Hash do recibo de aprovação humana."
+    };
+    let mut schema = json!({
+        "type": "object",
+        "properties": {
+            "transaction_id": {
+                "type": "string",
+                "description": "ID da transação staged e aprovada."
             },
-            "required": [
-                "transaction_id",
-                "approval_sha256",
-                "confirmation_context",
-                "current_project_revision"
-            ],
-            "additionalProperties": false
-        })
-        .as_object()
-        .expect("transaction arguments are an object schema")
-        .clone(),
-    )
+            "confirmation_context": confirmation_context_schema(),
+            "current_project_revision": {
+                "type": "string",
+                "description": "Revisão completa observada para o undo, vinculada ao journal da aplicação."
+            }
+        },
+        "required": [
+            "transaction_id",
+            "confirmation_context",
+            "current_project_revision"
+        ],
+        "additionalProperties": false
+    });
+    let object = schema
+        .as_object_mut()
+        .expect("transaction schema is an object");
+    object
+        .get_mut("properties")
+        .and_then(Value::as_object_mut)
+        .expect("transaction properties are an object")
+        .insert(
+            authorization_field.to_owned(),
+            json!({"type":"string","description":authorization_description}),
+        );
+    object
+        .get_mut("required")
+        .and_then(Value::as_array_mut)
+        .expect("transaction required fields are an array")
+        .push(json!(authorization_field));
+    Arc::new(schema.as_object().unwrap().clone())
 }
 
 fn recovery_args_schema() -> Arc<JsonObject> {
@@ -992,24 +1089,43 @@ fn approval_args_schema() -> Arc<JsonObject> {
     )
 }
 
-fn apply_args_schema() -> Arc<JsonObject> {
-    Arc::new(
-        json!({
-            "type": "object",
-            "properties": {
-                "transaction_id": { "type": "string", "description": "ID da transação staged." },
-                "approval_sha256": { "type": "string", "description": "Hash do recibo de aprovação humana." },
-                "confirmation_context": confirmation_context_schema(),
-                "proposal": proposal_contract_schema(),
-                "change_set": change_set_contract_schema(),
-            },
-            "required": ["transaction_id", "approval_sha256", "confirmation_context", "proposal", "change_set"],
-            "additionalProperties": false
-        })
-        .as_object()
-        .expect("apply arguments are an object schema")
-        .clone(),
-    )
+fn apply_args_schema(qa_automatic: bool) -> Arc<JsonObject> {
+    let authorization_field = if qa_automatic {
+        "authorization_sha256"
+    } else {
+        "approval_sha256"
+    };
+    let authorization_description = if qa_automatic {
+        "Hash do registro de autorização QA_AUTOMATIC; não representa aprovação humana."
+    } else {
+        "Hash do recibo de aprovação humana."
+    };
+    let mut schema = json!({
+        "type": "object",
+        "properties": {
+            "transaction_id": { "type": "string", "description": "ID da transação staged." },
+            "confirmation_context": confirmation_context_schema(),
+            "proposal": proposal_contract_schema(),
+            "change_set": change_set_contract_schema(),
+        },
+        "required": ["transaction_id", "confirmation_context", "proposal", "change_set"],
+        "additionalProperties": false
+    });
+    let object = schema.as_object_mut().expect("apply schema is an object");
+    object
+        .get_mut("properties")
+        .and_then(Value::as_object_mut)
+        .expect("apply properties are an object")
+        .insert(
+            authorization_field.to_owned(),
+            json!({"type":"string","description":authorization_description}),
+        );
+    object
+        .get_mut("required")
+        .and_then(Value::as_array_mut)
+        .expect("apply required fields are an array")
+        .push(json!(authorization_field));
+    Arc::new(schema.as_object().unwrap().clone())
 }
 
 fn schema(required: &[&str]) -> Arc<JsonObject> {
@@ -1273,7 +1389,17 @@ fn object_schema(properties: &[(&str, &str, &str)], required: &[&str]) -> Arc<Js
     )
 }
 
+#[cfg(test)]
 fn dispatch(project: &ProjectSession, name: &str, arguments: Value) -> CallToolResult {
+    dispatch_for_mode(project, name, arguments, false)
+}
+
+fn dispatch_for_mode(
+    project: &ProjectSession,
+    name: &str,
+    arguments: Value,
+    qa_automatic: bool,
+) -> CallToolResult {
     if name == "proposal_validate" {
         return match parse::<ProposalArgs>(arguments) {
             Ok(args) => validate_proposal(project, args.proposal),
@@ -1281,10 +1407,24 @@ fn dispatch(project: &ProjectSession, name: &str, arguments: Value) -> CallToolR
         };
     }
     if name == "change_set_preview" {
-        return match parse::<ChangeSetPreviewArgs>(arguments) {
+        let mut result = match parse::<ChangeSetPreviewArgs>(arguments) {
             Ok(args) => preview_change_set(project, args),
             Err(message) => error_result("invalid_arguments", &message),
         };
+        if qa_automatic
+            && result.is_error != Some(true)
+            && let Some(data) = result
+                .structured_content
+                .as_mut()
+                .and_then(Value::as_object_mut)
+                .and_then(|response| response.get_mut("data"))
+                .and_then(Value::as_object_mut)
+        {
+            data.insert("authorization_mode".to_owned(), json!("qa_automatic"));
+            data.insert("human_approval_required".to_owned(), json!(false));
+            data.insert("human_approval_recorded".to_owned(), json!(false));
+        }
+        return result;
     }
     if name == "npc_candidate_plan" {
         return plan_npc_candidate(project, arguments);
@@ -1567,6 +1707,7 @@ fn stage_change_set(
     connection_name: Option<&str>,
     arguments: Value,
     cancellation: &AtomicBool,
+    qa_automatic: bool,
 ) -> CallToolResult {
     if cancellation.load(Ordering::Acquire) {
         return cancelled_tool_result();
@@ -1644,7 +1785,9 @@ fn stage_change_set(
             "write_applied": false,
             "project_source_modified": false,
             "passability_verified": false,
-            "human_approval_required": true,
+            "authorization_mode": if qa_automatic { "qa_automatic" } else { "human_approval" },
+            "human_approval_required": !qa_automatic,
+            "human_approval_recorded": false,
             "apply_available": false,
             "undo_available": false,
         }
@@ -1658,6 +1801,7 @@ fn operation_supported_for_staging(operation: &Value) -> bool {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn recover_change_sets(
     project: &ProjectSession,
     project_root: &Path,
@@ -1666,6 +1810,7 @@ fn recover_change_sets(
     connection_name: &str,
     arguments: Value,
     cancellation: &AtomicBool,
+    qa_automatic: bool,
 ) -> CallToolResult {
     if cancellation.load(Ordering::Acquire) {
         return cancelled_tool_result();
@@ -1701,12 +1846,22 @@ fn recover_change_sets(
             "O confirmation_context não corresponde à conexão, raiz, projeto e operação desta sessão.",
         );
     }
-    let report = match sgd_maker_transaction_store::recover_transaction_cancellable(
-        project_root,
-        staging_root,
-        &args.confirmation_context,
-        cancellation,
-    ) {
+    let recovery = if qa_automatic {
+        sgd_maker_transaction_store::recover_qa_automatic_transaction_cancellable(
+            project_root,
+            staging_root,
+            &args.confirmation_context,
+            cancellation,
+        )
+    } else {
+        sgd_maker_transaction_store::recover_transaction_cancellable(
+            project_root,
+            staging_root,
+            &args.confirmation_context,
+            cancellation,
+        )
+    };
+    let report = match recovery {
         Ok(report) => report,
         Err(error) => {
             return error_result_with_data(
@@ -1814,6 +1969,7 @@ fn approve_change_set(
     staging_root: &Path,
     connection_name: &str,
     arguments: Value,
+    qa_automatic: bool,
 ) -> CallToolResult {
     let args = match parse::<ApprovalArgs>(arguments) {
         Ok(args) => args,
@@ -1836,6 +1992,53 @@ fn approve_change_set(
             "confirmation_target_mismatch",
             "O confirmation_context não corresponde ao plano recalculado, à conexão ou à raiz canônica.",
         );
+    }
+    if qa_automatic {
+        return match sgd_maker_transaction_store::record_qa_automatic_authorization(
+            project_root,
+            staging_root,
+            &receipt,
+            &review,
+        ) {
+            Ok(authorization) => success_result(json!({
+                "contract_version": "1.0",
+                "project_id": authorization.project_id,
+                "project_revision": authorization.project_revision,
+                "data": {
+                    "authorization_version": authorization.authorization_version,
+                    "authorization_mode": authorization.authorization_mode,
+                    "authorization_sha256": authorization.authorization_sha256,
+                    "transaction_id": authorization.transaction_id,
+                    "proposal_sha256": authorization.proposal_sha256,
+                    "operation": authorization.operation,
+                    "source_file": authorization.source_file,
+                    "before_sha256": authorization.before_sha256,
+                    "after_sha256": authorization.after_sha256,
+                    "qa_authorization_recorded": true,
+                    "human_approval_recorded": false,
+                    "confirmation_context": review,
+                    "write_applied": false,
+                }
+            })),
+            Err(error) if error.code == "qa_authorization_commit_indeterminate" => {
+                error_result_with_data(
+                    "qa_authorization_indeterminate",
+                    error.message,
+                    json!({
+                        "effect_indeterminate": true,
+                        "failed_tool": "change_set_approve",
+                        "project_lcf_files_may_have_changed": false,
+                        "project_root_may_have_been_touched": false,
+                        "staging_files_may_have_changed": true,
+                        "recovery_required": true,
+                        "recovery_action": "change_set_recover with the same confirmation_context in QA_AUTOMATIC mode",
+                        "automatic_replay": false,
+                        "human_approval_recorded": false,
+                    }),
+                )
+            }
+            Err(error) => error_result(error.code, error.message),
+        };
     }
     match sgd_maker_transaction_store::record_human_approval(
         project_root,
@@ -1885,6 +2088,7 @@ fn approve_change_set(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_change_set(
     project: &ProjectSession,
     project_root: &Path,
@@ -1893,6 +2097,7 @@ fn apply_change_set(
     connection_name: &str,
     arguments: Value,
     cancellation: &AtomicBool,
+    qa_automatic: bool,
 ) -> CallToolResult {
     if cancellation.load(Ordering::Acquire) {
         return cancelled_tool_result();
@@ -1920,20 +2125,28 @@ fn apply_change_set(
             "O confirmation_context não corresponde ao plano recalculado, à conexão ou à raiz canônica.",
         );
     }
-    match sgd_maker_transaction_store::apply_staged_preview(
-        project_root,
-        staging_root,
-        write_root,
-        &expected_receipt,
-        &expected_context,
-        &args.approval_sha256,
-    ) {
-        Ok(applied) => success_result(json!({
-            "contract_version": "1.0",
-            "project_id": applied.project_id,
-            "project_revision": applied.applied_revision,
-            "snapshot_consistent": true,
-            "data": {
+    let applied_result = if qa_automatic {
+        sgd_maker_transaction_store::apply_qa_automatic_preview(
+            project_root,
+            staging_root,
+            write_root,
+            &expected_receipt,
+            &expected_context,
+            &args.authorization_sha256,
+        )
+    } else {
+        sgd_maker_transaction_store::apply_staged_preview(
+            project_root,
+            staging_root,
+            write_root,
+            &expected_receipt,
+            &expected_context,
+            &args.authorization_sha256,
+        )
+    };
+    match applied_result {
+        Ok(applied) => {
+            let mut data = json!({
                 "transaction_id": applied.transaction_id,
                 "state": applied.state,
                 "original_revision": applied.project_revision,
@@ -1943,15 +2156,29 @@ fn apply_change_set(
                 "source_file": applied.source_file,
                 "before_sha256": applied.before_sha256,
                 "after_sha256": applied.after_sha256,
-                "approval_sha256": applied.approval_sha256,
+                "authorization_mode": applied.authorization_mode,
+                "authorization_sha256": applied.authorization_sha256,
+                "human_approval_recorded": applied.approval_sha256.is_some(),
                 "backup_verified": true,
                 "atomic_replace": true,
                 "readback_verified": true,
                 "write_applied": true,
                 "passability_verified": false,
                 "confirmation_context": expected_context,
+            });
+            if let Some(approval_sha256) = applied.approval_sha256 {
+                data.as_object_mut()
+                    .expect("application data is an object")
+                    .insert("approval_sha256".to_owned(), json!(approval_sha256));
             }
-        })),
+            success_result(json!({
+                "contract_version": "1.0",
+                "project_id": applied.project_id,
+                "project_revision": applied.applied_revision,
+                "snapshot_consistent": true,
+                "data": data
+            }))
+        }
         Err(error) if error.code == "transaction_state_indeterminate" => error_result_with_data(
             "apply_state_indeterminate",
             error.message,
@@ -1984,6 +2211,7 @@ fn apply_change_set(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn undo_change_set(
     project_root: &Path,
     staging_root: &Path,
@@ -1992,6 +2220,7 @@ fn undo_change_set(
     expected_project_revision: &str,
     arguments: Value,
     cancellation: &AtomicBool,
+    qa_automatic: bool,
 ) -> CallToolResult {
     if cancellation.load(Ordering::Acquire) {
         return cancelled_tool_result();
@@ -2010,15 +2239,28 @@ fn undo_change_set(
             "O confirmation_context e a revisão atual não correspondem ao alvo autorizado para Undo.",
         );
     }
-    match sgd_maker_transaction_store::undo_applied_preview(
-        project_root,
-        staging_root,
-        write_root,
-        &args.confirmation_context,
-        &args.approval_sha256,
-        &args.current_project_revision,
-        connection_name,
-    ) {
+    let undone_result = if qa_automatic {
+        sgd_maker_transaction_store::undo_qa_automatic_preview(
+            project_root,
+            staging_root,
+            write_root,
+            &args.confirmation_context,
+            &args.authorization_sha256,
+            &args.current_project_revision,
+            connection_name,
+        )
+    } else {
+        sgd_maker_transaction_store::undo_applied_preview(
+            project_root,
+            staging_root,
+            write_root,
+            &args.confirmation_context,
+            &args.authorization_sha256,
+            &args.current_project_revision,
+            connection_name,
+        )
+    };
+    match undone_result {
         Ok(undone) => success_result(json!({
             "contract_version": "1.0",
             "project_id": undone.project_id,
@@ -2028,6 +2270,8 @@ fn undo_change_set(
                 "transaction_id": undone.transaction_id,
                 "state": undone.state,
                 "restored_sha256": undone.restored_sha256,
+                "authorization_mode": undone.authorization_mode,
+                "authorization_sha256": undone.authorization_sha256,
                 "write_applied": true,
                 "undo_verified": true,
                 "confirmation_context": args.confirmation_context,
@@ -2495,6 +2739,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<ServerArgs, St
     let mut staging_root = None;
     let mut write_root = None;
     let mut connection_name = None;
+    let mut qa_automatic = false;
     while let Some(arg) = args.next() {
         if arg == "--project" {
             let path = args
@@ -2535,8 +2780,13 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<ServerArgs, St
             if connection_name.replace(value).is_some() {
                 return Err("Informe somente um nome de conexão MCP.".to_string());
             }
+        } else if arg == "--qa-automatic" {
+            if qa_automatic {
+                return Err("Informe --qa-automatic no máximo uma vez.".to_string());
+            }
+            qa_automatic = true;
         } else {
-            return Err("Uso: sgd-maker-mcp --project PASTA_RPG_MAKER [--staging-root PASTA_EXTERNA] [--write-root COPIA_DESCARTAVEL] [--connection-name NOME_MCP]".to_string());
+            return Err("Uso: sgd-maker-mcp --project PASTA_RPG_MAKER [--staging-root PASTA_EXTERNA] [--write-root COPIA_DESCARTAVEL] [--connection-name NOME_MCP] [--qa-automatic]".to_string());
         }
     }
     if write_root.is_some() && staging_root.is_none() {
@@ -2545,11 +2795,19 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<ServerArgs, St
     if write_root.is_some() && connection_name.is_none() {
         return Err("--write-root exige --connection-name para vincular confirmações à conexão MCP configurada.".to_string());
     }
+    if qa_automatic
+        && (staging_root.is_none()
+            || write_root.is_none()
+            || connection_name.as_deref() != Some("sgd-maker-r03-qa"))
+    {
+        return Err("--qa-automatic só pode ser usado com staging, write-root e a conexão sgd-maker-r03-qa explícitos.".to_string());
+    }
     Ok(ServerArgs {
         project: project.ok_or_else(|| "Uso: sgd-maker-mcp --project PASTA_RPG_MAKER [--staging-root PASTA_EXTERNA] [--write-root COPIA_DESCARTAVEL]".to_string())?,
         staging_root,
         write_root,
         connection_name,
+        qa_automatic,
     })
 }
 
@@ -2620,6 +2878,103 @@ fn canonical_disposable_write_root(project_root: &Path, path: &Path) -> Result<P
     Ok(write_root)
 }
 
+fn validate_qa_automatic_scope(
+    requested_project: &Path,
+    canonical_project: &Path,
+    requested_staging: &Path,
+    requested_write: &Path,
+    connection_name: &str,
+) -> Result<(), String> {
+    if connection_name != "sgd-maker-r03-qa" {
+        return Err("QA_AUTOMATIC está limitado à conexão sgd-maker-r03-qa.".to_string());
+    }
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "HOME não está definido para validar o escopo QA.".to_string())?;
+    let qa_root = home.join(".local/share/sgd-maker/qa-fixtures");
+    for path in [
+        requested_project,
+        requested_staging,
+        requested_write,
+        qa_root.as_path(),
+    ] {
+        if has_symlink_component(path)? {
+            return Err("QA_AUTOMATIC recusa raízes com qualquer componente symlink.".to_string());
+        }
+    }
+    let canonical_qa_root = fs::canonicalize(&qa_root)
+        .map_err(|_| "A raiz QA descartável esperada não existe.".to_string())?;
+    let requested_project = fs::canonicalize(requested_project)
+        .map_err(|_| "A raiz do projeto QA não pôde ser canonicalizada.".to_string())?;
+    let requested_staging = fs::canonicalize(requested_staging)
+        .map_err(|_| "A raiz de staging QA não pôde ser canonicalizada.".to_string())?;
+    let requested_write = fs::canonicalize(requested_write)
+        .map_err(|_| "A raiz de escrita QA não pôde ser canonicalizada.".to_string())?;
+    validate_qa_automatic_roots(
+        &canonical_qa_root,
+        &requested_project,
+        canonical_project,
+        &requested_staging,
+        &requested_write,
+    )
+}
+
+fn validate_qa_automatic_roots(
+    qa_root: &Path,
+    requested_project: &Path,
+    canonical_project: &Path,
+    requested_staging: &Path,
+    requested_write: &Path,
+) -> Result<(), String> {
+    if requested_project != canonical_project
+        || requested_write != canonical_project
+        || !canonical_project.starts_with(qa_root)
+        || canonical_project == qa_root
+        || !requested_staging.starts_with(qa_root)
+        || requested_staging == qa_root
+        || requested_staging.starts_with(canonical_project)
+        || canonical_project.starts_with(requested_staging)
+    {
+        return Err("Projeto, staging e write-root devem permanecer separados dentro da raiz QA descartável autorizada.".to_string());
+    }
+    Ok(())
+}
+
+fn has_symlink_component(path: &Path) -> Result<bool, String> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|_| "O diretório de trabalho atual não pôde ser lido.".to_string())?
+            .join(path)
+    };
+    let mut normalized = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            std::path::Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
+            std::path::Component::RootDir => normalized.push(component.as_os_str()),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                normalized.pop();
+            }
+            std::path::Component::Normal(name) => normalized.push(name),
+        }
+        if normalized.as_os_str().is_empty() {
+            continue;
+        }
+        let metadata = fs::symlink_metadata(&normalized).map_err(|_| {
+            format!(
+                "Um componente da raiz QA não existe ou não pode ser inspecionado: {}",
+                normalized.display()
+            )
+        })?;
+        if metadata.file_type().is_symlink() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn valid_sha256_digest(value: &str) -> bool {
     value.strip_prefix("sha256:").is_some_and(|digest| {
         digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -2678,6 +3033,22 @@ async fn main() {
             std::process::exit(2);
         }
     };
+    if args.qa_automatic {
+        let (Some(staging), Some(write), Some(connection)) = (
+            args.staging_root.as_deref(),
+            args.write_root.as_deref(),
+            args.connection_name.as_deref(),
+        ) else {
+            eprintln!("QA_AUTOMATIC exige staging, write-root e conexão explícitos.");
+            std::process::exit(2);
+        };
+        if let Err(error) =
+            validate_qa_automatic_scope(&args.project, &project_root, staging, write, connection)
+        {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    }
     let project = match ProjectSession::open(&project_root) {
         Ok(project) => Arc::new(RwLock::new(AuthorizedProject::from(&project))),
         Err(error) => {
@@ -2691,6 +3062,7 @@ async fn main() {
         staging_root,
         write_root,
         connection_name: args.connection_name,
+        qa_automatic: args.qa_automatic,
     };
     match server.serve(stdio()).await {
         Ok(service) => {
@@ -3017,12 +3389,67 @@ mod tests {
     }
 
     #[test]
+    fn qa_automatic_catalog_uses_a_distinct_authorization_hash_schema() {
+        let qa_tools = tool_catalog_for_mode(true, true, true);
+        let manual_tools = tool_catalog_for_mode(true, true, false);
+        for (tools, expected_field, forbidden_field) in [
+            (&qa_tools, "authorization_sha256", "approval_sha256"),
+            (&manual_tools, "approval_sha256", "authorization_sha256"),
+        ] {
+            let apply = tools
+                .iter()
+                .find(|tool| tool.name.as_ref() == "change_set_apply")
+                .unwrap();
+            let properties = apply.input_schema.get("properties").unwrap();
+            assert!(properties.get(expected_field).is_some());
+            assert!(properties.get(forbidden_field).is_none());
+            let required = apply
+                .input_schema
+                .get("required")
+                .unwrap()
+                .as_array()
+                .unwrap();
+            assert!(required.iter().any(|name| name == expected_field));
+        }
+        let qa_approve = qa_tools
+            .iter()
+            .find(|tool| tool.name.as_ref() == "change_set_approve")
+            .unwrap();
+        assert!(
+            qa_approve
+                .description
+                .as_deref()
+                .unwrap()
+                .contains("QA_AUTOMATIC")
+        );
+        assert!(
+            qa_approve
+                .description
+                .as_deref()
+                .unwrap()
+                .contains("separada")
+        );
+        let manual_approve = manual_tools
+            .iter()
+            .find(|tool| tool.name.as_ref() == "change_set_approve")
+            .unwrap();
+        assert!(
+            manual_approve
+                .description
+                .as_deref()
+                .unwrap()
+                .contains("aprovação humana")
+        );
+    }
+
+    #[test]
     fn startup_requires_one_project_and_accepts_an_optional_staging_root() {
         let project = OsString::from("/tmp/project");
         let parsed = parse_args([OsString::from("--project"), project.clone()]).unwrap();
         assert_eq!(parsed.project, PathBuf::from("/tmp/project"));
         assert_eq!(parsed.staging_root, None);
         assert_eq!(parsed.write_root, None);
+        assert!(!parsed.qa_automatic);
 
         let parsed = parse_args([
             OsString::from("--project"),
@@ -3046,6 +3473,42 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.write_root, Some(PathBuf::from("/tmp/disposable")));
         assert_eq!(parsed.connection_name.as_deref(), Some("sgd-maker-r03-qa"));
+        assert!(!parsed.qa_automatic);
+        let qa = parse_args([
+            OsString::from("--project"),
+            OsString::from("/tmp/project"),
+            OsString::from("--staging-root"),
+            OsString::from("/tmp/staging"),
+            OsString::from("--write-root"),
+            OsString::from("/tmp/disposable"),
+            OsString::from("--connection-name"),
+            OsString::from("sgd-maker-r03-qa"),
+            OsString::from("--qa-automatic"),
+        ])
+        .unwrap();
+        assert!(qa.qa_automatic);
+        assert!(
+            parse_args([
+                OsString::from("--project"),
+                OsString::from("/tmp/project"),
+                OsString::from("--qa-automatic"),
+            ])
+            .is_err()
+        );
+        assert!(
+            parse_args([
+                OsString::from("--project"),
+                OsString::from("/tmp/project"),
+                OsString::from("--staging-root"),
+                OsString::from("/tmp/staging"),
+                OsString::from("--write-root"),
+                OsString::from("/tmp/disposable"),
+                OsString::from("--connection-name"),
+                OsString::from("sgd-maker"),
+                OsString::from("--qa-automatic"),
+            ])
+            .is_err()
+        );
         assert!(
             parse_args([
                 OsString::from("--project"),
@@ -3178,6 +3641,59 @@ mod tests {
     }
 
     #[test]
+    fn qa_automatic_scope_rejects_divergent_or_overlapping_roots() {
+        let base = std::env::temp_dir().join(format!(
+            "sgd-maker-mcp-qa-scope-test-{}-{}",
+            std::process::id(),
+            NEXT_TEMPORARY_PROJECT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let qa_root = base.join("qa-fixtures");
+        let project = qa_root.join("experiment/project");
+        let staging = qa_root.join("experiment/staging");
+        let outside = base.join("outside");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&staging).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let qa_root = fs::canonicalize(qa_root).unwrap();
+        let project = fs::canonicalize(project).unwrap();
+        let staging = fs::canonicalize(staging).unwrap();
+        let outside = fs::canonicalize(outside).unwrap();
+
+        assert!(
+            validate_qa_automatic_roots(&qa_root, &project, &project, &staging, &project).is_ok()
+        );
+        assert!(
+            validate_qa_automatic_roots(&qa_root, &outside, &project, &staging, &project).is_err()
+        );
+        assert!(
+            validate_qa_automatic_roots(&qa_root, &project, &project, &project, &project).is_err()
+        );
+        assert!(
+            validate_qa_automatic_roots(&qa_root, &project, &project, &staging, &outside).is_err()
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn qa_automatic_path_validation_rejects_symlinked_ancestors() {
+        use std::os::unix::fs::symlink;
+
+        let base = std::env::temp_dir().join(format!(
+            "sgd-maker-mcp-qa-symlink-test-{}-{}",
+            std::process::id(),
+            NEXT_TEMPORARY_PROJECT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let real = base.join("real");
+        let alias = base.join("alias");
+        fs::create_dir_all(&real).unwrap();
+        symlink(&real, &alias).unwrap();
+        assert!(has_symlink_component(&alias.join("child")).unwrap());
+        assert!(!has_symlink_component(&real).unwrap());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn staging_recovery_is_scoped_and_rejects_path_arguments() {
         let (project_root, project) = temporary_project_on_disk();
         write_disposable_marker(&project_root);
@@ -3192,6 +3708,7 @@ mod tests {
             "sgd-maker-r03-qa",
             json!({}),
             &cancellation,
+            false,
         );
         assert_eq!(missing_context.is_error, Some(true));
         assert_eq!(
@@ -3207,6 +3724,7 @@ mod tests {
             "sgd-maker-r03-qa",
             json!({ "confirmation_context": { "canonical_project_root": "/tmp/other-project" } }),
             &cancellation,
+            false,
         );
         assert_eq!(invalid.is_error, Some(true));
         assert_eq!(
@@ -3233,6 +3751,7 @@ mod tests {
             expected_project_id: format!("sha256:{}", "a".repeat(64)),
             expected_revision: format!("sha256:{}", "b".repeat(64)),
             connection_name: None,
+            qa_automatic: false,
             tool: "change_set_recover".to_owned(),
             arguments: json!({}),
         });
@@ -3294,6 +3813,7 @@ mod tests {
             expected_project_id: original_project_id,
             expected_revision: original_revision,
             connection_name: Some("sgd-maker-r03-qa".to_owned()),
+            qa_automatic: false,
             tool: "change_set_recover".to_owned(),
             arguments: json!({ "confirmation_context": confirmation_context }),
         });
@@ -3346,6 +3866,7 @@ mod tests {
             "sgd-maker-r03-qa",
             json!({ "confirmation_context": wrong_name }),
             &AtomicBool::new(false),
+            false,
         );
         assert_eq!(wrong_name_result.is_error, Some(true));
         assert_eq!(
@@ -3365,6 +3886,7 @@ mod tests {
             "sgd-maker-r03-qa",
             json!({ "confirmation_context": confirmation_context }),
             &AtomicBool::new(false),
+            false,
         );
 
         assert_eq!(result.is_error, Some(true));
@@ -3427,6 +3949,7 @@ mod tests {
             expected_project_id: project.project_id().to_owned(),
             expected_revision: applied_revision,
             connection_name: Some("sgd-maker-r03-qa".to_owned()),
+            qa_automatic: false,
             tool: "change_set_recover".to_owned(),
             arguments: json!({ "confirmation_context": confirmation_context }),
         });
@@ -3689,6 +4212,7 @@ mod tests {
             expected_project_id: project.project_id().to_owned(),
             expected_revision: project.project_revision().to_owned(),
             connection_name: Some("sgd-maker-r03-qa".to_owned()),
+            qa_automatic: false,
             tool: "change_set_recover".to_owned(),
             arguments: json!({ "confirmation_context": confirmation_context }),
         };
@@ -4773,6 +5297,7 @@ mod tests {
             expected_project_id: project_id.clone(),
             expected_revision: previous_revision.clone(),
             connection_name: None,
+            qa_automatic: false,
             tool: "project_refresh".to_owned(),
             arguments: json!({}),
         });
@@ -4799,6 +5324,7 @@ mod tests {
             expected_project_id: session.project_id().to_owned(),
             expected_revision: session.project_revision().to_owned(),
             connection_name: None,
+            qa_automatic: false,
             tool: "project_refresh".to_owned(),
             arguments: json!({ "path": "/tmp/other-project" }),
         });
@@ -4820,6 +5346,7 @@ mod tests {
             expected_project_id: format!("sha256:{}", "0".repeat(64)),
             expected_revision: session.project_revision().to_owned(),
             connection_name: None,
+            qa_automatic: false,
             tool: "project_inspect".to_owned(),
             arguments: json!({}),
         });
@@ -5069,6 +5596,7 @@ mod tests {
             expected_project_id: project.project_id().to_owned(),
             expected_revision: project.project_revision().to_owned(),
             connection_name: Some("sgd-maker-r03-qa".to_owned()),
+            qa_automatic: false,
             tool: "change_set_recover".to_owned(),
             arguments: json!({
                 "confirmation_context": approval_review(

@@ -1,0 +1,79 @@
+# ADR 0011 — QA_AUTOMATIC para cópias descartáveis
+
+- **Status:** aceito e implementado; ciclo funcional R07-B04A homologado em cópia descartável
+- **Data:** 2026-12-15
+- **Escopo:** approval, apply, undo e recovery automáticos somente na conexão QA dedicada
+
+## Contexto
+
+Confirmações humanas individuais a cada chamada interrompem testes descartáveis
+que já foram autorizados pelo usuário como uma unidade. Alterar apenas o modo de
+aprovação do cliente não é suficiente: o MCP e o Transaction Store precisam
+registrar qual política autorizou cada transação, sem produzir um recibo de
+aprovação humana.
+
+## Decisão
+
+- Manter o MCP `sgd-maker` normal read-only e os processos de escrita sem a flag
+  `--qa-automatic` no modo manual. A flag é explícita, desabilitada por padrão e
+  só aceita `--connection-name sgd-maker-r03-qa`.
+- No startup e antes de cada worker, exigir projeto com marcador descartável
+  válido e raiz, staging e write-root canônicos sem componentes symlink. Projeto
+  e staging ficam dentro de `~/.local/share/sgd-maker/qa-fixtures`; o write-root
+  precisa ser exatamente o projeto e o staging precisa ser externo, sem
+  sobreposição. Projetos fora da raiz, roots divergentes e a conexão normal
+  são recusados.
+- Reutilizar Project Core para revalidar proposta, ChangeSet, operação
+  allowlisted, revisão, identidade, origem e hashes. A API MCP expõe schema e
+  texto distintos no modo QA, com `authorization_sha256`; chamadas manuais
+  preservam `approval_sha256` e o recibo humano existente.
+- O Transaction Store persiste `qa_authorization.json`, content-bound à
+  conexão, raiz, projeto, transação, proposta, operação, arquivo e hashes. O
+  journal identifica `authorization_mode=qa_automatic` e o hash da autorização;
+  `approval_sha256` fica ausente. As duas modalidades não podem coexistir ou
+  reclassificar a mesma transação.
+- Apply continua atômico, com backup, lock, editor fechado, readback, revisão
+  completa e journal. Undo continua condicionado à identidade/revisão/hash
+  aplicado. Recovery reconcilia hashes e journal sem repetir apply/undo. Falhas
+  indeterminadas não são tratadas como autorização para replay.
+- O cliente Codex declara `approval_mode="approve"` somente nas quatro
+  ferramentas da conexão QA, depois de habilitar `--qa-automatic`. A conexão
+  `sgd-maker` não recebe overrides nem flag. O `doctor` mostra valores
+  declarados e divergência de processo, mas mantém aprovação efetiva do host
+  como `UNVERIFIED` se não puder observá-la diretamente.
+- A política QA não autentica uma pessoa nem fabrica decisão humana. A
+  autorização explícita do usuário delimita cada lote de trabalho; o modo
+  automático não pode ampliar esse escopo para outro projeto ou operação.
+
+## Alternativas rejeitadas
+
+- Reutilizar `HumanApprovalReceipt` com `approval_mode="approve"`: rejeitado,
+  pois confundiria execução automática com aprovação humana.
+- Criar servidor, assinatura, FIDO2/WebAuthn ou autorizador em lote: fora do
+  requisito para fixtures descartáveis; o Transaction Store existente fornece
+  persistência, hashes, backup, journal e recovery.
+- Habilitar escrita no MCP normal ou permitir projetos fora da raiz QA: rejeitado.
+
+## Validação e limites
+
+Testes verificam recibo QA separado, ausência de recibo humano, apply/undo por
+hash, recovery de apply interrompido sem replay, incompatibilidade de modos,
+conexão dedicada, raiz, symlinks, configuração Codex e estado do `doctor`.
+O ciclo funcional R07-B04A também passou pelo MCP oficial e pelo Test Play do
+RPG Maker 2003. A transação preservada `tx-2fe7763f59d0acafa7f96c43` tinha um
+bundle incompatível com o preview recalculado e permaneceu intocada. A
+substituta `tx-910e0eab21cd2a770dd8dd8f` foi aplicada com recibo
+`qa_automatic`; as duas falas foram vistas, incluindo a página condicionada ao
+switch QA 5. O Undo oficial restaurou o mapa ao hash original
+`sha256:b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f`,
+retornou à revisão
+`sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`
+e deixou 36 eventos, sem o evento 20. Evidências persistentes locais, incluindo
+capturas e manifesto de hashes, estão fora do Git em
+`~/.local/share/sgd-maker/qa-fixtures/experiments/r03-dialogue/qa-auto-b04a-20261215T131955/evidence/`.
+
+## Consequências
+
+O QA descartável pode executar sem prompts repetitivos, mantendo recibos e
+recovery auditáveis. Projetos reais permanecem sem escrita habilitada; expansão
+do allowlist, mudança de raiz ou nova conexão exige outra decisão de produto.

@@ -10,6 +10,8 @@ O preview do Project Core já produz bytes determinísticos em memória para uma
 
 ## Decisão
 
+> **Atualização de política — ADR 0011:** as confirmações por ferramenta descritas neste ADR continuam sendo o modo manual padrão. A exceção `QA_AUTOMATIC` existe somente para a conexão QA dedicada e cópias descartáveis marcadas; consulte [ADR 0011](0011-qa-automatic-disposable-mode.md). Projetos reais permanecem protegidos.
+
 - Implementar somente `event.message_line.replace` em um único `MapNNNN.lmu`. Criação de NPC, alteração de posição, LDB/LMT, recursos, shell e acesso a outras pastas continuam indisponíveis.
 - Manter `change_set_preview` read-only. `change_set_stage` exige `--staging-root` fora do projeto. `change_set_recover`, approval, apply e undo só entram no catálogo quando o mesmo processo recebe `--write-root` exatamente igual à única raiz de projeto e essa raiz tem um marcador local de cópia descartável. Sem write root, recovery retorna indisponível antes de abrir a raiz do projeto. A configuração MCP normal permanece inalterada.
 - Recalcular proposta e ChangeSet pelo Project Core ao aprovar e ao aplicar. Comparar recibo staged, identidade/revisão, operação, arquivo, bytes e hashes. Uma alteração coordenada do payload e manifesto não substitui o plano recomputado.

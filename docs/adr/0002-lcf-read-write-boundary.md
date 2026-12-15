@@ -106,6 +106,8 @@ Em cópia de experimento, o RPG Maker 2003 Steam confirmou o cruzamento horizont
 
 ## R03/R04 — transação experimental de uma linha de diálogo — 2026-12-12
 
+> Atualização: as confirmações Codex individuais abaixo descrevem o modo manual. A modalidade `QA_AUTOMATIC`, estritamente descartável, está definida em [ADR 0011](0011-qa-automatic-disposable-mode.md); ela não muda o contrato read-only da conexão normal.
+
 O MCP ainda mantém `change_set_stage`, `change_set_approve`, `change_set_apply` e `change_set_undo` ocultas no processo default. O caminho opt-in exige processo separado, staging externo e `--write-root` igual à raiz autorizada de uma cópia com marcador descartável. O usuário ainda precisa manter essa conexão separada da raiz do projeto real.
 
 Approval e apply recalculam proposta e ChangeSet no Project Core; o bundle só passa se corresponder exatamente à operação, revisão e hashes recomputados. O recibo registra `project_id`, revisão original, hash da proposta, operação, LMU, hashes before/after e ID da transação. A confirmação humana depende do host Codex aplicar `approval_mode="prompt"` a cada ferramenta; hints MCP não provam identidade nem substituem a confirmação. Se a política não estiver ativa, não usar o fluxo.

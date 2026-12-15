@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/fagworio/sgd-maker/blob/main/plugins/sgd-maker-ai-studio/schemas/changeset-v1.schema.json",
   "title": "SGD Maker experimental executable ChangeSet v1",
-  "description": "Typed contract for one bounded dialogue replacement or fresh NPC event creation. The ChangeSet itself grants no authorization; the MCP server validates it before preview, staging, separate human approval, and any enabled write transaction.",
+  "description": "Typed contract for one bounded dialogue replacement or fresh NPC event creation. The ChangeSet itself grants no authorization. human_approval_required=true describes the ordinary human-reviewed flow; in an explicitly enabled disposable QA process, a separate QA_AUTOMATIC receipt may authorize the transaction without representing human approval.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -18,7 +18,7 @@
     "project_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
     "project_revision": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
     "proposal_sha256": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-    "human_approval_required": { "const": true },
+    "human_approval_required": { "const": true, "description": "Proposal metadata for the ordinary human-reviewed flow; it is not an authorization receipt and does not describe the separate QA_AUTOMATIC transaction mode." },
     "operations": {
       "type": "array",
       "minItems": 1,

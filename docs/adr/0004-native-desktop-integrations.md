@@ -1,5 +1,11 @@
 # ADR 0004 — Usar as interfaces nativas do Codex e Hermes
 
+> **Atualização de política — ADR 0011:** as confirmações Codex `prompt`
+> registradas neste ADR descrevem o modo manual padrão. `QA_AUTOMATIC` é
+> restrito à conexão QA e a cópias descartáveis; usa autorização própria, sem
+> recibo humano. Consulte [ADR 0011](0011-qa-automatic-disposable-mode.md).
+> O MCP normal continua read-only e projetos reais permanecem protegidos.
+
 - **Status:** aceita; Codex Desktop testado via MCP; homologação Hermes Desktop pendente
 - **Data:** 2026-12-11
 - **Escopo:** R06-A/R06-B do [roadmap](../ROADMAP_RM2K3_AI_STUDIO.md)
