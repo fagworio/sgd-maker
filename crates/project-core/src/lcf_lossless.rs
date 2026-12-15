@@ -54,6 +54,8 @@ pub struct NpcPageSpec {
     pub character_index: u8,
     pub trigger: NpcTrigger,
     pub movement: NpcMovement,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub movement_route: Option<NpcMovementRoute>,
     pub commands: Vec<NpcCommand>,
 }
 
@@ -102,10 +104,50 @@ pub enum NpcTrigger {
     Action,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum NpcMovement {
+    #[default]
     Stationary,
+    CustomRoute,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NpcRouteCommand {
+    MoveUp,
+    MoveRight,
+    MoveDown,
+    MoveLeft,
+    FaceUp,
+    FaceRight,
+    FaceDown,
+    FaceLeft,
+}
+
+impl NpcRouteCommand {
+    pub(crate) fn lcf_code(self) -> u32 {
+        match self {
+            Self::MoveUp => 0,
+            Self::MoveRight => 1,
+            Self::MoveDown => 2,
+            Self::MoveLeft => 3,
+            Self::FaceUp => 12,
+            Self::FaceRight => 13,
+            Self::FaceDown => 14,
+            Self::FaceLeft => 15,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NpcMovementRoute {
+    pub commands: Vec<NpcRouteCommand>,
+    pub speed: u8,
+    pub frequency: u8,
+    pub repeat: bool,
+    pub skippable: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -508,6 +550,14 @@ pub fn append_npc_event_with_pages(
     if event.name.trim().is_empty() || event.name.chars().any(char::is_control) {
         return Err(error("npc_event_text_invalid", "The NPC name is invalid."));
     }
+    if pages.windows(2).any(|pair| {
+        pair[0].movement != pair[1].movement || pair[0].movement_route != pair[1].movement_route
+    }) {
+        return Err(error(
+            "npc_page_profile_invalid",
+            "All pages in this profile must use the same movement and route.",
+        ));
+    }
     if event.character_name.trim().is_empty()
         || event.character_name.len() > MAX_GRAPHIC_FILENAME_BYTES
         || event.character_name.contains('/')
@@ -525,7 +575,6 @@ pub fn append_npc_event_with_pages(
             || page.layer > 2
             || page.character_index > 7
             || page.trigger != NpcTrigger::Action
-            || page.movement != NpcMovement::Stationary
             || page.layer != event.layer
             || page.character_name != event.character_name
             || page.character_index != event.character_index
@@ -588,21 +637,17 @@ pub fn append_npc_event_with_pages(
         if page.condition != NpcPageCondition::Unconditional {
             return Err(error(
                 "npc_page_profile_invalid",
-                "A one-page choice NPC must have an unconditional page.",
+                "A one-page NPC must have an unconditional page.",
             ));
         }
-        let [
-            NpcCommand::ShowMessage { lines },
-            NpcCommand::ShowChoices {
-                cancel_behavior,
-                choices,
-            },
-        ] = &page.commands[..]
-        else {
-            return Err(error(
-                "npc_choice_profile_invalid",
-                "A choice NPC page must contain a greeting followed by one supported choice block.",
-            ));
+        let lines = match page.commands.first() {
+            Some(NpcCommand::ShowMessage { lines }) => lines,
+            _ => {
+                return Err(error(
+                    "npc_page_profile_invalid",
+                    "A one-page NPC must begin with a supported greeting.",
+                ));
+            }
         };
         if lines.is_empty() || lines.len() > 4 {
             return Err(error(
@@ -618,15 +663,29 @@ pub fn append_npc_event_with_pages(
             None,
             None,
         )?;
-        // The greeting encoder above ends the command list; remove that terminator
-        // before appending the one-level native choice block.
-        commands.truncate(
-            commands
-                .len()
-                .saturating_sub(EVENT_COMMAND_TERMINATOR.len()),
-        );
-        encode_choice_block(&mut commands, cancel_behavior, choices, &encode_text)?;
-        commands.extend_from_slice(&EVENT_COMMAND_TERMINATOR);
+        if let [
+            NpcCommand::ShowMessage { .. },
+            NpcCommand::ShowChoices {
+                cancel_behavior,
+                choices,
+            },
+        ] = &page.commands[..]
+        {
+            // The greeting encoder above ends the command list; remove that terminator
+            // before appending the one-level native choice block.
+            commands.truncate(
+                commands
+                    .len()
+                    .saturating_sub(EVENT_COMMAND_TERMINATOR.len()),
+            );
+            encode_choice_block(&mut commands, cancel_behavior, choices, &encode_text)?;
+            commands.extend_from_slice(&EVENT_COMMAND_TERMINATOR);
+        } else if page.commands.len() != 1 {
+            return Err(error(
+                "npc_page_profile_invalid",
+                "A one-page NPC supports a greeting alone or one bounded choice block after the greeting.",
+            ));
+        }
         if commands.len() > MAX_EVENT_COMMAND_BYTES {
             return Err(error(
                 "event_commands_too_large",
@@ -1063,12 +1122,64 @@ fn encode_npc_page_record(
     condition.push(0);
 
     let graphic = spec.character_name.as_bytes();
-    let mut route = Vec::new();
-    push_chunk(&mut route, 0x0b, &encode_varint(0));
-    push_chunk(&mut route, 0x0c, &[]);
-    push_chunk(&mut route, 0x15, &encode_varint(1));
-    push_chunk(&mut route, 0x16, &encode_varint(0));
-    route.push(0);
+    let (move_type, move_frequency, move_speed, route) = match (
+        &spec.movement,
+        &spec.movement_route,
+    ) {
+        (NpcMovement::Stationary, None) => {
+            let mut route = Vec::new();
+            push_chunk(&mut route, 0x0b, &encode_varint(0));
+            push_chunk(&mut route, 0x0c, &[]);
+            push_chunk(&mut route, 0x15, &encode_varint(1));
+            push_chunk(&mut route, 0x16, &encode_varint(0));
+            route.push(0);
+            (0, 3, 3, route)
+        }
+        (NpcMovement::Stationary, Some(_)) | (NpcMovement::CustomRoute, None) => {
+            return Err(error(
+                "npc_movement_route_mismatch",
+                "Stationary movement must omit a route, and custom_route must include one.",
+            ));
+        }
+        (NpcMovement::CustomRoute, Some(spec)) => {
+            if !(1..=6).contains(&spec.speed)
+                || !(1..=8).contains(&spec.frequency)
+                || spec.commands.is_empty()
+                || spec.commands.len() > 64
+                || !spec.commands.iter().any(|command| {
+                    matches!(
+                        command,
+                        NpcRouteCommand::MoveUp
+                            | NpcRouteCommand::MoveRight
+                            | NpcRouteCommand::MoveDown
+                            | NpcRouteCommand::MoveLeft
+                    )
+                })
+            {
+                return Err(error(
+                    "npc_movement_route_invalid",
+                    "A custom route requires 1–64 commands, at least one cardinal move, speed 1–6 and frequency 1–8.",
+                ));
+            }
+            let mut encoded_commands = Vec::new();
+            for command in &spec.commands {
+                encoded_commands.extend(encode_varint(command.lcf_code()));
+            }
+            let command_bytes = u32::try_from(encoded_commands.len()).map_err(|_| {
+                error(
+                    "npc_movement_route_too_large",
+                    "The encoded movement route exceeds the LCF size limit.",
+                )
+            })?;
+            let mut route = Vec::new();
+            push_chunk(&mut route, 0x0b, &encode_varint(command_bytes));
+            push_chunk(&mut route, 0x0c, &encoded_commands);
+            push_chunk(&mut route, 0x15, &encode_varint(u32::from(spec.repeat)));
+            push_chunk(&mut route, 0x16, &encode_varint(u32::from(spec.skippable)));
+            route.push(0);
+            (6, u32::from(spec.frequency), u32::from(spec.speed), route)
+        }
+    };
 
     let mut page = Vec::new();
     push_chunk(&mut page, 0x02, &condition);
@@ -1081,13 +1192,13 @@ fn encode_npc_page_record(
     push_chunk(&mut page, 0x17, &encode_varint(2));
     push_chunk(&mut page, 0x18, &encode_varint(1));
     push_chunk(&mut page, 0x19, &encode_varint(0));
-    push_chunk(&mut page, 0x1f, &encode_varint(0));
-    push_chunk(&mut page, 0x20, &encode_varint(3));
+    push_chunk(&mut page, 0x1f, &encode_varint(move_type));
+    push_chunk(&mut page, 0x20, &encode_varint(move_frequency));
     push_chunk(&mut page, 0x21, &encode_varint(0));
     push_chunk(&mut page, 0x22, &encode_varint(u32::from(spec.layer)));
     push_chunk(&mut page, 0x23, &encode_varint(0));
     push_chunk(&mut page, 0x24, &encode_varint(0));
-    push_chunk(&mut page, 0x25, &encode_varint(3));
+    push_chunk(&mut page, 0x25, &encode_varint(move_speed));
     push_chunk(&mut page, 0x29, &route);
     push_chunk(
         &mut page,
@@ -1844,6 +1955,7 @@ pub(crate) mod tests {
                 character_index: 7,
                 trigger: NpcTrigger::Action,
                 movement: NpcMovement::Stationary,
+                movement_route: None,
                 commands: vec![
                     NpcCommand::ShowMessage {
                         lines: vec!["Ola, viajante! Esta e sua primeira visita?".to_owned()],
@@ -1860,6 +1972,7 @@ pub(crate) mod tests {
                 character_index: 7,
                 trigger: NpcTrigger::Action,
                 movement: NpcMovement::Stationary,
+                movement_route: None,
                 commands: vec![NpcCommand::ShowMessage {
                     lines: vec!["Bem-vindo de volta, viajante!".to_owned()],
                 }],
@@ -1872,6 +1985,32 @@ pub(crate) mod tests {
         assert_eq!(after.status, "ok");
         assert!(existing_event_chunks_preserved(&before, &after, event.id));
         assert!(chunks_outside_events_preserved(&before, &after));
+        let stationary_prefix = "Map.events[id=8].Event.pages[id=1].EventPage";
+        for (field, expected) in [
+            ("move_type", &[0][..]),
+            ("move_frequency", &[3][..]),
+            ("move_speed", &[3][..]),
+        ] {
+            let chunk = unique_chunk(&after, &format!("{stationary_prefix}.{field}")).unwrap();
+            assert_eq!(
+                &rewritten[chunk.payload_offset..chunk.payload_offset + chunk.size],
+                expected
+            );
+        }
+        let stationary_route_prefix = format!("{stationary_prefix}.move_route.MoveRoute");
+        for (field, expected) in [
+            ("move_commands_size", &[0][..]),
+            ("move_commands", &[][..]),
+            ("repeat", &[1][..]),
+            ("skippable", &[0][..]),
+        ] {
+            let chunk =
+                unique_chunk(&after, &format!("{stationary_route_prefix}.{field}")).unwrap();
+            assert_eq!(
+                &rewritten[chunk.payload_offset..chunk.payload_offset + chunk.size],
+                expected
+            );
+        }
         let page_2_condition = unique_chunk(
             &after,
             "Map.events[id=8].Event.pages[id=2].EventPage.condition.EventPageCondition.flags",
@@ -1944,6 +2083,232 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn encodes_bounded_cardinal_custom_route_and_preserves_stationary_writer_shape() {
+        let original = lmu_fixture(b"Hello");
+        let before = lcf_audit::audit_bytes(&original);
+        let event = NewNpcEvent {
+            id: 8,
+            name: "Guardiao",
+            x: 8,
+            y: 6,
+            layer: 1,
+            character_name: "People2",
+            character_index: 7,
+            greeting: "Estou patrulhando esta area.",
+        };
+        let route = NpcMovementRoute {
+            commands: vec![
+                NpcRouteCommand::FaceRight,
+                NpcRouteCommand::MoveRight,
+                NpcRouteCommand::MoveRight,
+                NpcRouteCommand::MoveRight,
+                NpcRouteCommand::FaceLeft,
+                NpcRouteCommand::MoveLeft,
+                NpcRouteCommand::MoveLeft,
+                NpcRouteCommand::MoveLeft,
+            ],
+            speed: 3,
+            frequency: 3,
+            repeat: true,
+            skippable: false,
+        };
+        let pages = [NpcPageSpec {
+            id: 1,
+            order: 1,
+            condition: NpcPageCondition::Unconditional,
+            layer: 1,
+            character_name: "People2".to_owned(),
+            character_index: 7,
+            trigger: NpcTrigger::Action,
+            movement: NpcMovement::CustomRoute,
+            movement_route: Some(route),
+            commands: vec![NpcCommand::ShowMessage {
+                lines: vec!["Estou patrulhando esta area.".to_owned()],
+            }],
+        }];
+
+        let rewritten =
+            append_npc_event_with_pages(&original, &event, &pages, "windows-1252").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(after.status, "ok");
+        assert!(existing_event_chunks_preserved(&before, &after, event.id));
+        assert!(chunks_outside_events_preserved(&before, &after));
+
+        let raw_payload = |path: &str| {
+            let chunk = unique_chunk(&after, path).unwrap();
+            &rewritten[chunk.payload_offset..chunk.payload_offset + chunk.size]
+        };
+        let page_prefix = "Map.events[id=8].Event.pages[id=1].EventPage";
+        assert_eq!(raw_payload(&format!("{page_prefix}.move_type")), &[6]);
+        assert_eq!(raw_payload(&format!("{page_prefix}.move_frequency")), &[3]);
+        assert_eq!(raw_payload(&format!("{page_prefix}.move_speed")), &[3]);
+        let route_prefix = format!("{page_prefix}.move_route.MoveRoute");
+        assert_eq!(
+            raw_payload(&format!("{route_prefix}.move_commands_size")),
+            &[8]
+        );
+        assert_eq!(
+            raw_payload(&format!("{route_prefix}.move_commands")),
+            &[13, 1, 1, 1, 15, 3, 3, 3]
+        );
+        assert_eq!(raw_payload(&format!("{route_prefix}.repeat")), &[1]);
+        assert_eq!(raw_payload(&format!("{route_prefix}.skippable")), &[0]);
+
+        if let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") {
+            let directory = unique_temp_directory();
+            let map_path = directory.join("Map0002.lmu");
+            fs::write(&map_path, rewritten).unwrap();
+            let result = Command::new(converter)
+                .args(["--2k3", "--encoding", "windows-1252"])
+                .arg(&map_path)
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let xml = fs::read_to_string(directory.join("Map0002.emu")).unwrap();
+            let document = roxmltree::Document::parse(&xml).unwrap();
+            let page = document
+                .descendants()
+                .find(|node| {
+                    node.has_tag_name("EventPage")
+                        && node
+                            .children()
+                            .find(|child| child.has_tag_name("move_type"))
+                            .and_then(|child| child.text())
+                            == Some("6")
+                })
+                .unwrap();
+            assert_eq!(
+                page.descendants()
+                    .find(|node| node.has_tag_name("move_type"))
+                    .and_then(|node| node.text()),
+                Some("6")
+            );
+            assert_eq!(
+                page.descendants()
+                    .find(|node| node.has_tag_name("move_speed"))
+                    .and_then(|node| node.text()),
+                Some("3")
+            );
+            assert_eq!(
+                page.descendants()
+                    .find(|node| node.has_tag_name("move_frequency"))
+                    .and_then(|node| node.text()),
+                Some("3")
+            );
+            let route = page
+                .descendants()
+                .find(|node| node.has_tag_name("MoveRoute"))
+                .unwrap();
+            assert_eq!(
+                route
+                    .children()
+                    .find(|node| node.has_tag_name("repeat"))
+                    .and_then(|node| node.text()),
+                Some("T")
+            );
+            assert_eq!(
+                route
+                    .children()
+                    .find(|node| node.has_tag_name("skippable"))
+                    .and_then(|node| node.text()),
+                Some("F")
+            );
+            let command_ids = route
+                .descendants()
+                .filter(|node| node.has_tag_name("MoveCommand"))
+                .filter_map(|command| {
+                    command
+                        .children()
+                        .find(|node| node.has_tag_name("command_id"))
+                        .and_then(|node| node.text())
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(command_ids, ["13", "1", "1", "1", "15", "3", "3", "3"]);
+            fs::remove_dir_all(directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn rejects_custom_routes_with_invalid_speed_or_page_movement_mismatch() {
+        let original = lmu_fixture(b"Hello");
+        let event = NewNpcEvent {
+            id: 8,
+            name: "Guardiao",
+            x: 8,
+            y: 6,
+            layer: 1,
+            character_name: "People2",
+            character_index: 7,
+            greeting: "Estou patrulhando esta area.",
+        };
+        let make_page = |movement, movement_route| NpcPageSpec {
+            id: 1,
+            order: 1,
+            condition: NpcPageCondition::Unconditional,
+            layer: 1,
+            character_name: "People2".to_owned(),
+            character_index: 7,
+            trigger: NpcTrigger::Action,
+            movement,
+            movement_route,
+            commands: vec![NpcCommand::ShowMessage {
+                lines: vec!["Estou patrulhando esta area.".to_owned()],
+            }],
+        };
+        let mut route = NpcMovementRoute {
+            commands: vec![NpcRouteCommand::MoveRight, NpcRouteCommand::MoveLeft],
+            speed: 7,
+            frequency: 3,
+            repeat: true,
+            skippable: false,
+        };
+        assert_eq!(
+            append_npc_event_with_pages(
+                &original,
+                &event,
+                &[make_page(NpcMovement::CustomRoute, Some(route.clone()))],
+                "windows-1252",
+            )
+            .unwrap_err()
+            .code,
+            "npc_movement_route_invalid"
+        );
+        route.speed = 3;
+        assert_eq!(
+            append_npc_event_with_pages(
+                &original,
+                &event,
+                &[
+                    make_page(NpcMovement::CustomRoute, Some(route)),
+                    NpcPageSpec {
+                        id: 2,
+                        order: 2,
+                        condition: NpcPageCondition::Unconditional,
+                        layer: 1,
+                        character_name: "People2".to_owned(),
+                        character_index: 7,
+                        trigger: NpcTrigger::Action,
+                        movement: NpcMovement::Stationary,
+                        movement_route: None,
+                        commands: vec![NpcCommand::ShowMessage {
+                            lines: vec!["Outra pagina".to_owned()],
+                        }],
+                    },
+                ],
+                "windows-1252",
+            )
+            .unwrap_err()
+            .code,
+            "npc_page_profile_invalid"
+        );
+    }
+
+    #[test]
     fn appends_visit_counter_with_switch_and_variable_page_condition() {
         let original = lmu_fixture(b"Hello");
         let before = lcf_audit::audit_bytes(&original);
@@ -1966,6 +2331,7 @@ pub(crate) mod tests {
             character_index: 7,
             trigger: NpcTrigger::Action,
             movement: NpcMovement::Stationary,
+            movement_route: None,
             commands,
         };
         let pages = [
@@ -2138,6 +2504,7 @@ pub(crate) mod tests {
                         character_index: 7,
                         trigger: NpcTrigger::Action,
                         movement: NpcMovement::Stationary,
+                        movement_route: None,
                         commands: vec![
                             NpcCommand::ShowMessage {
                                 lines: vec!["Primeira visita.".to_owned()],
@@ -2162,6 +2529,7 @@ pub(crate) mod tests {
                         character_index: 7,
                         trigger: NpcTrigger::Action,
                         movement: NpcMovement::Stationary,
+                        movement_route: None,
                         commands: vec![NpcCommand::ShowMessage {
                             lines: vec!["Visita registrada.".to_owned()],
                         }],
@@ -2270,6 +2638,7 @@ pub(crate) mod tests {
             character_index: 3,
             trigger: NpcTrigger::Action,
             movement: NpcMovement::Stationary,
+            movement_route: None,
             commands: vec![
                 NpcCommand::ShowMessage {
                     lines: vec!["Ola, viajante! Posso ajudar?".to_owned()],
@@ -2378,6 +2747,7 @@ pub(crate) mod tests {
             character_index: 3,
             trigger: NpcTrigger::Action,
             movement: NpcMovement::Stationary,
+            movement_route: None,
             commands: vec![
                 NpcCommand::ShowMessage {
                     lines: vec!["Ola".to_owned()],
@@ -2453,6 +2823,7 @@ pub(crate) mod tests {
                 character_index: 7,
                 trigger: NpcTrigger::Action,
                 movement: NpcMovement::Stationary,
+                movement_route: None,
                 commands: vec![
                     NpcCommand::ShowMessage {
                         lines: vec!["Hello".to_owned()],
@@ -2469,6 +2840,7 @@ pub(crate) mod tests {
                 character_index: 7,
                 trigger: NpcTrigger::Action,
                 movement: NpcMovement::Stationary,
+                movement_route: None,
                 commands: vec![NpcCommand::ShowMessage {
                     lines: vec!["Again".to_owned()],
                 }],

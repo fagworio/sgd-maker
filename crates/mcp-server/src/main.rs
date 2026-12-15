@@ -841,7 +841,7 @@ fn tool_catalog_for_mode(
         ),
         tool(
             "npc_candidate_plan",
-            "Planeja um candidato de NPC estacionário novo em memória usando posição, acesso adjacente e referências de charset conhecidos. A página ainda não contém comandos de interação; não cria bytes LCF, staging, aprovação ou escrita.",
+            "Planeja em memória um NPC novo estacionário ou com rota cardinal explícita, verificando posição, acesso adjacente e cada aresta da rota na mesma revisão. A prova cobre passabilidade estática; obstáculos dinâmicos do runtime não são simulados. Não cria bytes LCF, staging, aprovação ou escrita.",
             npc_candidate_plan_schema(),
         ),
         tool(
@@ -1345,6 +1345,19 @@ fn npc_candidate_plan_schema() -> Arc<JsonObject> {
                     },
                     "required": ["filename", "index"],
                     "additionalProperties": false
+                },
+                "movement": { "type": "string", "enum": ["stationary", "custom_route"] },
+                "movement_route": {
+                    "type": "object",
+                    "properties": {
+                        "commands": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "enum": ["move_up", "move_right", "move_down", "move_left", "face_up", "face_right", "face_down", "face_left"] } },
+                        "speed": { "type": "integer", "minimum": 1, "maximum": 6 },
+                        "frequency": { "type": "integer", "minimum": 1, "maximum": 8 },
+                        "repeat": { "type": "boolean" },
+                        "skippable": { "type": "boolean" }
+                    },
+                    "required": ["commands", "speed", "frequency", "repeat", "skippable"],
+                    "additionalProperties": false
                 }
             },
             "$defs": {
@@ -1359,6 +1372,11 @@ fn npc_candidate_plan_schema() -> Arc<JsonObject> {
                 }
             },
             "required": ["project_id", "project_revision", "map_id", "event_id", "name", "position", "layer", "origin"],
+            "allOf": [
+                { "if": { "properties": { "movement": { "const": "custom_route" } }, "required": ["movement"] }, "then": { "required": ["movement_route"] } },
+                { "if": { "properties": { "movement": { "const": "stationary" } }, "required": ["movement"] }, "then": { "not": { "required": ["movement_route"] } } },
+                { "if": { "required": ["movement_route"] }, "then": { "properties": { "movement": { "const": "custom_route" } }, "required": ["movement"] } }
+            ],
             "additionalProperties": false
         })
         .as_object()
@@ -3436,7 +3454,15 @@ mod tests {
             "layer": "same",
             "origin": {"x": 10, "y": 6},
             "runtime_state": {"variables": {"100": 0}},
-            "graphic": {"filename": "People1", "index": 7}
+            "graphic": {"filename": "People1", "index": 7},
+            "movement": "custom_route",
+            "movement_route": {
+                "commands": ["move_right", "move_right", "move_left", "move_left"],
+                "speed": 3,
+                "frequency": 3,
+                "repeat": true,
+                "skippable": false
+            }
         })));
         for arguments in [
             json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"write":true}),
@@ -3444,6 +3470,11 @@ mod tests {
             json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"graphic":{"filename":"People1","index":8}}),
             json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"runtime_state":{"switches":{"1":"on"}}}),
             json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"runtime_state":{"variables":{"100":2147483648_u64}}}),
+            json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"movement":"custom_route"}),
+            json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"movement":"stationary","movement_route":{"commands":["move_right"],"speed":3,"frequency":3,"repeat":true,"skippable":false}}),
+            json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"movement_route":{"commands":["move_right"],"speed":3,"frequency":3,"repeat":true,"skippable":false}}),
+            json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"movement":"custom_route","movement_route":{"commands":["jump"],"speed":3,"frequency":3,"repeat":true,"skippable":false}}),
+            json!({"project_id":"p","project_revision":"r","map_id":2,"event_id":20,"name":"A","position":{"x":8,"y":6},"layer":"same","origin":{"x":10,"y":6},"movement":"custom_route","movement_route":{"commands":["move_right"],"speed":7,"frequency":3,"repeat":true,"skippable":false}}),
         ] {
             assert!(!validator.is_valid(&arguments));
         }
@@ -4981,6 +5012,121 @@ mod tests {
         assert!(proposal_validator().iter_errors(&proposal).next().is_none());
         proposal["proposal"]["pages"][0]["layer"] = json!("same");
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+    }
+
+    #[test]
+    fn npc_custom_route_schemas_accept_typed_routes_and_reject_unbounded_shapes() {
+        let page = json!({
+            "id": 1,
+            "order": 1,
+            "condition": {"kind": "unconditional"},
+            "layer": 1,
+            "character_name": "People2",
+            "character_index": 7,
+            "trigger": "action",
+            "movement": "custom_route",
+            "movement_route": {
+                "commands": ["move_right", "move_left"],
+                "speed": 3,
+                "frequency": 3,
+                "repeat": true,
+                "skippable": false
+            },
+            "commands": [{"kind": "show_message", "lines": ["Estou patrulhando esta area."]}]
+        });
+        let mut proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "kind": "npc",
+            "title": "Guardiao",
+            "summary": "Patrulha horizontal QA.",
+            "evidence": [],
+            "proposal": {
+                "name": "Guardiao",
+                "role": "Patrulha QA",
+                "map_id": 2,
+                "x": 8,
+                "y": 6,
+                "dialogue_concept": "Dialogo durante a patrulha.",
+                "dialogue_text": "Estou patrulhando esta area.",
+                "new_event_id": 20,
+                "layer": "same",
+                "origin": {"x": 8, "y": 7},
+                "graphic": {"filename": "People2", "index": 7},
+                "pages": [page]
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+
+        let mut missing_proposal_movement = proposal.clone();
+        missing_proposal_movement["proposal"]["pages"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("movement");
+        assert!(
+            proposal_validator()
+                .iter_errors(&missing_proposal_movement)
+                .next()
+                .is_some()
+        );
+
+        let route = page["movement_route"].clone();
+        let mut change_set = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "proposal_sha256": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "event.npc.create",
+                "map_id": 2,
+                "new_event_id": 20,
+                "name": "Guardiao",
+                "x": 8,
+                "y": 6,
+                "layer": "same",
+                "origin": {"x": 8, "y": 7},
+                "runtime_state": {"switches": {}, "variables": {}, "items": {}, "actors": {}},
+                "graphic": {"filename": "People2", "index": 7},
+                "dialogue_text": "Estou patrulhando esta area.",
+                "pages": [page],
+                "encoding": "windows-1252"
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&change_set)
+                .next()
+                .is_none()
+        );
+
+        let mut missing_change_set_movement = change_set.clone();
+        missing_change_set_movement["operations"][0]["pages"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("movement");
+        assert!(
+            change_set_validator()
+                .iter_errors(&missing_change_set_movement)
+                .next()
+                .is_some()
+        );
+
+        proposal["proposal"]["pages"][0]["movement_route"]["commands"][0] = json!("jump");
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        change_set["operations"][0]["pages"][0]["movement_route"] = route;
+        change_set["operations"][0]["pages"][0]["movement"] = json!("stationary");
+        assert!(
+            change_set_validator()
+                .iter_errors(&change_set)
+                .next()
+                .is_some()
+        );
     }
 
     #[test]

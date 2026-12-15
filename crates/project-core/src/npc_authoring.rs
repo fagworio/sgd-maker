@@ -1,9 +1,10 @@
-//! In-memory contract for creating a minimal stationary NPC candidate.
+//! In-memory contract for planning a minimal NPC candidate and its static route.
 //!
 //! This module deliberately produces semantic data only. It does not encode or
 //! write LCF, stage a transaction, or authorize an editor operation.
 
-use crate::passability::{Position, RuntimeState};
+use crate::lcf_lossless::{NpcMovement, NpcMovementRoute, NpcRouteCommand};
+use crate::passability::{MoveDirection, Position, RuntimeState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -24,6 +25,10 @@ pub struct NpcCandidateRequest {
     pub position: Position,
     pub layer: NpcLayer,
     pub origin: Position,
+    #[serde(default)]
+    pub movement: NpcMovement,
+    #[serde(default)]
+    pub movement_route: Option<NpcMovementRoute>,
     #[serde(default)]
     pub runtime_state: RuntimeState,
     #[serde(default)]
@@ -73,11 +78,13 @@ pub struct NpcPageCandidate {
     pub id: u32,
     pub condition: &'static str,
     pub movement: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub movement_route: Option<NpcMovementRoute>,
     pub trigger: &'static str,
     pub layer: NpcLayer,
     pub graphic: Option<NpcGraphicReference>,
-    /// The page has no executable command until interaction semantics and a
-    /// lossless LCF writer receive separate review.
+    /// Candidate planning describes no executable interaction commands.
+    /// Typed ChangeSet profiles add only the reviewed commands they support.
     pub interaction: NpcInteractionPlan,
 }
 
@@ -94,6 +101,46 @@ pub struct NpcPassabilityEvidence {
     pub entry: String,
     pub interaction_access: String,
     pub reachable_interaction_position: Option<Position>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub route: Option<NpcRoutePassabilityEvidence>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct NpcRoutePassabilityEvidence {
+    pub static_status: &'static str,
+    pub runtime_status: &'static str,
+    pub repeat: bool,
+    pub skippable: bool,
+    pub segments: Vec<NpcRouteSegmentEvidence>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct NpcRouteSegmentEvidence {
+    pub from: Position,
+    pub to: Position,
+    pub direction: &'static str,
+    pub status: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NpcRouteStep {
+    pub from: Position,
+    pub to: Position,
+    pub direction: MoveDirection,
+}
+
+pub(crate) struct NpcCandidatePassabilityInput<'a> {
+    candidate: &'a Value,
+    route_edges: &'a [Value],
+}
+
+impl<'a> NpcCandidatePassabilityInput<'a> {
+    pub(crate) fn new(candidate: &'a Value, route_edges: &'a [Value]) -> Self {
+        Self {
+            candidate,
+            route_edges,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -124,9 +171,13 @@ pub(crate) fn build_candidate(
     project_revision: &str,
     map: &Value,
     existing_events: &[Value],
-    passability: &Value,
+    passability_input: NpcCandidatePassabilityInput<'_>,
     graphic_reference_exists: impl FnOnce(&str) -> bool,
 ) -> Result<NpcCandidatePlan, NpcAuthoringError> {
+    let NpcCandidatePassabilityInput {
+        candidate: passability,
+        route_edges: route_passability,
+    } = passability_input;
     if request.project_id != project_id {
         return Err(error(
             "project_identity_mismatch",
@@ -190,6 +241,21 @@ pub(crate) fn build_candidate(
             "A origem do jogador está fora dos limites do mapa.",
         ));
     }
+    let route_steps = npc_route_steps(
+        request.position,
+        request.movement,
+        request.movement_route.as_ref(),
+        width,
+        height,
+    )?;
+    let route_evidence = validate_route_passability(
+        project_id,
+        project_revision,
+        request.map_id,
+        request.movement_route.as_ref(),
+        &route_steps,
+        route_passability,
+    )?;
 
     let mut event_ids = Vec::with_capacity(existing_events.len());
     for event in existing_events {
@@ -370,7 +436,7 @@ pub(crate) fn build_candidate(
     let preservation_verified = before_events_sha256 == after_events_sha256;
 
     Ok(NpcCandidatePlan {
-        contract_version: "1.0",
+        contract_version: "1.1",
         project_id: project_id.to_owned(),
         project_revision: project_revision.to_owned(),
         candidate: NpcEventCandidate {
@@ -381,7 +447,8 @@ pub(crate) fn build_candidate(
             pages: vec![NpcPageCandidate {
                 id: 1,
                 condition: "unconditional",
-                movement: "stationary",
+                movement: movement_name(request.movement),
+                movement_route: request.movement_route,
                 trigger: "action",
                 layer: request.layer,
                 graphic: request.graphic,
@@ -394,6 +461,7 @@ pub(crate) fn build_candidate(
             entry: entry.to_owned(),
             interaction_access: interaction_access.to_owned(),
             reachable_interaction_position: Some(reachable_interaction_position),
+            route: route_evidence,
         },
         preservation: NpcPreservationEvidence {
             existing_event_count: existing_events.len(),
@@ -406,6 +474,202 @@ pub(crate) fn build_candidate(
         write_applied: false,
         human_review_required: true,
     })
+}
+
+pub fn npc_route_steps(
+    start: Position,
+    movement: NpcMovement,
+    route: Option<&NpcMovementRoute>,
+    width: u32,
+    height: u32,
+) -> Result<Vec<NpcRouteStep>, NpcAuthoringError> {
+    let (NpcMovement::CustomRoute, Some(route)) = (movement, route) else {
+        return match (movement, route) {
+            (NpcMovement::Stationary, None) => Ok(Vec::new()),
+            _ => Err(error(
+                "npc_movement_route_mismatch",
+                "Stationary movement must omit a route, and custom_route must include one.",
+            )),
+        };
+    };
+    if !(1..=6).contains(&route.speed)
+        || !(1..=8).contains(&route.frequency)
+        || route.commands.is_empty()
+        || route.commands.len() > 64
+        || !route.commands.iter().any(is_move_command)
+    {
+        return Err(error(
+            "npc_movement_route_invalid",
+            "A custom route requires 1–64 commands, at least one cardinal move, speed 1–6 and frequency 1–8.",
+        ));
+    }
+    let mut position = start;
+    let mut steps = Vec::new();
+    for command in &route.commands {
+        let (direction, x, y) = match command {
+            NpcRouteCommand::MoveUp => (
+                MoveDirection::Up,
+                Some(position.x),
+                position.y.checked_sub(1),
+            ),
+            NpcRouteCommand::MoveRight => (
+                MoveDirection::Right,
+                position.x.checked_add(1),
+                Some(position.y),
+            ),
+            NpcRouteCommand::MoveDown => (
+                MoveDirection::Down,
+                Some(position.x),
+                position.y.checked_add(1),
+            ),
+            NpcRouteCommand::MoveLeft => (
+                MoveDirection::Left,
+                position.x.checked_sub(1),
+                Some(position.y),
+            ),
+            NpcRouteCommand::FaceUp
+            | NpcRouteCommand::FaceRight
+            | NpcRouteCommand::FaceDown
+            | NpcRouteCommand::FaceLeft => continue,
+        };
+        let (Some(x), Some(y)) = (x, y) else {
+            return Err(error(
+                "npc_route_out_of_bounds",
+                "A cardinal movement step leaves the map bounds.",
+            ));
+        };
+        if x >= width || y >= height {
+            return Err(error(
+                "npc_route_out_of_bounds",
+                "A cardinal movement step leaves the map bounds.",
+            ));
+        }
+        let next = Position { x, y };
+        steps.push(NpcRouteStep {
+            from: position,
+            to: next,
+            direction,
+        });
+        position = next;
+    }
+    if steps.is_empty() {
+        return Err(error(
+            "npc_movement_route_invalid",
+            "A custom route must include at least one cardinal movement step.",
+        ));
+    }
+    if route.repeat && position != start {
+        return Err(error(
+            "npc_route_repeat_not_closed",
+            "A repeated route must return to its starting tile so each cycle has a stable path.",
+        ));
+    }
+    Ok(steps)
+}
+
+fn is_move_command(command: &NpcRouteCommand) -> bool {
+    matches!(
+        command,
+        NpcRouteCommand::MoveUp
+            | NpcRouteCommand::MoveRight
+            | NpcRouteCommand::MoveDown
+            | NpcRouteCommand::MoveLeft
+    )
+}
+
+fn movement_name(movement: NpcMovement) -> &'static str {
+    match movement {
+        NpcMovement::Stationary => "stationary",
+        NpcMovement::CustomRoute => "custom_route",
+    }
+}
+
+fn validate_route_passability(
+    project_id: &str,
+    project_revision: &str,
+    map_id: u32,
+    route: Option<&NpcMovementRoute>,
+    steps: &[NpcRouteStep],
+    results: &[Value],
+) -> Result<Option<NpcRoutePassabilityEvidence>, NpcAuthoringError> {
+    if route.is_none() {
+        if results.is_empty() {
+            return Ok(None);
+        }
+        return Err(error(
+            "npc_route_passability_mismatch",
+            "A stationary candidate cannot include movement route evidence.",
+        ));
+    }
+    if results.len() != steps.len() {
+        return Err(error(
+            "npc_route_passability_unavailable",
+            "Every cardinal movement step needs same-revision passability evidence.",
+        ));
+    }
+    let mut segments = Vec::with_capacity(steps.len());
+    for (step, result) in steps.iter().zip(results) {
+        let data = result.get("data").unwrap_or(&Value::Null);
+        let direction = direction_name(step.direction);
+        let position_matches = |value: Option<&Value>, expected: Position| {
+            value
+                .and_then(|value| value.get("x"))
+                .and_then(Value::as_u64)
+                == Some(u64::from(expected.x))
+                && value
+                    .and_then(|value| value.get("y"))
+                    .and_then(Value::as_u64)
+                    == Some(u64::from(expected.y))
+        };
+        if result.get("project_id").and_then(Value::as_str) != Some(project_id)
+            || result.get("project_revision").and_then(Value::as_str) != Some(project_revision)
+            || data.get("map_id").and_then(Value::as_u64) != Some(u64::from(map_id))
+            || data.get("mode").and_then(Value::as_str) != Some("move")
+            || data
+                .get("details")
+                .and_then(|details| details.get("direction"))
+                .and_then(Value::as_str)
+                != Some(direction)
+            || !position_matches(data.get("from"), step.from)
+            || !position_matches(data.get("to"), step.to)
+        {
+            return Err(error(
+                "npc_route_passability_mismatch",
+                "A route edge result belongs to another project, revision, map, direction or coordinate.",
+            ));
+        }
+        if data.get("analysis_complete").and_then(Value::as_bool) != Some(true)
+            || data.get("status").and_then(Value::as_str) != Some("PASSABLE")
+        {
+            return Err(error(
+                "npc_route_not_verified",
+                "Every route edge must be conclusively PASSABLE; BLOCKED and UNKNOWN are not accepted.",
+            ));
+        }
+        segments.push(NpcRouteSegmentEvidence {
+            from: step.from,
+            to: step.to,
+            direction,
+            status: "PASSABLE",
+        });
+    }
+    let route = route.expect("route checked above");
+    Ok(Some(NpcRoutePassabilityEvidence {
+        static_status: "PASSABLE",
+        runtime_status: "not_simulated",
+        repeat: route.repeat,
+        skippable: route.skippable,
+        segments,
+    }))
+}
+
+fn direction_name(direction: MoveDirection) -> &'static str {
+    match direction {
+        MoveDirection::Up => "up",
+        MoveDirection::Right => "right",
+        MoveDirection::Down => "down",
+        MoveDirection::Left => "left",
+    }
 }
 
 fn status<'a>(candidate: &'a Value, field: &str) -> Result<&'a str, NpcAuthoringError> {
@@ -449,6 +713,8 @@ mod tests {
             position: Position { x: 8, y: 6 },
             layer: NpcLayer::Same,
             origin: Position { x: 10, y: 6 },
+            movement: NpcMovement::Stationary,
+            movement_route: None,
             runtime_state: RuntimeState::default(),
             graphic: None,
         }
@@ -487,6 +753,41 @@ mod tests {
         })
     }
 
+    fn route_result(from: Position, to: Position, direction: &str, status: &str) -> Value {
+        json!({
+            "project_id": "project-a",
+            "project_revision": "revision-a",
+            "data": {
+                "analysis_complete": true,
+                "map_id": 2,
+                "mode": "move",
+                "details": {"direction": direction},
+                "from": {"x": from.x, "y": from.y},
+                "to": {"x": to.x, "y": to.y},
+                "status": status
+            }
+        })
+    }
+
+    fn patrol_route() -> NpcMovementRoute {
+        NpcMovementRoute {
+            commands: vec![
+                NpcRouteCommand::FaceRight,
+                NpcRouteCommand::MoveRight,
+                NpcRouteCommand::MoveRight,
+                NpcRouteCommand::MoveRight,
+                NpcRouteCommand::FaceLeft,
+                NpcRouteCommand::MoveLeft,
+                NpcRouteCommand::MoveLeft,
+                NpcRouteCommand::MoveLeft,
+            ],
+            speed: 3,
+            frequency: 3,
+            repeat: true,
+            skippable: false,
+        }
+    }
+
     fn build(
         request: NpcCandidateRequest,
         existing_events: &[Value],
@@ -498,7 +799,7 @@ mod tests {
             "revision-a",
             &map(),
             existing_events,
-            passability,
+            NpcCandidatePassabilityInput::new(passability, &[]),
             |_| false,
         )
     }
@@ -538,6 +839,225 @@ mod tests {
         let output = serde_json::to_value(plan).unwrap();
         assert!(output.get("planned_bytes").is_none());
         assert_eq!(output["preservation"]["existing_event_count"], 1);
+    }
+
+    #[test]
+    fn validates_every_edge_of_a_repeating_route_in_the_same_snapshot() {
+        let mut request = request();
+        request.movement = NpcMovement::CustomRoute;
+        request.movement_route = Some(patrol_route());
+        let route_results = vec![
+            route_result(
+                Position { x: 8, y: 6 },
+                Position { x: 9, y: 6 },
+                "right",
+                "PASSABLE",
+            ),
+            route_result(
+                Position { x: 9, y: 6 },
+                Position { x: 10, y: 6 },
+                "right",
+                "PASSABLE",
+            ),
+            route_result(
+                Position { x: 10, y: 6 },
+                Position { x: 11, y: 6 },
+                "right",
+                "PASSABLE",
+            ),
+            route_result(
+                Position { x: 11, y: 6 },
+                Position { x: 10, y: 6 },
+                "left",
+                "PASSABLE",
+            ),
+            route_result(
+                Position { x: 10, y: 6 },
+                Position { x: 9, y: 6 },
+                "left",
+                "PASSABLE",
+            ),
+            route_result(
+                Position { x: 9, y: 6 },
+                Position { x: 8, y: 6 },
+                "left",
+                "PASSABLE",
+            ),
+        ];
+        let plan = build_candidate(
+            request,
+            "project-a",
+            "revision-a",
+            &map(),
+            &events(),
+            NpcCandidatePassabilityInput::new(
+                &passability("PASSABLE", Position { x: 8, y: 6 }),
+                &route_results,
+            ),
+            |_| false,
+        )
+        .unwrap();
+
+        let page = &plan.candidate.pages[0];
+        assert_eq!(page.movement, "custom_route");
+        assert_eq!(page.movement_route.as_ref().unwrap(), &patrol_route());
+        let route = plan.passability.route.as_ref().unwrap();
+        assert_eq!(route.static_status, "PASSABLE");
+        assert_eq!(route.runtime_status, "not_simulated");
+        assert_eq!(route.segments.len(), 6);
+        assert!(
+            route
+                .segments
+                .iter()
+                .all(|segment| segment.status == "PASSABLE")
+        );
+        assert!(plan.preservation.preservation_verified);
+        assert!(!plan.write_applied);
+    }
+
+    #[test]
+    fn rejects_unknown_or_mismatched_route_edges_and_non_closed_repeats() {
+        let mut request = request();
+        request.movement = NpcMovement::CustomRoute;
+        request.movement_route = Some(patrol_route());
+        let mut route_results = vec![
+            route_result(
+                Position { x: 8, y: 6 },
+                Position { x: 9, y: 6 },
+                "right",
+                "PASSABLE",
+            ),
+            route_result(
+                Position { x: 9, y: 6 },
+                Position { x: 10, y: 6 },
+                "right",
+                "PASSABLE",
+            ),
+            route_result(
+                Position { x: 10, y: 6 },
+                Position { x: 11, y: 6 },
+                "right",
+                "PASSABLE",
+            ),
+            route_result(
+                Position { x: 11, y: 6 },
+                Position { x: 10, y: 6 },
+                "left",
+                "PASSABLE",
+            ),
+            route_result(
+                Position { x: 10, y: 6 },
+                Position { x: 9, y: 6 },
+                "left",
+                "PASSABLE",
+            ),
+            route_result(
+                Position { x: 9, y: 6 },
+                Position { x: 8, y: 6 },
+                "left",
+                "PASSABLE",
+            ),
+        ];
+        route_results[4]["data"]["status"] = json!("UNKNOWN");
+        assert_eq!(
+            build_candidate(
+                request.clone(),
+                "project-a",
+                "revision-a",
+                &map(),
+                &events(),
+                NpcCandidatePassabilityInput::new(
+                    &passability("PASSABLE", Position { x: 8, y: 6 }),
+                    &route_results,
+                ),
+                |_| false,
+            )
+            .unwrap_err()
+            .code,
+            "npc_route_not_verified"
+        );
+        route_results[4]["data"]["status"] = json!("BLOCKED");
+        assert_eq!(
+            build_candidate(
+                request.clone(),
+                "project-a",
+                "revision-a",
+                &map(),
+                &events(),
+                NpcCandidatePassabilityInput::new(
+                    &passability("PASSABLE", Position { x: 8, y: 6 }),
+                    &route_results,
+                ),
+                |_| false,
+            )
+            .unwrap_err()
+            .code,
+            "npc_route_not_verified"
+        );
+        route_results[4]["data"]["status"] = json!("PASSABLE");
+        route_results[0]["project_revision"] = json!("revision-old");
+        assert_eq!(
+            build_candidate(
+                request.clone(),
+                "project-a",
+                "revision-a",
+                &map(),
+                &events(),
+                NpcCandidatePassabilityInput::new(
+                    &passability("PASSABLE", Position { x: 8, y: 6 }),
+                    &route_results,
+                ),
+                |_| false,
+            )
+            .unwrap_err()
+            .code,
+            "npc_route_passability_mismatch"
+        );
+        request.movement_route.as_mut().unwrap().commands.pop();
+        assert_eq!(
+            npc_route_steps(
+                request.position,
+                request.movement,
+                request.movement_route.as_ref(),
+                20,
+                15,
+            )
+            .unwrap_err()
+            .code,
+            "npc_route_repeat_not_closed"
+        );
+        request.movement_route = Some(NpcMovementRoute {
+            commands: vec![NpcRouteCommand::MoveRight, NpcRouteCommand::MoveLeft],
+            speed: 3,
+            frequency: 3,
+            repeat: true,
+            skippable: false,
+        });
+        request.position = Position { x: 19, y: 6 };
+        assert_eq!(
+            npc_route_steps(
+                request.position,
+                request.movement,
+                request.movement_route.as_ref(),
+                20,
+                15,
+            )
+            .unwrap_err()
+            .code,
+            "npc_route_out_of_bounds"
+        );
+        assert_eq!(
+            npc_route_steps(
+                Position { x: 8, y: 6 },
+                NpcMovement::Stationary,
+                request.movement_route.as_ref(),
+                20,
+                15,
+            )
+            .unwrap_err()
+            .code,
+            "npc_movement_route_mismatch"
+        );
     }
 
     #[test]
@@ -709,7 +1229,10 @@ mod tests {
             "revision-a",
             &map(),
             &events(),
-            &passability("PASSABLE", Position { x: 8, y: 6 }),
+            NpcCandidatePassabilityInput::new(
+                &passability("PASSABLE", Position { x: 8, y: 6 }),
+                &[],
+            ),
             |_| true,
         )
         .unwrap_err();

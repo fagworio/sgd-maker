@@ -4,8 +4,8 @@
 //! This module has no filesystem, MCP, CLI, staging, approval, or apply operation.
 
 use crate::lcf_lossless::{
-    LosslessEditError, NewNpcEvent, NpcCommand, NpcPageCondition, NpcPageSpec, append_npc_event,
-    append_npc_event_with_pages, replace_event_message_line,
+    LosslessEditError, NewNpcEvent, NpcCommand, NpcMovement, NpcMovementRoute, NpcPageCondition,
+    NpcPageSpec, append_npc_event, append_npc_event_with_pages, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -321,6 +321,15 @@ pub fn plan_change_set(
                     position: Position { x, y },
                     layer,
                     graphic: &graphic,
+                    movement: pages
+                        .as_ref()
+                        .and_then(|pages| pages.first())
+                        .map(|page| page.movement)
+                        .unwrap_or(NpcMovement::Stationary),
+                    movement_route: pages
+                        .as_ref()
+                        .and_then(|pages| pages.first())
+                        .and_then(|page| page.movement_route.as_ref()),
                 },
             )?;
             let npc_event = NewNpcEvent {
@@ -527,6 +536,8 @@ struct NpcCandidateLinkage<'a> {
     position: Position,
     layer: NpcLayer,
     graphic: &'a NpcGraphicReference,
+    movement: NpcMovement,
+    movement_route: Option<&'a NpcMovementRoute>,
 }
 
 fn validate_npc_candidate_linkage(
@@ -542,7 +553,12 @@ fn validate_npc_candidate_linkage(
             candidate.candidate.pages.len() == 1
                 && page.id == 1
                 && page.condition == "unconditional"
-                && page.movement == "stationary"
+                && page.movement
+                    == match linkage.movement {
+                        NpcMovement::Stationary => "stationary",
+                        NpcMovement::CustomRoute => "custom_route",
+                    }
+                && page.movement_route.as_ref() == linkage.movement_route
                 && page.trigger == "action"
                 && page.layer == linkage.layer
                 && page.graphic.as_ref() == Some(linkage.graphic)
@@ -728,6 +744,7 @@ mod tests {
                     id: 1,
                     condition: "unconditional",
                     movement: "stationary",
+                    movement_route: None,
                     trigger: "action",
                     layer: NpcLayer::Same,
                     graphic: Some(NpcGraphicReference {
@@ -743,6 +760,7 @@ mod tests {
                 entry: "PASSABLE".to_owned(),
                 interaction_access: "PASSABLE".to_owned(),
                 reachable_interaction_position: Some(Position { x: 4, y: 4 }),
+                route: None,
             },
             preservation: crate::npc_authoring::NpcPreservationEvidence {
                 existing_event_count: 1,
@@ -961,6 +979,7 @@ mod tests {
                 character_index: 3,
                 trigger: crate::lcf_lossless::NpcTrigger::Action,
                 movement: crate::lcf_lossless::NpcMovement::Stationary,
+                movement_route: None,
                 commands: vec![
                     NpcCommand::ShowMessage {
                         lines: vec!["Ola, viajante! Esta e sua primeira visita?".to_owned()],
@@ -977,6 +996,7 @@ mod tests {
                 character_index: 3,
                 trigger: crate::lcf_lossless::NpcTrigger::Action,
                 movement: crate::lcf_lossless::NpcMovement::Stationary,
+                movement_route: None,
                 commands: vec![NpcCommand::ShowMessage {
                     lines: vec!["Bem-vindo de volta, viajante!".to_owned()],
                 }],
@@ -1041,6 +1061,7 @@ mod tests {
                 character_index: 3,
                 trigger: crate::lcf_lossless::NpcTrigger::Action,
                 movement: crate::lcf_lossless::NpcMovement::Stationary,
+                movement_route: None,
                 commands: vec![
                     NpcCommand::ShowMessage {
                         lines: vec!["Ola! Volte novamente.".to_owned()],
@@ -1067,6 +1088,7 @@ mod tests {
                 character_index: 3,
                 trigger: crate::lcf_lossless::NpcTrigger::Action,
                 movement: crate::lcf_lossless::NpcMovement::Stationary,
+                movement_route: None,
                 commands: vec![NpcCommand::ShowMessage {
                     lines: vec!["Agora voce pode entrar!".to_owned()],
                 }],
@@ -1129,6 +1151,7 @@ mod tests {
             character_index: 3,
             trigger: crate::lcf_lossless::NpcTrigger::Action,
             movement: crate::lcf_lossless::NpcMovement::Stationary,
+            movement_route: None,
             commands: vec![
                 NpcCommand::ShowMessage {
                     lines: vec!["Ola, viajante!".to_owned()],

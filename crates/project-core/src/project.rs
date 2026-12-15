@@ -431,6 +431,55 @@ impl ProjectSession {
             ));
         }
 
+        let width = map
+            .get("width")
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+            .ok_or_else(|| {
+                CoreError::new(
+                    "map_dimensions_unknown",
+                    "As dimensões do mapa não estão disponíveis.",
+                )
+            })?;
+        let height = map
+            .get("height")
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+            .ok_or_else(|| {
+                CoreError::new(
+                    "map_dimensions_unknown",
+                    "As dimensões do mapa não estão disponíveis.",
+                )
+            })?;
+        let route_steps = crate::npc_authoring::npc_route_steps(
+            request.position,
+            request.movement,
+            request.movement_route.as_ref(),
+            width,
+            height,
+        )
+        .map_err(|error| CoreError::new(error.code, error.message))?;
+        let mut route_passability = Vec::with_capacity(route_steps.len());
+        for step in &route_steps {
+            let query = MapPassabilityQuery {
+                map_id: request.map_id,
+                mode: QueryMode::Move,
+                direction: Some(step.direction),
+                from: Some(step.from),
+                to: Some(step.to),
+                start: None,
+                goal: None,
+                center: None,
+                origin: None,
+                radius: None,
+                candidate_limit: None,
+                hypothetical_blocked_positions: Vec::new(),
+                runtime_state: request.runtime_state.clone(),
+                max_nodes: None,
+            };
+            route_passability.push(self.map_passability(&query)?);
+        }
+
         let query = MapPassabilityQuery {
             map_id: request.map_id,
             mode: QueryMode::Candidates,
@@ -454,7 +503,10 @@ impl ProjectSession {
             self.project_revision(),
             map,
             &existing_events,
-            &passability,
+            crate::npc_authoring::NpcCandidatePassabilityInput::new(
+                &passability,
+                &route_passability,
+            ),
             |filename| character_asset_reference_exists_in(report, filename),
         )
         .map_err(|error| CoreError::new(error.code, error.message))?;
@@ -834,22 +886,32 @@ impl ProjectSession {
                     origin,
                     runtime_state,
                     graphic,
+                    pages,
                     ..
                 },
-            ] => Some(
-                self.plan_npc_candidate(crate::npc_authoring::NpcCandidateRequest {
-                    project_id: change_set.project_id.clone(),
-                    project_revision: change_set.project_revision.clone(),
-                    map_id: *map_id,
-                    event_id: *new_event_id,
-                    name: name.clone(),
-                    position: crate::passability::Position { x: *x, y: *y },
-                    layer: *layer,
-                    origin: *origin,
-                    runtime_state: runtime_state.clone(),
-                    graphic: Some(graphic.clone()),
-                })?,
-            ),
+            ] => {
+                let (movement, movement_route) = pages
+                    .as_ref()
+                    .and_then(|pages| pages.first())
+                    .map(|page| (page.movement, page.movement_route.clone()))
+                    .unwrap_or((crate::lcf_lossless::NpcMovement::Stationary, None));
+                Some(
+                    self.plan_npc_candidate(crate::npc_authoring::NpcCandidateRequest {
+                        project_id: change_set.project_id.clone(),
+                        project_revision: change_set.project_revision.clone(),
+                        map_id: *map_id,
+                        event_id: *new_event_id,
+                        name: name.clone(),
+                        position: crate::passability::Position { x: *x, y: *y },
+                        layer: *layer,
+                        origin: *origin,
+                        movement,
+                        movement_route,
+                        runtime_state: runtime_state.clone(),
+                        graphic: Some(graphic.clone()),
+                    })?,
+                )
+            }
             _ => None,
         };
         let map_id = change_set::target_map_id(change_set_json)
@@ -2170,6 +2232,8 @@ mod tests {
                 position: Position { x: 8, y: 6 },
                 layer: NpcLayer::Same,
                 origin: Position { x: 10, y: 6 },
+                movement: crate::lcf_lossless::NpcMovement::Stationary,
+                movement_route: None,
                 runtime_state: RuntimeState {
                     variables: BTreeMap::from([(100, 0)]),
                     ..RuntimeState::default()
