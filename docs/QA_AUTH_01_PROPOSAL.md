@@ -1,0 +1,82 @@
+# QA-AUTH-01 — Autorização local de plano de homologação
+
+**Estado:** proposta para revisão; não implementada.
+**Escopo:** uma autorização humana para um plano fechado de operações em uma única cópia descartável.
+**Política vigente:** inalterada. As confirmações individuais Codex para `change_set_recover`, `change_set_approve`, `change_set_apply` e `change_set_undo` continuam obrigatórias.
+
+## Problema
+
+O Codex Desktop pode manter um App Server/MCP antigo após a configuração local mudar. Em 2026-12-15, o processo App Server observado iniciou em 2026-12-14 23:50:40, enquanto `~/.codex/config.toml` foi modificado em 2026-12-15 01:01:54 -0300. A configuração atual contém `approval_mode = "prompt"` nas quatro ferramentas de escrita do MCP QA, mas a conexão do Desktop não expõe um campo que confirme a política efetiva. Reiniciar somente a conexão MCP atualiza o filho MCP, mas não comprova que o host de aprovação recarregou a configuração.
+
+Uma sessão interativa isolada do Codex CLI 0.175.0, com um MCP sintético sem acesso ao filesystem ou rede, apresentou a confirmação nativa `Allow the qa_probe MCP server to run tool "harmless_probe"?`. A chamada foi cancelada e não executou. Isso confirma que o CLI pode apresentar o prompt; não confirma o estado do host Desktop.
+
+## Contrato proposto
+
+### Plano imutável
+
+Um `QaBatchPlan` em JSON canônico, validado pelo Project Core e Transaction Store, deve incluir:
+
+- `schema_version`, `plan_id`, `created_at` e `expires_at`;
+- raiz descartável em caminho canônico, identidade do projeto e revisão completa inicial;
+- sequência ordenada de IDs de transação já staged, operação tipada por transação e hash do manifesto/bundle;
+- para cada arquivo permitido, caminho relativo allowlisted e hash esperado antes/depois;
+- limites explícitos de operações, arquivos, bytes escritos, tempo e tentativas;
+- requisitos de execução: cópia marcada como descartável, editor/Test Play fechados e nenhuma rede ou comando do projeto;
+- plano de restauração, hashes do estado inicial e limite de rollback por operação.
+
+O hash do plano cobre a serialização canônica integral. Caminhos absolutos não são aceitos por operações; a raiz vem da autorização e cada caminho relativo deve pertencer a uma allowlist de arquivos tipados.
+
+### Aprovação e execução
+
+1. O agente prepara o plano e os bundles por mecanismos existentes. Isso não concede permissão de escrita.
+2. Um autorizador local independente apresenta ao usuário a raiz, identidade/revisão, operações, textos/efeitos, hashes, limites, expiração e rollback. A confirmação deve ocorrer numa interface controlada pelo autorizador e vinculada ao hash exato do plano.
+3. O autorizador assina um recibo limitado ao plano e à cópia descartável. A chave de assinatura não fica disponível ao processo MCP, ao modelo ou ao shell do agente. O mecanismo de chave deve exigir presença/confirmação do usuário pelo sistema operacional; um arquivo bearer/token ou socket protegido apenas por UID não satisfaz essa propriedade.
+4. A camada de execução valida assinatura, expiração, uso único, raiz, identidade/revisão, todos os bundles e limites antes de cada operação. O Transaction Store continua responsável por backup, journal, apply, undo e recovery.
+5. O consumo do recibo é atômico e registrado no journal. Um recibo usado, expirado, adulterado, copiado para outro root ou incompatível com qualquer hash/limite é rejeitado. Após interrupção, reconciliar por journal/hashes sem replay automático.
+6. Rollback percorre somente operações já aplicadas, em ordem inversa, e só quando os hashes ainda correspondem ao estado produzido pelo plano. Divergência externa interrompe rollback sem sobrescrever o trabalho concorrente.
+
+### Fronteira de confiança
+
+O agente pode propor e submeter um plano, mas não emitir, assinar, renovar ou ampliar uma autorização. A confirmação do usuário deve acontecer num processo de confiança separado do MCP. A assinatura não deve ser criada por uma ferramenta que o agente possa chamar sem interação. Se a plataforma local não oferecer um mecanismo verificável de presença do usuário e chave inacessível ao agente, o plano permanece apenas uma proposta e as confirmações individuais atuais continuam necessárias.
+
+## Reuso e não objetivos
+
+- Reusar Project Core para validar identidade, revisão, operações e ChangeSets.
+- Reusar Transaction Store para bundles, hashes, backup, journal, aplicação, undo e recovery.
+- Não adicionar escrita ao MCP padrão nem liberar projetos reais.
+- Não mudar o contrato atual de approval/apply/undo antes de revisão formal, implementação e homologação deste contrato.
+- Não interpretar o recibo como confirmação Codex por ferramenta; ele seria uma autorização local separada, com escopo QA limitado.
+
+## Mapeamento às APIs atuais e lacunas
+
+O código atual já fornece os limites que o plano deve compor, mas não possui uma operação em lote:
+
+- `ProjectSession::open` fixa a raiz canônica, `project_id` e revisão; `refresh` e as verificações de invariância rejeitam identidade/revisão divergentes.
+- `plan_change_set` aceita exatamente uma operação (`MAX_CHANGESET_OPERATIONS = 1`). Cada transação do lote deve, portanto, permanecer um preview e bundle separados; o plano de lote contém uma sequência explícita dessas transações, não um ChangeSet genérico com várias operações.
+- `stage_preview` cria o bundle; `verify_staged_preview` relê e confere o bundle contra o recibo e os bytes de origem sem alterar staging/projeto.
+- `record_human_approval` cria `HumanApprovalReceipt` para uma única `ApprovalReview`; `apply_staged_preview`, `undo_applied_preview` e `recover_transaction_cancellable` recebem contexto por transação. Esses recibos atuais não contêm assinatura/verificação de plano em lote, expiração, limites globais ou garantia de uso único para várias transações.
+
+Consequentemente, um autorizador não pode chamar `record_human_approval` em nome do usuário nem fabricar seus recibos. Após a revisão formal, a implementação precisará adicionar uma via **aditiva e QA-only** no Transaction Store: tipo de autorização em lote assinado/verificável e consumo atômico ligado a cada transação, mantendo inalteradas as APIs MCP existentes e suas confirmações por chamada. O executor local deve verificar todo o plano/bundles primeiro, consumir o direito apenas no journal e reutilizar as rotinas internas de apply/undo/recovery. Qualquer falha de assinatura ou de vínculo deve falhar fechada antes de tocar na raiz.
+
+Essa nova via constitui mudança no contrato transacional e exige revisão, testes e homologação antes de habilitação. Até lá, o autorizador é somente projeto e nenhum artefato de lote autoriza escrita.
+
+## Testes exigidos antes de implementação ser considerada homologada
+
+- assinatura/recibo válido para plano inalterado e root descartável;
+- rejeitar alteração de campo, manifesto, bundle, hash, revisão, sequência, limites, root, symlink, expiração e operação não suportada;
+- rejeitar recibo revogado, repetido, copiado e consumo concorrente;
+- interromper em cada fronteira do journal e provar reconciliação sem replay;
+- undo do prefixo aplicado somente com hashes esperados; recusar rollback após edição externa;
+- afirmar que plano/recibo ausentes ou não verificados nunca habilitam escrita;
+- testes de integração em fixtures sintéticas e, depois, em clone descartável separado da transação B04A preservada.
+
+## Decisões pendentes de revisão
+
+1. Aprovar ou rejeitar o modelo de autorização em lote separado das confirmações Codex atuais.
+2. Escolher um mecanismo de assinatura local com presença verificável do usuário, sem expor chave ao agente.
+3. Definir limites máximos de plano e política de expiração.
+4. Somente após as decisões, registrar ADR, implementar o autorizador e testar em fixtures sintéticas.
+
+## Estado B04A
+
+A transação `tx-2fe7763f59d0acafa7f96c43` permanece `staged` com os hashes do manifesto verificados localmente. Não existe `approval.json` ou `journal.json` nessa transação. Nenhum staging foi recriado e nenhuma operação approval/apply/recovery/undo foi executada durante esta proposta.
