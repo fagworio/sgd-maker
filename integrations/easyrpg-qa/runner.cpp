@@ -24,6 +24,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -165,6 +166,36 @@ void configure_runtime(const Json& request) {
 	configure_party_presence("actors", true);
 }
 
+void reset_runtime_state() {
+	Main_Data::game_switches = std::make_unique<Game_Switches>();
+	Main_Data::game_variables = std::make_unique<Game_Variables>(Game_Variables::min_2k3, Game_Variables::max_2k3);
+	Main_Data::game_party = std::make_unique<Game_Party>();
+}
+
+void validate_page_runtime_state(const lcf::rpg::Event& event, const Json& state) {
+	const auto require_id = [&state](bool enabled, const char* field, int id) {
+		if (!enabled) return;
+		if (id <= 0) {
+			throw std::runtime_error(std::string("event page has an invalid ") + field + " condition ID");
+		}
+		const auto values = state.value(field, Json::object());
+		if (!values.is_object() || !values.contains(std::to_string(id))) {
+			throw std::runtime_error(std::string("event_page state must explicitly include ") + field + " ID " + std::to_string(id));
+		}
+	};
+	for (const auto& page : event.pages) {
+		const auto& condition = page.condition;
+		require_id(condition.flags.switch_a, "switches", condition.switch_a_id);
+		require_id(condition.flags.switch_b, "switches", condition.switch_b_id);
+		require_id(condition.flags.variable, "variables", condition.variable_id);
+		require_id(condition.flags.item, "items", condition.item_id);
+		require_id(condition.flags.actor, "actors", condition.actor_id);
+		if (condition.flags.timer || condition.flags.timer2) {
+			throw std::runtime_error("event_page queries do not model timer conditions");
+		}
+	}
+}
+
 Json run_case(const Json& request) {
 	if (!request.is_object()) {
 		throw std::runtime_error("request must be a JSON object");
@@ -181,10 +212,31 @@ Json run_case(const Json& request) {
 		throw std::runtime_error("project must be a directory");
 	}
 	const int map_id = read_positive_id(request.at("map_id"), "map_id");
-	const auto from = request.at("from");
-	const int from_x = from.at("x").get<int>();
-	const int from_y = from.at("y").get<int>();
-	const int direction = direction_from_string(request.at("direction").get<std::string>());
+	const auto operation = request.value("operation", std::string("move"));
+	if (operation != "move" && operation != "event_page") {
+		throw std::runtime_error("operation must be move or event_page");
+	}
+	int from_x = 0;
+	int from_y = 0;
+	int direction = Game_Character::Down;
+	int event_id = 0;
+	if (operation == "move") {
+		const auto from = request.at("from");
+		from_x = from.at("x").get<int>();
+		from_y = from.at("y").get<int>();
+		direction = direction_from_string(request.at("direction").get<std::string>());
+	} else {
+		event_id = read_positive_id(request.at("event_id"), "event_id");
+		const auto& states = request.at("states");
+		if (!states.is_array() || states.empty() || states.size() > 16) {
+			throw std::runtime_error("event_page states must contain 1 to 16 explicit runtime states");
+		}
+		for (const auto& state : states) {
+			if (!state.is_object()) {
+				throw std::runtime_error("each event_page state must be an object");
+			}
+		}
+	}
 
 	Player::encoding = "windows-1252";
 	Player::game_config.engine = Player::EngineRpg2k3 | Player::EngineMajorUpdated | Player::EngineEnglish;
@@ -196,6 +248,17 @@ Json run_case(const Json& request) {
 	auto database = load_database(project);
 	auto treemap = load_treemap(project);
 	auto map = load_map(project, map_id);
+	if (operation == "event_page") {
+		const auto event = std::find_if(map->events.begin(), map->events.end(), [event_id](const lcf::rpg::Event& item) {
+			return item.ID == event_id;
+		});
+		if (event == map->events.end()) {
+			throw std::runtime_error("event_id is absent from the selected map");
+		}
+		for (const auto& state : request.at("states")) {
+			validate_page_runtime_state(*event, state);
+		}
+	}
 	if (from_x < 0 || from_y < 0 || from_x >= map->width || from_y >= map->height) {
 		throw std::runtime_error("origin coordinates are outside the map");
 	}
@@ -204,9 +267,44 @@ Json run_case(const Json& request) {
 	Main_Data::game_actors = std::make_unique<Game_Actors>();
 	Main_Data::game_actors->ReloadActors();
 	Main_Data::game_player->SetMapId(map_id);
-	configure_runtime(request);
+	if (operation == "move") {
+		configure_runtime(request);
+	} else {
+		configure_runtime(Json::object());
+	}
 	Game_Map::Setup(std::move(map));
 	Game_Map::Refresh();
+	if (operation == "event_page") {
+		Json observations = Json::array();
+		for (const auto& state : request.at("states")) {
+			reset_runtime_state();
+			configure_runtime(state);
+			Game_Map::Refresh();
+			auto* event = Game_Map::GetEvent(event_id);
+			if (event == nullptr) {
+				throw std::runtime_error("event_id is absent from the selected map");
+			}
+			const auto* page = event->GetActivePage();
+			observations.push_back({
+				{"runtime_state", {
+					{"switches", state.value("switches", Json::object())},
+					{"variables", state.value("variables", Json::object())},
+					{"items", state.value("items", Json::object())},
+					{"actors", state.value("actors", Json::object())},
+				}},
+				{"active_page_id", page == nullptr ? Json(nullptr) : Json(page->ID)},
+			});
+		}
+		return Json{
+			{"schema_version", 1},
+			{"engine", "EasyRPG Player"},
+			{"engine_commit", "546b1bb690e9eafc0da8bd6e987bff517703e01b"},
+			{"case_id", request.at("case_id")},
+			{"map_id", map_id},
+			{"event_id", event_id},
+			{"observations", observations},
+		};
+	}
 
 	auto& player = *Main_Data::game_player;
 	player.SetX(from_x);

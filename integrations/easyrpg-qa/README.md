@@ -36,18 +36,45 @@ cmake --build /tmp/sgd-easyrpg-qa-build --target sgd-maker-easyrpg-qa-runner
 
 The executable reads one JSON object from stdin and prints one JSON result to
 stdout. It loads only `RPG_RT.ldb`, `RPG_RT.lmt`, and the selected `MapNNNN.lmu`;
-it does not write into the project. The request schema is version 1 and requires
-`case_id`, `project`, `map_id`, `from`, `direction`, and explicit `switches` /
-`variables` objects. Optional `items` and `actors` objects map positive database
-IDs to booleans; true adds one copy of an item or the actor to the fresh in-memory
-party, while false leaves it absent. The helper validates IDs against the loaded
-database and reports the effective state in its JSON result. MockGame starts with
-an empty party, so callers must pass every state relevant to a differential case.
+it does not write into the project. Request schema version 1 defaults to
+`operation: "move"`, requiring `case_id`, `project`, `map_id`, `from`,
+`direction`, and explicit `switches` / `variables`. Optional `items` and
+`actors` objects map positive database IDs to booleans; true adds one copy of an
+item or the actor to the fresh in-memory party, while false leaves it absent.
+The helper validates IDs against the loaded database and reports the effective
+state in its JSON result. MockGame starts with an empty party, so callers must
+pass every state relevant to a differential case. Missing runtime values remain
+`UNKNOWN` in Rust and must not be compared with an EasyRPG result that assumes
+defaults.
+
+`operation: "event_page"` is a second read-only query in the same helper. It
+requires `event_id` and 1–16 explicit objects in `states`. For every page
+condition on that event, each state must supply its referenced switch,
+variable, item, or actor; timer conditions are rejected because the helper does
+not model them. Before each state the runner resets the synthetic switches,
+variables, and party, applies only that state's values, calls
+`Game_Map::Refresh()`, and returns `Game_Event::GetActivePage()->ID`. It reports
+the active page selection only. It does not execute the event interpreter,
+show dialogs, or simulate a command that changes a switch.
+
+For example, on the existing QA fixture `ALEX` event 11 has an unconditional
+page 1 and a page 2 conditioned on variable 100 being 1. This query checks the
+Player's active-page selection for both explicit states and rejects an omitted
+condition value:
+
+```json
+{"schema_version":1,"operation":"event_page","case_id":"alex-page-priority","project":"$QA_FIXTURE","map_id":2,"event_id":11,"states":[{"variables":{"100":0}},{"variables":{"100":1}}]}
+```
+
+The helper returned active page IDs 1 and 2 at EasyRPG Player revision
+`546b1bb690e9eafc0da8bd6e987bff517703e01`; omission of variable 100 was rejected
+instead of silently treating it as zero. This exercises an existing fixture
+event and does not prove the newly authored NPC's switch command or replace the
+RPG Maker original's Test Play.
+
 The R01 source clone has no item/actor-conditioned pages. Existing disposable
 experiment copies also cover a two-switch conjunction and page selection where
 a higher-priority conditioned page falls through to a lower-priority page.
-Missing runtime values are intentionally kept `UNKNOWN` in Rust and are not
-compared with EasyRPG, because the helper request models explicit values only.
 
 Repeat the read-only differential checks (ALEX pages conditioned on Brian
 (actor 1), Potion (item 1), switches 1 AND 2, and variable 100 page priority)

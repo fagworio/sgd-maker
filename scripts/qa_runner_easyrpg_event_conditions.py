@@ -177,6 +177,40 @@ def run_project(mcp: Path, runner: Path, case: dict[str, Any]) -> dict[str, Any]
                         f"{expected_diagnostic}; data={data}"
                     )
             if scenario.get("compare", True) is False:
+                if case["kind"] == "higher_page_priority":
+                    page_request = {
+                        "schema_version": 1,
+                        "operation": "event_page",
+                        "case_id": f"{case['kind']}-page-missing-state-{index}",
+                        "project": str(project),
+                        "map_id": 2,
+                        "event_id": 11,
+                        "states": [runtime],
+                    }
+                    rejected = subprocess.run(
+                        [str(runner.resolve(strict=True))],
+                        input=json.dumps(page_request) + "\n",
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                        check=False,
+                    )
+                    if rejected.returncode == 0 or "variables ID 100" not in rejected.stderr:
+                        raise RuntimeError(
+                            "event_page must reject an omitted active-page condition value; "
+                            f"returncode={rejected.returncode}, stderr={rejected.stderr[-1000:]}"
+                        )
+                    results.append(
+                        {
+                            "state": scenario["state"],
+                            "rust": rust,
+                            "diagnostic": scenario.get("expected_diagnostic"),
+                            "comparison": "not_compared",
+                            "event_page": "rejected_missing_variable_100",
+                            "matches": True,
+                        }
+                    )
+                    continue
                 results.append(
                     {
                         "state": scenario["state"],
@@ -220,7 +254,36 @@ def run_project(mcp: Path, runner: Path, case: dict[str, Any]) -> dict[str, Any]
                 raise RuntimeError(
                     f"{case['kind']} scenario {index}: expected {expected}, Rust={rust}, EasyRPG={easy.get('status')}"
                 )
-            results.append({"state": scenario["state"], "rust": rust, "easyrpg": easy.get("status"), "matches": True})
+            result = {"state": scenario["state"], "rust": rust, "easyrpg": easy.get("status"), "matches": True}
+            if case["kind"] == "higher_page_priority":
+                page_request = {
+                    "schema_version": 1,
+                    "operation": "event_page",
+                    "case_id": f"{case['kind']}-active-page-{index}",
+                    "project": str(project),
+                    "map_id": 2,
+                    "event_id": 11,
+                    "states": [runtime],
+                }
+                page_completed = subprocess.run(
+                    [str(runner.resolve(strict=True))],
+                    input=json.dumps(page_request) + "\n",
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                if page_completed.returncode:
+                    raise RuntimeError(page_completed.stderr[-1000:])
+                page_observation = json.loads(page_completed.stdout)["observations"][0]
+                expected_page = 1 if runtime.get("variables", {}).get("100") == 0 else 2
+                if page_observation.get("active_page_id") != expected_page:
+                    raise RuntimeError(
+                        f"{case['kind']} scenario {index}: expected active page {expected_page}, "
+                        f"EasyRPG={page_observation.get('active_page_id')}"
+                    )
+                result["easyrpg_active_page_id"] = expected_page
+            results.append(result)
     finally:
         if process.stdin is not None:
             process.stdin.close()

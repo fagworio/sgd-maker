@@ -37,10 +37,11 @@ existentes.
   transacional já existente, limitado à cópia QA, com confirmações humanas
   individuais para approval, apply e undo.
 - O EasyRPG continua ferramenta opcional de QA, sem dependência no Project Core
-  ou MCP de produção. O `MockGame` da revisão investigada permite construir um
-  mapa sintético, setar switches, atualizar o mapa e consultar eventos; não foi
-  comprovado que a infraestrutura atual execute a conversa inteira e o comando
-  de switch como Test Play. Essa extensão ainda não foi feita.
+  ou MCP de produção. O runner QA existente agora tem consulta `event_page`: o
+  `MockGame` carrega o mapa, recebe estados explícitos, atualiza o evento e
+  retorna a página ativa. Não executa o diálogo nem o comando de ativação de
+  switch; a seleção da nova página e a troca automática ainda precisam de Test
+  Play no RPG Maker original.
 
 ## Evidência atual
 
@@ -67,6 +68,15 @@ referências inexistentes e compatibilidade sem `pages`. Testes com `lcf2xml`
 precisam ser repetidos com o conversor explicitamente configurado nesta
 validação. O schema agora declara a camada numérica de página correspondente ao
 tipo Rust.
+
+O helper EasyRPG compilado no checkout fixado em
+`546b1bb690e9eafc0da8bd6e987bff517703e01b` leu o evento 11 existente em
+`Brian's House` e retornou página ativa 1 para variável 100 igual a 0 e página
+ativa 2 para variável 100 igual a 1. A consulta sem variável 100 foi rejeitada,
+e os hashes de `RPG_RT.ldb`, `RPG_RT.lmt` e `Map0002.lmu` permaneceram iguais.
+Isso confirma que o MockGame pode observar prioridade/seleção de página em
+estados explícitos; não verifica a nova operação LCF de B04A nem executa o
+switch após a primeira mensagem.
 
 ## Consequências e gates pendentes
 
