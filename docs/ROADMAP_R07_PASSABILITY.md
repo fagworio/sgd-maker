@@ -751,3 +751,9 @@ interação com outros estados e qualquer aplicação em projeto real. A etapa
 seguinte do roadmap continua sendo R07-B01/B02/B03 generalização controlada
 somente após definir outra operação e suas confirmações; não expandir a matriz
 de passabilidade como condição para este ciclo.
+
+### R07-B04A — NPC tipado com retorno por switch
+
+O preview do perfil de duas páginas foi validado pela conexão Codex `sgd-maker-r03-qa` na revisão QA `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`. A transação `tx-d13a4cf97cc9bc53ad2f45ec` está staged e verificada na pasta externa de staging. O evento planejado é `Mercador`, ID 20, em Brian's House (mapa 2), `(8,6)`, People2 índice 7; página 1 cumprimenta e ativa switch QA 1, página 2 condiciona o retorno a esse switch ON. `Map0002.lmu` tem hash original `sha256:b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f` e planejado `sha256:ad628a42cb13359230d84469ae0d9ae1198f71682117726d4f4236b7e307854e`. Os hashes de eventos antes/depois são iguais; `project_source_modified=false` e a revisão do projeto permaneceu inalterada depois do stage.
+
+**Estado:** `staged`; ainda não homologado. Approval e apply exigem confirmações humanas separadas. Permanecem pendentes Test Play no RPG Maker original para a saudação inicial e a página de retorno, Undo com confirmação independente, restauração exata do hash e ausência do evento após reversão. O resultado do EasyRPG MockGame sobre seleção de página em ALEX é complementar e não substitui esses gates.

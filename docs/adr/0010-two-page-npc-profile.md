@@ -1,6 +1,6 @@
 # ADR 0010 — Perfil experimental de NPC com duas páginas
 
-- **Status:** implementação em validação; preview e Test Play originais pendentes
+- **Status:** staged em cópia QA; approval, apply e Test Play originais pendentes
 - **Data:** 2026-12-14
 - **Escopo:** R07-B04A, primeira visita e retorno condicionados por um switch existente
 
@@ -82,8 +82,14 @@ switch após a primeira mensagem.
 
 - O escopo é limitado a duas mensagens e uma ativação de switch. Escolhas,
   variáveis, timers, movimentos, paralelismo e códigos genéricos ficam fora.
-- Nenhum stage, approval, apply ou undo de B04A foi executado ainda. O preview
-  completo precisa ser validado na instância MCP atualizada antes do staging.
+- A transação `tx-d13a4cf97cc9bc53ad2f45ec` está staged e verificada somente na
+  cópia QA. O bundle confirma evento 20 no mapa 2, preservação dos 19 eventos e
+  `project_source_modified=false`. Approval, apply e undo não foram executados;
+  cada chamada exige confirmação humana separada.
+- O preview MCP confirmou `PASSABLE` para ocupação, entrada e acesso desde
+  `(8,5)`, mas isso não comprova o Test Play do RPG Maker original. A
+  homologação ainda precisa confirmar primeira fala, ativação automática do
+  switch, seleção da página 2 e fala de retorno; depois, Undo e hash restaurado.
 - A homologação no RPG Maker original ainda precisa confirmar primeira fala,
   ativação automática e fala de retorno no segundo acionamento. Depois, exige
   Undo separado, hash restaurado e confirmação de ausência do evento.
