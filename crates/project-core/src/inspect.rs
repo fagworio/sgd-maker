@@ -31,12 +31,41 @@ struct InspectReport {
     diagnostics: Vec<Diagnostic>,
     #[serde(skip)]
     passability: PassabilityProjectData,
+    #[serde(skip)]
+    variable_usage_scan: VariableUsageScan,
 }
 
 #[derive(Debug)]
 pub(crate) struct InspectionSnapshot {
     pub report: serde_json::Value,
     pub passability: PassabilityProjectData,
+    pub variable_usage_scan: VariableUsageScan,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct VariableUsageScan {
+    pub parse_complete: bool,
+    pub scanned_sources: BTreeSet<String>,
+    pub diagnostics: BTreeSet<String>,
+    pub by_variable: BTreeMap<u32, VariableUsageRecord>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct VariableUsageRecord {
+    pub mention_count: usize,
+    pub references: Vec<VariableUsageMention>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct VariableUsageMention {
+    pub source: String,
+    pub owner_kind: String,
+    pub owner_id: Option<u32>,
+    pub page_id: Option<u32>,
+    pub command_index: Option<usize>,
+    pub command_code: Option<u32>,
+    pub parameter_index: Option<usize>,
+    pub match_kind: String,
 }
 
 #[derive(Serialize)]
@@ -267,6 +296,7 @@ pub fn inspect_value(project: &Path) -> serde_json::Value {
 pub(crate) fn inspect_snapshot(project: &Path) -> InspectionSnapshot {
     let report = finalized_report(inspect_project(project));
     let passability = report.passability.clone();
+    let variable_usage_scan = report.variable_usage_scan.clone();
     let report = serde_json::to_value(report).unwrap_or_else(|_| {
         serde_json::json!({
             "schema_version": "1.0",
@@ -281,6 +311,7 @@ pub(crate) fn inspect_snapshot(project: &Path) -> InspectionSnapshot {
     InspectionSnapshot {
         report,
         passability,
+        variable_usage_scan,
     }
 }
 
@@ -493,6 +524,7 @@ fn inspect_project_with_converter(
                 ),
             );
         }
+        Ok(_) => report.variable_usage_scan.parse_complete = true,
         Err(ConverterFailure::Timeout) => error(
             &mut report,
             "lcf_conversion_timeout",
@@ -503,7 +535,6 @@ fn inspect_project_with_converter(
             "lcf_conversion_failed",
             &format!("Não foi possível iniciar lcf2xml: {error_message}"),
         ),
-        _ => {}
     }
 
     parse_map_tree(&temp.0.join("RPG_RT.emt"), &mut report);
@@ -819,6 +850,7 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
     }
 
     collect_references(document.root_element(), "RPG_RT.ldb", report);
+    collect_variable_usage(document.root_element(), "RPG_RT.ldb", report);
 }
 
 fn parse_chipsets(document: &roxmltree::Document<'_>, report: &mut InspectReport) {
@@ -967,6 +999,11 @@ fn parse_map_events_document(
 ) {
     parse_map_passability_document(document, map_id, report);
     collect_references(
+        document.root_element(),
+        &format!("Map{:04}.lmu", map_id),
+        report,
+    );
+    collect_variable_usage(
         document.root_element(),
         &format!("Map{:04}.lmu", map_id),
         report,
@@ -1296,6 +1333,232 @@ fn parse_event_command(command: roxmltree::Node<'_, '_>) -> EventCommandInfo {
         text: raw_child_text(command, "string"),
         parameters: raw_child_text(command, "parameters"),
     }
+}
+
+const MAX_VARIABLE_USAGE_REFERENCES_PER_ID: usize = 20;
+
+fn collect_variable_usage(root: roxmltree::Node<'_, '_>, source: &str, report: &mut InspectReport) {
+    let known_variable_ids = report
+        .variables
+        .iter()
+        .map(|variable| variable.id)
+        .collect::<BTreeSet<_>>();
+    report
+        .variable_usage_scan
+        .scanned_sources
+        .insert(source.to_owned());
+
+    for condition in root
+        .descendants()
+        .filter(|node| node.has_tag_name("EventPageCondition"))
+    {
+        let flags = condition
+            .descendants()
+            .find(|node| node.has_tag_name("EventPageCondition_Flags"));
+        let Some(flags) = flags else {
+            report
+                .variable_usage_scan
+                .diagnostics
+                .insert("page_condition_flags_missing".to_owned());
+            report.variable_usage_scan.parse_complete = false;
+            continue;
+        };
+        if child_bool(flags, "variable") == Some(true) {
+            let variable_id = child_i32(condition, "variable_id")
+                .and_then(|id| u32::try_from(id).ok())
+                .filter(|id| *id > 0);
+            let Some(variable_id) = variable_id else {
+                report
+                    .variable_usage_scan
+                    .diagnostics
+                    .insert("page_condition_variable_id_invalid".to_owned());
+                report.variable_usage_scan.parse_complete = false;
+                continue;
+            };
+            if !known_variable_ids.contains(&variable_id) {
+                report
+                    .variable_usage_scan
+                    .diagnostics
+                    .insert("page_condition_variable_id_missing".to_owned());
+                report.variable_usage_scan.parse_complete = false;
+            }
+            add_variable_usage_mention(
+                report,
+                variable_id,
+                variable_usage_mention(condition, source, None, None, "page_condition"),
+            );
+        }
+    }
+
+    for command in root
+        .descendants()
+        .filter(|node| node.has_tag_name("EventCommand"))
+    {
+        let command_code = child_text(command, "code").and_then(|code| code.parse::<u32>().ok());
+        if command_code.is_none() {
+            report
+                .variable_usage_scan
+                .diagnostics
+                .insert("event_command_code_invalid".to_owned());
+            report.variable_usage_scan.parse_complete = false;
+        }
+        if let Some(parameters) = raw_child_text(command, "parameters") {
+            for (parameter_index, token) in parameters.split_whitespace().enumerate() {
+                let Ok(value) = token.parse::<i64>() else {
+                    report
+                        .variable_usage_scan
+                        .diagnostics
+                        .insert("event_command_parameters_not_numeric".to_owned());
+                    report.variable_usage_scan.parse_complete = false;
+                    continue;
+                };
+                let Ok(variable_id) = u32::try_from(value) else {
+                    continue;
+                };
+                if variable_id == 0 || !known_variable_ids.contains(&variable_id) {
+                    continue;
+                }
+                add_variable_usage_mention(
+                    report,
+                    variable_id,
+                    variable_usage_mention(
+                        command,
+                        source,
+                        command_code,
+                        Some(parameter_index),
+                        "possible_numeric_parameter_match",
+                    ),
+                );
+            }
+        }
+        if let Some(text) = raw_child_text(command, "string") {
+            let (variable_ids, escapes_complete) = variable_escape_ids(&text);
+            if !escapes_complete {
+                report
+                    .variable_usage_scan
+                    .diagnostics
+                    .insert("variable_text_escape_invalid".to_owned());
+                report.variable_usage_scan.parse_complete = false;
+            }
+            for variable_id in variable_ids {
+                if !known_variable_ids.contains(&variable_id) {
+                    report
+                        .variable_usage_scan
+                        .diagnostics
+                        .insert("variable_text_escape_id_missing".to_owned());
+                    report.variable_usage_scan.parse_complete = false;
+                }
+                add_variable_usage_mention(
+                    report,
+                    variable_id,
+                    variable_usage_mention(
+                        command,
+                        source,
+                        command_code,
+                        None,
+                        "variable_text_escape",
+                    ),
+                );
+            }
+        }
+    }
+}
+
+fn add_variable_usage_mention(
+    report: &mut InspectReport,
+    variable_id: u32,
+    mention: VariableUsageMention,
+) {
+    let record = report
+        .variable_usage_scan
+        .by_variable
+        .entry(variable_id)
+        .or_default();
+    record.mention_count = record.mention_count.saturating_add(1);
+    if record.references.len() < MAX_VARIABLE_USAGE_REFERENCES_PER_ID {
+        record.references.push(mention);
+    }
+}
+
+fn variable_usage_mention(
+    node: roxmltree::Node<'_, '_>,
+    source: &str,
+    command_code: Option<u32>,
+    parameter_index: Option<usize>,
+    match_kind: &str,
+) -> VariableUsageMention {
+    let owner = node.ancestors().find(|ancestor| {
+        ["CommonEvent", "Event", "BattleCommand"]
+            .iter()
+            .any(|tag| ancestor.has_tag_name(*tag))
+    });
+    let owner_kind = owner
+        .map(|owner| owner.tag_name().name().to_owned())
+        .unwrap_or_else(|| "unknown".to_owned());
+    let owner_id = owner
+        .and_then(|owner| owner.attribute("id"))
+        .and_then(parse_id);
+    let page_id = node
+        .ancestors()
+        .find(|ancestor| ancestor.has_tag_name("EventPage"))
+        .and_then(|page| page.attribute("id"))
+        .and_then(parse_id);
+    let command_index = node
+        .has_tag_name("EventCommand")
+        .then(|| {
+            node.parent().and_then(|parent| {
+                parent
+                    .children()
+                    .filter(|child| child.has_tag_name("EventCommand"))
+                    .position(|child| child == node)
+            })
+        })
+        .flatten();
+    VariableUsageMention {
+        source: source.to_owned(),
+        owner_kind,
+        owner_id,
+        page_id,
+        command_index,
+        command_code,
+        parameter_index,
+        match_kind: match_kind.to_owned(),
+    }
+}
+
+fn variable_escape_ids(text: &str) -> (Vec<u32>, bool) {
+    let bytes = text.as_bytes();
+    let mut ids = Vec::new();
+    let mut complete = true;
+    let mut index = 0;
+    while index + 2 < bytes.len() {
+        if bytes[index] != b'\\'
+            || !bytes[index + 1].eq_ignore_ascii_case(&b'v')
+            || bytes[index + 2] != b'['
+        {
+            index += 1;
+            continue;
+        }
+        let start = index + 3;
+        let mut end = start;
+        while end < bytes.len() && bytes[end].is_ascii_digit() {
+            end += 1;
+        }
+        if end == start || end >= bytes.len() || bytes[end] != b']' {
+            complete = false;
+            index = end.max(index + 1);
+            continue;
+        }
+        match std::str::from_utf8(&bytes[start..end])
+            .ok()
+            .and_then(|digits| digits.parse::<u32>().ok())
+        {
+            Some(id) if id > 0 => ids.push(id),
+            _ => complete = false,
+        }
+        index = end + 1;
+    }
+    (ids, complete)
 }
 
 fn map_node_type(code: Option<i32>) -> MapNodeType {
@@ -2080,6 +2343,86 @@ mod tests {
                 .references
                 .iter()
                 .any(|reference| reference.value == "Hero1")
+        );
+    }
+
+    #[test]
+    fn variable_usage_scans_common_event_commands_and_text_escapes() {
+        let xml = r#"<LDB><Database>
+            <variables>
+                <Variable id="0001"><name>One</name></Variable>
+                <Variable id="0003"><name>Three</name></Variable>
+                <Variable id="0004"><name>Four</name></Variable>
+            </variables>
+            <commonevents><CommonEvent id="0007"><event_commands>
+                <EventCommand><code>10220</code><indent>0</indent><parameters>0 4 4 1 0 1 0</parameters></EventCommand>
+                <EventCommand><code>10110</code><indent>0</indent><string>Hello \\V[3]</string></EventCommand>
+            </event_commands></CommonEvent></commonevents>
+        </Database></LDB>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let mut report = InspectReport::default();
+        report.variable_usage_scan.parse_complete = true;
+
+        parse_database_document(&document, &mut report);
+
+        let numeric = report.variable_usage_scan.by_variable.get(&4).unwrap();
+        assert!(numeric.mention_count > 0);
+        assert!(numeric.references.iter().any(|reference| {
+            reference.source == "RPG_RT.ldb"
+                && reference.owner_kind == "CommonEvent"
+                && reference.owner_id == Some(7)
+                && reference.command_code == Some(10220)
+                && reference.match_kind == "possible_numeric_parameter_match"
+        }));
+        let escaped = report.variable_usage_scan.by_variable.get(&3).unwrap();
+        assert!(escaped.references.iter().any(|reference| {
+            reference.owner_kind == "CommonEvent"
+                && reference.owner_id == Some(7)
+                && reference.command_code == Some(10110)
+                && reference.match_kind == "variable_text_escape"
+        }));
+        assert!(report.variable_usage_scan.parse_complete);
+        assert!(
+            report
+                .variable_usage_scan
+                .scanned_sources
+                .contains("RPG_RT.ldb")
+        );
+    }
+
+    #[test]
+    fn variable_usage_scans_page_conditions_and_marks_opaque_parameters_incomplete() {
+        let database = r#"<LDB><Database><variables>
+            <Variable id="0004"><name>Four</name></Variable>
+        </variables></Database></LDB>"#;
+        let database = roxmltree::Document::parse(database).unwrap();
+        let mut report = InspectReport::default();
+        report.variable_usage_scan.parse_complete = true;
+        parse_database_document(&database, &mut report);
+
+        let map = r#"<LMU><Map><events><Event id="0012"><pages><EventPage id="0002">
+            <condition><EventPageCondition><flags><EventPageCondition_Flags>
+                <variable>T</variable>
+            </EventPageCondition_Flags></flags><variable_id>4</variable_id></EventPageCondition></condition>
+            <event_commands><EventCommand><code>999</code><parameters>opaque value</parameters></EventCommand></event_commands>
+        </EventPage></pages></Event></events></Map></LMU>"#;
+        let map = roxmltree::Document::parse(map).unwrap();
+        parse_map_events_document(&map, 2, &mut report);
+
+        let condition = report.variable_usage_scan.by_variable.get(&4).unwrap();
+        assert!(condition.references.iter().any(|reference| {
+            reference.source == "Map0002.lmu"
+                && reference.owner_kind == "Event"
+                && reference.owner_id == Some(12)
+                && reference.page_id == Some(2)
+                && reference.match_kind == "page_condition"
+        }));
+        assert!(!report.variable_usage_scan.parse_complete);
+        assert!(
+            report
+                .variable_usage_scan
+                .diagnostics
+                .contains("event_command_parameters_not_numeric")
         );
     }
 

@@ -36,7 +36,7 @@
             "enum": [
               "project_inspect", "project_refresh", "project_validate", "map_list", "map_read",
               "event_read", "actor_list", "actor_read", "switch_list",
-              "variable_list", "asset_list", "lcf_audit"
+              "variable_list", "variable_usage", "asset_list", "lcf_audit"
             ]
           },
           "record_id": { "type": "string", "minLength": 1, "maxLength": 120 },

@@ -539,6 +539,153 @@ impl ProjectSession {
         self.list_field("variables", offset, limit)
     }
 
+    /// Reports conservative variable-reference mentions from all converted map and database
+    /// event commands. Numeric parameter matches are possible references, not semantic proof.
+    pub fn variable_usage(
+        &self,
+        variable_id: Option<u32>,
+        offset: usize,
+        requested_limit: Option<usize>,
+    ) -> Result<Value, CoreError> {
+        let limit = requested_limit.unwrap_or(DEFAULT_PAGE_SIZE);
+        if limit == 0 || limit > MAX_PAGE_SIZE {
+            return Err(CoreError::new(
+                "invalid_page_size",
+                "O limite deve estar entre 1 e 100 itens.",
+            ));
+        }
+
+        let snapshot = self.inspection_snapshot()?;
+        let report = &snapshot.report;
+        let variables = report
+            .get("variables")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                CoreError::new(
+                    "inspection_unavailable",
+                    "A lista de variáveis não está disponível.",
+                )
+            })?;
+        if let Some(id) = variable_id {
+            if id == 0 {
+                return Err(CoreError::new(
+                    "invalid_variable_id",
+                    "O ID da variável deve ser maior que zero.",
+                ));
+            }
+            find_by_id(report, "variables", id)?;
+        }
+
+        let validation = self.project_validate()?;
+        let validation_complete = validation
+            .get("data")
+            .and_then(|data| data.get("status"))
+            .and_then(Value::as_str)
+            == Some("ok");
+        let expected_sources = self
+            .sources
+            .iter()
+            .filter(|source| {
+                Path::new(&source.relative_path)
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| {
+                        matches!(extension.to_ascii_lowercase().as_str(), "ldb" | "lmu")
+                    })
+            })
+            .count();
+        let scan = &snapshot.variable_usage_scan;
+        let scan_complete = scan.parse_complete
+            && report.get("status").and_then(Value::as_str) == Some("ok")
+            && report
+                .get("diagnostics")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty)
+            && validation_complete
+            && scan.scanned_sources.len() == expected_sources;
+        let scan_info = json!({
+            "complete": scan_complete,
+            "basis": "all converted RPG_RT.ldb and LMU event commands, page variable conditions, and \\V[n] text escapes; numeric parameter equality is deliberately treated as a possible reference",
+            "scanned_sources": scan.scanned_sources,
+            "diagnostics": scan.diagnostics,
+            "structural_validation": if validation_complete { "ok" } else { "review_required" },
+        });
+
+        if let Some(id) = variable_id {
+            let record = scan.by_variable.get(&id).cloned().unwrap_or_default();
+            let reference_status = variable_reference_status(record.mention_count, scan_complete);
+            let references = record
+                .references
+                .iter()
+                .map(|mention| {
+                    json!({
+                        "source": mention.source,
+                        "owner_kind": mention.owner_kind,
+                        "owner_id": mention.owner_id,
+                        "page_id": mention.page_id,
+                        "command_index": mention.command_index,
+                        "command_code": mention.command_code,
+                        "parameter_index": mention.parameter_index,
+                        "match_kind": mention.match_kind,
+                    })
+                })
+                .collect::<Vec<_>>();
+            self.ensure_unchanged()?;
+            return self.bounded_envelope(json!({
+                "scan": scan_info,
+                "variable": find_by_id(report, "variables", id)?,
+                "reference_status": reference_status,
+                "reference_count": record.mention_count,
+                "references": references,
+                "references_truncated": record.mention_count > record.references.len(),
+            }));
+        }
+
+        let items = variables
+            .iter()
+            .skip(offset)
+            .take(limit)
+            .map(|variable| {
+                let id = variable
+                    .get("id")
+                    .and_then(Value::as_u64)
+                    .and_then(|id| u32::try_from(id).ok());
+                let record = id
+                    .and_then(|id| scan.by_variable.get(&id))
+                    .cloned()
+                    .unwrap_or_default();
+                let mut summary = serde_json::Map::new();
+                if let Some(object) = variable.as_object() {
+                    for field in ["id", "name"] {
+                        if let Some(value) = object.get(field) {
+                            summary.insert(field.to_owned(), value.clone());
+                        }
+                    }
+                }
+                summary.insert("reference_count".to_owned(), json!(record.mention_count));
+                summary.insert(
+                    "reference_status".to_owned(),
+                    json!(variable_reference_status(
+                        record.mention_count,
+                        scan_complete
+                    )),
+                );
+                Value::Object(summary)
+            })
+            .collect::<Vec<_>>();
+        self.ensure_unchanged()?;
+        self.bounded_envelope(json!({
+            "scan": scan_info,
+            "items": items,
+            "pagination": {
+                "offset": offset,
+                "limit": limit,
+                "total": variables.len(),
+                "has_more": offset.saturating_add(limit) < variables.len(),
+            }
+        }))
+    }
+
     pub fn asset_list(&self, offset: usize, limit: Option<usize>) -> Result<Value, CoreError> {
         self.list_field("references", offset, limit)
     }
@@ -1088,6 +1235,16 @@ impl ProjectSession {
     }
 }
 
+fn variable_reference_status(mention_count: usize, scan_complete: bool) -> &'static str {
+    if mention_count > 0 {
+        "possible_reference_found"
+    } else if scan_complete {
+        "no_references_found_in_complete_scan"
+    } else {
+        "unknown_incomplete_scan"
+    }
+}
+
 fn actor_summary(actor: &Value) -> Value {
     let mut summary = serde_json::Map::new();
     for field in [
@@ -1510,6 +1667,47 @@ mod tests {
         assert_eq!(summary["skill_count"], 2);
         assert!(summary.get("parameters").is_none());
         assert!(summary.get("skills").is_none());
+    }
+
+    #[test]
+    fn variable_usage_never_claims_no_references_when_lcf_audit_is_incomplete() {
+        let temp = fixture();
+        let project = ProjectSession::open(&temp.0).unwrap();
+        let scan = inspect::VariableUsageScan {
+            parse_complete: true,
+            scanned_sources: BTreeSet::from(["RPG_RT.ldb".to_owned(), "Map0001.lmu".to_owned()]),
+            ..Default::default()
+        };
+        project
+            .inspection
+            .set(inspect::InspectionSnapshot {
+                report: json!({
+                    "status": "ok",
+                    "diagnostics": [],
+                    "variables": [{"id": 1, "name": "QA"}]
+                }),
+                passability: Default::default(),
+                variable_usage_scan: scan,
+            })
+            .unwrap();
+
+        let usage = project.variable_usage(Some(1), 0, None).unwrap();
+
+        assert_eq!(usage["data"]["scan"]["complete"], false);
+        assert_eq!(usage["data"]["reference_status"], "unknown_incomplete_scan");
+        assert_eq!(usage["data"]["reference_count"], 0);
+        assert_eq!(
+            project.variable_usage(None, 0, Some(0)).unwrap_err().code,
+            "invalid_page_size"
+        );
+        assert_eq!(
+            project.variable_usage(None, 0, Some(101)).unwrap_err().code,
+            "invalid_page_size"
+        );
+        assert_eq!(
+            project.variable_usage(Some(0), 0, None).unwrap_err().code,
+            "invalid_variable_id"
+        );
     }
 
     #[test]
