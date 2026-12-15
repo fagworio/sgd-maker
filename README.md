@@ -190,7 +190,7 @@ As extensões não fazem chamadas próprias a modelos nem armazenam credenciais.
 
 `OPENAI_API_KEY` não é requisito para esses dois fluxos locais. Essa chave pertence somente à futura integração direta OpenAI Responses API (R06-C), que permanece separada e pendente.
 
-O plugin Codex segue o formato portátil oficial Agent Plugins: `plugins/sgd-maker-ai-studio/plugin.json`, skill de autoria, schemas versionados de proposta/ChangeSet e marketplace local em `.agents/plugins/marketplace.json`. A versão `0.3.4` mantém o caminho default read-only, orienta consultas de movimento e busca candidata em bordas de loop e documenta a transação de diálogo somente em cópia descartável, com confirmação Codex por chamada. Instale/atualize a cópia local:
+O plugin Codex segue o formato portátil oficial Agent Plugins: `plugins/sgd-maker-ai-studio/plugin.json`, skill de autoria, schemas versionados de proposta/ChangeSet e marketplace local em `.agents/plugins/marketplace.json`. A versão `0.3.7` mantém o caminho default read-only, orienta consultas de movimento e candidatos em bordas de loop e documenta o perfil experimental B04A de duas páginas tipadas, além das transações limitadas a cópias descartáveis e confirmações Codex separadas por chamada. Instale/atualize a cópia local:
 
 ```sh
 codex plugin marketplace add /caminho/do/sgd-maker
