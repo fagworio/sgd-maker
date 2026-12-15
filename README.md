@@ -68,6 +68,8 @@ cargo run -p sgd-maker -- doctor mcp-qa
 
 O comando retorna JSON com hash/versão do MCP configurado, processos Linux que ainda usam inodes removidos, plugin e schemas instalados, identidade/revisão do único projeto `sgd-maker-r03-qa` e inventário de transações. Ele só abre a raiz se estiver sob `~/.local/share/sgd-maker/qa-fixtures` e tiver marcador válido de cópia descartável; não lê manifests via symlink, não valida bundles, não executa recovery e não altera projeto/staging. O relatório distingue a flag `--qa-automatic`, os quatro modos declarados e processos iniciados com modo incompatível. Isso é somente leitura: a configuração declarada não comprova a política efetiva carregada pelo host Codex. Catálogo, transporte e aprovação efetiva continuam `UNVERIFIED` até evidência do host.
 
+O doctor não consulta o catálogo MCP da conexão aberta no Codex Desktop. Compare `tools/list` dessa conexão com um smoke read-only do binário release atual; a versão atual inclui `variable_usage` e `switch_usage`. Se alguma delas faltar na conexão, trate o catálogo como antigo e não use essa sessão para preparar B04C. Reinicie somente a conexão afetada em **Settings → MCP servers**; isso não confirma a política de aprovação efetiva.
+
 Para ler um projeto sem alterá-lo:
 
 ```sh
