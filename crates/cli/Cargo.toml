@@ -10,3 +10,6 @@ path = "src/main.rs"
 
 [dependencies]
 sgd-maker-project-core = { path = "../project-core" }
+serde_json = "1"
+sha2 = "0.10.9"
+toml = "0.8"

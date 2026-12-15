@@ -1,4 +1,5 @@
 mod doctor;
+mod mcp_preflight;
 
 use sgd_maker_project_core::{inspect, lcf_audit};
 use std::process::ExitCode;
@@ -9,6 +10,13 @@ fn main() -> ExitCode {
     match args.as_slice() {
         [command] if command == "doctor" => {
             if doctor::run() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
+        [command, mode] if command == "doctor" && mode == "mcp-qa" => {
+            if mcp_preflight::run() {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)
@@ -33,7 +41,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("Uso: sgd-maker <doctor|inspect|audit-lcf> [caminho] [--json]");
+            eprintln!("Uso: sgd-maker <doctor [mcp-qa]|inspect|audit-lcf> [caminho] [--json]");
             ExitCode::from(2)
         }
     }

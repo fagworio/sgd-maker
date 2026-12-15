@@ -2629,6 +2629,10 @@ fn valid_sha256_digest(value: &str) -> bool {
 #[tokio::main]
 async fn main() {
     let raw_args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    if raw_args.len() == 1 && raw_args[0] == "--version" {
+        println!("{}", binary_version());
+        return;
+    }
     if raw_args
         .first()
         .is_some_and(|arg| arg == std::ffi::OsStr::new("--internal-tool-worker"))
@@ -2702,9 +2706,18 @@ async fn main() {
     }
 }
 
+fn binary_version() -> &'static str {
+    concat!("sgd-maker-mcp ", env!("CARGO_PKG_VERSION"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binary_version_is_identifiable_without_starting_mcp() {
+        assert!(binary_version().starts_with("sgd-maker-mcp "));
+    }
     use std::collections::{BTreeMap, BTreeSet};
     use std::sync::atomic::{AtomicU64, Ordering};
 
