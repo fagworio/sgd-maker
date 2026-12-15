@@ -1,6 +1,6 @@
 # ADR 0010 — Perfil experimental de NPC com duas páginas
 
-- **Status:** staged em cópia QA; approval, apply e Test Play originais pendentes
+- **Status:** implementação corrigida; primeira transação desfeita após falha de Test Play; nova homologação pendente
 - **Data:** 2026-12-14
 - **Escopo:** R07-B04A, primeira visita e retorno condicionados por um switch existente
 
@@ -23,7 +23,8 @@ existentes.
   Core; a proposta e o ChangeSet precisam conter páginas idênticas.
 - A lista de comandos não aceita IDs ou parâmetros LCF arbitrários. A
   serialização usa `10110` para iniciar a mensagem, `20110` para o texto e
-  `10210` para ligar um switch existente, com parâmetros `[0, switch_id, 0, 1]`.
+  `10210` para ligar um switch existente, com parâmetros `[0, switch_id, 0, 0]`
+  (modo `0` = ON). Um teste verifica o vetor completo e o readback por `lcf2xml`.
   A condição switch-on usa os chunks de condição do schema LCF. O readback
   independente por `lcf2xml` confirma esses campos e a ordem dos comandos.
 - A camada dentro do objeto de página usa os códigos RM2K3 `0` (abaixo), `1`
@@ -82,17 +83,31 @@ switch após a primeira mensagem.
 
 - O escopo é limitado a duas mensagens e uma ativação de switch. Escolhas,
   variáveis, timers, movimentos, paralelismo e códigos genéricos ficam fora.
-- A transação `tx-d13a4cf97cc9bc53ad2f45ec` está staged e verificada somente na
-  cópia QA. O bundle confirma evento 20 no mapa 2, preservação dos 19 eventos e
-  `project_source_modified=false`. Approval, apply e undo não foram executados;
-  cada chamada exige confirmação humana separada.
-- O preview MCP confirmou `PASSABLE` para ocupação, entrada e acesso desde
-  `(8,5)`, mas isso não comprova o Test Play do RPG Maker original. A
-  homologação ainda precisa confirmar primeira fala, ativação automática do
-  switch, seleção da página 2 e fala de retorno; depois, Undo e hash restaurado.
-- A homologação no RPG Maker original ainda precisa confirmar primeira fala,
-  ativação automática e fala de retorno no segundo acionamento. Depois, exige
-  Undo separado, hash restaurado e confirmação de ausência do evento.
+- A transação `tx-d13a4cf97cc9bc53ad2f45ec` passou por staging, approval e apply
+  somente na cópia QA e foi desfeita pelo MCP oficial. No Test Play do RPG Maker
+  2003 sob Wine/Xephyr, a primeira fala apareceu; depois dela, F9 mostrou o
+  switch 1 `OFF`, e a segunda interação repetiu a primeira fala. A transição
+  automática falhou; a fala de retorno não apareceu no Test Play.
+- O EasyRPG Player `546b1bb` interpreta `ControlSwitches` com `mode == 0` como
+  ON e `mode == 1` como OFF. A transação inicial gravou `[0,1,0,1]`, causando o
+  estado OFF observado. O encoder foi corrigido para `[0,switch_id,0,0]` e um
+  teste de regressão confere parâmetros e readback. A nova operação precisa de
+  novo ChangeSet; a transação desfeita não pode ser reaplicada.
+- O Undo retornou `state=undone`, `undo_verified=true` e restaurou
+  `Map0002.lmu` de `sha256:ad628a42…e307854e` para
+  `sha256:b24ea023…6ac810e4f`. `project_inspect` retornou a revisão inicial
+  `sha256:0a691095…817f48fa5`, snapshot consistente e 36 eventos; `event_read`
+  retornou `event_not_found` para o ID 20.
+- A primeira chamada de Undo foi rejeitada porque o schema publicado tornava
+  `confirmation_context` obrigatório sem incluí-lo em `properties`. A correção
+  agora publica o mesmo objeto fechado usado por approval/apply, e um teste de
+  catálogo verifica sua presença em `properties` e `required`.
 - O primeiro ciclo B02/B03 continua válido para seu escopo, mas não há evidência
   de Test Play após o Undo; o retorno foi verificado reabrindo a cópia no editor.
 - Codificação acentuada permanece não confirmada; esta amostra usa texto ASCII.
+- Evidências gráficas da primeira fala, do switch 1 OFF e da fala repetida ficam
+  fora do Git em `~/.local/share/sgd-maker/qa-fixtures/experiments/r07-b04a-2026-12-14/evidence/`.
+- O editor abriu somente a cópia derivada do projeto, sob uma cópia privada da
+  instalação e prefixo Wine em Xephyr `:100`. A única diferença de arquivo
+  observada na cópia de validação foi a renomeação de `.r3proj`; os LCF ficaram
+  iguais à cópia aplicada. A raiz transacional não foi aberta no editor.

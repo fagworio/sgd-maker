@@ -908,7 +908,7 @@ fn encode_page_commands(
         commands.extend(encode_varint(0));
         commands.extend(encode_varint(0));
         commands.extend(encode_varint(4));
-        for parameter in [0, switch_id, 0, 1] {
+        for parameter in [0, switch_id, 0, 0] {
             commands.extend(encode_varint(parameter));
         }
     }
@@ -1550,11 +1550,15 @@ pub(crate) mod tests {
             encode_varint(4),
         ]
         .concat();
-        assert!(
-            commands
-                .windows(switch_command_prefix.len())
-                .any(|window| window == switch_command_prefix)
-        );
+        let switch_command_offset = commands
+            .windows(switch_command_prefix.len())
+            .position(|window| window == switch_command_prefix)
+            .expect("switch activation command is encoded");
+        let mut switch_parameter_cursor = switch_command_offset + switch_command_prefix.len();
+        let switch_parameters = (0..4)
+            .map(|_| read_varint(commands, &mut switch_parameter_cursor, commands.len()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(switch_parameters, [0, 1, 0, 0]);
         assert!(commands.ends_with(&EVENT_COMMAND_TERMINATOR));
 
         if let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") {
@@ -1576,7 +1580,7 @@ pub(crate) mod tests {
             assert!(xml.contains("switch_a>T"));
             assert!(xml.contains("<code>10210</code>"));
             assert!(xml.contains("<switch_a_id>1</switch_a_id>"));
-            assert!(xml.contains("<parameters>0 1 0 1</parameters>"));
+            assert!(xml.contains("<parameters>0 1 0 0</parameters>"));
             assert!(xml.contains("Bem-vindo de volta, viajante!"));
             fs::remove_dir_all(directory).unwrap();
         }

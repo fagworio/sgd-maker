@@ -101,3 +101,12 @@ Esta evidência fecha o primeiro ciclo B02/B03 na fixture autorizada. Não
 homologa NPCs arbitrários, outras codificações, outros gráficos/comandos,
 criação em projetos reais ou o escopo estendido de passabilidade. Cada nova
 operação destrutiva continua exigindo sua confirmação humana individual.
+
+## Escopo posterior — R07-B04A
+
+O perfil de duas páginas é acompanhado separadamente no
+[ADR 0010](0010-two-page-npc-profile.md). Sua primeira transação foi desfeita
+depois que o Test Play mostrou que o switch permanecia OFF; isso não altera a
+evidência B02/B03 acima. B04A segue sem homologação funcional até uma nova
+transação corrigida passar pelo fluxo de confirmação e pelo Test Play das duas
+páginas.

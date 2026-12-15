@@ -900,30 +900,35 @@ fn destructive_tool(
 }
 
 fn transaction_args_schema() -> Arc<JsonObject> {
-    object_schema(
-        &[
-            (
+    Arc::new(
+        json!({
+            "type": "object",
+            "properties": {
+                "transaction_id": {
+                    "type": "string",
+                    "description": "ID da transação staged e aprovada."
+                },
+                "approval_sha256": {
+                    "type": "string",
+                    "description": "Hash do recibo de aprovação humana."
+                },
+                "confirmation_context": confirmation_context_schema(),
+                "current_project_revision": {
+                    "type": "string",
+                    "description": "Revisão completa observada para o undo, vinculada ao journal da aplicação."
+                }
+            },
+            "required": [
                 "transaction_id",
-                "string",
-                "ID da transação staged e aprovada.",
-            ),
-            (
                 "approval_sha256",
-                "string",
-                "Hash do recibo de aprovação humana.",
-            ),
-            (
-                "current_project_revision",
-                "string",
-                "Revisão completa observada para o undo, vinculada ao journal da aplicação.",
-            ),
-        ],
-        &[
-            "transaction_id",
-            "approval_sha256",
-            "confirmation_context",
-            "current_project_revision",
-        ],
+                "confirmation_context",
+                "current_project_revision"
+            ],
+            "additionalProperties": false
+        })
+        .as_object()
+        .expect("transaction arguments are an object schema")
+        .clone(),
     )
 }
 
@@ -2971,6 +2976,21 @@ mod tests {
         let apply_properties = apply.input_schema.get("properties").unwrap();
         assert!(apply_properties.get("proposal").is_some());
         assert!(apply_properties.get("change_set").is_some());
+        let undo = enabled
+            .iter()
+            .find(|tool| tool.name.as_ref() == "change_set_undo")
+            .unwrap();
+        let undo_properties = undo.input_schema.get("properties").unwrap();
+        assert!(undo_properties.get("confirmation_context").is_some());
+        assert!(
+            undo.input_schema
+                .get("required")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|name| name == "confirmation_context")
+        );
         assert_eq!(
             enabled
                 .iter()
