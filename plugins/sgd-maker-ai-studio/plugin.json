@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sgd-maker-ai-studio",
-  "version": "0.3.8",
-  "description": "RPG Maker 2003 analysis and structured proposals, with experimental ChangeSet previews and opt-in transactions limited to disposable QA copies; QA_AUTOMATIC is an explicit QA-only authorization mode, while the normal MCP remains read-only.",
+  "version": "0.3.9",
+  "description": "RPG Maker 2003 analysis and structured proposals, including bounded two-choice NPC branches and opt-in transactions limited to disposable QA copies; QA_AUTOMATIC is an explicit QA-only authorization mode, while the normal MCP remains read-only.",
   "author": {
     "name": "SGD Maker contributors"
   },

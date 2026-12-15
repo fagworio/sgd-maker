@@ -4778,6 +4778,60 @@ mod tests {
     }
 
     #[test]
+    fn npc_choice_schema_is_bounded_and_rejects_nested_or_oversized_choices() {
+        let mut proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "kind": "npc",
+            "title": "Mercador",
+            "summary": "Proposta com duas escolhas.",
+            "evidence": [],
+            "proposal": {"name":"Mercador","role":"Comerciante de QA","map_id":2,"x":8,"y":6,"dialogue_concept":"Saudacao com alternativas","dialogue_text":"Ola, viajante! Posso ajudar?"},
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        proposal["proposal"]["pages"] = json!([
+            {"id":1,"order":1,"condition":{"kind":"unconditional"},"layer":1,"character_name":"People2","character_index":7,"trigger":"action","movement":"stationary","commands":[
+                {"kind":"show_message","lines":["Ola, viajante! Posso ajudar?"]},
+                {"kind":"show_choices","cancel_behavior":{"kind":"select_choice","index":1},"choices":[
+                    {"text":"Cidade","commands":[{"kind":"show_message","lines":["Visite a praca."]}]},
+                    {"text":"Agora nao.","commands":[{"kind":"show_message","lines":["Ate logo, viajante!"]}]}
+                ]}
+            ]}
+        ]);
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        let changeset = json!({
+            "contract_version":"1.0",
+            "project_id":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required":true,
+            "operations":[{
+                "operation":"event.npc.create","map_id":2,"new_event_id":20,"name":"Mercador",
+                "x":8,"y":6,"layer":"same","origin":{"x":8,"y":5},"runtime_state":{},
+                "graphic":{"filename":"People2","index":7},"dialogue_text":"Ola, viajante! Posso ajudar?",
+                "encoding":"windows-1252","pages":proposal["proposal"]["pages"]
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        proposal["proposal"]["pages"][0]["commands"][1]["choices"][0]["text"] =
+            json!("Quero conhecer a cidade.");
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["pages"][0]["commands"][1]["choices"][0]["text"] = json!("Cidade");
+        proposal["proposal"]["pages"][0]["commands"][1]["choices"][0]["commands"][0] =
+            json!({"kind":"show_choices","cancel_behavior":{"kind":"disallow"},"choices":[]});
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+    }
+
+    #[test]
     fn changeset_schema_allows_dialogue_replacement_and_fresh_npc_creation_only() {
         let base = json!({
             "contract_version": "1.0",

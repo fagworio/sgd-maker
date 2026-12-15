@@ -13,6 +13,9 @@ use std::collections::BTreeMap;
 const MESSAGE_LINE_CODE: u32 = 20_110;
 const SHOW_MESSAGE_CODE: u32 = 10_110;
 const CONTROL_SWITCHES_CODE: u32 = 10_210;
+const SHOW_CHOICES_CODE: u32 = 10_140;
+const CHOICE_OPTION_CODE: u32 = 20_140;
+const CHOICE_END_CODE: u32 = 20_141;
 const MAX_MESSAGE_LINE_BYTES: usize = 4_096;
 const MAX_EVENT_NAME_BYTES: usize = 11;
 const MAX_GRAPHIC_FILENAME_BYTES: usize = 255;
@@ -75,8 +78,36 @@ pub enum NpcMovement {
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NpcCommand {
+    ShowMessage {
+        lines: Vec<String>,
+    },
+    ActivateSwitch {
+        switch_id: u32,
+    },
+    ShowChoices {
+        cancel_behavior: NpcChoiceCancelBehavior,
+        choices: Vec<NpcChoice>,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum NpcChoiceCancelBehavior {
+    Disallow,
+    SelectChoice { index: u8 },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NpcChoice {
+    pub text: String,
+    pub commands: Vec<NpcChoiceCommand>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum NpcChoiceCommand {
     ShowMessage { lines: Vec<String> },
-    ActivateSwitch { switch_id: u32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -430,10 +461,10 @@ pub fn append_npc_event_with_pages(
             "The input is not a supported LMU.",
         ));
     }
-    if event.id == 0 || event.layer > 2 || pages.len() != 2 {
+    if event.id == 0 || event.layer > 2 || !(1..=2).contains(&pages.len()) {
         return Err(error(
             "npc_pages_unsupported",
-            "This profile requires exactly two pages and a valid event ID/layer.",
+            "This profile requires one supported page or the existing two-page profile and a valid event ID/layer.",
         ));
     }
     if event.name.trim().is_empty() || event.name.chars().any(char::is_control) {
@@ -450,66 +481,22 @@ pub fn append_npc_event_with_pages(
             "The NPC graphic must be a simple charset filename.",
         ));
     }
-    let [first, second] = pages else {
-        return Err(error(
-            "npc_pages_unsupported",
-            "This profile requires exactly two pages.",
-        ));
-    };
-    let switch_id = match (
-        &first.condition,
-        &first.commands[..],
-        &second.condition,
-        &second.commands[..],
-    ) {
-        (
-            NpcPageCondition::Unconditional,
-            [
-                NpcCommand::ShowMessage { lines: first_lines },
-                NpcCommand::ActivateSwitch { switch_id },
-            ],
-            NpcPageCondition::SwitchOn {
-                switch_id: page_switch,
-            },
-            [
-                NpcCommand::ShowMessage {
-                    lines: second_lines,
-                },
-            ],
-        ) if *switch_id == *page_switch && !first_lines.is_empty() && !second_lines.is_empty() => {
-            *switch_id
-        }
-        _ => {
+    for (index, page) in pages.iter().enumerate() {
+        if page.id != u32::try_from(index + 1).unwrap_or(u32::MAX)
+            || page.order != u8::try_from(index + 1).unwrap_or(u8::MAX)
+            || page.layer > 2
+            || page.character_index > 7
+            || page.trigger != NpcTrigger::Action
+            || page.movement != NpcMovement::Stationary
+            || page.layer != event.layer
+            || page.character_name != event.character_name
+            || page.character_index != event.character_index
+        {
             return Err(error(
                 "npc_page_profile_invalid",
-                "Pages must be unconditional message+switch-on followed by switch-on message.",
+                "Page order, movement, trigger, graphic or layer is inconsistent.",
             ));
         }
-    };
-    if switch_id == 0
-        || first.id != 1
-        || first.order != 1
-        || second.id != 2
-        || second.order != 2
-        || first.layer > 2
-        || second.layer > 2
-        || first.character_index > 7
-        || second.character_index > 7
-        || first.trigger != NpcTrigger::Action
-        || second.trigger != NpcTrigger::Action
-        || first.movement != NpcMovement::Stationary
-        || second.movement != NpcMovement::Stationary
-        || first.layer != event.layer
-        || second.layer != event.layer
-        || first.character_name != event.character_name
-        || second.character_name != event.character_name
-        || first.character_index != event.character_index
-        || second.character_index != event.character_index
-    {
-        return Err(error(
-            "npc_page_profile_invalid",
-            "Page order, condition, movement, trigger, graphic or switch reference is inconsistent.",
-        ));
     }
 
     let charset = Encoding::for_label(encoding.trim().as_bytes()).ok_or_else(|| {
@@ -518,6 +505,21 @@ pub fn append_npc_event_with_pages(
             "The requested text encoding is unsupported.",
         )
     })?;
+    let greeting_matches = pages
+        .first()
+        .and_then(|page| page.commands.first())
+        .is_some_and(|command| match command {
+            NpcCommand::ShowMessage { lines } => {
+                lines.first().is_some_and(|line| line == event.greeting)
+            }
+            NpcCommand::ActivateSwitch { .. } | NpcCommand::ShowChoices { .. } => false,
+        });
+    if !greeting_matches {
+        return Err(error(
+            "npc_dialogue_mismatch",
+            "The first page message must match the reviewed NPC greeting.",
+        ));
+    }
     let encode_text = |text: &str, limit: usize| -> Result<Vec<u8>, LosslessEditError> {
         if text.trim().is_empty() || text.chars().any(|c| matches!(c, '\0' | '\n' | '\r')) {
             return Err(error(
@@ -541,25 +543,114 @@ pub fn append_npc_event_with_pages(
         Ok(bytes.into_owned())
     };
     let name = encode_text(event.name, MAX_EVENT_NAME_BYTES)?;
-    let mut encoded_pages = Vec::with_capacity(2);
-    for (page_index, page) in pages.iter().enumerate() {
-        let lines = match &page.commands[0] {
-            NpcCommand::ShowMessage { lines } if !lines.is_empty() && lines.len() <= 4 => lines,
+    let encoded_pages = if pages.len() == 1 {
+        let page = &pages[0];
+        if page.condition != NpcPageCondition::Unconditional {
+            return Err(error(
+                "npc_page_profile_invalid",
+                "A one-page choice NPC must have an unconditional page.",
+            ));
+        }
+        let [
+            NpcCommand::ShowMessage { lines },
+            NpcCommand::ShowChoices {
+                cancel_behavior,
+                choices,
+            },
+        ] = &page.commands[..]
+        else {
+            return Err(error(
+                "npc_choice_profile_invalid",
+                "A choice NPC page must contain a greeting followed by one supported choice block.",
+            ));
+        };
+        if lines.is_empty() || lines.len() > 4 {
+            return Err(error(
+                "npc_page_profile_invalid",
+                "The greeting must contain one to four message lines.",
+            ));
+        }
+        let mut commands = encode_page_commands(
+            &lines
+                .iter()
+                .map(|line| encode_text(line, MAX_MESSAGE_LINE_BYTES))
+                .collect::<Result<Vec<_>, _>>()?,
+            None,
+        )?;
+        // The greeting encoder above ends the command list; remove that terminator
+        // before appending the one-level native choice block.
+        commands.truncate(
+            commands
+                .len()
+                .saturating_sub(EVENT_COMMAND_TERMINATOR.len()),
+        );
+        encode_choice_block(&mut commands, cancel_behavior, choices, &encode_text)?;
+        commands.extend_from_slice(&EVENT_COMMAND_TERMINATOR);
+        if commands.len() > MAX_EVENT_COMMAND_BYTES {
+            return Err(error(
+                "event_commands_too_large",
+                "The NPC commands exceed the experimental limit.",
+            ));
+        }
+        vec![encode_npc_page_record(page, &commands)?]
+    } else {
+        let [first, second] = pages else {
+            unreachable!()
+        };
+        let switch_id = match (
+            &first.condition,
+            &first.commands[..],
+            &second.condition,
+            &second.commands[..],
+        ) {
+            (
+                NpcPageCondition::Unconditional,
+                [
+                    NpcCommand::ShowMessage { lines: first_lines },
+                    NpcCommand::ActivateSwitch { switch_id },
+                ],
+                NpcPageCondition::SwitchOn {
+                    switch_id: page_switch,
+                },
+                [
+                    NpcCommand::ShowMessage {
+                        lines: second_lines,
+                    },
+                ],
+            ) if *switch_id == *page_switch
+                && !first_lines.is_empty()
+                && !second_lines.is_empty() =>
+            {
+                *switch_id
+            }
             _ => {
                 return Err(error(
                     "npc_page_profile_invalid",
-                    "Each page must begin with one to four message lines.",
+                    "The two-page profile must be unconditional message+switch-on followed by switch-on message.",
                 ));
             }
         };
-        let encoded_lines = lines
-            .iter()
-            .map(|line| encode_text(line, MAX_MESSAGE_LINE_BYTES))
-            .collect::<Result<Vec<_>, _>>()?;
-        let commands =
-            encode_page_commands(&encoded_lines, (page_index == 0).then_some(switch_id))?;
-        encoded_pages.push(encode_npc_page_record(page, &commands)?);
-    }
+        if switch_id == 0 {
+            return Err(error(
+                "npc_page_profile_invalid",
+                "The page switch ID must be positive.",
+            ));
+        }
+        let mut encoded_pages = Vec::with_capacity(2);
+        for (page_index, page) in pages.iter().enumerate() {
+            let NpcCommand::ShowMessage { lines } = &page.commands[0] else {
+                unreachable!()
+            };
+            let encoded_lines = lines
+                .iter()
+                .map(|line| encode_text(line, MAX_MESSAGE_LINE_BYTES))
+                .collect::<Result<Vec<_>, _>>()?;
+            let commands =
+                encode_page_commands(&encoded_lines, (page_index == 0).then_some(switch_id))?;
+            encoded_pages.push(encode_npc_page_record(page, &commands)?);
+        }
+        encoded_pages
+    };
 
     let events_chunk = unique_chunk(&before, "Map.events")?;
     let array_start = events_chunk.payload_offset;
@@ -920,6 +1011,99 @@ fn encode_page_commands(
         ));
     }
     Ok(commands)
+}
+
+fn encode_choice_block<F>(
+    output: &mut Vec<u8>,
+    cancel_behavior: &NpcChoiceCancelBehavior,
+    choices: &[NpcChoice],
+    encode_text: &F,
+) -> Result<(), LosslessEditError>
+where
+    F: Fn(&str, usize) -> Result<Vec<u8>, LosslessEditError>,
+{
+    if choices.len() != 2 {
+        return Err(error(
+            "npc_choice_count_unsupported",
+            "The initial choice profile requires exactly two alternatives.",
+        ));
+    }
+    let cancel_parameter = match cancel_behavior {
+        NpcChoiceCancelBehavior::Disallow => 0,
+        NpcChoiceCancelBehavior::SelectChoice { index } if usize::from(*index) < choices.len() => {
+            u32::from(*index) + 1
+        }
+        NpcChoiceCancelBehavior::SelectChoice { .. } => {
+            return Err(error(
+                "npc_choice_cancel_invalid",
+                "The cancel choice index must refer to one of the two alternatives.",
+            ));
+        }
+    };
+
+    output.extend(encode_varint(SHOW_CHOICES_CODE));
+    output.extend(encode_varint(0));
+    output.extend(encode_varint(0));
+    output.extend(encode_varint(1));
+    output.extend(encode_varint(cancel_parameter));
+
+    for (index, choice) in choices.iter().enumerate() {
+        let label = encode_text(&choice.text, 16).map_err(|_| {
+            error(
+                "npc_choice_label_invalid",
+                "Each choice label must be non-empty and fit the 16-byte native limit in the selected encoding.",
+            )
+        })?;
+        if choice.commands.len() != 1 {
+            return Err(error(
+                "npc_choice_branch_unsupported",
+                "Each choice branch must contain exactly one message command; nested choices and other commands are unsupported.",
+            ));
+        }
+        output.extend(encode_varint(CHOICE_OPTION_CODE));
+        output.extend(encode_varint(0));
+        output.extend(encode_varint(u32::try_from(label.len()).map_err(|_| {
+            error("npc_choice_label_invalid", "The choice label is too large.")
+        })?));
+        output.extend_from_slice(&label);
+        output.extend(encode_varint(1));
+        output.extend(encode_varint(u32::try_from(index).map_err(|_| {
+            error(
+                "npc_choice_count_unsupported",
+                "The choice index is not representable.",
+            )
+        })?));
+
+        let NpcChoiceCommand::ShowMessage { lines } = &choice.commands[0];
+        if lines.is_empty() || lines.len() > 4 {
+            return Err(error(
+                "npc_choice_branch_invalid",
+                "Each choice branch must contain one to four message lines.",
+            ));
+        }
+        output.extend(encode_varint(SHOW_MESSAGE_CODE));
+        output.extend(encode_varint(1));
+        output.extend(encode_varint(0));
+        output.extend(encode_varint(0));
+        for line in lines {
+            let bytes = encode_text(line, MAX_MESSAGE_LINE_BYTES)?;
+            output.extend(encode_varint(MESSAGE_LINE_CODE));
+            output.extend(encode_varint(1));
+            output.extend(encode_varint(u32::try_from(bytes.len()).map_err(|_| {
+                error(
+                    "message_line_too_large",
+                    "A choice response line exceeds u32.",
+                )
+            })?));
+            output.extend_from_slice(&bytes);
+            output.extend(encode_varint(0));
+        }
+    }
+    output.extend(encode_varint(CHOICE_END_CODE));
+    output.extend(encode_varint(0));
+    output.extend(encode_varint(0));
+    output.extend(encode_varint(0));
+    Ok(())
 }
 
 fn encode_greeting_commands(greeting: &[u8]) -> Result<Vec<u8>, LosslessEditError> {
@@ -1584,6 +1768,189 @@ pub(crate) mod tests {
             assert!(xml.contains("Bem-vindo de volta, viajante!"));
             fs::remove_dir_all(directory).unwrap();
         }
+    }
+
+    #[test]
+    fn appends_one_page_choice_npc_with_native_branches_and_preserves_existing_events() {
+        let original = lmu_fixture(b"Hello");
+        let before = lcf_audit::audit_bytes(&original);
+        let event = NewNpcEvent {
+            id: 8,
+            name: "Mercador",
+            x: 4,
+            y: 5,
+            layer: 1,
+            character_name: "People2",
+            character_index: 3,
+            greeting: "Ola, viajante! Posso ajudar?",
+        };
+        let page = NpcPageSpec {
+            id: 1,
+            order: 1,
+            condition: NpcPageCondition::Unconditional,
+            layer: 1,
+            character_name: "People2".to_owned(),
+            character_index: 3,
+            trigger: NpcTrigger::Action,
+            movement: NpcMovement::Stationary,
+            commands: vec![
+                NpcCommand::ShowMessage {
+                    lines: vec!["Ola, viajante! Posso ajudar?".to_owned()],
+                },
+                NpcCommand::ShowChoices {
+                    cancel_behavior: NpcChoiceCancelBehavior::SelectChoice { index: 1 },
+                    choices: vec![
+                        NpcChoice {
+                            text: "Cidade".to_owned(),
+                            commands: vec![NpcChoiceCommand::ShowMessage {
+                                lines: vec!["Visite a praca.".to_owned()],
+                            }],
+                        },
+                        NpcChoice {
+                            text: "Agora nao.".to_owned(),
+                            commands: vec![NpcChoiceCommand::ShowMessage {
+                                lines: vec!["Ate logo, viajante!".to_owned()],
+                            }],
+                        },
+                    ],
+                },
+            ],
+        };
+        let rewritten =
+            append_npc_event_with_pages(&original, &event, &[page], "windows-1252").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(after.status, "ok");
+        assert!(existing_event_chunks_preserved(&before, &after, event.id));
+        assert!(chunks_outside_events_preserved(&before, &after));
+        let page_commands = unique_chunk(
+            &after,
+            "Map.events[id=8].Event.pages[id=1].EventPage.event_commands",
+        )
+        .unwrap();
+        let commands = &rewritten
+            [page_commands.payload_offset..page_commands.payload_offset + page_commands.size];
+        let choice_prefix = [
+            encode_varint(SHOW_CHOICES_CODE),
+            encode_varint(0),
+            encode_varint(0),
+            encode_varint(1),
+            encode_varint(2),
+        ]
+        .concat();
+        assert!(
+            commands
+                .windows(choice_prefix.len())
+                .any(|window| window == choice_prefix)
+        );
+        assert!(
+            commands
+                .windows(b"Visite a praca.".len())
+                .any(|window| window == b"Visite a praca.")
+        );
+        assert!(
+            commands
+                .windows(b"Ate logo, viajante!".len())
+                .any(|window| window == b"Ate logo, viajante!")
+        );
+        assert!(commands.ends_with(&EVENT_COMMAND_TERMINATOR));
+
+        if let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") {
+            let directory = unique_temp_directory();
+            let map_path = directory.join("Map0001.lmu");
+            fs::write(&map_path, rewritten).unwrap();
+            let result = Command::new(converter)
+                .args(["--2k3", "--encoding", "windows-1252"])
+                .arg(&map_path)
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let xml = fs::read_to_string(directory.join("Map0001.emu")).unwrap();
+            assert!(xml.contains("<code>10140</code>"));
+            assert!(xml.contains("<code>20140</code>"));
+            assert!(xml.contains("<parameters>2</parameters>"));
+            assert!(xml.contains("Cidade"));
+            assert!(xml.contains("Ate logo, viajante!"));
+            fs::remove_dir_all(directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn choice_npc_rejects_invalid_cancel_and_unsupported_branch_commands() {
+        let original = lmu_fixture(b"Hello");
+        let event = NewNpcEvent {
+            id: 8,
+            name: "Mercador",
+            x: 4,
+            y: 5,
+            layer: 1,
+            character_name: "People2",
+            character_index: 3,
+            greeting: "Ola",
+        };
+        let make_page = |cancel_behavior, first_commands| NpcPageSpec {
+            id: 1,
+            order: 1,
+            condition: NpcPageCondition::Unconditional,
+            layer: 1,
+            character_name: "People2".to_owned(),
+            character_index: 3,
+            trigger: NpcTrigger::Action,
+            movement: NpcMovement::Stationary,
+            commands: vec![
+                NpcCommand::ShowMessage {
+                    lines: vec!["Ola".to_owned()],
+                },
+                NpcCommand::ShowChoices {
+                    cancel_behavior,
+                    choices: vec![
+                        NpcChoice {
+                            text: "A".to_owned(),
+                            commands: first_commands,
+                        },
+                        NpcChoice {
+                            text: "B".to_owned(),
+                            commands: vec![NpcChoiceCommand::ShowMessage {
+                                lines: vec!["B".to_owned()],
+                            }],
+                        },
+                    ],
+                },
+            ],
+        };
+        let invalid_cancel = make_page(
+            NpcChoiceCancelBehavior::SelectChoice { index: 2 },
+            vec![NpcChoiceCommand::ShowMessage {
+                lines: vec!["A".to_owned()],
+            }],
+        );
+        assert_eq!(
+            append_npc_event_with_pages(&original, &event, &[invalid_cancel], "windows-1252")
+                .unwrap_err()
+                .code,
+            "npc_choice_cancel_invalid"
+        );
+        let unsupported_branch = make_page(
+            NpcChoiceCancelBehavior::Disallow,
+            vec![
+                NpcChoiceCommand::ShowMessage {
+                    lines: vec!["A".to_owned()],
+                },
+                NpcChoiceCommand::ShowMessage {
+                    lines: vec!["B".to_owned()],
+                },
+            ],
+        );
+        assert_eq!(
+            append_npc_event_with_pages(&original, &event, &[unsupported_branch], "windows-1252")
+                .unwrap_err()
+                .code,
+            "npc_choice_branch_unsupported"
+        );
     }
 
     #[test]
