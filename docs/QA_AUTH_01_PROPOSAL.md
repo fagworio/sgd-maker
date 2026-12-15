@@ -35,7 +35,7 @@ O hash do plano cobre a serialização canônica integral. Caminhos absolutos n�
 5. O consumo do recibo é atômico e registrado no journal. Um recibo usado, expirado, adulterado, copiado para outro root ou incompatível com qualquer hash/limite é rejeitado. Após interrupção, reconciliar por journal/hashes sem replay automático.
 6. Rollback percorre somente operações já aplicadas, em ordem inversa, e só quando os hashes ainda correspondem ao estado produzido pelo plano. Divergência externa interrompe rollback sem sobrescrever o trabalho concorrente.
 
-### Fronteira de confiança
+### Fronteira de confiança candidata (não homologada)
 
 O agente pode propor e submeter um plano, mas não emitir, assinar, renovar ou ampliar uma autorização. A confirmação do usuário deve acontecer num processo de confiança separado do MCP. A assinatura não deve ser criada por uma ferramenta que o agente possa chamar sem interação. Se a plataforma local não oferecer um mecanismo verificável de presença do usuário e chave inacessível ao agente, o plano permanece apenas uma proposta e as confirmações individuais atuais continuam necessárias.
 
@@ -59,6 +59,57 @@ O código atual já fornece os limites que o plano deve compor, mas não possui 
 Consequentemente, um autorizador não pode chamar `record_human_approval` em nome do usuário nem fabricar seus recibos. Após a revisão formal, a implementação precisará adicionar uma via **aditiva e QA-only** no Transaction Store: tipo de autorização em lote assinado/verificável e consumo atômico ligado a cada transação, mantendo inalteradas as APIs MCP existentes e suas confirmações por chamada. O executor local deve verificar todo o plano/bundles primeiro, consumir o direito apenas no journal e reutilizar as rotinas internas de apply/undo/recovery. Qualquer falha de assinatura ou de vínculo deve falhar fechada antes de tocar na raiz.
 
 Essa nova via constitui mudança no contrato transacional e exige revisão, testes e homologação antes de habilitação. Até lá, o autorizador é somente projeto e nenhum artefato de lote autoriza escrita.
+
+O candidato de implementação é um executável separado `sgd-maker-qa-authorizer`, sem endpoint MCP e sem chave privada legível pelo processo do Codex. Ele recebe somente um identificador de plano, reabre o projeto descartável por `ProjectSession`, verifica cada bundle pelo Transaction Store e mostra as operações/hashes calculados localmente.
+
+Para cumprir “não falsificável pelo agente”, um prompt gráfico sozinho, um arquivo com segredo, permissões Unix, um socket local ou um recibo bearer não bastam: um agente no mesmo usuário poderia emiti-lo ou acioná-lo. FIDO2/WebAuthn é apenas um candidato. A asserção WebAuthn assina `authenticatorData` e o hash de `clientDataJSON`; o desafio aleatório deve vincular o digest canônico do plano, audiência, validade e nonce. O verificador também confere origem/RP ID e exige os flags de presença e verificação do usuário (`UP` e `UV`). A validade e o uso único são regras do autorizador, não propriedades fornecidas pelo autenticador. A interface local precisa validar os bundles independentemente, mostrar o resumo completo ao usuário e só então iniciar a cerimônia. Um dispositivo que apenas confirma presença física não prova que a pessoa leu ou aprovou aquele plano.
+
+O recibo de autorização pode ser armazenado externamente à raiz LCF e conter apenas chave/credencial pública identificadora, desafio, digest do plano, tempos, origem/RP ID verificados, flags `UP`/`UV` e assinatura. O executor valida a asserção e consome o nonce atomicamente antes de iniciar o lote. O journal de lote registra sequência e progresso; os journals já existentes continuam sendo a fonte por transação. Expiração bloqueia novas aplicações; se houver operações parciais, somente o rollback já autorizado e vinculado aos hashes permanece permitido para reconciliar com segurança.
+
+Na inspeção local desta sessão, `lsusb` encontrou o dispositivo `1050:0407` descrito pelo sistema como “Yubico YubiKey 4/5 OTP+U2F+CCID”. Não havia `fido2-token`, `fido2-assert` nem `libfido2` acessível via `pkg-config`. Isso prova apenas que um dispositivo USB dessa família está conectado; não identifica com segurança o modelo/firmware, não comprova CTAP2 nem a flag `UV`, e não houve cerimônia ou cadastro de credencial. Portanto, FIDO2/WebAuthn continua não selecionado e não homologado.
+
+Exemplo ilustrativo do payload assinado (sem uma chave, assinatura ou autorização real):
+
+```json
+{
+  "contract_version": "qa-batch-plan/1",
+  "plan_id": "<uuid>",
+  "canonical_project_root": "<raiz-descartavel>",
+  "project": {
+    "name": "<nome>",
+    "id": "sha256:<digest>",
+    "initial_revision": "sha256:<digest>"
+  },
+  "transactions": [
+    {
+      "sequence": 1,
+      "transaction_id": "<id-staged>",
+      "operation_sha256": "sha256:<digest>",
+      "manifest_sha256": "sha256:<digest>",
+      "files": [
+        {
+          "relative_path": "MapNNNN.lmu",
+          "before_sha256": "sha256:<digest>",
+          "after_sha256": "sha256:<digest>"
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "max_transactions": 1,
+    "max_files": 1,
+    "max_total_bytes": 0,
+    "deadline_seconds": 0
+  },
+  "rollback": {
+    "strategy": "undo_applied_prefix_in_reverse",
+    "expected_initial_project_revision": "sha256:<digest>"
+  },
+  "expires_at": "<RFC3339>"
+}
+```
+
+Os valores zero/placeholder acima são marcadores de schema, não defaults executáveis. O plano real terá limites explícitos, aprovados pelo usuário; ausência de limite, wildcard de caminho, transação fora da lista ou hash desconhecido torna o plano inválido. O `plan_id` não é uma autorização: somente uma asserção criptográfica válida, recém-consumida e emitida com presença humana libera a execução QA.
 
 ## Testes exigidos antes de implementação ser considerada homologada
 
