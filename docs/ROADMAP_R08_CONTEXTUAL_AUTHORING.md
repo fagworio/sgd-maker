@@ -66,9 +66,13 @@ explica o catálogo antigo; nenhum processo foi encerrado nesta checagem.
 
 O cache local do marketplace tem apenas `0.3.13`, enquanto o manifesto do
 repositório é `0.3.14`. A conexão antiga omite `text_encoding`; o build atual
-retorna o objeto, mas com `effective=null`, `source=unverified` e
-`evidence_sha256=null`. A configuração ativa de `sgd-maker-r03-qa` não inclui
-`--encoding-evidence`, portanto não comprova a evidência R07-ENC. A interface
+retorna o objeto, mas sem perfil retorna `effective=null`, `source=unverified`
+e `evidence_sha256=null`. A configuração local de `sgd-maker-r03-qa` foi
+atualizada com `--encoding-evidence` para o perfil QA version-bound. Um novo
+processo release QA independente confirmou 23 ferramentas e encoding
+`windows-1252` com fonte `editor_runtime_evidence` para a identidade/revisão
+exatas; nenhuma ferramenta transacional foi chamada. Isso não comprova que o
+processo Desktop já recarregou a configuração. A interface
 desta sessão não fornece uma leitura suportada
 da versão de plugin efetivamente carregada no Desktop nem da política de
 aprovação aplicada pelo host. A configuração em disco e a versão do CLI, por si
@@ -83,7 +87,8 @@ sós, não fecham esses gates.
 | Identidade/revisão da fixture QA | `PASS` nesta consulta | `project_inspect`; não autoriza nova operação. |
 | Catálogo MCP conectado | `BLOCKED` | Processos ativos são antigos; conexão precisa carregar o binário atual por procedimento suportado. |
 | Plugin Desktop atualizado | `BLOCKED` | Cache local 0.3.13 versus repositório 0.3.14; atualizar pelo marketplace local e confirmar versão carregada. |
-| Encoding R07 no Desktop/QA conectado | `BLOCKED` | `text_encoding` ausente e `--encoding-evidence` ausente da configuração ativa; não usar texto não ASCII nesse contexto. |
+| Encoding R07 no processo release independente QA | `PASS` nesta revisão | Perfil carregado e validado; nenhuma chamada transacional. |
+| Encoding R07 na conexão QA do Desktop | `BLOCKED` | Configuração local atualizada, mas processo Desktop ainda antigo; reiniciar a conexão QA e confirmar `text_encoding` na própria sessão Desktop. |
 | Política de aprovação efetiva do host | `UNVERIFIED` | Exige confirmação suportada na conversa/host; TOML e annotations não bastam. |
 | Escrita no projeto real | `NOT_ALLOWED` | MCP normal permanece read-only. |
 
@@ -98,10 +103,12 @@ ser observada na interface carregada. Para alegar encoding, `project_inspect`
 precisa retornar os três campos exigidos pela skill: encoding efetivo,
 `editor_runtime_evidence` e hash de evidência não nulo.
 
-Nenhum processo foi reiniciado automaticamente. Enquanto o host não expuser um
-recarregamento verificável nesta sessão, o operador deve atualizar a conexão
-afetada pelo controle suportado do Codex Desktop. Não é necessário repetir
-investigações históricas sobre App Server/reload.
+O argumento de evidência foi adicionado somente à conexão QA dedicada e
+validado em processo release independente. Nenhum processo Desktop foi
+reiniciado. Atualize o plugin local para 0.3.14 e reinicie as conexões afetadas
+pelos controles suportados do Codex Desktop; depois confirme catálogo, versão
+do plugin, identidade/revisão e encoding na conversa Desktop. Não é necessário
+repetir investigações históricas sobre App Server/reload.
 
 ## R08.03 — Contexto seletivo
 
