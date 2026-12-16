@@ -50,6 +50,7 @@ pub struct ProposalContextIndex {
     pub actor_ids: BTreeSet<u32>,
     pub switch_ids: BTreeSet<u32>,
     pub variable_ids: BTreeSet<u32>,
+    pub database_record_ids: BTreeMap<String, BTreeSet<u32>>,
     pub events: Vec<ProposalEventContext>,
     pub asset_values: BTreeSet<String>,
     pub lcf_files: BTreeSet<String>,
@@ -626,6 +627,13 @@ impl ProjectSession {
         let arrays = [
             "maps",
             "actors",
+            "classes",
+            "skills",
+            "items",
+            "enemies",
+            "troops",
+            "states",
+            "animations",
             "switches",
             "variables",
             "events",
@@ -844,6 +852,89 @@ impl ProjectSession {
     pub fn actor_read(&self, id: u32) -> Result<Value, CoreError> {
         let report = self.inspection_report()?;
         self.bounded_envelope(json!({ "actor": find_by_id(report, "actors", id)? }))
+    }
+
+    /// Lists one typed RPG_RT.ldb catalog. Equipment is the subset of Item
+    /// records with a liblcf item type for weapon, shield, armor, helmet, or
+    /// accessory (1 through 5).
+    pub fn database_catalog_list(
+        &self,
+        category: &str,
+        offset: usize,
+        requested_limit: Option<usize>,
+    ) -> Result<Value, CoreError> {
+        let limit = requested_limit.unwrap_or(DEFAULT_PAGE_SIZE);
+        if limit == 0 || limit > MAX_PAGE_SIZE {
+            return Err(CoreError::new(
+                "invalid_page_size",
+                "O limite deve estar entre 1 e 100 itens.",
+            ));
+        }
+        let (field, equipment_only) = database_category_field(category)?;
+        let report = self.inspection_report()?;
+        let all = report.get(field).and_then(Value::as_array).ok_or_else(|| {
+            CoreError::new("inspection_unavailable", "O catálogo não está disponível.")
+        })?;
+        let filtered = if equipment_only {
+            all.iter()
+                .filter(|item| {
+                    item.get("item_type")
+                        .and_then(Value::as_i64)
+                        .is_some_and(|item_type| (1..=5).contains(&item_type))
+                })
+                .collect::<Vec<_>>()
+        } else {
+            all.iter().collect::<Vec<_>>()
+        };
+        let items = filtered
+            .iter()
+            .skip(offset)
+            .take(limit)
+            .map(|item| (*item).clone())
+            .collect::<Vec<_>>();
+        self.bounded_envelope(json!({
+            "category": category,
+            "items": items,
+            "pagination": {
+                "offset": offset,
+                "limit": limit,
+                "total": filtered.len(),
+                "has_more": offset.saturating_add(limit) < filtered.len(),
+            }
+        }))
+    }
+
+    /// Reads one known typed record from the pinned semantic snapshot.
+    pub fn database_record_read(&self, category: &str, id: u32) -> Result<Value, CoreError> {
+        let (field, equipment_only) = database_category_field(category)?;
+        let report = self.inspection_report()?;
+        let records = report.get(field).and_then(Value::as_array).ok_or_else(|| {
+            CoreError::new("inspection_unavailable", "O catálogo não está disponível.")
+        })?;
+        let mut matching = records
+            .iter()
+            .filter(|record| record.get("id").and_then(Value::as_u64) == Some(u64::from(id)));
+        let record = matching
+            .next()
+            .ok_or_else(|| CoreError::new("item_not_found", "O registro solicitado não existe."))?;
+        if matching.next().is_some() {
+            return Err(CoreError::new(
+                "ambiguous_record_id",
+                "O snapshot contém IDs duplicados nesta categoria; o registro não pode ser selecionado com segurança.",
+            ));
+        }
+        if equipment_only
+            && !record
+                .get("item_type")
+                .and_then(Value::as_i64)
+                .is_some_and(|item_type| (1..=5).contains(&item_type))
+        {
+            return Err(CoreError::new(
+                "item_not_found",
+                "O ID não corresponde a um registro de equipamento.",
+            ));
+        }
+        self.bounded_envelope(json!({ "category": category, "record": record }))
     }
 
     /// Checks IDs against the semantic snapshot without exposing collection internals to clients.
@@ -1488,6 +1579,7 @@ impl ProjectSession {
             actor_ids: record_ids("actors"),
             switch_ids: record_ids("switches"),
             variable_ids: record_ids("variables"),
+            database_record_ids: database_record_ids(report),
             events,
             asset_values,
             lcf_files,
@@ -1658,6 +1750,44 @@ impl ProjectSession {
     }
 }
 
+fn database_record_ids(report: &Value) -> BTreeMap<String, BTreeSet<u32>> {
+    let mut ids = BTreeMap::new();
+    for (category, field) in [
+        ("classes", "classes"),
+        ("skills", "skills"),
+        ("items", "items"),
+        ("enemies", "enemies"),
+        ("troops", "troops"),
+        ("states", "states"),
+        ("animations", "animations"),
+    ] {
+        let values = report
+            .get(field)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item.get("id").and_then(Value::as_u64))
+            .filter_map(|id| u32::try_from(id).ok())
+            .collect::<BTreeSet<_>>();
+        ids.insert(category.to_owned(), values);
+    }
+    let equipment = report
+        .get("items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|item| {
+            item.get("item_type")
+                .and_then(Value::as_i64)
+                .is_some_and(|item_type| (1..=5).contains(&item_type))
+        })
+        .filter_map(|item| item.get("id").and_then(Value::as_u64))
+        .filter_map(|id| u32::try_from(id).ok())
+        .collect();
+    ids.insert("equipment".to_owned(), equipment);
+    ids
+}
+
 fn state_reference_status(mention_count: usize, scan_complete: bool) -> &'static str {
     if mention_count > 0 {
         "possible_reference_found"
@@ -1691,6 +1821,23 @@ fn actor_summary(actor: &Value) -> Value {
         summary.insert("skill_count".to_owned(), json!(skills.len()));
     }
     Value::Object(summary)
+}
+
+fn database_category_field(category: &str) -> Result<(&'static str, bool), CoreError> {
+    match category {
+        "classes" => Ok(("classes", false)),
+        "skills" => Ok(("skills", false)),
+        "equipment" => Ok(("items", true)),
+        "items" => Ok(("items", false)),
+        "enemies" => Ok(("enemies", false)),
+        "troops" => Ok(("troops", false)),
+        "states" => Ok(("states", false)),
+        "animations" => Ok(("animations", false)),
+        _ => Err(CoreError::new(
+            "unsupported_database_category",
+            "A categoria deve ser classes, skills, equipment, items, enemies, troops, states ou animations.",
+        )),
+    }
 }
 
 fn record_exists_in(report: &Value, collection: &str, id: u32) -> bool {
@@ -2144,6 +2291,68 @@ mod tests {
         assert_eq!(summary["skill_count"], 2);
         assert!(summary.get("parameters").is_none());
         assert!(summary.get("skills").is_none());
+    }
+
+    #[test]
+    fn database_catalogs_are_typed_paginated_and_equipment_is_a_filtered_item_view() {
+        let temp = fixture();
+        let project = ProjectSession::open(&temp.0).unwrap();
+        project
+            .inspection
+            .set(inspect::InspectionSnapshot {
+                report: json!({
+                    "status": "ok",
+                    "diagnostics": [],
+                    "classes": [{"id": 1, "name": "Explorador", "skill_count": 2}],
+                    "skills": [{"id": 3, "name": "Primeiros socorros", "sp_cost": 2}],
+                    "items": [
+                        {"id": 1, "name": "Pocao", "item_type": 0},
+                        {"id": 2, "name": "Espada", "item_type": 1},
+                        {"id": 3, "name": "Escudo", "item_type": 2},
+                        {"id": 4, "name": "Item estranho", "item_type": 11}
+                    ],
+                    "enemies": [{"id": 1, "name": "Slime", "action_count": 1}],
+                    "troops": [{"id": 1, "name": "Grupo 1", "member_count": 2}],
+                    "states": [{"id": 1, "name": "Morte", "priority": 100}],
+                    "animations": [{"id": 1, "name": "Cura", "frame_count": 2}]
+                }),
+                passability: Default::default(),
+                switch_usage_scan: Default::default(),
+                variable_usage_scan: Default::default(),
+            })
+            .unwrap();
+
+        let page = project
+            .database_catalog_list("equipment", 1, Some(1))
+            .unwrap();
+        assert_eq!(page["data"]["items"][0]["id"], 3);
+        assert_eq!(page["data"]["pagination"]["total"], 2);
+        assert_eq!(page["data"]["pagination"]["has_more"], false);
+        assert_eq!(
+            project.database_record_read("classes", 1).unwrap()["data"]["record"]["name"],
+            "Explorador"
+        );
+        assert_eq!(
+            project
+                .database_record_read("equipment", 1)
+                .unwrap_err()
+                .code,
+            "item_not_found"
+        );
+        assert_eq!(
+            project
+                .database_catalog_list("invalid", 0, None)
+                .unwrap_err()
+                .code,
+            "unsupported_database_category"
+        );
+        assert_eq!(
+            project
+                .database_catalog_list("items", 0, Some(101))
+                .unwrap_err()
+                .code,
+            "invalid_page_size"
+        );
     }
 
     #[test]

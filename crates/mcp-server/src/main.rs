@@ -88,6 +88,22 @@ struct PageArgs {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct DatabaseCatalogArgs {
+    category: String,
+    #[serde(default)]
+    offset: usize,
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DatabaseRecordArgs {
+    category: String,
+    id: u32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct VariableUsageArgs {
     #[serde(default)]
     variable_id: Option<u32>,
@@ -1325,6 +1341,16 @@ fn tool_catalog_for_mode(
         ),
         tool("actor_read", "Lê um personagem pelo ID.", id_schema()),
         tool(
+            "database_catalog_list",
+            "Lista registros tipados de classe, habilidade, equipamento, item, inimigo, tropa, estado ou animação do LDB, com paginação e campos resumidos permitidos.",
+            database_catalog_schema(),
+        ),
+        tool(
+            "database_record_read",
+            "Lê campos tipados permitidos de um único registro do LDB por categoria e ID; não expõe nem serializa o arquivo inteiro.",
+            database_record_schema(),
+        ),
+        tool(
             "switch_list",
             "Lista switches com paginação.",
             page_schema(),
@@ -1962,6 +1988,49 @@ fn id_schema() -> Arc<JsonObject> {
     object_schema(&[("id", "integer", "ID do registro.")], &["id"])
 }
 
+fn database_category_schema() -> Value {
+    json!({
+        "type": "string",
+        "enum": ["classes", "skills", "equipment", "items", "enemies", "troops", "states", "animations"],
+        "description": "Categoria tipada do LDB. equipment seleciona Items de tipo arma, escudo, armadura, elmo ou acessório."
+    })
+}
+
+fn database_catalog_schema() -> Arc<JsonObject> {
+    Arc::new(
+        json!({
+            "type": "object",
+            "properties": {
+                "category": database_category_schema(),
+                "offset": { "type": "integer", "minimum": 0, "default": 0 },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+            },
+            "required": ["category"],
+            "additionalProperties": false
+        })
+        .as_object()
+        .expect("database catalog schema is an object")
+        .clone(),
+    )
+}
+
+fn database_record_schema() -> Arc<JsonObject> {
+    Arc::new(
+        json!({
+            "type": "object",
+            "properties": {
+                "category": database_category_schema(),
+                "id": { "type": "integer", "minimum": 0, "maximum": 4294967295_u64 }
+            },
+            "required": ["category", "id"],
+            "additionalProperties": false
+        })
+        .as_object()
+        .expect("database record schema is an object")
+        .clone(),
+    )
+}
+
 fn proposal_args_schema() -> Arc<JsonObject> {
     let properties =
         serde_json::Map::from_iter([("proposal".to_string(), proposal_contract_schema().clone())]);
@@ -2111,6 +2180,10 @@ fn dispatch_for_mode(
                 parse::<PageArgs>(arguments).map(|args| project.actor_list(args.offset, args.limit))
             }
             "actor_read" => parse::<IdArgs>(arguments).map(|args| project.actor_read(args.id)),
+            "database_catalog_list" => parse::<DatabaseCatalogArgs>(arguments)
+                .map(|args| project.database_catalog_list(&args.category, args.offset, args.limit)),
+            "database_record_read" => parse::<DatabaseRecordArgs>(arguments)
+                .map(|args| project.database_record_read(&args.category, args.id)),
             "switch_list" => parse::<PageArgs>(arguments)
                 .map(|args| project.switch_list(args.offset, args.limit)),
             "switch_usage" => parse::<SwitchUsageArgs>(arguments)
@@ -3278,6 +3351,9 @@ fn validate_evidence_references(
                 .parse::<u32>()
                 .ok()
                 .is_some_and(|id| context.actor_ids.contains(&id)),
+            "database_catalog_list" | "database_record_read" => {
+                database_record_evidence_exists(context, record_id)
+            }
             "switch_list" | "switch_usage" => record_id
                 .parse::<u32>()
                 .ok()
@@ -3300,6 +3376,19 @@ fn validate_evidence_references(
         }
     }
     errors
+}
+
+fn database_record_evidence_exists(context: &ProposalContextIndex, record_id: &str) -> bool {
+    let Some((category, id)) = record_id.split_once(':') else {
+        return false;
+    };
+    let Some(id) = id.parse::<u32>().ok() else {
+        return false;
+    };
+    context
+        .database_record_ids
+        .get(category)
+        .is_some_and(|ids| ids.contains(&id))
 }
 
 fn evidence_reference_status(
@@ -4118,6 +4207,8 @@ mod tests {
                 "actor_read",
                 "asset_list",
                 "change_set_preview",
+                "database_catalog_list",
+                "database_record_read",
                 "event_read",
                 "lcf_audit",
                 "map_list",
@@ -4134,9 +4225,9 @@ mod tests {
                 "variable_usage",
             ]
         );
-        assert_eq!(tools.len(), 18);
-        assert_eq!(tool_catalog(true, false).len(), 19);
-        assert_eq!(tool_catalog(true, true).len(), 23);
+        assert_eq!(tools.len(), 20);
+        assert_eq!(tool_catalog(true, false).len(), 21);
+        assert_eq!(tool_catalog(true, true).len(), 25);
         let variable_usage = tools
             .iter()
             .find(|tool| tool.name.as_ref() == "variable_usage")
@@ -7335,6 +7426,10 @@ mod tests {
             actor_ids: BTreeSet::from([2]),
             switch_ids: BTreeSet::from([3]),
             variable_ids: BTreeSet::from([4]),
+            database_record_ids: BTreeMap::from([
+                ("classes".to_owned(), BTreeSet::from([6])),
+                ("equipment".to_owned(), BTreeSet::from([8])),
+            ]),
             events: vec![sgd_maker_project_core::ProposalEventContext {
                 map_id: 1,
                 id: 5,
@@ -7351,6 +7446,9 @@ mod tests {
                 { "tool": "map_read", "record_id": "1", "observation": "observed" },
                 { "tool": "event_read", "record_id": "1:5", "observation": "observed" },
                 { "tool": "actor_read", "record_id": "2", "observation": "observed" },
+                { "tool": "database_record_read", "record_id": "classes:6", "observation": "observed" },
+                { "tool": "database_catalog_list", "record_id": "equipment:8", "observation": "observed" },
+                { "tool": "database_record_read", "record_id": "classes:999", "observation": "missing" },
                 { "tool": "switch_list", "record_id": "3", "observation": "observed" },
                 { "tool": "variable_list", "record_id": "4", "observation": "observed" },
                 { "tool": "variable_usage", "record_id": "4", "observation": "no references found in complete scan" },
@@ -7360,8 +7458,9 @@ mod tests {
             ]
         });
         let errors = validate_evidence_references(&context, "project-1", &proposal);
-        assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0]["index"], 10);
+        assert_eq!(errors.len(), 2);
+        assert_eq!(errors[0]["index"], 7);
+        assert_eq!(errors[1]["index"], 13);
 
         let references = json!({
             "kind": "npc",

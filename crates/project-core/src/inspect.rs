@@ -25,6 +25,13 @@ struct InspectReport {
     player_start: Option<PlayerStartInfo>,
     maps: Vec<MapInfo>,
     actors: Vec<ActorInfo>,
+    classes: Vec<ClassInfo>,
+    skills: Vec<SkillInfo>,
+    items: Vec<ItemInfo>,
+    enemies: Vec<EnemyInfo>,
+    troops: Vec<TroopInfo>,
+    states: Vec<StateInfo>,
+    animations: Vec<AnimationInfo>,
     switches: Vec<SwitchInfo>,
     variables: Vec<VariableInfo>,
     events: Vec<EventInfo>,
@@ -150,6 +157,95 @@ struct ActorSkillInfo {
     id: Option<u32>,
     level: Option<i32>,
     skill_id: Option<u32>,
+}
+
+// Compact, typed views of RPG_RT.ldb records. These expose authored fields used
+// for safe references and comparison; they deliberately do not claim to be a
+// lossless representation of the LDB records.
+#[derive(Serialize)]
+struct ClassInfo {
+    id: u32,
+    name: String,
+    two_weapon: Option<bool>,
+    lock_equipment: Option<bool>,
+    auto_battle: Option<bool>,
+    super_guard: Option<bool>,
+    skill_count: usize,
+}
+
+#[derive(Serialize)]
+struct SkillInfo {
+    id: u32,
+    name: String,
+    description: Option<String>,
+    skill_type: Option<i32>,
+    scope: Option<i32>,
+    sp_cost: Option<i32>,
+    switch_id: Option<u32>,
+    animation_id: Option<i32>,
+    power: Option<i32>,
+    hit: Option<i32>,
+}
+
+#[derive(Serialize)]
+struct ItemInfo {
+    id: u32,
+    name: String,
+    description: Option<String>,
+    item_type: Option<i32>,
+    price: Option<i32>,
+    uses: Option<i32>,
+    skill_id: Option<u32>,
+    switch_id: Option<u32>,
+    occasion_field: Option<bool>,
+    occasion_battle: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct EnemyInfo {
+    id: u32,
+    name: String,
+    battler_name: Option<String>,
+    max_hp: Option<i32>,
+    max_sp: Option<i32>,
+    attack: Option<i32>,
+    defense: Option<i32>,
+    spirit: Option<i32>,
+    agility: Option<i32>,
+    exp: Option<i32>,
+    gold: Option<i32>,
+    drop_id: Option<i32>,
+    action_count: usize,
+}
+
+#[derive(Serialize)]
+struct TroopInfo {
+    id: u32,
+    name: String,
+    member_count: usize,
+    page_count: usize,
+}
+
+#[derive(Serialize)]
+struct StateInfo {
+    id: u32,
+    name: String,
+    state_type: Option<i32>,
+    priority: Option<i32>,
+    restriction: Option<i32>,
+    persistence: Option<i32>,
+}
+
+#[derive(Serialize)]
+struct AnimationInfo {
+    id: u32,
+    name: String,
+    animation_name: Option<String>,
+    large: Option<bool>,
+    scope: Option<i32>,
+    position: Option<i32>,
+    frame_count: usize,
+    timing_count: usize,
 }
 
 #[derive(Serialize)]
@@ -634,6 +730,13 @@ fn inspect_project_with_converter_and_encoding(
     validate_player_start(&mut report);
     report.maps.sort_by_key(|map| map.id);
     report.actors.sort_by_key(|actor| actor.id);
+    report.classes.sort_by_key(|record| record.id);
+    report.skills.sort_by_key(|record| record.id);
+    report.items.sort_by_key(|record| record.id);
+    report.enemies.sort_by_key(|record| record.id);
+    report.troops.sort_by_key(|record| record.id);
+    report.states.sort_by_key(|record| record.id);
+    report.animations.sort_by_key(|record| record.id);
     report.switches.sort_by_key(|switch| switch.id);
     report.variables.sort_by_key(|variable| variable.id);
     report.events.sort_by_key(|event| (event.map_id, event.id));
@@ -972,6 +1075,159 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
 
     for node in document
         .descendants()
+        .filter(|node| node.has_tag_name("Class"))
+    {
+        let Some(id) = database_record_id(node, "class", report) else {
+            continue;
+        };
+        report.classes.push(ClassInfo {
+            id,
+            name: child_text(node, "name").unwrap_or_default(),
+            two_weapon: child_bool(node, "two_weapon"),
+            lock_equipment: child_bool(node, "lock_equipment"),
+            auto_battle: child_bool(node, "auto_battle"),
+            super_guard: child_bool(node, "super_guard"),
+            skill_count: node
+                .descendants()
+                .filter(|child| child.has_tag_name("Learning"))
+                .count(),
+        });
+    }
+
+    for node in document
+        .descendants()
+        .filter(|node| node.has_tag_name("Skill"))
+    {
+        let Some(id) = database_record_id(node, "skill", report) else {
+            continue;
+        };
+        report.skills.push(SkillInfo {
+            id,
+            name: child_text(node, "name").unwrap_or_default(),
+            description: child_text(node, "description"),
+            skill_type: child_i32(node, "type"),
+            scope: child_i32(node, "scope"),
+            sp_cost: child_i32(node, "sp_cost"),
+            switch_id: child_i32(node, "switch_id").and_then(|value| u32::try_from(value).ok()),
+            animation_id: child_i32(node, "animation_id"),
+            power: child_i32(node, "power"),
+            hit: child_i32(node, "hit"),
+        });
+    }
+
+    for node in document
+        .descendants()
+        .filter(|node| node.has_tag_name("Item"))
+    {
+        let Some(id) = database_record_id(node, "item", report) else {
+            continue;
+        };
+        report.items.push(ItemInfo {
+            id,
+            name: child_text(node, "name").unwrap_or_default(),
+            description: child_text(node, "description"),
+            item_type: child_i32(node, "type"),
+            price: child_i32(node, "price"),
+            uses: child_i32(node, "uses"),
+            skill_id: child_i32(node, "skill_id").and_then(|value| u32::try_from(value).ok()),
+            switch_id: child_i32(node, "switch_id").and_then(|value| u32::try_from(value).ok()),
+            occasion_field: child_bool(node, "occasion_field2"),
+            occasion_battle: child_bool(node, "occasion_battle"),
+        });
+    }
+
+    for node in document
+        .descendants()
+        .filter(|node| node.has_tag_name("Enemy"))
+    {
+        let Some(id) = database_record_id(node, "enemy", report) else {
+            continue;
+        };
+        report.enemies.push(EnemyInfo {
+            id,
+            name: child_text(node, "name").unwrap_or_default(),
+            battler_name: child_text(node, "battler_name"),
+            max_hp: child_i32(node, "max_hp"),
+            max_sp: child_i32(node, "max_sp"),
+            attack: child_i32(node, "attack"),
+            defense: child_i32(node, "defense"),
+            spirit: child_i32(node, "spirit"),
+            agility: child_i32(node, "agility"),
+            exp: child_i32(node, "exp"),
+            gold: child_i32(node, "gold"),
+            drop_id: child_i32(node, "drop_id"),
+            action_count: node
+                .descendants()
+                .filter(|child| child.has_tag_name("EnemyAction"))
+                .count(),
+        });
+    }
+
+    for node in document
+        .descendants()
+        .filter(|node| node.has_tag_name("Troop"))
+    {
+        let Some(id) = database_record_id(node, "troop", report) else {
+            continue;
+        };
+        report.troops.push(TroopInfo {
+            id,
+            name: child_text(node, "name").unwrap_or_default(),
+            member_count: node
+                .descendants()
+                .filter(|child| child.has_tag_name("TroopMember"))
+                .count(),
+            page_count: node
+                .descendants()
+                .filter(|child| child.has_tag_name("TroopPage"))
+                .count(),
+        });
+    }
+
+    for node in document
+        .descendants()
+        .filter(|node| node.has_tag_name("State"))
+    {
+        let Some(id) = database_record_id(node, "state", report) else {
+            continue;
+        };
+        report.states.push(StateInfo {
+            id,
+            name: child_text(node, "name").unwrap_or_default(),
+            state_type: child_i32(node, "type"),
+            priority: child_i32(node, "priority"),
+            restriction: child_i32(node, "restriction"),
+            persistence: child_i32(node, "persistence"),
+        });
+    }
+
+    for node in document
+        .descendants()
+        .filter(|node| node.has_tag_name("Animation"))
+    {
+        let Some(id) = database_record_id(node, "animation", report) else {
+            continue;
+        };
+        report.animations.push(AnimationInfo {
+            id,
+            name: child_text(node, "name").unwrap_or_default(),
+            animation_name: child_text(node, "animation_name"),
+            large: child_bool(node, "large"),
+            scope: child_i32(node, "scope"),
+            position: child_i32(node, "position"),
+            frame_count: node
+                .descendants()
+                .filter(|child| child.has_tag_name("AnimationFrame"))
+                .count(),
+            timing_count: node
+                .descendants()
+                .filter(|child| child.has_tag_name("AnimationTiming"))
+                .count(),
+        });
+    }
+
+    for node in document
+        .descendants()
         .filter(|node| node.has_tag_name("Switch"))
     {
         let Some(id) = node.attribute("id").and_then(parse_id) else {
@@ -1019,6 +1275,21 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
         report,
         StateUsageKind::Variable,
     );
+}
+
+fn database_record_id(
+    node: roxmltree::Node<'_, '_>,
+    category: &str,
+    report: &mut InspectReport,
+) -> Option<u32> {
+    node.attribute("id").and_then(parse_id).or_else(|| {
+        error(
+            report,
+            "database_record_id_missing",
+            &format!("Um registro de {category} em RPG_RT.ldb não tem ID válido."),
+        );
+        None
+    })
 }
 
 fn parse_chipsets(document: &roxmltree::Document<'_>, report: &mut InspectReport) {
@@ -1968,7 +2239,20 @@ fn validate_semantic_values(
         "repeat",
         "skippable",
     ];
-    const REQUIRED_RECORD_IDS: &[&str] = &["MapInfo", "Actor", "Switch", "Variable", "Event"];
+    const REQUIRED_RECORD_IDS: &[&str] = &[
+        "MapInfo",
+        "Actor",
+        "Class",
+        "Skill",
+        "Item",
+        "Enemy",
+        "Troop",
+        "State",
+        "Animation",
+        "Switch",
+        "Variable",
+        "Event",
+    ];
 
     let mut reported = HashSet::new();
     let mut record_ids = BTreeMap::<String, HashSet<u32>>::new();
@@ -2629,6 +2913,61 @@ mod tests {
                 .iter()
                 .any(|reference| reference.value == "Hero1")
         );
+    }
+
+    #[test]
+    fn parses_whitelisted_rpg2003_database_catalog_fields_and_nested_counts() {
+        let xml = r#"<LDB><Database>
+            <classes><Class id="0002"><name>Explorador</name><two_weapon>F</two_weapon><auto_battle>T</auto_battle>
+                <skills><Learning id="0001"><level>2</level><skill_id>7</skill_id></Learning></skills>
+            </Class></classes>
+            <skills><Skill id="0007"><name>Primeiros socorros</name><description>Recupera HP</description><type>0</type><scope>3</scope><sp_cost>2</sp_cost><switch_id>4</switch_id><animation_id>3</animation_id><power>10</power><hit>95</hit></Skill></skills>
+            <items><Item id="0008"><name>Kit</name><description>Suprimentos</description><type>6</type><price>50</price><uses>1</uses><skill_id>7</skill_id><switch_id>4</switch_id><occasion_field2>T</occasion_field2><occasion_battle>F</occasion_battle></Item><Item id="0009"><name>Espada</name><type>1</type><price>120</price></Item></items>
+            <enemies><Enemy id="0003"><name>Sentinela</name><battler_name>Monster1</battler_name><max_hp>80</max_hp><max_sp>5</max_sp><attack>12</attack><defense>7</defense><spirit>3</spirit><agility>4</agility><exp>10</exp><gold>2</gold><drop_id>9</drop_id><actions><EnemyAction/></actions></Enemy></enemies>
+            <troops><Troop id="0004"><name>Encontro</name><members><TroopMember id="0001"/><TroopMember id="0002"/></members><pages><TroopPage id="0001"/></pages></Troop></troops>
+            <states><State id="0005"><name>Atordoado</name><type>1</type><priority>80</priority><restriction>1</restriction><persistence>0</persistence></State></states>
+            <animations><Animation id="0006"><name>Cura</name><animation_name>Magic1</animation_name><large>F</large><scope>0</scope><position>2</position><frames><AnimationFrame/><AnimationFrame/></frames><timings><AnimationTiming/></timings></Animation></animations>
+        </Database></LDB>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let mut report = InspectReport::default();
+        parse_database_document(&document, &mut report);
+
+        assert_eq!(report.classes[0].id, 2);
+        assert_eq!(report.classes[0].skill_count, 1);
+        assert_eq!(report.skills[0].switch_id, Some(4));
+        assert_eq!(report.skills[0].scope, Some(3));
+        assert_eq!(report.items[0].item_type, Some(6));
+        assert_eq!(report.items[1].item_type, Some(1));
+        assert_eq!(report.enemies[0].action_count, 1);
+        assert_eq!(report.enemies[0].max_hp, Some(80));
+        assert_eq!(report.troops[0].member_count, 2);
+        assert_eq!(report.troops[0].page_count, 1);
+        assert_eq!(report.states[0].restriction, Some(1));
+        assert_eq!(report.animations[0].frame_count, 2);
+        assert_eq!(report.animations[0].timing_count, 1);
+    }
+
+    #[test]
+    fn validates_ids_for_new_database_record_categories() {
+        let xml = r#"<LDB><Database><classes>
+            <Class id="2"><name>Um</name></Class><Class id="2"><name>Dois</name></Class>
+            <Class><name>Sem ID</name></Class>
+        </classes></Database></LDB>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let mut report = InspectReport::default();
+
+        validate_semantic_values(&document, "RPG_RT.edb", &mut report);
+        parse_database_document(&document, &mut report);
+
+        assert!(report.diagnostics.iter().any(|item| {
+            item.code == "semantic_record_id_duplicate" && item.severity == "error"
+        }));
+        assert!(
+            report.diagnostics.iter().any(|item| {
+                item.code == "semantic_record_id_missing" && item.severity == "error"
+            })
+        );
+        assert_eq!(report.classes.len(), 2);
     }
 
     #[test]
