@@ -6,7 +6,7 @@
 
 use crate::lcf_audit::{self, AuditReport, ChunkRecord};
 use crate::lcf_binary::{encode_varint, read_varint};
-use encoding_rs::Encoding;
+use encoding_rs::{Encoding, WINDOWS_1252};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -22,6 +22,7 @@ const MAX_EVENT_NAME_BYTES: usize = 11;
 const MAX_GRAPHIC_FILENAME_BYTES: usize = 255;
 const MAX_EVENT_COMMAND_BYTES: usize = 8_192;
 const MAX_ACTOR_NAME_ASCII_BYTES: usize = 12;
+const MAX_ACTOR_NAME_WINDOWS_1252_BYTES: usize = 12;
 const EVENT_COMMAND_TERMINATOR: [u8; 4] = [0; 4];
 
 /// A new, minimal action-button NPC represented entirely in an LMU buffer.
@@ -387,6 +388,47 @@ pub fn replace_actor_name_ascii(
     expected_current_name: &str,
     replacement_name: &str,
 ) -> Result<Vec<u8>, LosslessEditError> {
+    validate_actor_name_ascii(expected_current_name)?;
+    validate_actor_name_ascii(replacement_name)?;
+    replace_actor_name_bytes(
+        input,
+        actor_id,
+        expected_current_name.as_bytes(),
+        replacement_name.as_bytes(),
+        "The rewritten actor name bytes do not match the requested ASCII value.",
+    )
+}
+
+/// Replaces one actor name encoded as Windows-1252 in an LDB buffer.
+///
+/// Windows-1252 was observed in bytes written by RPG Maker 2003 Steam
+/// 1.1.2.1 for a disposable QA sample (`João–Ç` -> `4a 6f e3 6f 96 c7`).
+/// This remains an in-memory primitive; callers must separately bind the
+/// operation to project encoding evidence and transaction policy.
+pub fn replace_actor_name_windows_1252(
+    input: &[u8],
+    actor_id: u32,
+    expected_current_name: &str,
+    replacement_name: &str,
+) -> Result<Vec<u8>, LosslessEditError> {
+    let expected = encode_actor_name_windows_1252(expected_current_name)?;
+    let replacement = encode_actor_name_windows_1252(replacement_name)?;
+    replace_actor_name_bytes(
+        input,
+        actor_id,
+        &expected,
+        &replacement,
+        "The rewritten actor name bytes do not match the requested Windows-1252 value.",
+    )
+}
+
+fn replace_actor_name_bytes(
+    input: &[u8],
+    actor_id: u32,
+    expected_current_name: &[u8],
+    replacement_name: &[u8],
+    readback_message: &'static str,
+) -> Result<Vec<u8>, LosslessEditError> {
     let before = lcf_audit::audit_bytes(input);
     if before.status != "ok" || before.format.as_deref() != Some("ldb") {
         return Err(error(
@@ -400,9 +442,6 @@ pub fn replace_actor_name_ascii(
             "An RPG Maker actor ID must be greater than zero.",
         ));
     }
-    validate_actor_name_ascii(expected_current_name)?;
-    validate_actor_name_ascii(replacement_name)?;
-
     let actors_chunk = unique_chunk(&before, "Database.actors")?;
     let name_path = format!("Database.actors[id={actor_id}].Actor.name");
     let name_chunk = unique_chunk(&before, &name_path)?;
@@ -410,7 +449,7 @@ pub fn replace_actor_name_ascii(
         .payload_offset
         .checked_add(name_chunk.size)
         .ok_or_else(|| error("lcf_range_invalid", "The actor name range overflowed."))?;
-    if input.get(name_chunk.payload_offset..name_end) != Some(expected_current_name.as_bytes()) {
+    if input.get(name_chunk.payload_offset..name_end) != Some(expected_current_name) {
         return Err(error(
             "actor_name_conflict",
             "The actor name bytes do not match the expected current value.",
@@ -424,7 +463,7 @@ pub fn replace_actor_name_ascii(
     let name_patch = Replacement {
         start: name_chunk.offset,
         end: name_end,
-        bytes: rebuild_chunk(input, name_chunk, replacement_name.as_bytes())?,
+        bytes: rebuild_chunk(input, name_chunk, replacement_name)?,
     };
     let actors_payload = apply_replacements(
         input,
@@ -456,13 +495,8 @@ pub fn replace_actor_name_ascii(
                 "The rewritten actor name range overflowed.",
             )
         })?;
-    if rewritten.get(rewritten_name.payload_offset..rewritten_name_end)
-        != Some(replacement_name.as_bytes())
-    {
-        return Err(error(
-            "rewrite_readback_failed",
-            "The rewritten actor name bytes do not match the requested ASCII value.",
-        ));
+    if rewritten.get(rewritten_name.payload_offset..rewritten_name_end) != Some(replacement_name) {
+        return Err(error("rewrite_readback_failed", readback_message));
     }
     if !unmodified_chunks_preserved(
         &before,
@@ -494,6 +528,31 @@ fn validate_actor_name_ascii(name: &str) -> Result<(), LosslessEditError> {
         ));
     }
     Ok(())
+}
+
+fn encode_actor_name_windows_1252(name: &str) -> Result<Vec<u8>, LosslessEditError> {
+    if name.is_empty() || name.chars().any(char::is_control) {
+        return Err(error(
+            "actor_name_text_invalid",
+            "The actor name must be non-empty and contain no control characters.",
+        ));
+    }
+    let (bytes, _, had_errors) = WINDOWS_1252.encode(name);
+    if had_errors {
+        return Err(error(
+            "actor_name_not_representable",
+            "The actor name contains characters that Windows-1252 cannot represent.",
+        ));
+    }
+    if name.chars().count() > MAX_ACTOR_NAME_WINDOWS_1252_BYTES
+        || bytes.len() > MAX_ACTOR_NAME_WINDOWS_1252_BYTES
+    {
+        return Err(error(
+            "actor_name_too_large",
+            "The actor name exceeds the 12-character Windows-1252 editor limit.",
+        ));
+    }
+    Ok(bytes.into_owned())
 }
 
 /// Appends one new stationary action-button NPC with a single greeting line.
@@ -2002,6 +2061,81 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn actor_name_windows_1252_replacement_preserves_unknown_ldb_chunks() {
+        let original = ldb_fixture(1, b"Brian");
+        let before = lcf_audit::audit_bytes(&original);
+
+        let rewritten = replace_actor_name_windows_1252(&original, 1, "Brian", "João–Ç").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        let name_path = "Database.actors[id=1].Actor.name";
+        let name = unique_chunk(&after, name_path).unwrap();
+        assert_eq!(
+            &rewritten[name.payload_offset..name.payload_offset + name.size],
+            b"Jo\xe3o\x96\xc7"
+        );
+        assert!(unmodified_chunks_preserved(
+            &before,
+            &after,
+            &["Database.actors", name_path]
+        ));
+        for unknown_path in [
+            "Database.actors[id=1].Actor.unknown_0x7e",
+            "Database.unknown_0x7f",
+        ] {
+            assert_eq!(
+                unique_chunk(&before, unknown_path).unwrap().payload_sha256,
+                unique_chunk(&after, unknown_path).unwrap().payload_sha256
+            );
+        }
+    }
+
+    #[test]
+    fn actor_name_windows_1252_replacement_rejects_unrepresentable_and_oversized_text() {
+        let original = ldb_fixture(1, b"Brian");
+
+        assert_eq!(
+            replace_actor_name_windows_1252(&original, 1, "Brian", "漢字")
+                .unwrap_err()
+                .code,
+            "actor_name_not_representable"
+        );
+        assert_eq!(
+            replace_actor_name_windows_1252(&original, 1, "Brian", "Name\n")
+                .unwrap_err()
+                .code,
+            "actor_name_text_invalid"
+        );
+        assert_eq!(
+            replace_actor_name_windows_1252(&original, 1, "Brian", "á".repeat(13).as_str())
+                .unwrap_err()
+                .code,
+            "actor_name_too_large"
+        );
+        assert_eq!(
+            replace_actor_name_windows_1252(&original, 1, "Brían", "Novo")
+                .unwrap_err()
+                .code,
+            "actor_name_conflict"
+        );
+    }
+
+    #[test]
+    fn actor_name_windows_1252_replacement_accepts_twelve_single_byte_characters() {
+        let original = ldb_fixture(1, b"Brian");
+        let replacement = "á".repeat(12);
+
+        let rewritten =
+            replace_actor_name_windows_1252(&original, 1, "Brian", &replacement).unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        let name = unique_chunk(&after, "Database.actors[id=1].Actor.name").unwrap();
+        assert_eq!(name.size, 12);
+        assert_eq!(
+            &rewritten[name.payload_offset..name.payload_offset + name.size],
+            [0xe1; 12]
+        );
+    }
+
+    #[test]
     #[ignore = "requires SGD_MAKER_R10_QA_LDB to point to the disposable fixture LDB"]
     fn r10_03_buffer_only_actor_name_edit_accepts_real_qa_ldb() {
         let path = std::env::var_os("SGD_MAKER_R10_QA_LDB")
@@ -2024,6 +2158,37 @@ pub(crate) mod tests {
             &rewritten[rewritten_name.payload_offset
                 ..rewritten_name.payload_offset + rewritten_name.size],
             b"Explorador Q"
+        );
+        assert!(unmodified_chunks_preserved(
+            &before,
+            &after,
+            &["Database.actors", name_path]
+        ));
+    }
+
+    #[test]
+    #[ignore = "requires SGD_MAKER_R10_QA_LDB to point to an editor-saved disposable LDB"]
+    fn r10_03_windows_1252_actor_name_edit_accepts_real_editor_sample_in_memory() {
+        let path = std::env::var_os("SGD_MAKER_R10_QA_LDB")
+            .expect("set SGD_MAKER_R10_QA_LDB to an explicit disposable LDB");
+        let original = fs::read(path).unwrap();
+        let before = lcf_audit::audit_bytes(&original);
+        assert_eq!(before.status, "ok");
+        assert_eq!(before.format.as_deref(), Some("ldb"));
+        let name_path = "Database.actors[id=1].Actor.name";
+        let name = unique_chunk(&before, name_path).unwrap();
+        assert_eq!(
+            &original[name.payload_offset..name.payload_offset + name.size],
+            b"Jo\xe3o\x96\xc7"
+        );
+
+        let rewritten = replace_actor_name_windows_1252(&original, 1, "João–Ç", "Guardiã").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        let rewritten_name = unique_chunk(&after, name_path).unwrap();
+        assert_eq!(
+            &rewritten[rewritten_name.payload_offset
+                ..rewritten_name.payload_offset + rewritten_name.size],
+            b"Guardi\xe3"
         );
         assert!(unmodified_chunks_preserved(
             &before,

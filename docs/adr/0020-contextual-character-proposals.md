@@ -101,7 +101,22 @@ independente read-only, no mesmo snapshot autorizado.
   `--encoding 1252`, enquanto forçar UTF-8 produziu XML inválido; isso não
   comprova que Windows-1252 seja a codificação efetiva do editor/runtime. Uma
   amostra acentuada criada e relida pelo editor/runtime continua necessária.
-- O experimento não habilita R10.04/R10.05. Continuam bloqueados staging/apply
-  para `RPG_RT.ldb`, alterações em projetos reais e conclusão do gate de escrita
-  até prova lossless independente, encoding demonstrado, contrato transacional
-  dedicado, undo e Test Play original.
+- **Evidência posterior de encoding (2026-12-16):** em uma segunda cópia QA,
+  RPG Maker 2003 Steam 1.1.2.1 salvou o campo de nome `João–Ç` como bytes
+  `4a 6f e3 6f 96 c7`; após fechar/reabrir o editor e executar Test Play, o
+  runtime exibiu `João–Ç` via `\\N[1]`. Isso identifica Windows-1252 para o
+  campo/amostra nesse ambiente, não para todos os campos LDB ou LMU. O editor
+  ainda mostrou aviso de projeto criado por versão mais nova. O salvamento
+  também alterou `System.save_count` e título LMT, então não prova o writer do
+  SGD Maker.
+- `replace_actor_name_windows_1252` foi adicionado como primitivo exclusivamente
+  em memória. Ele exige conversão sem perda, texto representável, valor anterior
+  exato, ID único e preserva fingerprints dos chunks não selecionados. Um teste
+  opt-in sobre o LDB QA real salvado pelo editor mudou `João–Ç` para `Guardiã`
+  somente no buffer. Não há integração com Proposal, ChangeSet, Transaction
+  Store, staging, apply ou MCP.
+- O experimento anterior comprovou 12 caracteres ASCII; o limite para nomes
+  acentuados ainda não foi medido. R10.04/R10.05 continuam bloqueadas: staging,
+  apply, recovery e Undo para `RPG_RT.ldb` dependem de contrato tipado e testes
+  transacionais específicos, readback independente e homologação do ciclo
+  completo. Projetos reais permanecem sem escrita.
