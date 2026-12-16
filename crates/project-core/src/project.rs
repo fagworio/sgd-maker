@@ -134,6 +134,7 @@ fn bind_proposal_to_change_set(
             parameter_curves,
             initial_equipment,
             skill_learnings,
+            battler_animation_id,
             character_graphic,
             face_graphic,
             ..
@@ -186,6 +187,7 @@ fn bind_proposal_to_change_set(
                         .flatten()
                         .map(|learning| ("skills", learning.skill_id)),
                 )
+                .chain(battler_animation_id.map(|id| ("battler_animations", id)))
                 .collect::<BTreeSet<_>>();
             let observed_database_references = payload
                 .get("database_references")
@@ -270,6 +272,17 @@ fn bind_proposal_to_change_set(
                         .is_some_and(|fields| fields.contains_key("skill_learnings"))
                 }),
             };
+            let battler_animation_match = match battler_animation_id {
+                Some(animation_id) => {
+                    creation.and_then(|value| value.get("battler_animation_id"))
+                        == Some(&json!(animation_id))
+                }
+                None => creation.is_some_and(|value| {
+                    !value
+                        .as_object()
+                        .is_some_and(|fields| fields.contains_key("battler_animation_id"))
+                }),
+            };
             proposal.get("kind").and_then(Value::as_str) == Some("character")
                 && payload.get("action").and_then(Value::as_str) == Some("create")
                 && creation
@@ -292,6 +305,7 @@ fn bind_proposal_to_change_set(
                 && parameter_curves_match
                 && initial_equipment_match
                 && skill_learnings_match
+                && battler_animation_match
                 && creation
                     .and_then(|value| value.get("default_profile"))
                     .and_then(Value::as_str)
@@ -3120,7 +3134,8 @@ mod tests {
                     {"category": "equipment", "id": 67, "purpose": "elmo inicial"},
                     {"category": "equipment", "id": 76, "purpose": "acessorio inicial"},
                     {"category": "skills", "id": 7, "purpose": "habilidade inicial"},
-                    {"category": "skills", "id": 36, "purpose": "habilidade de suporte"}
+                    {"category": "skills", "id": 36, "purpose": "habilidade de suporte"},
+                    {"category": "battler_animations", "id": 2, "purpose": "pose de batalha selecionada"}
                 ],
                 "resource_references": ["Actor2", "Actor4"],
                 "creation": {
@@ -3133,6 +3148,7 @@ mod tests {
                     "parameter_curves": parameter_curves,
                     "initial_equipment": initial_equipment,
                     "skill_learnings": skill_learnings,
+                    "battler_animation_id": 2,
                     "character_graphic": {"name": "Actor4", "index": 0},
                     "face_graphic": {"name": "Actor2", "index": 8},
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1"
@@ -3156,6 +3172,7 @@ mod tests {
                 "parameter_curves": parameter_curves,
                 "initial_equipment": initial_equipment,
                 "skill_learnings": skill_learnings,
+                "battler_animation_id": 2,
                 "character_graphic": {"name": "Actor4", "index": 0},
                 "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii"
@@ -3184,6 +3201,7 @@ mod tests {
         assert_eq!(preview.operation["initial_equipment"]["accessory_id"], 76);
         assert_eq!(preview.operation["skill_learnings"][0]["skill_id"], 7);
         assert_eq!(preview.operation["skill_learnings"][1]["level"], 5);
+        assert_eq!(preview.operation["battler_animation_id"], 2);
         assert_eq!(preview.operation["existing_actor_count"], 1);
         assert_eq!(preview.operation["preservation_verified"], true);
         assert_eq!(preview.readback_status, "structural_pass");
@@ -3197,6 +3215,9 @@ mod tests {
         }));
         assert!(audit.chunks.iter().any(|chunk| {
             chunk.logical_path == "Database.actors[id=2].Actor.skills[id=1].Learning.skill_id"
+        }));
+        assert!(audit.chunks.iter().any(|chunk| {
+            chunk.logical_path == "Database.actors[id=2].Actor.battler_animation"
         }));
         assert!(
             audit
@@ -3233,6 +3254,7 @@ mod tests {
             assert!(xml.contains("<character_index>0</character_index>"));
             assert!(xml.contains("<face_name>Actor2</face_name>"));
             assert!(xml.contains("<face_index>8</face_index>"));
+            assert!(xml.contains("<battler_animation>2</battler_animation>"));
             assert!(xml.contains("<maxhp>101 101"));
             assert!(xml.contains("<maxsp>202 202"));
             assert!(xml.contains("<attack>303 303"));
@@ -3334,7 +3356,8 @@ mod tests {
             {"category": "equipment", "id": 67, "purpose": "elmo inicial"},
             {"category": "equipment", "id": 76, "purpose": "acessorio inicial"},
             {"category": "skills", "id": 7, "purpose": "habilidade inicial"},
-            {"category": "skills", "id": 36, "purpose": "habilidade de suporte"}
+            {"category": "skills", "id": 36, "purpose": "habilidade de suporte"},
+            {"category": "battler_animations", "id": 2, "purpose": "pose selecionada"}
         ]);
         let mut unclassed_change_set: Value = serde_json::from_slice(&change_set).unwrap();
         unclassed_change_set["operations"][0]

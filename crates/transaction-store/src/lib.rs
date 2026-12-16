@@ -2300,6 +2300,7 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                             | "parameter_curves"
                             | "initial_equipment"
                             | "skill_learnings"
+                            | "battler_animation_id"
                             | "encoding"
                             | "default_profile"
                             | "created_from_blank_defaults"
@@ -2324,7 +2325,8 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                     != Some(
                         operation.get("parameter_curves").is_none()
                             && operation.get("initial_equipment").is_none()
-                            && operation.get("skill_learnings").is_none(),
+                            && operation.get("skill_learnings").is_none()
+                            && operation.get("battler_animation_id").is_none(),
                     )
                 || existing_actor_count.is_none()
                 || !class_id_valid
@@ -2332,6 +2334,7 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                 || !valid_actor_parameter_curves_operation(operation.get("parameter_curves"))
                 || !valid_actor_initial_equipment_operation(operation.get("initial_equipment"))
                 || !valid_actor_skill_learnings_operation(operation.get("skill_learnings"))
+                || !valid_actor_battler_animation_operation(operation.get("battler_animation_id"))
                 || operation
                     .get("preservation_verified")
                     .and_then(serde_json::Value::as_bool)
@@ -2478,6 +2481,14 @@ fn valid_actor_skill_learnings_operation(value: Option<&serde_json::Value>) -> b
     )
     .is_ok_and(|learnings| {
         sgd_maker_project_core::lcf_lossless::ActorSkillLearning::validate_all(&learnings).is_ok()
+    })
+}
+
+fn valid_actor_battler_animation_operation(value: Option<&serde_json::Value>) -> bool {
+    value.is_none_or(|value| {
+        value
+            .as_u64()
+            .is_some_and(|id| (1..=i32::MAX as u64).contains(&id))
     })
 }
 
@@ -2671,6 +2682,10 @@ fn validate_planned_operation_bytes(
                 })
             })
             .transpose()?;
+        let battler_animation_id = operation
+            .get("battler_animation_id")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|id| u32::try_from(id).ok());
         let recomputed = sgd_maker_project_core::lcf_lossless::append_database_actor(
             before_bytes,
             &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
@@ -2683,6 +2698,7 @@ fn validate_planned_operation_bytes(
                 parameter_curves: parameter_curves.as_ref(),
                 initial_equipment: initial_equipment.as_ref(),
                 skill_learnings: skill_learnings.as_deref(),
+                battler_animation_id,
                 character_graphic,
                 face_graphic,
             },
@@ -4267,6 +4283,7 @@ mod tests {
                 parameter_curves: Some(&parameter_curves),
                 initial_equipment: Some(&initial_equipment),
                 skill_learnings: Some(&skill_learnings),
+                battler_animation_id: Some(2),
                 character_graphic: Some(character_graphic),
                 face_graphic: Some(face_graphic),
             },
@@ -4288,6 +4305,7 @@ mod tests {
                 "parameter_curves": parameter_curves,
                 "initial_equipment": initial_equipment,
                 "skill_learnings": skill_learnings,
+                "battler_animation_id": 2,
                 "character_graphic": {"name": "Actor4", "index": 0},
                 "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii",
@@ -6342,6 +6360,23 @@ mod tests {
             .code,
             "operation_invalid"
         );
+
+        for invalid_animation_id in [0, i32::MAX as u64 + 1] {
+            let (invalid_animation_project, invalid_animation_staging, mut invalid_animation) =
+                ldb_create_project();
+            invalid_animation.operation["battler_animation_id"] =
+                serde_json::json!(invalid_animation_id);
+            assert_eq!(
+                stage_preview(
+                    &invalid_animation_project.0,
+                    &invalid_animation_staging.0,
+                    &invalid_animation
+                )
+                .unwrap_err()
+                .code,
+                "operation_invalid"
+            );
+        }
 
         let (invalid_levels_project, invalid_levels_staging, mut invalid_levels) =
             ldb_create_project();

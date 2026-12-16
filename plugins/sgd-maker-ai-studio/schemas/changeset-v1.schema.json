@@ -60,6 +60,7 @@
                   }
                 }
               },
+              "battler_animation_id": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
               "initial_equipment": {
                 "type": "object", "minProperties": 1, "maxProperties": 5, "additionalProperties": false,
                 "properties": {

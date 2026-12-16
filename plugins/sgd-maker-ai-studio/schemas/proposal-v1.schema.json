@@ -161,6 +161,7 @@
                     },
                     "description": "Existing skills learned at specified levels. Entries must be sorted by level then skill ID, and each distinct skill ID must match a skills database_references item."
                   },
+                  "battler_animation_id": { "type": "integer", "minimum": 1, "maximum": 2147483647, "description": "Optional existing battler animation ID from the current battler_animations catalog; must match one database_references item." },
                   "initial_equipment": {
                     "type": "object", "minProperties": 1, "maxProperties": 5, "additionalProperties": false,
                     "properties": {

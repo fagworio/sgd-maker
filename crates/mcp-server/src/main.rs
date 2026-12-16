@@ -3339,6 +3339,12 @@ fn validate_actor_creation_candidate(
                 key(&pair[0]) < key(&pair[1])
             })
     });
+    let battler_animation_id = creation.and_then(|value| value.get("battler_animation_id"));
+    let battler_animation_valid = battler_animation_id.is_none_or(|value| {
+        value
+            .as_u64()
+            .is_some_and(|id| (1..=i32::MAX as u64).contains(&id))
+    });
     let database_references = payload.and_then(|value| value.get("database_references"));
     let mut expected_database_references = class_id
         .map(|id| ("classes".to_owned(), id))
@@ -3360,6 +3366,12 @@ fn validate_actor_creation_candidate(
                 .filter_map(|id| u32::try_from(id).ok())
                 .map(|id| ("skills".to_owned(), id)),
         );
+    }
+    if let Some(animation_id) = battler_animation_id
+        .and_then(Value::as_u64)
+        .and_then(|id| u32::try_from(id).ok())
+    {
+        expected_database_references.push(("battler_animations".to_owned(), animation_id));
     }
     expected_database_references.sort();
     expected_database_references.dedup();
@@ -3400,7 +3412,7 @@ fn validate_actor_creation_candidate(
         errors.push(json!({
             "code": "actor_creation_database_reference_mismatch",
             "field": "database_references",
-            "message": "database_references precisa corresponder exatamente à classe, equipamentos e habilidades selecionados na criação.",
+            "message": "database_references precisa corresponder exatamente à classe, equipamentos, habilidades e battler animation selecionados na criação.",
         }));
     }
     if !level_bounds_match {
@@ -3429,6 +3441,13 @@ fn validate_actor_creation_candidate(
             "code": "actor_creation_skill_learnings_invalid",
             "field": "creation.skill_learnings",
             "message": "Habilidades aprendidas exigem 1–256 pares únicos em ordem crescente de nível e ID, com nível 1–99 e IDs int32 positivos existentes no banco.",
+        }));
+    }
+    if !battler_animation_valid {
+        errors.push(json!({
+            "code": "actor_creation_battler_animation_invalid",
+            "field": "creation.battler_animation_id",
+            "message": "battler_animation_id must be a positive int32 ID from the current battler_animations catalog and have an exact database_references entry.",
         }));
     }
     let mut expected_resources = ["character_graphic", "face_graphic"]
@@ -7452,6 +7471,28 @@ mod tests {
                 .any(|error| error["code"] == "database_record_not_found")
         );
 
+        let mut actor_with_battler_animation = draft.clone();
+        actor_with_battler_animation["proposal"]["creation"]["battler_animation_id"] = json!(9);
+        actor_with_battler_animation["proposal"]["database_references"] = json!([
+            {"category": "battler_animations", "id": 9, "purpose": "pose selecionada"}
+        ]);
+        assert!(
+            validate_proposal_project_context(&context, &actor_with_battler_animation).is_empty()
+        );
+        actor_with_battler_animation["proposal"]["creation"]["battler_animation_id"] = json!(10);
+        actor_with_battler_animation["proposal"]["database_references"][0]["id"] = json!(10);
+        assert!(
+            validate_proposal_project_context(&context, &actor_with_battler_animation)
+                .iter()
+                .any(|error| error["code"] == "database_record_not_found")
+        );
+        actor_with_battler_animation["proposal"]["creation"]["battler_animation_id"] = json!(0);
+        assert!(
+            validate_proposal_project_context(&context, &actor_with_battler_animation)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_battler_animation_invalid")
+        );
+
         let mut learned_actor = draft.clone();
         learned_actor["proposal"]["creation"]["skill_learnings"] =
             json!([{"level": 1, "skill_id": 7}, {"level": 5, "skill_id": 36}]);
@@ -8116,6 +8157,24 @@ mod tests {
                 .next()
                 .is_none()
         );
+        changeset["operations"][0]["battler_animation_id"] = json!(9);
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        changeset["operations"][0]["battler_animation_id"] = json!(0);
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_some()
+        );
+        changeset["operations"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("battler_animation_id");
         changeset["operations"][0]["skill_learnings"][0]["extra"] = json!(true);
         assert!(
             change_set_validator()
@@ -8211,6 +8270,7 @@ mod tests {
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
                     "initial_equipment": {"weapon_id": 17, "shield_id": 44, "armor_id": 55, "helmet_id": 67, "accessory_id": 76},
                     "skill_learnings": [{"level": 1, "skill_id": 7}, {"level": 5, "skill_id": 36}],
+                    "battler_animation_id": 9,
                     "parameter_curves": {
                         "max_hp": vec![101; 99],
                         "max_sp": vec![202; 99],
@@ -8227,6 +8287,9 @@ mod tests {
             "human_review_required": true
         });
         assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        proposal["proposal"]["creation"]["battler_animation_id"] = json!(0);
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["creation"]["battler_animation_id"] = json!(9);
         proposal["proposal"]["creation"]["skill_learnings"] =
             json!([{"level": 100, "skill_id": 36}]);
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());

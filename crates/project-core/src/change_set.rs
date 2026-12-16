@@ -68,6 +68,8 @@ pub enum ExecutableOperation {
         #[serde(default)]
         skill_learnings: Option<Vec<ActorSkillLearning>>,
         #[serde(default)]
+        battler_animation_id: Option<u32>,
+        #[serde(default)]
         character_graphic: Option<ActorGraphicReference>,
         #[serde(default)]
         face_graphic: Option<ActorGraphicReference>,
@@ -341,6 +343,7 @@ pub fn plan_change_set(
             parameter_curves,
             initial_equipment,
             skill_learnings,
+            battler_animation_id,
             character_graphic,
             face_graphic,
         } => {
@@ -362,6 +365,7 @@ pub fn plan_change_set(
                     parameter_curves: parameter_curves.as_ref(),
                     initial_equipment,
                     skill_learnings: skill_learnings.as_deref(),
+                    battler_animation_id,
                     character_graphic: character_graphic.as_ref(),
                     face_graphic: face_graphic.as_ref(),
                 },
@@ -379,6 +383,7 @@ pub fn plan_change_set(
                     parameter_curves: parameter_curves.as_ref(),
                     initial_equipment: initial_equipment.as_ref(),
                     skill_learnings: skill_learnings.as_deref(),
+                    battler_animation_id,
                     character_graphic: character_graphic.as_ref().map(|graphic| {
                         DatabaseActorGraphic {
                             name: &graphic.name,
@@ -398,7 +403,7 @@ pub fn plan_change_set(
                 "title": title,
                 "encoding": "ascii",
                 "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
-                "created_from_blank_defaults": parameter_curves.is_none() && initial_equipment.is_none() && skill_learnings.is_none(),
+                "created_from_blank_defaults": parameter_curves.is_none() && initial_equipment.is_none() && skill_learnings.is_none() && battler_animation_id.is_none(),
                 "existing_actor_count": existing_actor_count,
                 "preservation_verified": true,
             });
@@ -417,6 +422,9 @@ pub fn plan_change_set(
             }
             if let Some(learnings) = skill_learnings {
                 summary["skill_learnings"] = json!(learnings);
+            }
+            if let Some(animation_id) = battler_animation_id {
+                summary["battler_animation_id"] = json!(animation_id);
             }
             if let Some(graphic) = character_graphic {
                 summary["character_graphic"] =
@@ -821,6 +829,7 @@ struct ActorCreationLinkage<'a> {
     parameter_curves: Option<&'a ActorParameterCurves>,
     initial_equipment: Option<ActorInitialEquipment>,
     skill_learnings: Option<&'a [ActorSkillLearning]>,
+    battler_animation_id: Option<u32>,
     character_graphic: Option<&'a ActorGraphicReference>,
     face_graphic: Option<&'a ActorGraphicReference>,
 }
@@ -839,6 +848,7 @@ fn validate_actor_creation_linkage(
         parameter_curves,
         initial_equipment,
         skill_learnings,
+        battler_animation_id,
         character_graphic,
         face_graphic,
     } = linkage;
@@ -891,6 +901,15 @@ fn validate_actor_creation_linkage(
             .as_object()
             .is_some_and(|fields| !fields.contains_key("skill_learnings")),
     };
+    let battler_animation_match = match battler_animation_id {
+        Some(animation_id) => {
+            creation.get("battler_animation_id").and_then(Value::as_u64)
+                == Some(u64::from(animation_id))
+        }
+        None => creation
+            .as_object()
+            .is_some_and(|fields| !fields.contains_key("battler_animation_id")),
+    };
     if proposal.get("kind").and_then(Value::as_str) != Some("character")
         || payload.get("action").and_then(Value::as_str) != Some("create")
         || creation.get("new_actor_id").and_then(Value::as_u64) != Some(u64::from(actor_id))
@@ -901,6 +920,7 @@ fn validate_actor_creation_linkage(
         || !parameter_curves_match
         || !initial_equipment_match
         || !skill_learnings_match
+        || !battler_animation_match
         || creation.get("default_profile").and_then(Value::as_str)
             != Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
         || creation.get("character_graphic") != graphic_value(character_graphic).as_ref()
@@ -940,6 +960,7 @@ fn validate_actor_creation_linkage(
                 .flatten()
                 .map(|learning| ("skills".to_owned(), learning.skill_id)),
         )
+        .chain(battler_animation_id.map(|id| ("battler_animations".to_owned(), id)))
         .collect::<std::collections::BTreeSet<_>>();
     let observed_references = database_references.map(|references| {
         references
@@ -964,7 +985,7 @@ fn validate_actor_creation_linkage(
     if !references_match {
         return Err(error(
             "actor_creation_database_reference_mismatch",
-            "Actor creation database references must match the selected class and initial equipment exactly.",
+            "Actor creation database references must match the selected class, initial equipment, learned skills and battler animation exactly.",
         ));
     }
     let mut expected_resources = character_graphic

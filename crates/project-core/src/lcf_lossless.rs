@@ -42,6 +42,7 @@ pub struct NewDatabaseActor<'a> {
     pub parameter_curves: Option<&'a ActorParameterCurves>,
     pub initial_equipment: Option<&'a ActorInitialEquipment>,
     pub skill_learnings: Option<&'a [ActorSkillLearning]>,
+    pub battler_animation_id: Option<u32>,
     pub character_graphic: Option<DatabaseActorGraphic<'a>>,
     pub face_graphic: Option<DatabaseActorGraphic<'a>>,
 }
@@ -705,6 +706,15 @@ pub fn append_database_actor(
     if let Some(learnings) = actor.skill_learnings {
         ActorSkillLearning::validate_all(learnings)?;
     }
+    if actor
+        .battler_animation_id
+        .is_some_and(|id| id == 0 || id > i32::MAX as u32)
+    {
+        return Err(error(
+            "actor_battler_animation_id_invalid",
+            "A selected battler animation ID must be positive and representable as int32.",
+        ));
+    }
     if actor.class_id == Some(0) {
         return Err(error(
             "actor_class_id_invalid",
@@ -1087,6 +1097,7 @@ fn encode_default_database_actor(
         .initial_equipment
         .map(|equipment| equipment.encode_lcf_payload())
         .unwrap_or([0; 10]);
+    let battler_animation = actor.battler_animation_id.map(encode_varint);
     let mut commands = Vec::with_capacity(7 * 4);
     for _ in 0..7 {
         commands.extend_from_slice(&(-1_i32).to_le_bytes());
@@ -1114,6 +1125,9 @@ fn encode_default_database_actor(
     }
     push_chunk(&mut record, 0x1f, &parameters);
     push_chunk(&mut record, 0x33, &equipment);
+    if let Some(animation_id) = battler_animation {
+        push_chunk(&mut record, 0x3e, &animation_id);
+    }
     let learnings = actor
         .skill_learnings
         .map(encode_actor_skill_learnings)
@@ -2701,6 +2715,7 @@ pub(crate) mod tests {
                 parameter_curves: None,
                 initial_equipment: None,
                 skill_learnings: None,
+                battler_animation_id: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2773,6 +2788,7 @@ pub(crate) mod tests {
                 parameter_curves: None,
                 initial_equipment: None,
                 skill_learnings: None,
+                battler_animation_id: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2811,6 +2827,7 @@ pub(crate) mod tests {
                 parameter_curves: Some(&curves),
                 initial_equipment: Some(&equipment),
                 skill_learnings: None,
+                battler_animation_id: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2864,6 +2881,7 @@ pub(crate) mod tests {
                 parameter_curves: Some(&short_curve),
                 initial_equipment: None,
                 skill_learnings: None,
+                battler_animation_id: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2887,6 +2905,7 @@ pub(crate) mod tests {
                 parameter_curves: Some(&curves),
                 initial_equipment: Some(&invalid_equipment),
                 skill_learnings: None,
+                battler_animation_id: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2913,6 +2932,7 @@ pub(crate) mod tests {
                 parameter_curves: None,
                 initial_equipment: Some(&empty_equipment),
                 skill_learnings: None,
+                battler_animation_id: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2934,6 +2954,7 @@ pub(crate) mod tests {
                 parameter_curves: Some(&negative_curve),
                 initial_equipment: Some(&equipment),
                 skill_learnings: None,
+                battler_animation_id: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2967,6 +2988,7 @@ pub(crate) mod tests {
                 parameter_curves: None,
                 initial_equipment: None,
                 skill_learnings: Some(&learnings),
+                battler_animation_id: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -3067,12 +3089,86 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: Some(&invalid_learnings),
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
             )
             .unwrap_err();
             assert_eq!(invalid.code, "actor_skill_learnings_invalid");
+        }
+    }
+
+    #[test]
+    fn database_actor_creation_serializes_and_validates_battler_animation_id() {
+        let original = ldb_fixture(1, b"Brian");
+        let rewritten = append_database_actor(
+            &original,
+            &NewDatabaseActor {
+                id: 2,
+                name: "Explorer",
+                title: "Ruins",
+                class_id: None,
+                initial_level: None,
+                final_level: None,
+                parameter_curves: None,
+                initial_equipment: None,
+                skill_learnings: None,
+                battler_animation_id: Some(2),
+                character_graphic: None,
+                face_graphic: None,
+            },
+        )
+        .unwrap();
+        let audit = lcf_audit::audit_bytes(&rewritten);
+        let chunk = unique_chunk(&audit, "Database.actors[id=2].Actor.battler_animation").unwrap();
+        assert_eq!(chunk.size, 1);
+        assert!(existing_chunks_preserved_around_new_actor(
+            &lcf_audit::audit_bytes(&original),
+            &audit,
+            2
+        ));
+
+        if let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") {
+            let directory = unique_temp_directory();
+            let ldb_path = directory.join("RPG_RT.ldb");
+            fs::write(&ldb_path, &rewritten).unwrap();
+            let result = Command::new(converter)
+                .args(["--2k3", "--encoding", "windows-1252"])
+                .arg(&ldb_path)
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let xml = fs::read_to_string(directory.join("RPG_RT.edb")).unwrap();
+            assert!(xml.contains("<battler_animation>2</battler_animation>"));
+            fs::remove_dir_all(directory).unwrap();
+        }
+
+        for invalid_id in [0, i32::MAX as u32 + 1] {
+            let error = append_database_actor(
+                &original,
+                &NewDatabaseActor {
+                    id: 2,
+                    name: "Explorer",
+                    title: "Ruins",
+                    class_id: None,
+                    initial_level: None,
+                    final_level: None,
+                    parameter_curves: None,
+                    initial_equipment: None,
+                    skill_learnings: None,
+                    battler_animation_id: Some(invalid_id),
+                    character_graphic: None,
+                    face_graphic: None,
+                },
+            )
+            .unwrap_err();
+            assert_eq!(error.code, "actor_battler_animation_id_invalid");
         }
     }
 
@@ -3092,6 +3188,7 @@ pub(crate) mod tests {
                 parameter_curves: None,
                 initial_equipment: None,
                 skill_learnings: None,
+                battler_animation_id: None,
                 character_graphic: Some(DatabaseActorGraphic {
                     name: "Actor4",
                     index: 0,
@@ -3156,6 +3253,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: Some(DatabaseActorGraphic {
                         name: "../Actor4",
                         index: 0,
@@ -3180,6 +3278,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: Some(DatabaseActorGraphic {
                         name: "Actor2",
@@ -3208,6 +3307,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3224,6 +3324,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3240,6 +3341,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3256,6 +3358,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3272,6 +3375,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3288,6 +3392,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3304,6 +3409,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3320,6 +3426,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3336,6 +3443,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3352,6 +3460,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3376,6 +3485,7 @@ pub(crate) mod tests {
                     parameter_curves: None,
                     initial_equipment: None,
                     skill_learnings: None,
+                    battler_animation_id: None,
                     character_graphic: None,
                     face_graphic: None,
                 }
