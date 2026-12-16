@@ -1,12 +1,12 @@
-//! Preview-only ChangeSet contract for the first experimental LMU edit.
+//! Preview-only ChangeSet contract for experimental LMU and LDB edits.
 //!
 //! Planning is performed on caller-provided bytes and returns a new buffer in memory.
 //! This module has no filesystem, MCP, CLI, staging, approval, or apply operation.
 
 use crate::lcf_lossless::{
-    LosslessEditError, NewNpcEvent, NpcCommand, NpcMovement, NpcMovementRoute, NpcPageCondition,
-    NpcPageSpec, append_npc_event, append_npc_event_with_pages, replace_actor_name_windows_1252,
-    replace_event_message_line,
+    LosslessEditError, NewDatabaseActor, NewNpcEvent, NpcCommand, NpcMovement, NpcMovementRoute,
+    NpcPageCondition, NpcPageSpec, append_database_actor, append_npc_event,
+    append_npc_event_with_pages, replace_actor_name_windows_1252, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -38,6 +38,13 @@ pub enum ExecutableOperation {
         actor_id: u32,
         expected_name: String,
         name: String,
+        encoding: String,
+    },
+    #[serde(rename = "database.actor.create")]
+    CreateActor {
+        new_actor_id: u32,
+        name: String,
+        title: String,
         encoding: String,
     },
     #[serde(rename = "event.message_line.replace")]
@@ -212,7 +219,9 @@ pub fn plan_change_set(
         ExecutableOperation::ReplaceEventMessageLine { map_id, .. }
         | ExecutableOperation::CreateNpcFromTemplate { map_id, .. }
         | ExecutableOperation::CreateNpc { map_id, .. } => Some(*map_id),
-        ExecutableOperation::ReplaceActorName { .. } => None,
+        ExecutableOperation::ReplaceActorName { .. } | ExecutableOperation::CreateActor { .. } => {
+            None
+        }
     };
     if operation_map_id.is_some_and(|map_id| context.map_id != map_id) {
         return Err(error(
@@ -220,9 +229,14 @@ pub fn plan_change_set(
             "The ChangeSet map ID does not match the authorized map snapshot.",
         ));
     }
-    let expected_file = operation_map_id
-        .map(|map_id| format!("Map{map_id:04}.lmu"))
-        .unwrap_or_else(|| "RPG_RT.ldb".to_owned());
+    let expected_file = match &operation {
+        ExecutableOperation::ReplaceActorName { .. } | ExecutableOperation::CreateActor { .. } => {
+            "RPG_RT.ldb".to_owned()
+        }
+        _ => operation_map_id
+            .map(|map_id| format!("Map{map_id:04}.lmu"))
+            .unwrap_or_default(),
+    };
     if context
         .source_file
         .chars()
@@ -230,8 +244,8 @@ pub fn plan_change_set(
         || !context.source_file.eq_ignore_ascii_case(&expected_file)
     {
         return Err(error(
-            "map_file_mismatch",
-            "The supplied authorized LMU filename does not match the ChangeSet map ID.",
+            "source_file_mismatch",
+            "The supplied authorized LCF filename does not match the ChangeSet target.",
         ));
     }
     let (planned_bytes, operation_summary) = match operation {
@@ -288,6 +302,40 @@ pub fn plan_change_set(
                         context,
                         encoding_validation,
                     ),
+                }),
+            )
+        }
+        ExecutableOperation::CreateActor {
+            new_actor_id,
+            name,
+            title,
+            encoding,
+        } => {
+            if encoding != "ascii" {
+                return Err(error(
+                    "actor_creation_encoding_unsupported",
+                    "The experimental actor creation preview currently accepts ASCII only.",
+                ));
+            }
+            let planned = append_database_actor(
+                context.source_lmu,
+                &NewDatabaseActor {
+                    id: new_actor_id,
+                    name: &name,
+                    title: &title,
+                },
+            )?;
+            (
+                planned,
+                json!({
+                    "operation": "database.actor.create",
+                    "new_actor_id": new_actor_id,
+                    "name": name,
+                    "title": title,
+                    "encoding": "ascii",
+                    "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
+                    "created_from_blank_defaults": true,
+                    "staging_status": "unsupported_pending_transaction_homologation",
                 }),
             )
         }
@@ -660,7 +708,9 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
         ));
     }
     match change_set.operations.into_iter().next() {
-        Some(ExecutableOperation::ReplaceActorName { .. }) => Err(error(
+        Some(
+            ExecutableOperation::ReplaceActorName { .. } | ExecutableOperation::CreateActor { .. },
+        ) => Err(error(
             "operation_target_not_map",
             "The database operation targets RPG_RT.ldb, not a map.",
         )),
@@ -1741,7 +1791,7 @@ mod tests {
         let mut context = planning_context(&proposal, &source);
         context.source_file = "../Map0001.lmu";
         let path_error = plan_change_set(&base, &context).unwrap_err();
-        assert_eq!(path_error.code, "map_file_mismatch");
+        assert_eq!(path_error.code, "source_file_mismatch");
 
         let mut multiple: Value = serde_json::from_slice(&base).unwrap();
         let first = multiple["operations"][0].clone();

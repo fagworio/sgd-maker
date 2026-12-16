@@ -191,3 +191,24 @@ editorial medido. Essa evidência valida apenas o formato do registro criado em
 memória; não homologa abertura/Test Play do buffer, campos adicionais ou
 qualquer escrita transacional de criação. A allowlist de LDB continua limitada
 à operação `database.actor_name.replace` homologada em R10.05.
+
+### Complemento R10.06 — Proposal e preview de criação, sem staging
+
+O contrato `character` agora permite `action: "create"` com um bloco obrigatório
+`creation`, que vincula o próximo ID, nome, título e perfil de defaults em
+branco. O contexto MCP exige o ID sequencial imediatamente após o maior ator do
+snapshot e rejeita ID ocupado, salto de ID, atributos ou referências ainda sem
+suporte. O Project Core liga esses campos à operação `database.actor.create`, à
+identidade/revisão e ao hash da Proposal; o planner aplica `append_database_actor`
+somente ao buffer LDB lido da sessão autorizada. O preview relata
+`staging_status=not_staged` e `write_applied=false`.
+
+O MCP e o Transaction Store mantêm suas allowlists inalteradas para criação de
+ator. Testes cobrem vínculo Proposal/ChangeSet, plano em memória e ausência de
+escrita, schema incompleto/inválido, ID ocupado/saltado, campos não suportados
+e rejeição antes de criar bundle de staging. Essa integração não comprova
+readback independente por liblcf do buffer do Project Core nesta fatia, nem
+abertura/Test Play ou transação real de criação. R10.06 continua parcial. O
+próximo gate é o readback independente e o ensaio do buffer em clone descartável;
+qualquer habilitação transacional continua condicionada aos requisitos de
+preservação de R10.05 e a autorização QA específica.

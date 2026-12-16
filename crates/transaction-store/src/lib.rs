@@ -4584,6 +4584,25 @@ mod tests {
             0,
             "unsupported operations must be rejected before writing staging artifacts"
         );
+
+        let (project, staging, mut preview) = fixture(b"planned LDB mutation");
+        preview.source_file = "RPG_RT.ldb".to_owned();
+        preview.operation = serde_json::json!({
+            "operation": "database.actor.create",
+            "new_actor_id": 2,
+            "name": "Exploradora",
+            "title": "Ruinas",
+            "encoding": "ascii"
+        });
+
+        let error = stage_preview(&project.0, &staging.0, &preview).unwrap_err();
+
+        assert_eq!(error.code, "operation_unsupported_for_apply");
+        assert_eq!(
+            fs::read_dir(&staging.0).unwrap().count(),
+            0,
+            "actor creation preview must be rejected before writing staging artifacts"
+        );
     }
 
     #[test]

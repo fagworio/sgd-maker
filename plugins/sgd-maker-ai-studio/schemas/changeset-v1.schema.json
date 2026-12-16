@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/fagworio/sgd-maker/blob/main/plugins/sgd-maker-ai-studio/schemas/changeset-v1.schema.json",
   "title": "SGD Maker experimental executable ChangeSet v1",
-  "description": "Typed contract for one bounded dialogue replacement, fresh NPC event creation, or in-memory actor-name preview. The ChangeSet itself grants no authorization. human_approval_required=true describes the ordinary human-reviewed flow; in an explicitly enabled disposable QA process, a separate QA_AUTOMATIC receipt may authorize the transaction without representing human approval.",
+  "description": "Typed contract for one bounded dialogue replacement, fresh NPC event creation, or an in-memory actor database preview. Actor creation is not accepted for staging or apply pending transaction homologation. The ChangeSet itself grants no authorization.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -35,6 +35,18 @@
               "expected_name": { "type": "string", "minLength": 1, "maxLength": 12 },
               "name": { "type": "string", "minLength": 1, "maxLength": 12 },
               "encoding": { "const": "windows-1252" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operation", "new_actor_id", "name", "title", "encoding"],
+            "properties": {
+              "operation": { "const": "database.actor.create" },
+              "new_actor_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "name": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "^[\\x20-\\x7E]{1,12}$" },
+              "title": { "type": "string", "maxLength": 12, "pattern": "^[\\x20-\\x7E]{0,12}$" },
+              "encoding": { "const": "ascii" }
             }
           },
           {

@@ -3145,6 +3145,7 @@ fn validate_proposal_project_context(
     };
     if kind == "character" {
         let mut errors = validate_actor_references(context, proposal, kind);
+        errors.extend(validate_actor_creation_candidate(context, proposal));
         errors.extend(validate_character_database_references(context, proposal));
         errors.extend(validate_character_resource_references(context, proposal));
         return errors;
@@ -3191,6 +3192,66 @@ fn validate_proposal_project_context(
     if kind == "npc" {
         errors.extend(map_position_context_errors(proposal, map, &context.events));
         errors.extend(validate_npc_page_references(context, proposal));
+    }
+    errors
+}
+
+fn validate_actor_creation_candidate(
+    context: &ProposalContextIndex,
+    proposal: &Value,
+) -> Vec<Value> {
+    if proposal.pointer("/proposal/action").and_then(Value::as_str) != Some("create") {
+        return Vec::new();
+    }
+    let Some(actor_id) = proposal
+        .pointer("/proposal/creation/new_actor_id")
+        .and_then(Value::as_u64)
+        .and_then(|id| u32::try_from(id).ok())
+    else {
+        return Vec::new();
+    };
+    let next_actor_id = context
+        .actor_ids
+        .iter()
+        .next_back()
+        .copied()
+        .unwrap_or(0)
+        .checked_add(1);
+    let mut errors = Vec::new();
+    if context.actor_ids.contains(&actor_id) {
+        errors.push(json!({
+            "code": "actor_id_unavailable",
+            "field": "creation.new_actor_id",
+            "id": actor_id,
+            "message": "O ID proposto já está ocupado no snapshot autorizado.",
+        }));
+    } else if next_actor_id != Some(actor_id) {
+        errors.push(json!({
+            "code": "actor_id_not_next",
+            "field": "creation.new_actor_id",
+            "id": actor_id,
+            "next_actor_id": next_actor_id,
+            "message": "A criação experimental exige o próximo ID sequencial disponível no snapshot.",
+        }));
+    }
+    let payload = proposal.get("proposal");
+    let unsupported_attributes = payload
+        .and_then(|value| value.get("attributes"))
+        .and_then(Value::as_object)
+        .is_some_and(|attributes| !attributes.is_empty());
+    let unsupported_references = payload
+        .and_then(|value| value.get("database_references"))
+        .and_then(Value::as_array)
+        .is_some_and(|references| !references.is_empty())
+        || payload
+            .and_then(|value| value.get("resource_references"))
+            .and_then(Value::as_array)
+            .is_some_and(|references| !references.is_empty());
+    if unsupported_attributes || unsupported_references {
+        errors.push(json!({
+            "code": "actor_creation_fields_unsupported",
+            "message": "O preview inicial persiste somente nome e título sobre defaults em branco; atributos, classe, habilidades, equipamentos e gráficos ainda não podem ser aplicados.",
+        }));
     }
     errors
 }
@@ -7115,6 +7176,108 @@ mod tests {
     }
 
     #[test]
+    fn actor_creation_candidate_requires_next_id_and_unsupported_fields_are_rejected() {
+        let context = ProposalContextIndex {
+            status: "ok".to_string(),
+            diagnostics: Vec::new(),
+            maps: BTreeMap::new(),
+            actor_ids: BTreeSet::from([1, 4]),
+            switch_ids: BTreeSet::new(),
+            variable_ids: BTreeSet::new(),
+            database_record_ids: BTreeMap::new(),
+            events: Vec::new(),
+            asset_values: BTreeSet::new(),
+            lcf_files: BTreeSet::new(),
+        };
+        let draft = json!({
+            "kind": "character",
+            "proposal": {
+                "action": "create",
+                "base_actor_id": 1,
+                "attributes": {},
+                "database_references": [],
+                "resource_references": [],
+                "creation": {"new_actor_id": 5}
+            }
+        });
+        assert!(validate_proposal_project_context(&context, &draft).is_empty());
+
+        let mut occupied = draft.clone();
+        occupied["proposal"]["creation"]["new_actor_id"] = json!(4);
+        let errors = validate_proposal_project_context(&context, &occupied);
+        assert!(
+            errors
+                .iter()
+                .any(|error| error["code"] == "actor_id_unavailable")
+        );
+
+        let mut skipped = draft.clone();
+        skipped["proposal"]["creation"]["new_actor_id"] = json!(6);
+        let errors = validate_proposal_project_context(&context, &skipped);
+        assert!(
+            errors
+                .iter()
+                .any(|error| error["code"] == "actor_id_not_next")
+        );
+
+        let mut unsupported = draft;
+        unsupported["proposal"]["attributes"] = json!({"class_id": 1});
+        let errors = validate_proposal_project_context(&context, &unsupported);
+        assert!(
+            errors
+                .iter()
+                .any(|error| error["code"] == "actor_creation_fields_unsupported")
+        );
+    }
+
+    #[test]
+    fn character_create_proposal_requires_its_bounded_creation_contract() {
+        let mut proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "kind": "character",
+            "title": "Exploradora QA",
+            "summary": "Registro experimental para validar o preview.",
+            "evidence": [],
+            "proposal": {
+                "name": "Exploradora das Ruinas",
+                "role": "QA only",
+                "base_actor_id": 1,
+                "action": "create",
+                "attributes": {},
+                "database_references": [],
+                "resource_references": [],
+                "creation": {
+                    "new_actor_id": 2,
+                    "name": "Exploradora",
+                    "title": "Ruinas",
+                    "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1"
+                }
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+
+        proposal["proposal"]
+            .as_object_mut()
+            .unwrap()
+            .remove("creation");
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["creation"] = json!({
+            "new_actor_id": 2,
+            "name": "Exploradora",
+            "title": "Ruinas",
+            "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1"
+        });
+        proposal["proposal"]["action"] = json!("compare");
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+    }
+
+    #[test]
     fn npc_two_page_schema_matches_the_typed_rust_contract() {
         let mut proposal = json!({
             "contract_version": "1.0",
@@ -7490,6 +7653,41 @@ mod tests {
     }
 
     #[test]
+    fn actor_create_change_set_schema_is_preview_contract_only() {
+        let mut changeset = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.actor.create",
+                "new_actor_id": 2,
+                "name": "Exploradora",
+                "title": "Ruinas",
+                "encoding": "ascii"
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        assert!(!operation_supported_for_staging(
+            &changeset["operations"][0]
+        ));
+
+        changeset["operations"][0]["encoding"] = json!("windows-1252");
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_some()
+        );
+    }
+
+    #[test]
     fn staging_allowlist_includes_fresh_npc_and_rejects_other_operations() {
         assert!(operation_supported_for_staging(&json!({
             "operation": "event.message_line.replace"
@@ -7502,6 +7700,9 @@ mod tests {
         })));
         assert!(!operation_supported_for_staging(&json!({
             "operation": "project.delete"
+        })));
+        assert!(!operation_supported_for_staging(&json!({
+            "operation": "database.actor.create"
         })));
     }
 

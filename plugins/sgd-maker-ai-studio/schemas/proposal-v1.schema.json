@@ -123,10 +123,32 @@
           "proposal": {
             "type": "object",
             "required": ["name", "role", "base_actor_id", "attributes"],
+            "allOf": [
+              {
+                "if": { "required": ["action"], "properties": { "action": { "const": "create" } } },
+                "then": { "required": ["creation"] }
+              },
+              {
+                "if": { "required": ["creation"] },
+                "then": { "required": ["action"], "properties": { "action": { "const": "create" } } }
+              }
+            ],
             "properties": {
               "name": { "type": "string", "minLength": 1, "maxLength": 120 },
               "role": { "type": "string", "minLength": 1, "maxLength": 500 },
+              "action": { "enum": ["compare", "create"], "description": "Create requests a fresh blank actor; any base_actor_id remains comparison context and is never cloned." },
               "base_actor_id": { "type": ["integer", "null"], "minimum": 1, "maximum": 4294967295 },
+              "creation": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["new_actor_id", "name", "title", "default_profile"],
+                "properties": {
+                  "new_actor_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "^[\\x20-\\x7E]{1,12}$" },
+                  "title": { "type": "string", "maxLength": 12, "pattern": "^[\\x20-\\x7E]{0,12}$" },
+                  "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1" }
+                }
+              },
               "target_actor_id": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Existing actor whose name is being considered for a bounded R10.03/R10.04 preview." },
               "current_name": { "type": "string", "minLength": 1, "maxLength": 12, "description": "Exact current actor name read from the authorized snapshot; the executable preview checks it again against RPG_RT.ldb." },
               "attributes": {

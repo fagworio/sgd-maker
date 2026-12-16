@@ -123,6 +123,38 @@ fn bind_proposal_to_change_set(
                     == Some(expected_name.as_str())
                 && payload.get("name").and_then(Value::as_str) == Some(name.as_str())
         }
+        ExecutableOperation::CreateActor {
+            new_actor_id,
+            name,
+            title,
+            ..
+        } => {
+            proposal.get("kind").and_then(Value::as_str) == Some("character")
+                && payload.get("action").and_then(Value::as_str) == Some("create")
+                && payload
+                    .pointer("/creation/new_actor_id")
+                    .and_then(Value::as_u64)
+                    == Some(u64::from(*new_actor_id))
+                && payload.pointer("/creation/name").and_then(Value::as_str) == Some(name.as_str())
+                && payload.pointer("/creation/title").and_then(Value::as_str)
+                    == Some(title.as_str())
+                && payload
+                    .pointer("/creation/default_profile")
+                    .and_then(Value::as_str)
+                    == Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
+                && payload
+                    .get("attributes")
+                    .and_then(Value::as_object)
+                    .is_some_and(serde_json::Map::is_empty)
+                && payload
+                    .get("database_references")
+                    .and_then(Value::as_array)
+                    .is_none_or(Vec::is_empty)
+                && payload
+                    .get("resource_references")
+                    .and_then(Value::as_array)
+                    .is_none_or(Vec::is_empty)
+        }
         ExecutableOperation::CreateNpcFromTemplate {
             map_id,
             source_event_id,
@@ -1308,7 +1340,8 @@ impl ProjectSession {
         bind_proposal_to_change_set(proposal, &change_set, &self.project_id, &self.revision)?;
         if matches!(
             change_set.operations.as_slice(),
-            [ExecutableOperation::ReplaceActorName { .. }]
+            [ExecutableOperation::ReplaceActorName { .. }
+                | ExecutableOperation::CreateActor { .. }]
         ) {
             const SOURCE_FILE: &str = "RPG_RT.ldb";
             let source = self
@@ -1331,7 +1364,7 @@ impl ProjectSession {
             if source_ldb.len() as u64 != source.size || sha256(&source_ldb) != source.sha256 {
                 return Err(CoreError::new(
                     "snapshot_inconsistent",
-                    "RPG_RT.ldb changed while the actor name preview was being prepared.",
+                    "RPG_RT.ldb changed while the database operation preview was being prepared.",
                 ));
             }
             let preview = change_set::plan_change_set(
@@ -2832,6 +2865,77 @@ mod tests {
         assert_ne!(preview.after_sha256, preview.before_sha256);
         assert!(!preview.write_applied);
         assert_eq!(preview.staging_status, "not_staged");
+        assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
+    }
+
+    #[test]
+    fn blank_actor_creation_preview_is_revision_bound_and_never_writes() {
+        let temp = fixture();
+        let original_ldb = crate::lcf_lossless::tests::ldb_fixture(1, b"Brian");
+        fs::write(temp.0.join("RPG_RT.ldb"), &original_ldb).unwrap();
+        let session = ProjectSession::open(&temp.0).unwrap();
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": session.project_id(),
+            "project_revision": session.project_revision(),
+            "kind": "character",
+            "title": "Exploradora experimental",
+            "proposal": {
+                "name": "Exploradora das Ruinas",
+                "role": "QA only; personagem experimental, sem canon narrativo.",
+                "base_actor_id": 1,
+                "action": "create",
+                "attributes": {},
+                "database_references": [],
+                "resource_references": [],
+                "creation": {
+                    "new_actor_id": 2,
+                    "name": "Exploradora",
+                    "title": "Ruinas",
+                    "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1"
+                }
+            }
+        });
+        let change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": session.project_id(),
+            "project_revision": session.project_revision(),
+            "proposal_sha256": change_set::proposal_sha256(&proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.actor.create",
+                "new_actor_id": 2,
+                "name": "Exploradora",
+                "title": "Ruinas",
+                "encoding": "ascii"
+            }]
+        }))
+        .unwrap();
+
+        let preview = session.change_set_plan(&proposal, &change_set).unwrap();
+        assert_eq!(preview.source_file, "RPG_RT.ldb");
+        assert_eq!(preview.operation["operation"], "database.actor.create");
+        assert_eq!(preview.operation["new_actor_id"], 2);
+        assert_eq!(preview.operation["created_from_blank_defaults"], true);
+        assert_eq!(preview.readback_status, "structural_pass");
+        assert_eq!(preview.staging_status, "not_staged");
+        assert!(!preview.write_applied);
+        let audit = crate::lcf_audit::audit_bytes(&preview.planned_bytes);
+        assert_eq!(audit.status, "ok");
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|chunk| { chunk.logical_path == "Database.actors[id=2].Actor.name" })
+        );
+        assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
+
+        let mut mismatched = proposal;
+        mismatched["proposal"]["creation"]["title"] = json!("Other");
+        let err = session
+            .change_set_plan(&mismatched, &change_set)
+            .unwrap_err();
+        assert_eq!(err.code, "proposal_operation_mismatch");
         assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
     }
 
