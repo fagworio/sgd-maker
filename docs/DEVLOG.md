@@ -1,5 +1,22 @@
 # Diário de desenvolvimento
 
+## 2026-12-16 — R08.05: contrato de continuidade da evidência de encoding
+
+- **Análise:** `ProjectEncodingEvidence` exige identidade e revisão exatas. Os
+  recibos do Transaction Store já incluem revisões e hashes, porém ainda não
+  registram qual evidência e qual validação de encoding autorizaram a
+  serialização; portanto, não é seguro reutilizar o perfil R07 após alteração.
+- **Decisão:** ADR 0017 especifica continuidade somente por elos de transação
+  tipada, autorizada, aplicada, lida de volta e ligada ao elo anterior. A
+  cadeia deve falhar fechada perante edições externas, Undo, journals
+  inconsistentes ou elos ausentes.
+- **Limite:** isto documenta o contrato, não implementa nem ativa continuidade.
+  Windows-1252 continua válido apenas para a revisão exata comprovada. Nenhum
+  projeto foi escrito e nenhuma operação MCP transacional foi chamada.
+- **Próximo trabalho:** adicionar metadados de encoding aos registros oficiais,
+  implementar a leitura/validação da cadeia sem tocar na raiz e cobrir os casos
+  positivos/negativos do ADR antes de anunciar continuidade.
+
 ## 2026-12-15 — R07-ENC: homologação limitada de textos acentuados
 
 - **Baseline e identidade:** `7a41ecf177272f12bdef0f401808fdce91ca2864`;

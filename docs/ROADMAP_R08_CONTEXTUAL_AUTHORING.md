@@ -134,9 +134,12 @@ mapa, ocupação e passabilidade com origem explícita.
    previamente preparados. Selecionar localização apenas com evidência; caso
    falte landmark, apresentar pergunta aberta. Validar draft e preview sem
    stage neste gate.
-3. Desenhar continuidade de encoding somente a partir dos recibos/manifests
-   oficiais de transações verificadas. Até existir vínculo verificável entre
-   revisão anterior/posterior, hashes e operação, invalidar a evidência velha.
+3. **Continuidade de encoding — contrato definido, implementação pendente.**
+   [ADR 0017](adr/0017-encoding-evidence-continuity.md) limita a continuidade
+   a uma cadeia de transações aplicadas e verificadas que vinculem a evidência
+   base, encoding usado, operação tipada, hashes e revisões. Até haver recibos
+   que carreguem essa prova e testes positivos/negativos, invalidar a evidência
+   velha após qualquer mudança.
 4. Exercitar mudança externa após uma proposta e confirmar refresh/rejeição de
    ChangeSet obsoleto; conferir Undo após alteração externa sem enfraquecer os
    guards existentes.

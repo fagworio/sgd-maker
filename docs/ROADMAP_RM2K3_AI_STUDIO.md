@@ -228,6 +228,8 @@ A análise de movimento é uma faixa separada da autoria de NPC descrita abaixo.
 
 **R08.01 — inventário concluído em 2026-12-16:** o catálogo-fonte oferece 18 ferramentas normais, 19 com staging e 23 na conexão QA dedicada; os processos Desktop expostos nesta sessão estão obsoletos (16/21 e executáveis removidos). Um smoke release independente confirmou 18 ferramentas no modo normal e, após configurar o perfil local version-bound na conexão QA, 23 ferramentas e `text_encoding.source=editor_runtime_evidence` para Windows-1252 na revisão autorizada. O plugin-fonte está em 0.3.14, mas o cache local observado está em 0.3.13; a sessão Desktop ainda não comprovou carregar a configuração nem plugin atualizados. O projeto normal tem somente `MAP0001`, sem eventos ou landmark de cidade; localização semântica não pode ser inventada. Matriz, perfis e próximos gates estão em [ROADMAP_R08_CONTEXTUAL_AUTHORING.md](ROADMAP_R08_CONTEXTUAL_AUTHORING.md). R08.02/R08.08 continuam pendentes.
 
+**R08.05 — desenho da continuidade de encoding:** ADR 0017 define a cadeia verificável pelos recibos e journal transacionais. Nenhuma continuidade foi implementada/ativada; o perfil Windows-1252 segue limitado à revisão exata comprovada em R07-ENC.
+
 ### R09 — Memória narrativa e contexto por projeto | P1 | depende de R08 para o fluxo integrado
 - Índice derivado de mapas, personagens, lore e missões; busca seletiva; memória de decisões e fatos aprovados por projeto, vinculada a IDs e revisão. Invalidar índices ao detectar alteração externa.
 - Armazenar histórico local, permitir exclusão/exportação, limitar contexto e distinguir fatos do jogo de sugestões. Não misturar projetos, não enviar recursos inteiros sem autorização.
