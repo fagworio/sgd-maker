@@ -63,6 +63,15 @@ independente read-only, no mesmo snapshot autorizado.
   Actor como payload opaco. O Transaction Store só aceita `MapNNNN.lmu` na
   raiz, logo uma alteração de `RPG_RT.ldb` exigirá contrato próprio de arquivo,
   proteção de concorrência/revisão, bundle, rollback, recovery e readback.
+- A fonte versionada de liblcf 0.8.1 confirma que `rpg::Actor::name` é
+  `DBString`; o tipo declara `size_type = uint32_t`, o que é apenas o limite
+  representável pelo modelo da biblioteca, não um limite homologado do editor.
+  `LcfReader::ReadString(DBString&, size)` converte os bytes nativos para UTF-8
+  pelo encoder selecionado; `LcfWriter::Write(DBString)` converte de volta.
+  Mais importante, `Struct<S>::ReadLcf` chama `Skip` para tags não reconhecidas,
+  enquanto `Struct<S>::WriteLcf` emite apenas as entradas do mapa de campos
+  conhecido. Portanto editar e salvar o modelo liblcf pode descartar campos LCF
+  desconhecidos do registro Actor. Fontes: [actor.h](https://github.com/EasyRPG/liblcf/blob/92c4450a1bc1acb58bd02bbb99b57e5036919cdf/src/generated/lcf/rpg/actor.h), [dbstring.h](https://github.com/EasyRPG/liblcf/blob/92c4450a1bc1acb58bd02bbb99b57e5036919cdf/src/lcf/dbstring.h), [reader_struct_impl.h](https://github.com/EasyRPG/liblcf/blob/92c4450a1bc1acb58bd02bbb99b57e5036919cdf/src/reader_struct_impl.h), [reader_lcf.cpp](https://github.com/EasyRPG/liblcf/blob/92c4450a1bc1acb58bd02bbb99b57e5036919cdf/src/reader_lcf.cpp), [writer_lcf.cpp](https://github.com/EasyRPG/liblcf/blob/92c4450a1bc1acb58bd02bbb99b57e5036919cdf/src/writer_lcf.cpp).
 - Na revisão liblcf 0.8.1, `lcf2xml` usa encoding do sistema por padrão e aceita
   substituição via `--encoding` ([release notes](https://github.com/EasyRPG/liblcf/releases/tag/0.8.1)).
   `inspect::run_lcf2xml` passa esse argumento somente quando Project Core
