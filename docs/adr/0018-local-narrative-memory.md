@@ -1,8 +1,8 @@
 # ADR 0018 — Modelo e armazenamento local de memória narrativa
 
-- **Status:** aceito; adaptador MCP opcional parcial, compartilhamento contextual entre agentes pendente
+- **Status:** aceito; ferramentas MCP opcionais e ciclo de revisão local parciais; homologação entre agentes pendente
 - **Data:** 2026-12-16
-- **Escopo:** R09.01–R09.07 (R09.07 parcial)
+- **Escopo:** R09.01–R09.08 (R09.07/R09.08 parciais)
 - **Relacionada:** [ADR 0003](0003-project-core-and-read-only-agents.md)
 
 ## Contexto
@@ -26,17 +26,20 @@ hash opcional da evidência.
 
 O armazenamento expõe inserção, leitura e listagem filtrada/paginada. A inserção
 aceita fatos de LCF/documento autorizado, sugestões de agente e hipóteses de
-usuário/agente. Ela não permite criar estados aprovados, rejeitados ou obsoletos;
-esses estados aguardam operações explícitas de aprovação, rejeição e
-sincronização. No Unix, exige diretório sem acesso de grupo/outros e limita o
-banco a `0600`. A localização padrão do banco ainda não foi definida.
+usuário/agente. A transição explícita de sugestão/hipótese para aprovada ou
+rejeitada exige o hash completo esperado do registro, usa CAS em transação e
+grava um evento no journal SQLite. Essa API não autentica a identidade humana;
+o cliente deve obter confirmação direta antes de chamar a operação. No Unix,
+exige diretório sem acesso de grupo/outros e limita o banco a `0600`. A
+localização padrão do banco ainda não foi definida.
 
 `derive_project_facts` lê um snapshot do Project Core, verifica identidade,
 revisão, consistência e contagens, e produz um lote imutável vinculado à revisão.
 `import_project_facts` persiste apenas lotes completos e sem diagnósticos, em
 transação SQLite; uma repetição idêntica na mesma revisão é idempotente. A
-migração de schema v1 para v2 adiciona referências a switches/variáveis. A
-importação serializa escritores e recusa fontes LCF ambíguas sem apagar registros.
+migração v1→v2 adiciona referências a switches/variáveis; v2→v3 adiciona o
+journal de decisões. A importação serializa escritores e recusa fontes LCF
+ambíguas sem apagar registros.
 Uma revisão diferente é recusada na importação comum; dados antigos são mantidos
 até uma reconciliação explícita e nenhum arquivo LCF é alterado.
 
@@ -65,17 +68,17 @@ anterior e sinaliza conflitos explícitos de conteúdo por fonte/revisão ou
 potenciais conflitos em histórico/relacionamentos. Trata-se de diagnóstico
 somente leitura: não altera estado nem declara contradição a partir de prosa.
 
-O MCP oferece, somente quando configurado no startup, `narrative_memory_search`
-e `narrative_memory_sync`. O primeiro abre SQLite existente em modo
-fisicamente somente leitura; o segundo grava fatos derivados apenas no arquivo
-SQLite apontado pelo operador, em chamada opt-in, e permanece separado das
-ferramentas transacionais de projeto. O caminho não é argumento de ferramenta:
+O MCP oferece, somente quando configurado no startup, busca, sync, proposta,
+decisão, exportação e exclusão de memória. Search/export usam abertura SQLite
+fisicamente somente leitura e retornos limitados. Sync grava somente fatos
+derivados; propose só cria `ai_suggestion`; decide altera hipótese/sugestão com
+hash/CAS e journal; delete remove um registro por projeto com hash/CAS e recusa
+dependências ainda referenciadas. O caminho não é argumento de ferramenta:
 fica fixo por processo, precisa ser absoluto, dentro de diretório privado e
-sem symlink no arquivo. As consultas sempre usam o `project_id` e a revisão da
-única sessão MCP. O schema JSON é versionado como contrato 1.0 e nega
-propriedades extras. A sincronização/repetição idempotente usa o snapshot
-carregado; reconciliar uma revisão exige compare-and-swap com a revisão ativa
-anterior explicitamente informada.
+sem symlink no arquivo. As consultas sempre usam o `project_id` da única sessão
+MCP. Os schemas JSON são versionados como contrato 1.0 e negam propriedades
+extras. O hint destrutivo de decide/delete informa o cliente, mas não prova que
+o host obteve aprovação; a política efetiva do Codex continua sem verificação.
 
 ## Consequências
 
@@ -83,14 +86,15 @@ anterior explicitamente informada.
   arquivos do RPG Maker.
 - A persistência é durável entre aberturas e os registros permanecem separados
   por projeto mesmo quando compartilham o arquivo de banco.
-- Não há criptografia em repouso, backup gerenciado, exportação, exclusão,
-  reconciliação automática ou indexação de quests/documentos narrativos. A
-  configuração compartilhada do mesmo arquivo por Codex e Hermes é manual e
+- Não há criptografia em repouso, backup gerenciado, reconciliação automática
+  ou indexação de quests/documentos narrativos. A configuração compartilhada
+  do mesmo arquivo por Codex e Hermes é manual e
   não foi homologada nesta decisão. A derivação atual cobre mapas, eventos,
-  atores, textos de comandos e referências de condições de página; não deriva usos de switch/
-  variável nos comandos. A busca é SQLite substring/cursor local, não full-text
+  atores, textos de comandos e referências de condições de página; não deriva
+  usos de switch/variável nos comandos. A busca é SQLite substring/cursor local, não full-text
   search ou ranking semântico. A API MCP é opt-in, mas ainda não comprova uso
-  contextual compartilhado entre agentes. Diagnósticos narrativos são
+  contextual compartilhado entre agentes. Requests locais separados não
+  equivalem a duas conversas de agente. Diagnósticos narrativos são
   estruturais e conservadores; não substituem análise semântica humana de toda
   a história.
 - Esta decisão não altera o modo read-only do MCP nem resolve o gate R08 de
@@ -106,7 +110,8 @@ decisões não LCF.
 Um ensaio read-only na fixture QA existente derivou e persistiu 40 registros
 temporários de uma revisão, sem diagnósticos; segunda importação não inseriu
 duplicatas. O smoke MCP R09.07 repetiu a importação pelo worker, consultou
-`Brian's House` e confirmou que a revisão do projeto não mudou. Isso valida o
-adaptador MCP local, mas não satisfaz o Gate R09 de continuidade entre
-sessões/agentes, uso contextual autorizado, consentimento de envio,
-exportação ou exclusão.
+`Brian's House` e confirmou que a revisão do projeto não mudou. O teste local
+R09.08 exercitou o ciclo de sugestão, decisão hash-bound, journal, recuperação
+em request subsequente, referência cruzada, isolamento entre projetos e
+exportação/exclusão com CAS. Nenhum teste demonstra aprovação humana real,
+duas conversas Codex/Hermes, nem proposta contextual de jogo baseada no fato.

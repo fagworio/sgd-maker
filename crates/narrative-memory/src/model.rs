@@ -117,6 +117,13 @@ pub enum MemoryState {
     Rejected,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryDecision {
+    Approve,
+    Reject,
+}
+
 impl MemoryState {
     pub(crate) fn as_db(self) -> &'static str {
         match self {

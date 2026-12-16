@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sgd-maker.local/schemas/narrative-memory-export-v1.schema.json",
+  "title": "SGD Maker narrative memory export request v1",
+  "type": "object",
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "after_id": { "type": "integer", "minimum": 0 },
+    "limit": { "type": "integer", "minimum": 1, "maximum": 99 },
+    "max_context_bytes": { "type": "integer", "minimum": 1, "maximum": 32768 },
+    "state": { "type": "string", "enum": ["in_game_fact", "user_approved", "ai_suggestion", "hypothesis", "stale", "rejected"] }
+  },
+  "required": ["contract_version"],
+  "additionalProperties": false
+}

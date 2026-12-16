@@ -1,16 +1,17 @@
 use crate::model::{
-    MemoryDraft, MemoryEntityKind, MemoryOrigin, MemoryRecord, MemoryReference,
+    MemoryDecision, MemoryDraft, MemoryEntityKind, MemoryOrigin, MemoryRecord, MemoryReference,
     MemoryReferenceKind, MemoryState, ModelError, ProjectId,
 };
 use crate::project_index::DerivedProjectFacts;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const APPLICATION_ID: i64 = 0x5347_444d;
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 pub const MAX_PAGE_SIZE: usize = 100;
 pub const MAX_SEARCH_TEXT_BYTES: usize = 512;
 pub const MAX_SEARCH_CONTEXT_BYTES: usize = 32 * 1024;
@@ -53,6 +54,17 @@ pub struct ProjectFactReconciliationSummary {
     pub changed_sources: usize,
     pub added_sources: usize,
     pub removed_sources: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemoryDecisionEvent {
+    pub decision_id: i64,
+    pub memory_record_id: i64,
+    pub record_sha256: String,
+    pub prior_state: MemoryState,
+    pub decision: MemoryDecision,
+    pub decided_at_unix_ms: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -474,6 +486,202 @@ impl ProjectMemory<'_> {
             .transpose()
     }
 
+    /// Changes a suggestion or hypothesis only when its exact current record
+    /// digest is supplied. The transition is retained in the decision journal.
+    pub fn decide(
+        &mut self,
+        id: i64,
+        expected_record_sha256: &str,
+        decision: MemoryDecision,
+    ) -> Result<MemoryRecord, MemoryError> {
+        if id <= 0 || !crate::model::is_sha256_identifier(expected_record_sha256) {
+            return Err(error(
+                "memory_decision_arguments_invalid",
+                "A decisão exige um ID positivo e o hash SHA-256 esperado do registro.",
+            ));
+        }
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(sql_error)?;
+        let row = load_record_row(&transaction, &self.project_id, id)?.ok_or(error(
+            "memory_record_not_found",
+            "O registro não existe no projeto autorizado.",
+        ))?;
+        let current = materialize_record(&transaction, &self.project_id, row)?;
+        if memory_record_sha256(&current)? != expected_record_sha256 {
+            return Err(error(
+                "memory_record_revision_mismatch",
+                "O registro mudou desde a revisão apresentada para confirmação.",
+            ));
+        }
+        if !matches!(
+            current.state,
+            MemoryState::AiSuggestion | MemoryState::Hypothesis
+        ) {
+            return Err(error(
+                "memory_record_not_decidable",
+                "Somente sugestões ou hipóteses ainda não decididas podem receber uma decisão.",
+            ));
+        }
+        let next_state = match decision {
+            MemoryDecision::Approve => MemoryState::UserApproved,
+            MemoryDecision::Reject => MemoryState::Rejected,
+        };
+        let decided_at = now_unix_ms()?;
+        transaction
+            .execute(
+                "INSERT INTO memory_decisions (
+                    project_id, memory_record_id, record_sha256, prior_state,
+                    decision, decided_at_unix_ms
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    self.project_id.as_str(),
+                    id,
+                    expected_record_sha256,
+                    current.state.as_db(),
+                    match decision {
+                        MemoryDecision::Approve => "approve",
+                        MemoryDecision::Reject => "reject",
+                    },
+                    decided_at,
+                ],
+            )
+            .map_err(sql_error)?;
+        transaction
+            .execute(
+                "UPDATE memory_records SET state = ?3, updated_at_unix_ms = ?4
+                  WHERE project_id = ?1 AND id = ?2",
+                params![self.project_id.as_str(), id, next_state.as_db(), decided_at],
+            )
+            .map_err(sql_error)?;
+        let updated = load_record_row(&transaction, &self.project_id, id)?.ok_or(error(
+            "store_readback_failed",
+            "O registro decidido não pôde ser lido de volta.",
+        ))?;
+        let updated = materialize_record(&transaction, &self.project_id, updated)?;
+        transaction.commit().map_err(sql_error)?;
+        Ok(updated)
+    }
+
+    /// Permanently deletes one record from this project when its exact current
+    /// content digest matches. Related references are removed by the FK cascade.
+    pub fn delete(&mut self, id: i64, expected_record_sha256: &str) -> Result<(), MemoryError> {
+        if id <= 0 || !crate::model::is_sha256_identifier(expected_record_sha256) {
+            return Err(error(
+                "memory_delete_arguments_invalid",
+                "A exclusão exige um ID positivo e o hash SHA-256 esperado do registro.",
+            ));
+        }
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(sql_error)?;
+        let row = load_record_row(&transaction, &self.project_id, id)?.ok_or(error(
+            "memory_record_not_found",
+            "O registro não existe no projeto autorizado.",
+        ))?;
+        let current = materialize_record(&transaction, &self.project_id, row)?;
+        if memory_record_sha256(&current)? != expected_record_sha256 {
+            return Err(error(
+                "memory_record_revision_mismatch",
+                "O registro mudou desde a revisão apresentada para exclusão.",
+            ));
+        }
+        let referenced_by_another_record: bool = transaction
+            .query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM memory_references
+                    WHERE project_id = ?1 AND reference_kind = 'memory_record'
+                      AND target_id = ?2 AND record_id <> ?3
+                )",
+                params![self.project_id.as_str(), id.to_string(), id],
+                |row| row.get(0),
+            )
+            .map_err(sql_error)?;
+        if referenced_by_another_record {
+            return Err(error(
+                "memory_record_has_dependents",
+                "Outro registro deste projeto referencia o registro solicitado; remova ou atualize essa referência primeiro.",
+            ));
+        }
+        transaction
+            .execute(
+                "DELETE FROM memory_records WHERE project_id = ?1 AND id = ?2",
+                params![self.project_id.as_str(), id],
+            )
+            .map_err(sql_error)?;
+        if load_record_row(&transaction, &self.project_id, id)?.is_some() {
+            return Err(error(
+                "memory_delete_readback_failed",
+                "O registro ainda existe após a exclusão.",
+            ));
+        }
+        transaction.commit().map_err(sql_error)
+    }
+
+    pub fn decisions(&self, id: i64) -> Result<Vec<MemoryDecisionEvent>, MemoryError> {
+        if id <= 0 {
+            return Err(error(
+                "memory_record_id_invalid",
+                "O ID do registro precisa ser positivo.",
+            ));
+        }
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT decision_id, memory_record_id, record_sha256, prior_state,
+                        decision, decided_at_unix_ms
+                   FROM memory_decisions
+                  WHERE project_id = ?1 AND memory_record_id = ?2
+                  ORDER BY decision_id ASC LIMIT 100",
+            )
+            .map_err(sql_error)?;
+        let rows = statement
+            .query_map(params![self.project_id.as_str(), id], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, i64>(5)?,
+                ))
+            })
+            .map_err(sql_error)?;
+        rows.map(|row| {
+            let (
+                decision_id,
+                memory_record_id,
+                record_sha256,
+                prior_state,
+                decision,
+                decided_at_unix_ms,
+            ) = row.map_err(sql_error)?;
+            Ok(MemoryDecisionEvent {
+                decision_id,
+                memory_record_id,
+                record_sha256,
+                prior_state: MemoryState::from_db(&prior_state).ok_or(error(
+                    "store_schema_invalid",
+                    "O journal contém um estado anterior desconhecido.",
+                ))?,
+                decision: match decision.as_str() {
+                    "approve" => MemoryDecision::Approve,
+                    "reject" => MemoryDecision::Reject,
+                    _ => {
+                        return Err(error(
+                            "store_schema_invalid",
+                            "O journal contém uma decisão desconhecida.",
+                        ));
+                    }
+                },
+                decided_at_unix_ms,
+            })
+        })
+        .collect()
+    }
+
     pub fn list(&mut self, filter: MemoryFilter) -> Result<Vec<MemoryRecord>, MemoryError> {
         if filter.limit == 0
             || filter.limit > MAX_PAGE_SIZE
@@ -634,6 +842,23 @@ impl ProjectMemory<'_> {
             context_bytes,
         })
     }
+}
+
+pub fn memory_record_sha256(record: &MemoryRecord) -> Result<String, MemoryError> {
+    let bytes = serde_json::to_vec(record).map_err(|_| {
+        error(
+            "memory_record_serialize_failed",
+            "O registro não pôde ser serializado para verificação de revisão.",
+        )
+    })?;
+    let digest = Sha256::digest(bytes);
+    let mut value = String::with_capacity(71);
+    value.push_str("sha256:");
+    for byte in digest {
+        use std::fmt::Write as _;
+        write!(&mut value, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    Ok(value)
 }
 
 fn validate_project_fact_batch<'a>(
@@ -1108,7 +1333,16 @@ fn initialize_schema(connection: &mut Connection) -> Result<(), MemoryError> {
             ));
         }
         migrate_v1_to_v2(connection)?;
-        return Ok(());
+        return migrate_v2_to_v3(connection);
+    }
+    if user_version == 2 {
+        if application_id != APPLICATION_ID {
+            return Err(error(
+                "store_application_mismatch",
+                "O banco não contém a identidade esperada da memória narrativa.",
+            ));
+        }
+        return migrate_v2_to_v3(connection);
     }
     let transaction = connection.transaction().map_err(sql_error)?;
     transaction
@@ -1152,7 +1386,19 @@ fn initialize_schema(connection: &mut Connection) -> Result<(), MemoryError> {
                 FOREIGN KEY(project_id, record_id) REFERENCES memory_records(project_id, id) ON DELETE CASCADE
             );
             CREATE INDEX memory_references_target_idx
-                ON memory_references(project_id, reference_kind, target_id);",
+                ON memory_references(project_id, reference_kind, target_id);
+            CREATE TABLE memory_decisions (
+                decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id TEXT NOT NULL CHECK(length(project_id) = 71),
+                memory_record_id INTEGER NOT NULL,
+                record_sha256 TEXT NOT NULL CHECK(length(record_sha256) = 71),
+                prior_state TEXT NOT NULL CHECK(prior_state IN ('ai_suggestion', 'hypothesis')),
+                decision TEXT NOT NULL CHECK(decision IN ('approve', 'reject')),
+                decided_at_unix_ms INTEGER NOT NULL,
+                FOREIGN KEY(project_id, memory_record_id) REFERENCES memory_records(project_id, id) ON DELETE CASCADE
+            );
+            CREATE INDEX memory_decisions_project_record_idx
+                ON memory_decisions(project_id, memory_record_id, decision_id);",
         )
         .map_err(sql_error)?;
     transaction
@@ -1191,7 +1437,31 @@ fn migrate_v1_to_v2(connection: &mut Connection) -> Result<(), MemoryError> {
         )
         .map_err(sql_error)?;
     transaction
-        .pragma_update(None, "user_version", SCHEMA_VERSION)
+        .pragma_update(None, "user_version", 2)
+        .map_err(sql_error)?;
+    transaction.commit().map_err(sql_error)
+}
+
+fn migrate_v2_to_v3(connection: &mut Connection) -> Result<(), MemoryError> {
+    let transaction = connection.transaction().map_err(sql_error)?;
+    transaction
+        .execute_batch(
+            "CREATE TABLE memory_decisions (
+                decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id TEXT NOT NULL CHECK(length(project_id) = 71),
+                memory_record_id INTEGER NOT NULL,
+                record_sha256 TEXT NOT NULL CHECK(length(record_sha256) = 71),
+                prior_state TEXT NOT NULL CHECK(prior_state IN ('ai_suggestion', 'hypothesis')),
+                decision TEXT NOT NULL CHECK(decision IN ('approve', 'reject')),
+                decided_at_unix_ms INTEGER NOT NULL,
+                FOREIGN KEY(project_id, memory_record_id) REFERENCES memory_records(project_id, id) ON DELETE CASCADE
+            );
+            CREATE INDEX memory_decisions_project_record_idx
+                ON memory_decisions(project_id, memory_record_id, decision_id);",
+        )
+        .map_err(sql_error)?;
+    transaction
+        .pragma_update(None, "user_version", 3)
         .map_err(sql_error)?;
     transaction.commit().map_err(sql_error)
 }
@@ -1521,6 +1791,118 @@ mod tests {
     }
 
     #[test]
+    fn explicit_decisions_are_hash_bound_and_audited() {
+        let (_directory, mut store) = TestDatabase::open();
+        let mut memory = store.for_project(PROJECT_A).unwrap();
+        let record = memory
+            .insert(&draft(MemoryState::AiSuggestion, MemoryOrigin::Agent))
+            .unwrap();
+        let digest = memory_record_sha256(&record).unwrap();
+        let stale_digest = format!("sha256:{}", "0".repeat(64));
+
+        assert_eq!(
+            memory
+                .decide(record.id, &stale_digest, MemoryDecision::Approve)
+                .unwrap_err()
+                .code,
+            "memory_record_revision_mismatch"
+        );
+        assert_eq!(
+            memory.get(record.id).unwrap().unwrap().state,
+            MemoryState::AiSuggestion
+        );
+
+        let approved = memory
+            .decide(record.id, &digest, MemoryDecision::Approve)
+            .unwrap();
+        assert_eq!(approved.state, MemoryState::UserApproved);
+        let history = memory.decisions(record.id).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].decision, MemoryDecision::Approve);
+        assert_eq!(history[0].prior_state, MemoryState::AiSuggestion);
+        assert_eq!(history[0].record_sha256, digest);
+
+        assert_eq!(
+            memory
+                .decide(
+                    record.id,
+                    &memory_record_sha256(&approved).unwrap(),
+                    MemoryDecision::Reject
+                )
+                .unwrap_err()
+                .code,
+            "memory_record_not_decidable"
+        );
+        assert_eq!(memory.decisions(record.id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn delete_is_project_scoped_revision_checked_and_rejects_referenced_facts() {
+        let (_directory, mut store) = TestDatabase::open();
+        let mut project_a = store.for_project(PROJECT_A).unwrap();
+        let parent = project_a
+            .insert(&draft(MemoryState::Hypothesis, MemoryOrigin::User))
+            .unwrap();
+        let child_draft = MemoryDraft {
+            references: vec![MemoryReference {
+                kind: MemoryReferenceKind::MemoryRecord,
+                target_id: parent.id.to_string(),
+            }],
+            ..draft(MemoryState::AiSuggestion, MemoryOrigin::Agent)
+        };
+        let child = project_a.insert(&child_draft).unwrap();
+        drop(project_a);
+        let mut other_project = store.for_project(PROJECT_B).unwrap();
+        let other = other_project.get(parent.id).unwrap();
+        assert!(other.is_none());
+        drop(other_project);
+        let mut project_a = store.for_project(PROJECT_A).unwrap();
+
+        assert_eq!(
+            project_a
+                .delete(parent.id, &memory_record_sha256(&parent).unwrap())
+                .unwrap_err()
+                .code,
+            "memory_record_has_dependents"
+        );
+        assert!(project_a.get(parent.id).unwrap().is_some());
+
+        project_a
+            .delete(child.id, &memory_record_sha256(&child).unwrap())
+            .unwrap();
+        assert!(project_a.get(child.id).unwrap().is_none());
+        project_a
+            .delete(parent.id, &memory_record_sha256(&parent).unwrap())
+            .unwrap();
+        assert!(project_a.get(parent.id).unwrap().is_none());
+        drop(project_a);
+
+        let other_record = store
+            .for_project(PROJECT_B)
+            .unwrap()
+            .insert(&draft(MemoryState::AiSuggestion, MemoryOrigin::Agent))
+            .unwrap();
+        assert!(
+            store
+                .for_project(PROJECT_A)
+                .unwrap()
+                .delete(
+                    other_record.id,
+                    &memory_record_sha256(&other_record).unwrap()
+                )
+                .is_err()
+        );
+        assert!(
+            store
+                .for_project(PROJECT_B)
+                .unwrap()
+                .get(other_record.id)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
     fn migrates_v1_references_and_preserves_rows() {
         let (directory, mut store) = TestDatabase::open();
         let original = store
@@ -1533,7 +1915,8 @@ mod tests {
         let connection = Connection::open(directory.0.join("memory.sqlite3")).unwrap();
         connection
             .execute_batch(
-                "DROP TABLE memory_references;
+                "DROP TABLE memory_decisions;
+                DROP TABLE memory_references;
                 CREATE TABLE memory_references (
                     project_id TEXT NOT NULL,
                     record_id INTEGER NOT NULL,
@@ -1568,6 +1951,38 @@ mod tests {
             inserted.references[0].kind,
             MemoryReferenceKind::ProjectSwitch
         );
+    }
+
+    #[test]
+    fn migrates_v2_decision_journal_without_losing_records() {
+        let (directory, mut store) = TestDatabase::open();
+        let record = store
+            .for_project(PROJECT_A)
+            .unwrap()
+            .insert(&draft(MemoryState::Hypothesis, MemoryOrigin::User))
+            .unwrap();
+        drop(store);
+
+        let path = directory.0.join("memory.sqlite3");
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch("DROP TABLE memory_decisions; PRAGMA user_version = 2;")
+            .unwrap();
+        drop(connection);
+
+        let mut store = MemoryStore::open(&path).unwrap();
+        let restored = store
+            .for_project(PROJECT_A)
+            .unwrap()
+            .get(record.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(restored, record);
+        let connection = Connection::open(&path).unwrap();
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 3);
     }
 
     #[test]

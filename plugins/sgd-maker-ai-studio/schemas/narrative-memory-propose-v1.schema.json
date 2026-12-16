@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sgd-maker.local/schemas/narrative-memory-propose-v1.schema.json",
+  "title": "SGD Maker narrative memory proposal request v1",
+  "type": "object",
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "entity_kind": {
+      "type": "string",
+      "enum": ["character", "place", "faction", "relationship", "quest", "world_history", "event", "narrative_rule", "user_decision", "suggestion"]
+    },
+    "title": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "content": { "type": "string", "minLength": 1, "maxLength": 16384 },
+    "references": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["memory_record", "project_map", "project_event", "project_switch", "project_variable", "actor", "quest"] },
+          "target_id": { "type": "string", "minLength": 1, "maxLength": 256 }
+        },
+        "required": ["kind", "target_id"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["contract_version", "entity_kind", "title", "content"],
+  "additionalProperties": false
+}

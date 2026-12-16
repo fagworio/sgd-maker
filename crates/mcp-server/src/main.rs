@@ -8,7 +8,8 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, ServiceExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sgd_maker_narrative_memory::{
-    MemoryEntityKind, MemorySearchQuery, MemoryState, MemoryStore, derive_project_facts,
+    MemoryDecision, MemoryDraft, MemoryEntityKind, MemoryOrigin, MemoryReference,
+    MemorySearchQuery, MemoryState, MemoryStore, derive_project_facts, memory_record_sha256,
 };
 use sgd_maker_project_core::{
     CoreError, ProjectEncodingContinuity, ProjectEncodingEvidence, ProjectSession,
@@ -203,6 +204,48 @@ struct NarrativeMemorySyncArgs {
     expected_previous_revision: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NarrativeMemoryProposeArgs {
+    contract_version: String,
+    entity_kind: MemoryEntityKind,
+    title: String,
+    content: String,
+    #[serde(default)]
+    references: Vec<MemoryReference>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NarrativeMemoryDecisionArgs {
+    contract_version: String,
+    memory_record_id: i64,
+    expected_record_sha256: String,
+    decision: MemoryDecision,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NarrativeMemoryExportArgs {
+    contract_version: String,
+    #[serde(default)]
+    after_id: Option<i64>,
+    #[serde(default)]
+    limit: Option<usize>,
+    #[serde(default)]
+    max_context_bytes: Option<usize>,
+    #[serde(default)]
+    state: Option<MemoryState>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NarrativeMemoryDeleteArgs {
+    contract_version: String,
+    memory_record_id: i64,
+    expected_record_sha256: String,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WorkerRequest {
@@ -247,7 +290,7 @@ impl ServerHandler for SgdMakerMcp {
             " Recovery de transações, aprovação, aplicação e undo permanecem indisponíveis porque --write-root e --connection-name não foram configurados.".to_owned()
         };
         let memory_instructions = if self.memory_store_path.is_some() {
-            " narrative_memory_search reads only the project-scoped local SQLite database explicitly configured at startup. narrative_memory_sync writes derived memory records only to that database; it does not write RPG Maker files. Codex and Hermes can share the same private SQLite path."
+            " narrative_memory_search and narrative_memory_export read only the project-scoped local SQLite database explicitly configured at startup. narrative_memory_sync and narrative_memory_propose write only to that database; narrative_memory_decide and narrative_memory_delete require explicit user confirmation for the exact displayed record and matching hash. None of these tools write RPG Maker files. Codex and Hermes can share the same private SQLite path only when both processes are configured with it."
         } else {
             " Narrative memory tools are disabled because --memory-store was not configured at startup."
         };
@@ -683,7 +726,12 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
 
     if matches!(
         request.tool.as_str(),
-        "narrative_memory_search" | "narrative_memory_sync"
+        "narrative_memory_search"
+            | "narrative_memory_sync"
+            | "narrative_memory_propose"
+            | "narrative_memory_decide"
+            | "narrative_memory_export"
+            | "narrative_memory_delete"
     ) {
         return narrative_memory_tool(
             &project,
@@ -854,7 +902,7 @@ fn narrative_memory_tool(
             "As ferramentas de memória exigem --memory-store configurado no startup.",
         );
     };
-    if name == "narrative_memory_search" && !path.is_file() {
+    if matches!(name, "narrative_memory_search" | "narrative_memory_export") && !path.is_file() {
         return error_result(
             "narrative_memory_not_initialized",
             "O SQLite local ainda não existe; execute narrative_memory_sync antes da busca.",
@@ -973,6 +1021,209 @@ fn narrative_memory_tool(
                 "record_count": facts.records().len(),
                 "summary": summary,
             }))
+        }
+        "narrative_memory_propose" => {
+            let args = match parse::<NarrativeMemoryProposeArgs>(arguments) {
+                Ok(args) => args,
+                Err(message) => return error_result("invalid_arguments", &message),
+            };
+            if args.contract_version != "1.0" {
+                return error_result(
+                    "narrative_memory_contract_unsupported",
+                    "A proposta de memória aceita somente o contrato 1.0.",
+                );
+            }
+            let mut store = match MemoryStore::open(path) {
+                Ok(store) => store,
+                Err(error) => return error_result(error.code, error.message),
+            };
+            let mut memory = match store.for_project(project.project_id()) {
+                Ok(memory) => memory,
+                Err(error) => return error_result(error.code, error.message),
+            };
+            let draft = MemoryDraft {
+                entity_kind: args.entity_kind,
+                title: args.title,
+                content: args.content,
+                state: MemoryState::AiSuggestion,
+                origin: MemoryOrigin::Agent,
+                origin_reference: format!("agent:mcp:{}", project.project_revision()),
+                project_revision: project.project_revision().to_owned(),
+                evidence_sha256: None,
+                references: args.references,
+            };
+            match memory.insert(&draft) {
+                Ok(record) => match memory_record_sha256(&record) {
+                    Ok(digest) => success_result(json!({
+                        "contract_version":"1.0",
+                        "project_id": project.project_id(),
+                        "project_revision": project.project_revision(),
+                        "snapshot_consistent": true,
+                        "record": record,
+                        "record_sha256": digest,
+                        "state": "ai_suggestion",
+                        "requires_explicit_user_decision": true
+                    })),
+                    Err(error) => error_result(error.code, error.message),
+                },
+                Err(error) => error_result(error.code, error.message),
+            }
+        }
+        "narrative_memory_decide" => {
+            let args = match parse::<NarrativeMemoryDecisionArgs>(arguments) {
+                Ok(args) => args,
+                Err(message) => return error_result("invalid_arguments", &message),
+            };
+            if args.contract_version != "1.0" {
+                return error_result(
+                    "narrative_memory_contract_unsupported",
+                    "A decisão de memória aceita somente o contrato 1.0.",
+                );
+            }
+            let mut store = match MemoryStore::open(path) {
+                Ok(store) => store,
+                Err(error) => return error_result(error.code, error.message),
+            };
+            let mut memory = match store.for_project(project.project_id()) {
+                Ok(memory) => memory,
+                Err(error) => return error_result(error.code, error.message),
+            };
+            match memory.decide(
+                args.memory_record_id,
+                &args.expected_record_sha256,
+                args.decision,
+            ) {
+                Ok(record) => match memory_record_sha256(&record) {
+                    Ok(digest) => success_result(json!({
+                        "contract_version":"1.0",
+                        "project_id": project.project_id(),
+                        "project_revision": project.project_revision(),
+                        "record": record,
+                        "record_sha256": digest,
+                        "decision_recorded": true,
+                        "decision_history": memory.decisions(args.memory_record_id).unwrap_or_default()
+                    })),
+                    Err(error) => error_result(error.code, error.message),
+                },
+                Err(error) => error_result(error.code, error.message),
+            }
+        }
+        "narrative_memory_export" => {
+            let args = match parse::<NarrativeMemoryExportArgs>(arguments) {
+                Ok(args) => args,
+                Err(message) => return error_result("invalid_arguments", &message),
+            };
+            if args.contract_version != "1.0" {
+                return error_result(
+                    "narrative_memory_contract_unsupported",
+                    "A exportação de memória aceita somente o contrato 1.0.",
+                );
+            }
+            let limit = args.limit.unwrap_or(20);
+            let budget = args.max_context_bytes.unwrap_or(8 * 1024);
+            if !(1..=99).contains(&limit)
+                || budget == 0
+                || budget > 32 * 1024
+                || args.after_id.is_some_and(|id| id < 0)
+            {
+                return error_result(
+                    "invalid_memory_export_page",
+                    "A exportação exige limit entre 1 e 99, cursor não negativo e max_context_bytes entre 1 e 32768.",
+                );
+            }
+            let mut store = match MemoryStore::open_read_only(path) {
+                Ok(store) => store,
+                Err(error) => return error_result(error.code, error.message),
+            };
+            let mut memory = match store.for_project(project.project_id()) {
+                Ok(memory) => memory,
+                Err(error) => return error_result(error.code, error.message),
+            };
+            let records = match memory.list(sgd_maker_narrative_memory::MemoryFilter {
+                entity_kind: None,
+                state: args.state,
+                after_id: args.after_id,
+                limit: limit + 1,
+            }) {
+                Ok(records) => records,
+                Err(error) => return error_result(error.code, error.message),
+            };
+            let mut page = Vec::new();
+            let mut has_more = false;
+            for (index, record) in records.iter().enumerate() {
+                if index >= limit {
+                    has_more = true;
+                    break;
+                }
+                page.push(record.clone());
+                let size = match serde_json::to_vec(&page) {
+                    Ok(bytes) => bytes.len(),
+                    Err(_) => {
+                        return error_result(
+                            "narrative_memory_serialize_failed",
+                            "A página de exportação não pôde ser serializada.",
+                        );
+                    }
+                };
+                if size > budget {
+                    page.pop();
+                    if page.is_empty() {
+                        return error_result(
+                            "memory_export_record_exceeds_context",
+                            "O primeiro registro excede o orçamento da página de exportação; aumente max_context_bytes.",
+                        );
+                    }
+                    has_more = true;
+                    break;
+                }
+            }
+            let next_after_id = if has_more {
+                page.last().map(|record| record.id)
+            } else {
+                None
+            };
+            let context_bytes = serde_json::to_vec(&page)
+                .map(|bytes| bytes.len())
+                .unwrap_or(0);
+            success_result(json!({
+                "contract_version":"1.0",
+                "project_id": project.project_id(),
+                "project_revision": project.project_revision(),
+                "records": page,
+                "next_after_id": next_after_id,
+                "has_more": has_more,
+                "context_bytes": context_bytes
+            }))
+        }
+        "narrative_memory_delete" => {
+            let args = match parse::<NarrativeMemoryDeleteArgs>(arguments) {
+                Ok(args) => args,
+                Err(message) => return error_result("invalid_arguments", &message),
+            };
+            if args.contract_version != "1.0" {
+                return error_result(
+                    "narrative_memory_contract_unsupported",
+                    "A exclusão de memória aceita somente o contrato 1.0.",
+                );
+            }
+            let mut store = match MemoryStore::open(path) {
+                Ok(store) => store,
+                Err(error) => return error_result(error.code, error.message),
+            };
+            let mut memory = match store.for_project(project.project_id()) {
+                Ok(memory) => memory,
+                Err(error) => return error_result(error.code, error.message),
+            };
+            match memory.delete(args.memory_record_id, &args.expected_record_sha256) {
+                Ok(()) => success_result(json!({
+                    "contract_version":"1.0",
+                    "project_id": project.project_id(),
+                    "memory_record_id": args.memory_record_id,
+                    "deleted": true,
+                    "project_files_changed": false
+                })),
+                Err(error) => error_result(error.code, error.message),
+            }
         }
         _ => error_result(
             "tool_not_available",
@@ -1136,6 +1387,26 @@ fn tool_catalog_for_mode(
             "narrative_memory_sync",
             "Deriva fatos do snapshot completo do Project Core e os sincroniza atomicamente no SQLite privado fixado no startup. Para uma revisão nova, informe expected_previous_revision obtida da memória; não toca nos arquivos LCF nem concede autorização de escrita.",
             narrative_memory_sync_schema(),
+        ));
+        tools.push(stateful_tool(
+            "narrative_memory_propose",
+            "Grava uma proposta narrativa como ai_suggestion vinculada ao projeto/revisão atual. Isso não aprova o conteúdo nem altera arquivos de jogo.",
+            narrative_memory_propose_schema(),
+        ));
+        tools.push(destructive_tool(
+            "narrative_memory_decide",
+            "Aprova ou rejeita uma sugestão/hipótese somente após confirmação explícita do usuário sobre o registro exibido. O hash esperado faz compare-and-swap; a decisão fica em journal local. Não altera o jogo.",
+            narrative_memory_decide_schema(),
+        ));
+        tools.push(tool(
+            "narrative_memory_export",
+            "Exporta páginas JSON limitadas da memória do projeto autorizado, incluindo estado e referências. A consulta é somente leitura e nunca inclui registros de outros projetos.",
+            narrative_memory_export_schema(),
+        ));
+        tools.push(destructive_tool(
+            "narrative_memory_delete",
+            "Exclui um único registro do projeto autorizado após confirmação explícita do usuário, somente se o hash esperado ainda corresponder. Recusa registros referenciados por outros fatos; a exclusão não altera arquivos do jogo.",
+            narrative_memory_delete_schema(),
         ));
     }
     if staging_enabled {
@@ -1430,6 +1701,52 @@ fn narrative_memory_sync_schema() -> Arc<JsonObject> {
             .expect("narrative memory sync schema is an object")
             .clone(),
     )
+}
+
+fn plugin_memory_schema(source: &'static str) -> Arc<JsonObject> {
+    static PROPOSE: OnceLock<Value> = OnceLock::new();
+    static DECIDE: OnceLock<Value> = OnceLock::new();
+    static EXPORT: OnceLock<Value> = OnceLock::new();
+    static DELETE: OnceLock<Value> = OnceLock::new();
+    let cache = match source {
+        "propose" => &PROPOSE,
+        "decide" => &DECIDE,
+        "export" => &EXPORT,
+        "delete" => &DELETE,
+        _ => unreachable!("known narrative memory schema"),
+    };
+    let schema = cache.get_or_init(|| {
+        let raw = match source {
+            "propose" => include_str!("../../../plugins/sgd-maker-ai-studio/schemas/narrative-memory-propose-v1.schema.json"),
+            "decide" => include_str!("../../../plugins/sgd-maker-ai-studio/schemas/narrative-memory-decide-v1.schema.json"),
+            "export" => include_str!("../../../plugins/sgd-maker-ai-studio/schemas/narrative-memory-export-v1.schema.json"),
+            "delete" => include_str!("../../../plugins/sgd-maker-ai-studio/schemas/narrative-memory-delete-v1.schema.json"),
+            _ => unreachable!("known narrative memory schema"),
+        };
+        serde_json::from_str(raw).expect("narrative memory schemas must be valid JSON")
+    });
+    Arc::new(
+        schema
+            .as_object()
+            .expect("narrative memory schema is an object")
+            .clone(),
+    )
+}
+
+fn narrative_memory_propose_schema() -> Arc<JsonObject> {
+    plugin_memory_schema("propose")
+}
+
+fn narrative_memory_decide_schema() -> Arc<JsonObject> {
+    plugin_memory_schema("decide")
+}
+
+fn narrative_memory_export_schema() -> Arc<JsonObject> {
+    plugin_memory_schema("export")
+}
+
+fn narrative_memory_delete_schema() -> Arc<JsonObject> {
+    plugin_memory_schema("delete")
 }
 
 fn variable_usage_schema() -> Arc<JsonObject> {
@@ -3895,12 +4212,17 @@ mod tests {
     }
 
     #[test]
-    fn narrative_memory_tools_are_opt_in_typed_and_non_project_writing() {
+    fn narrative_memory_tools_are_opt_in_typed_and_confined_to_memory_store() {
         let default_tools = tool_catalog(false, false);
         assert!(default_tools.iter().all(|tool| {
             !matches!(
                 tool.name.as_ref(),
-                "narrative_memory_search" | "narrative_memory_sync"
+                "narrative_memory_search"
+                    | "narrative_memory_sync"
+                    | "narrative_memory_propose"
+                    | "narrative_memory_decide"
+                    | "narrative_memory_export"
+                    | "narrative_memory_delete"
             )
         }));
 
@@ -3925,6 +4247,74 @@ mod tests {
             sync.annotations.as_ref().unwrap().destructive_hint,
             Some(false)
         );
+        for name in ["narrative_memory_decide", "narrative_memory_delete"] {
+            assert_eq!(
+                enabled_tools
+                    .iter()
+                    .find(|tool| tool.name.as_ref() == name)
+                    .unwrap()
+                    .annotations
+                    .as_ref()
+                    .unwrap()
+                    .destructive_hint,
+                Some(true)
+            );
+        }
+
+        let propose_validator = jsonschema::draft202012::new(&Value::Object(
+            (*narrative_memory_propose_schema()).clone(),
+        ))
+        .unwrap();
+        assert!(propose_validator.is_valid(&json!({
+            "contract_version":"1.0",
+            "entity_kind":"user_decision",
+            "title":"Keep the north gate open",
+            "content":"The user wants the north gate to remain available."
+        })));
+        assert!(!propose_validator.is_valid(&json!({
+            "contract_version":"1.0",
+            "entity_kind":"user_decision",
+            "title":"Keep the north gate open",
+            "content":"A proposal.",
+            "project_id":"other"
+        })));
+        let decide_validator = jsonschema::draft202012::new(&Value::Object(
+            (*narrative_memory_decide_schema()).clone(),
+        ))
+        .unwrap();
+        assert!(decide_validator.is_valid(&json!({
+            "contract_version":"1.0",
+            "memory_record_id":3,
+            "expected_record_sha256":format!("sha256:{}", "a".repeat(64)),
+            "decision":"approve"
+        })));
+        assert!(!decide_validator.is_valid(&json!({
+            "contract_version":"1.0",
+            "memory_record_id":3,
+            "expected_record_sha256":"bad",
+            "decision":"approve"
+        })));
+        let export_validator = jsonschema::draft202012::new(&Value::Object(
+            (*narrative_memory_export_schema()).clone(),
+        ))
+        .unwrap();
+        assert!(export_validator.is_valid(&json!({"contract_version":"1.0","limit":40})));
+        assert!(!export_validator.is_valid(&json!({"contract_version":"1.0","limit":100})));
+        let delete_validator = jsonschema::draft202012::new(&Value::Object(
+            (*narrative_memory_delete_schema()).clone(),
+        ))
+        .unwrap();
+        assert!(delete_validator.is_valid(&json!({
+            "contract_version":"1.0",
+            "memory_record_id":3,
+            "expected_record_sha256":format!("sha256:{}", "a".repeat(64))
+        })));
+        assert!(!delete_validator.is_valid(&json!({
+            "contract_version":"1.0",
+            "memory_record_id":3,
+            "expected_record_sha256":format!("sha256:{}", "a".repeat(64)),
+            "project_id":"other"
+        })));
 
         let search_validator = jsonschema::draft202012::new(&Value::Object(
             (*narrative_memory_search_schema()).clone(),
@@ -4090,6 +4480,246 @@ mod tests {
         }
 
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn narrative_memory_decision_export_delete_and_cross_project_isolation() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (project_root, project) = temporary_project_on_disk();
+        let root = std::env::temp_dir().join(format!(
+            "sgd-maker-mcp-memory-lifecycle-{}-{}",
+            std::process::id(),
+            NEXT_TEMPORARY_PROJECT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let memory_path = root.join("memory.sqlite3");
+        let request = |tool: &str, arguments: Value| WorkerRequest {
+            project_root: project_root.clone(),
+            staging_root: None,
+            write_root: None,
+            expected_project_id: project.project_id().to_owned(),
+            expected_revision: project.project_revision().to_owned(),
+            connection_name: None,
+            qa_automatic: false,
+            encoding_evidence: None,
+            memory_store_path: Some(memory_path.clone()),
+            tool: tool.to_owned(),
+            arguments,
+        };
+
+        let proposed = execute_worker_request(request(
+            "narrative_memory_propose",
+            json!({
+                "contract_version":"1.0",
+                "entity_kind":"user_decision",
+                "title":"Keep the north gate open",
+                "content":"Keep the north gate available after chapter two."
+            }),
+        ));
+        assert_eq!(
+            proposed.is_error,
+            Some(false),
+            "{:?}",
+            proposed.structured_content
+        );
+        let proposed = proposed.structured_content.unwrap();
+        assert_eq!(proposed["state"], "ai_suggestion");
+        assert_eq!(proposed["requires_explicit_user_decision"], true);
+        let record_id = proposed["record"]["id"].as_i64().unwrap();
+        let record_sha256 = proposed["record_sha256"].as_str().unwrap().to_owned();
+
+        let decided = execute_worker_request(request(
+            "narrative_memory_decide",
+            json!({
+                "contract_version":"1.0",
+                "memory_record_id":record_id,
+                "expected_record_sha256":record_sha256,
+                "decision":"approve"
+            }),
+        ));
+        assert_eq!(
+            decided.is_error,
+            Some(false),
+            "{:?}",
+            decided.structured_content
+        );
+        let decided = decided.structured_content.unwrap();
+        assert_eq!(decided["record"]["state"], "user_approved");
+        assert_eq!(decided["decision_history"].as_array().unwrap().len(), 1);
+
+        let restored = execute_worker_request(request(
+            "narrative_memory_search",
+            json!({
+                "contract_version":"1.0",
+                "memory_record_id":record_id,
+                "state":"user_approved"
+            }),
+        ));
+        assert_eq!(
+            restored.is_error,
+            Some(false),
+            "{:?}",
+            restored.structured_content
+        );
+        let restored = restored.structured_content.unwrap();
+        assert_eq!(restored["data"]["hits"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            restored["data"]["hits"][0]["record"]["state"],
+            "user_approved"
+        );
+        assert_eq!(
+            restored["data"]["hits"][0]["freshness"],
+            "current_project_revision"
+        );
+
+        let follow_up = execute_worker_request(request(
+            "narrative_memory_propose",
+            json!({
+                "contract_version":"1.0",
+                "entity_kind":"narrative_rule",
+                "title":"Preserve gate continuity",
+                "content":"Keep the north gate available after chapter two.",
+                "references":[{"kind":"memory_record","target_id":record_id.to_string()}]
+            }),
+        ));
+        assert_eq!(
+            follow_up.is_error,
+            Some(false),
+            "{:?}",
+            follow_up.structured_content
+        );
+        let follow_up = follow_up.structured_content.unwrap();
+        assert_eq!(
+            follow_up["record"]["references"][0]["target_id"],
+            record_id.to_string()
+        );
+
+        let exported = execute_worker_request(request(
+            "narrative_memory_export",
+            json!({"contract_version":"1.0","state":"user_approved"}),
+        ));
+        assert_eq!(
+            exported.is_error,
+            Some(false),
+            "{:?}",
+            exported.structured_content
+        );
+        let exported = exported.structured_content.unwrap();
+        assert_eq!(exported["records"].as_array().unwrap().len(), 1);
+        assert_eq!(exported["records"][0]["id"], record_id);
+        assert_eq!(exported["records"][0]["state"], "user_approved");
+
+        for arguments in [
+            json!({"contract_version":"1.0","limit":100}),
+            json!({"contract_version":"1.0","max_context_bytes":1}),
+        ] {
+            let invalid_export =
+                execute_worker_request(request("narrative_memory_export", arguments));
+            assert_eq!(invalid_export.is_error, Some(true));
+        }
+
+        let (other_root, _) = temporary_project_on_disk();
+        fs::write(other_root.join("RPG_RT.ldb"), b"other project database").unwrap();
+        let other_project = ProjectSession::open(&other_root).unwrap();
+        let other_request = |tool: &str, arguments: Value| WorkerRequest {
+            project_root: other_root.clone(),
+            staging_root: None,
+            write_root: None,
+            expected_project_id: other_project.project_id().to_owned(),
+            expected_revision: other_project.project_revision().to_owned(),
+            connection_name: None,
+            qa_automatic: false,
+            encoding_evidence: None,
+            memory_store_path: Some(memory_path.clone()),
+            tool: tool.to_owned(),
+            arguments,
+        };
+        let isolated = execute_worker_request(other_request(
+            "narrative_memory_search",
+            json!({"contract_version":"1.0","text":"north gate"}),
+        ));
+        assert_eq!(
+            isolated.is_error,
+            Some(false),
+            "{:?}",
+            isolated.structured_content
+        );
+        assert!(
+            isolated.structured_content.unwrap()["data"]["hits"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+
+        let failed_delete = execute_worker_request(request(
+            "narrative_memory_delete",
+            json!({
+                "contract_version":"1.0",
+                "memory_record_id":record_id,
+                "expected_record_sha256":format!("sha256:{}", "0".repeat(64))
+            }),
+        ));
+        assert_eq!(failed_delete.is_error, Some(true));
+        let referenced_delete = execute_worker_request(request(
+            "narrative_memory_delete",
+            json!({
+                "contract_version":"1.0",
+                "memory_record_id":record_id,
+                "expected_record_sha256":decided["record_sha256"]
+            }),
+        ));
+        assert_eq!(referenced_delete.is_error, Some(true));
+        assert_eq!(
+            referenced_delete.structured_content.unwrap()["error"]["code"],
+            "memory_record_has_dependents"
+        );
+        let delete_follow_up = execute_worker_request(request(
+            "narrative_memory_delete",
+            json!({
+                "contract_version":"1.0",
+                "memory_record_id":follow_up["record"]["id"],
+                "expected_record_sha256":follow_up["record_sha256"]
+            }),
+        ));
+        assert_eq!(delete_follow_up.is_error, Some(false));
+        let deleted = execute_worker_request(request(
+            "narrative_memory_delete",
+            json!({
+                "contract_version":"1.0",
+                "memory_record_id":record_id,
+                "expected_record_sha256":decided["record_sha256"]
+            }),
+        ));
+        assert_eq!(
+            deleted.is_error,
+            Some(false),
+            "{:?}",
+            deleted.structured_content
+        );
+        let after_delete = execute_worker_request(request(
+            "narrative_memory_export",
+            json!({"contract_version":"1.0","state":"user_approved"}),
+        ));
+        assert!(
+            after_delete.structured_content.unwrap()["records"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            ProjectSession::open(&project_root)
+                .unwrap()
+                .project_revision(),
+            project.project_revision()
+        );
+
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(project_root).unwrap();
+        fs::remove_dir_all(other_root).unwrap();
     }
 
     #[test]

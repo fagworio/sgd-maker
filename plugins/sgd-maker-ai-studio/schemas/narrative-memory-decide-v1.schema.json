@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sgd-maker.local/schemas/narrative-memory-decide-v1.schema.json",
+  "title": "SGD Maker narrative memory decision request v1",
+  "type": "object",
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "memory_record_id": { "type": "integer", "minimum": 1 },
+    "expected_record_sha256": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+    "decision": { "type": "string", "enum": ["approve", "reject"] }
+  },
+  "required": ["contract_version", "memory_record_id", "expected_record_sha256", "decision"],
+  "additionalProperties": false
+}
