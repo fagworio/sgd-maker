@@ -127,6 +127,8 @@
               "name": { "type": "string", "minLength": 1, "maxLength": 120 },
               "role": { "type": "string", "minLength": 1, "maxLength": 500 },
               "base_actor_id": { "type": ["integer", "null"], "minimum": 1, "maximum": 4294967295 },
+              "target_actor_id": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Existing actor whose name is being considered for a bounded R10.03/R10.04 preview." },
+              "current_name": { "type": "string", "minLength": 1, "maxLength": 12, "description": "Exact current actor name read from the authorized snapshot; the executable preview checks it again against RPG_RT.ldb." },
               "attributes": {
                 "type": "object",
                 "properties": {

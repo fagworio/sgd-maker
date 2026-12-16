@@ -892,6 +892,7 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
             &project,
             &project_root,
             &staging_root,
+            request.write_root.as_deref(),
             request.connection_name.as_deref(),
             request.arguments,
             &cancellation,
@@ -1399,7 +1400,7 @@ fn tool_catalog_for_mode(
         ),
         tool(
             "change_set_preview",
-            "Valida uma proposta conceitual antes de planejar em memória uma substituição de diálogo ou a criação de um evento NPC do zero, sem clonar template. Para NPC, exige candidato atual com passabilidade PASSABLE, origem, estado de runtime e charset existente. Retorna hashes e diff limitado; não grava nem faz staging, não prova interação visual, não aprova e não aplica alterações.",
+            "Valida uma proposta conceitual antes de planejar em memória uma substituição de diálogo, a criação de um evento NPC do zero ou a renomeação tipada de um ator existente. Para NPC, exige candidato atual com passabilidade PASSABLE, origem, estado de runtime e charset existente. Para ator, exige nome atual exato e prova Windows-1252 vinculada à revisão. Retorna hashes e diff limitado; não grava, não aprova e não aplica alterações.",
             change_set_preview_args_schema(),
         ),
     ];
@@ -1438,7 +1439,7 @@ fn tool_catalog_for_mode(
     if staging_enabled {
         tools.push(stateful_tool(
             "change_set_stage",
-            "Valida novamente a proposta e grava na pasta externa um bundle before/after para substituição de diálogo ou criação tipada de NPC do zero. Verifica o readback e retorna confirmation_context para revisão humana. Não altera o projeto, não aprova, não aplica e não desfaz.",
+            "Valida novamente a proposta e grava na pasta externa um bundle before/after para substituição de diálogo, criação tipada de NPC do zero ou renomeação tipada de ator. A operação de banco exige --write-root e cópia descartável marcada. Verifica o readback e retorna confirmation_context. Não altera o projeto, não aprova, não aplica e não desfaz.",
             change_set_preview_args_schema(),
         ));
     }
@@ -1468,7 +1469,7 @@ fn tool_catalog_for_mode(
             if qa_automatic {
                 "Recalcula proposta e ChangeSet e aplica atomicamente uma única transação na cópia descartável após validar o hash de autorização QA_AUTOMATIC; journal, backup e readback continuam obrigatórios."
             } else {
-                "Recalcula proposta e ChangeSet, confere novamente todo o confirmation_context e aplica atomicamente uma única substituição de diálogo ou criação tipada de NPC do zero em cópia descartável. Exige confirmação nova do cliente Codex para esta chamada."
+                "Recalcula proposta e ChangeSet, confere novamente todo o confirmation_context e aplica atomicamente uma operação tipada suportada em cópia descartável. Exige confirmação nova do cliente Codex para esta chamada."
             },
             apply_args_schema(qa_automatic),
         ));
@@ -2442,10 +2443,12 @@ fn preview_change_set(project: &ProjectSession, args: ChangeSetPreviewArgs) -> C
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stage_change_set(
     project: &ProjectSession,
     project_root: &Path,
     staging_root: &Path,
+    write_root: Option<&Path>,
     connection_name: Option<&str>,
     arguments: Value,
     cancellation: &AtomicBool,
@@ -2469,8 +2472,21 @@ fn stage_change_set(
     if !operation_supported_for_staging(&preview.operation) {
         return error_result(
             "operation_unsupported_for_staging",
-            "O staging aceita somente substituição de diálogo e criação tipada de NPC; outras operações permanecem indisponíveis.",
+            "O staging aceita somente substituição de diálogo, criação tipada de NPC e alteração tipada do nome de ator em cópia QA descartável; outras operações permanecem indisponíveis.",
         );
+    }
+    if preview.operation.get("operation").and_then(Value::as_str)
+        == Some("database.actor_name.replace")
+    {
+        let Some(write_root) = write_root else {
+            return error_result(
+                "qa_disposable_write_root_required",
+                "O staging de RPG_RT.ldb exige --write-root apontando para a mesma cópia QA descartável marcada; a edição de banco não é habilitada em conexões de projeto comum.",
+            );
+        };
+        if let Err(message) = canonical_disposable_write_root(project_root, write_root) {
+            return error_result("write_root_invalid", &message);
+        }
     }
     let receipt = match sgd_maker_transaction_store::stage_preview_cancellable(
         project_root,
@@ -2539,7 +2555,7 @@ fn stage_change_set(
 fn operation_supported_for_staging(operation: &Value) -> bool {
     matches!(
         operation.get("operation").and_then(Value::as_str),
-        Some("event.message_line.replace" | "event.npc.create")
+        Some("event.message_line.replace" | "event.npc.create" | "database.actor_name.replace")
     )
 }
 
@@ -3257,27 +3273,42 @@ fn validate_actor_references(
     proposal: &Value,
     kind: &str,
 ) -> Vec<Value> {
+    let mut diagnostics = Vec::new();
+    if kind == "character"
+        && let Some(id) = proposal
+            .pointer("/proposal/target_actor_id")
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+        && !context.actor_ids.contains(&id)
+    {
+        diagnostics.push(json!({
+            "code": "actor_not_found",
+            "field": "target_actor_id",
+            "message": "O ator alvo não existe no projeto autorizado.",
+        }));
+    }
     let field = match kind {
         "npc" => "actor_id",
         "character" => "base_actor_id",
-        _ => return Vec::new(),
+        _ => return diagnostics,
     };
     let Some(value) = proposal.pointer(&format!("/proposal/{field}")) else {
-        return Vec::new();
+        return diagnostics;
     };
     if value.is_null() {
-        return Vec::new();
+        return diagnostics;
     }
     let Some(id) = value.as_u64().and_then(|value| u32::try_from(value).ok()) else {
-        return Vec::new();
+        return diagnostics;
     };
     if context.actor_ids.contains(&id) {
-        Vec::new()
+        diagnostics
     } else {
-        vec![json!({
+        diagnostics.push(json!({
             "code": "actor_not_found",
             "message": format!("O ator referenciado pelo campo {field} não existe no projeto autorizado."),
-        })]
+        }));
+        diagnostics
     }
 }
 
@@ -6294,7 +6325,7 @@ mod tests {
             project_revision: project.project_revision().to_owned(),
             proposal_sha256: format!("sha256:{}", "c".repeat(64)),
             source_file: "Map0001.lmu".to_owned(),
-            operation: json!({"operation":"event.message_line.replace"}),
+            operation: json!({"operation":"event.message_line.replace","map_id":1}),
             before_sha256: sha256_for_test(&before),
             after_sha256: sha256_for_test(&after),
             diff: sgd_maker_project_core::change_set::DiffSummary {
@@ -6992,6 +7023,8 @@ mod tests {
                 "name": "Exploradora das Ruinas",
                 "role": "Investigadora experimental de vestígios da civilização antiga.",
                 "base_actor_id": 13,
+                "target_actor_id": 13,
+                "current_name": "Fiona",
                 "attributes": {"attribute_profile": {
                     "profile": "balanced_explorer_support",
                     "reference_level": 50,
@@ -7336,7 +7369,7 @@ mod tests {
     }
 
     #[test]
-    fn changeset_schema_allows_dialogue_replacement_and_fresh_npc_creation_only() {
+    fn changeset_schema_allows_only_the_bounded_supported_operations() {
         let base = json!({
             "contract_version": "1.0",
             "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -7382,6 +7415,39 @@ mod tests {
                 .iter_errors(&fresh_npc)
                 .next()
                 .is_none()
+        );
+
+        let mut actor_name = base.clone();
+        actor_name["operations"] = json!([{
+            "operation": "database.actor_name.replace",
+            "actor_id": 1,
+            "expected_name": "Brian",
+            "name": "Explorador Q",
+            "encoding": "windows-1252"
+        }]);
+        assert!(
+            change_set_validator()
+                .iter_errors(&actor_name)
+                .next()
+                .is_none()
+        );
+        assert!(operation_supported_for_staging(
+            &actor_name["operations"][0]
+        ));
+        actor_name["operations"][0]["encoding"] = json!("utf-8");
+        assert!(
+            change_set_validator()
+                .iter_errors(&actor_name)
+                .next()
+                .is_some()
+        );
+        actor_name["operations"][0]["encoding"] = json!("windows-1252");
+        actor_name["operations"][0]["path"] = json!("../RPG_RT.ldb");
+        assert!(
+            change_set_validator()
+                .iter_errors(&actor_name)
+                .next()
+                .is_some()
         );
 
         let mut clone = base.clone();

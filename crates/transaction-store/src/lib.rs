@@ -353,7 +353,7 @@ fn stage_preview_with_cancel(
         ));
     }
 
-    let target = authorized_map_path(&project_root, &preview.source_file)?;
+    let target = authorized_transaction_source_path(&project_root, &preview.source_file)?;
     let before_bytes = read_regular_file(&target, "source_file_invalid")?;
     if sha256(&before_bytes) != preview.before_sha256 {
         return Err(error(
@@ -375,6 +375,12 @@ fn stage_preview_with_cancel(
             "The planned LMU bytes do not match the preview after hash.",
         ));
     }
+    validate_planned_operation_bytes(
+        &preview.source_file,
+        &preview.operation,
+        &before_bytes,
+        &preview.planned_bytes,
+    )?;
 
     let project_bucket = staging_root.join(project_id.trim_start_matches("sha256:"));
     ensure_child_directory(&staging_root, &project_bucket)?;
@@ -524,8 +530,14 @@ pub fn verify_staged_preview(
             "A staged before/after file does not match its manifest hash.",
         ));
     }
+    validate_planned_operation_bytes(
+        &manifest.source_file,
+        &manifest.operation,
+        &before_bytes,
+        &after_bytes,
+    )?;
 
-    let target = authorized_map_path(&project_root, &manifest.source_file)?;
+    let target = authorized_transaction_source_path(&project_root, &manifest.source_file)?;
     let current_bytes = read_regular_file(&target, "source_file_invalid")?;
     if sha256(&current_bytes) != manifest.before_sha256 {
         return Err(error(
@@ -719,7 +731,10 @@ pub fn verify_encoding_evidence_lineage(
         let current_map_bytes = match overrides.get(&verified.receipt.source_file) {
             Some(bytes) => bytes.clone(),
             None => {
-                let target = authorized_map_path(&project_root, &verified.receipt.source_file)?;
+                let target = authorized_transaction_source_path(
+                    &project_root,
+                    &verified.receipt.source_file,
+                )?;
                 read_regular_file(&target, "source_file_invalid")?
             }
         };
@@ -731,7 +746,7 @@ pub fn verify_encoding_evidence_lineage(
         }
         overrides.insert(verified.receipt.source_file.clone(), verified.before_bytes);
         let previous_revision = project
-            .revision_with_map_file_overrides(&overrides)
+            .revision_with_authorized_lcf_file_overrides(&overrides)
             .map_err(|_| {
                 error(
                     "encoding_lineage_revision_mismatch",
@@ -789,12 +804,14 @@ fn verify_applied_encoding_transaction(
                 .operation
                 .get("operation")
                 .and_then(serde_json::Value::as_str)
-                == Some("event.message_line.replace")
-                || receipt
-                    .operation
-                    .get("operation")
-                    .and_then(serde_json::Value::as_str)
-                    == Some("event.npc.create")
+                .is_some_and(|operation| {
+                    matches!(
+                        operation,
+                        "event.message_line.replace"
+                            | "event.npc.create"
+                            | "database.actor_name.replace"
+                    )
+                })
         })
         .ok_or_else(|| {
             error(
@@ -1408,7 +1425,7 @@ fn apply_staged_preview_inner(
         journal_from_manifest(&manifest, &stored_authorization, "approved")
     };
 
-    let target = authorized_map_path(&project_root, &verified.source_file)?;
+    let target = authorized_transaction_source_path(&project_root, &verified.source_file)?;
     let current = read_regular_file(&target, "source_file_invalid")?;
     if sha256(&current) != verified.before_sha256 {
         return Err(error(
@@ -1419,7 +1436,7 @@ fn apply_staged_preview_inner(
     let current_session = open_project_session(&project_root)?;
     ensure_project_revision(&current_session, &verified.project_revision)?;
     let planned_applied_revision = current_session
-        .revision_after_map_file_replacement(&verified.source_file, &after_bytes)
+        .revision_after_authorized_lcf_file_replacement(&verified.source_file, &after_bytes)
         .map_err(|_| {
             error(
                 "planned_revision_failed",
@@ -1648,7 +1665,7 @@ fn undo_applied_preview_inner(
         ));
     }
 
-    let target = authorized_map_path(&project_root, &staged.source_file)?;
+    let target = authorized_transaction_source_path(&project_root, &staged.source_file)?;
     let session = open_project_session(&project_root)?;
     if authorization
         .expected_current_revision
@@ -2232,20 +2249,146 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
         .and_then(serde_json::Value::as_str)
     {
         Some("event.message_line.replace" | "event.npc.create") => Ok(()),
+        Some("database.actor_name.replace") => {
+            let actor_id = operation
+                .get("actor_id")
+                .and_then(serde_json::Value::as_u64);
+            let expected_name = operation
+                .get("expected_name")
+                .and_then(serde_json::Value::as_str);
+            let name = operation.get("name").and_then(serde_json::Value::as_str);
+            let encoding = operation
+                .get("encoding")
+                .and_then(serde_json::Value::as_str);
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "actor_id"
+                            | "expected_name"
+                            | "name"
+                            | "encoding"
+                            | "encoding_validation"
+                            | "encoding_serialization"
+                    )
+                })
+            });
+            if actor_id.is_none_or(|id| id == 0)
+                || expected_name.is_none_or(|value| !valid_actor_name(value))
+                || name.is_none_or(|value| !valid_actor_name(value))
+                || encoding != Some("windows-1252")
+                || !keys_valid
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The actor name operation is malformed or outside its bounded Windows-1252 contract.",
+                ));
+            }
+            Ok(())
+        }
         _ => Err(error(
             "operation_unsupported_for_apply",
-            "Only a single reviewed dialogue replacement or fresh NPC creation can be transacted.",
+            "Only one reviewed dialogue replacement, fresh NPC creation, or actor name replacement can be transacted.",
         )),
     }
+}
+
+fn valid_actor_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.chars().count() <= 12
+        && value.len() <= 12
+        && !value.chars().any(char::is_control)
+}
+
+fn validate_operation_source_binding(
+    source_file: &str,
+    operation: &serde_json::Value,
+) -> Result<(), StagingError> {
+    let expected = match operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+    {
+        Some("event.message_line.replace" | "event.npc.create") => operation
+            .get("map_id")
+            .and_then(serde_json::Value::as_u64)
+            .map(|map_id| format!("Map{map_id:04}.lmu")),
+        Some("database.actor_name.replace") => Some("RPG_RT.ldb".to_owned()),
+        _ => None,
+    };
+    if expected.as_deref() != Some(source_file) {
+        return Err(error(
+            "source_operation_mismatch",
+            "The transaction operation does not target its explicitly permitted source file.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_planned_operation_bytes(
+    source_file: &str,
+    operation: &serde_json::Value,
+    before_bytes: &[u8],
+    after_bytes: &[u8],
+) -> Result<(), StagingError> {
+    validate_operation_source_binding(source_file, operation)?;
+    if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.actor_name.replace")
+    {
+        let actor_id = operation["actor_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .ok_or_else(|| error("operation_invalid", "The actor ID is invalid."))?;
+        let expected_name = operation["expected_name"]
+            .as_str()
+            .ok_or_else(|| error("operation_invalid", "The expected actor name is invalid."))?;
+        let name = operation["name"].as_str().ok_or_else(|| {
+            error(
+                "operation_invalid",
+                "The replacement actor name is invalid.",
+            )
+        })?;
+        let recomputed = sgd_maker_project_core::lcf_lossless::replace_actor_name_windows_1252(
+            before_bytes,
+            actor_id,
+            expected_name,
+            name,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The staged actor name bytes could not be independently recomputed from the original LDB.",
+            )
+        })?;
+        if recomputed != after_bytes {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the typed actor name operation recomputed from the original bytes.",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn validate_encoding_serialization_proof(
     operation: &serde_json::Value,
 ) -> Result<(), StagingError> {
+    let is_actor_name_operation = operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.actor_name.replace");
     let validation = operation
         .get("encoding_validation")
         .and_then(serde_json::Value::as_str);
     let Some(proof) = operation.get("encoding_serialization") else {
+        if is_actor_name_operation {
+            return Err(error(
+                "encoding_serialization_proof_missing",
+                "An actor name transaction requires revision-bound editor/runtime encoding evidence.",
+            ));
+        }
         if matches!(
             validation,
             Some("editor_runtime_evidence_matched" | "editor_runtime_evidence_continuity_verified")
@@ -2279,6 +2422,7 @@ fn validate_encoding_serialization_proof(
         || requested != operation_encoding
         || proof_validation != validation
         || source.is_none()
+        || (is_actor_name_operation && requested != Some("windows-1252"))
     {
         return Err(error(
             "encoding_serialization_proof_invalid",
@@ -2314,7 +2458,12 @@ fn validate_encoding_serialization_proof(
         }
         _ => false,
     };
-    if !valid {
+    let actor_evidence_source_valid = !is_actor_name_operation
+        || matches!(
+            source,
+            Some("editor_runtime_evidence" | "editor_runtime_evidence_continuity")
+        );
+    if !valid || !actor_evidence_source_valid {
         return Err(error(
             "encoding_serialization_proof_invalid",
             "The encoding source, profile hash, effective encoding and validation marker are inconsistent.",
@@ -2917,7 +3066,7 @@ fn recover_journaled_transaction(
         ));
     }
     ensure_supported_operation(&staged.operation)?;
-    let target = authorized_map_path(project_root, &staged.source_file)?;
+    let target = authorized_transaction_source_path(project_root, &staged.source_file)?;
     let current = read_regular_file(&target, "source_file_invalid")?;
     let current_hash = sha256(&current);
     let session = open_project_session(project_root)?;
@@ -3096,7 +3245,9 @@ fn validate_manifest_identity(
     validate_digest(&manifest.proposal_sha256, "staging_manifest_invalid")?;
     validate_digest(&manifest.before_sha256, "staging_manifest_invalid")?;
     validate_digest(&manifest.after_sha256, "staging_manifest_invalid")?;
-    validate_map_filename(&manifest.source_file)?;
+    validate_transaction_source_filename(&manifest.source_file)?;
+    ensure_supported_operation(&manifest.operation)?;
+    validate_operation_source_binding(&manifest.source_file, &manifest.operation)?;
     Ok(())
 }
 
@@ -3118,7 +3269,9 @@ fn validate_receipt(receipt: &StagingReceipt) -> Result<(), StagingError> {
     validate_digest(&receipt.proposal_sha256, "staging_receipt_invalid")?;
     validate_digest(&receipt.before_sha256, "staging_receipt_invalid")?;
     validate_digest(&receipt.after_sha256, "staging_receipt_invalid")?;
-    validate_map_filename(&receipt.source_file)?;
+    validate_transaction_source_filename(&receipt.source_file)?;
+    ensure_supported_operation(&receipt.operation)?;
+    validate_operation_source_binding(&receipt.source_file, &receipt.operation)?;
     validate_encoding_serialization_proof(&receipt.operation)?;
     Ok(())
 }
@@ -3233,61 +3386,65 @@ fn validate_preview(preview: &ChangePreview) -> Result<(), StagingError> {
     if preview.before_sha256 == preview.after_sha256 {
         return Err(error(
             "no_change_to_stage",
-            "The preview does not change the source LMU.",
+            "The preview does not change its source LCF file.",
         ));
     }
+    validate_transaction_source_filename(&preview.source_file)?;
     ensure_supported_operation(&preview.operation)?;
+    validate_operation_source_binding(&preview.source_file, &preview.operation)?;
     validate_encoding_serialization_proof(&preview.operation)?;
     if preview.planned_bytes.len() as u64 > MAX_STAGED_FILE_BYTES {
         return Err(error(
             "planned_file_too_large",
-            "The planned LMU exceeds the staging size limit.",
+            "The planned LCF file exceeds the staging size limit.",
         ));
     }
-    validate_map_filename(&preview.source_file)?;
     Ok(())
 }
 
-fn authorized_map_path(root: &Path, source_file: &str) -> Result<PathBuf, StagingError> {
-    validate_map_filename(source_file)?;
+fn authorized_transaction_source_path(
+    root: &Path,
+    source_file: &str,
+) -> Result<PathBuf, StagingError> {
+    validate_transaction_source_filename(source_file)?;
     let target = root.join(source_file);
     let metadata = fs::symlink_metadata(&target).map_err(|_| {
         error(
             "source_file_invalid",
-            "The source LMU is missing or unavailable.",
+            "The authorized LCF source file is missing or unavailable.",
         )
     })?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(error(
             "source_file_invalid",
-            "The source LMU must be a regular file inside the authorized project root.",
+            "The authorized LCF source must be a regular file inside the project root.",
         ));
     }
     let canonical = fs::canonicalize(&target).map_err(|_| {
         error(
             "source_file_invalid",
-            "The source LMU could not be canonicalized.",
+            "The authorized LCF source could not be canonicalized.",
         )
     })?;
     if canonical.parent() != Some(root) || canonical.file_name() != target.file_name() {
         return Err(error(
             "source_file_invalid",
-            "The source LMU resolves outside its authorized project root.",
+            "The authorized LCF source resolves outside its project root.",
         ));
     }
     Ok(canonical)
 }
 
-fn validate_map_filename(source_file: &str) -> Result<(), StagingError> {
+fn validate_transaction_source_filename(source_file: &str) -> Result<(), StagingError> {
     let bytes = source_file.as_bytes();
-    if bytes.len() != 11
-        || &bytes[..3] != b"Map"
-        || !bytes[3..7].iter().all(u8::is_ascii_digit)
-        || &bytes[7..] != b".lmu"
-    {
+    let valid_map = bytes.len() == 11
+        && &bytes[..3] == b"Map"
+        && bytes[3..7].iter().all(u8::is_ascii_digit)
+        && &bytes[7..] == b".lmu";
+    if !valid_map && source_file != "RPG_RT.ldb" {
         return Err(error(
             "source_file_invalid",
-            "Only a root-level MapNNNN.lmu source file can be staged.",
+            "Only root-level MapNNNN.lmu or RPG_RT.ldb source files can be staged.",
         ));
     }
     Ok(())
@@ -3636,6 +3793,104 @@ mod tests {
         }
     }
 
+    fn lcf_varint(mut value: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        loop {
+            let mut byte = (value & 0x7f) as u8;
+            value >>= 7;
+            if value != 0 {
+                byte |= 0x80;
+            }
+            bytes.push(byte);
+            if value == 0 {
+                return bytes;
+            }
+        }
+    }
+
+    fn lcf_chunk(id: u32, payload: &[u8]) -> Vec<u8> {
+        let mut bytes = lcf_varint(id);
+        bytes.extend(lcf_varint(payload.len() as u32));
+        bytes.extend_from_slice(payload);
+        bytes
+    }
+
+    fn lcf_object(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let mut bytes = chunks.concat();
+        bytes.push(0);
+        bytes
+    }
+
+    fn ldb_fixture(actor_id: u32, actor_name: &[u8]) -> Vec<u8> {
+        let actor = lcf_object(&[lcf_chunk(0x01, actor_name), lcf_chunk(0x7e, b"opaque")]);
+        let mut actors = lcf_varint(1);
+        actors.extend(lcf_varint(actor_id));
+        actors.extend(actor);
+        let database = lcf_object(&[lcf_chunk(0x0b, &actors), lcf_chunk(0x7f, b"opaque-db")]);
+        let signature = b"LcfDataBase";
+        let mut bytes = lcf_varint(signature.len() as u32);
+        bytes.extend_from_slice(signature);
+        bytes.extend(database);
+        bytes
+    }
+
+    fn actor_name_preview(project: &TempDir, replacement: &str) -> ChangePreview {
+        let source = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+        let planned = sgd_maker_project_core::lcf_lossless::replace_actor_name_windows_1252(
+            &source,
+            1,
+            "Brian",
+            replacement,
+        )
+        .unwrap();
+        let session = ProjectSession::open(&project.0).unwrap();
+        let proof = serde_json::json!({
+            "contract_version": "1.0",
+            "requested_encoding": "windows-1252",
+            "effective_encoding": "windows-1252",
+            "source": "editor_runtime_evidence",
+            "evidence_sha256": format!("sha256:{}", "a".repeat(64)),
+            "validation": "editor_runtime_evidence_matched"
+        });
+        ChangePreview {
+            project_id: session.project_id().to_owned(),
+            project_revision: session.project_revision().to_owned(),
+            proposal_sha256: format!("sha256:{}", "d".repeat(64)),
+            source_file: "RPG_RT.ldb".to_owned(),
+            operation: serde_json::json!({
+                "operation": "database.actor_name.replace",
+                "actor_id": 1,
+                "expected_name": "Brian",
+                "name": replacement,
+                "encoding": "windows-1252",
+                "encoding_validation": "editor_runtime_evidence_matched",
+                "encoding_serialization": proof
+            }),
+            before_sha256: sha256(&source),
+            after_sha256: sha256(&planned),
+            diff: DiffSummary {
+                first_changed_offset: 0,
+                bytes_removed: source.len(),
+                bytes_added: planned.len(),
+            },
+            readback_status: "structural_pass",
+            staging_status: "not_staged",
+            write_applied: false,
+            human_approval_required: true,
+            planned_bytes: planned,
+        }
+    }
+
+    fn ldb_project() -> (TempDir, TempDir, ChangePreview) {
+        let project = TempDir::new("ldb-project");
+        let staging = TempDir::new("ldb-staging");
+        fs::write(project.0.join("RPG_RT.ldb"), ldb_fixture(1, b"Brian")).unwrap();
+        fs::write(project.0.join("RPG_RT.lmt"), b"disposable map tree").unwrap();
+        fs::write(project.0.join("Map0001.lmu"), b"disposable map").unwrap();
+        let preview = actor_name_preview(&project, "João–Ç");
+        (project, staging, preview)
+    }
+
     fn fixture(preview_after: &[u8]) -> (TempDir, TempDir, ChangePreview) {
         let project = TempDir::new("project");
         let staging = TempDir::new("staging");
@@ -3659,7 +3914,7 @@ mod tests {
             project_revision: session.project_revision().to_string(),
             proposal_sha256: format!("sha256:{}", "c".repeat(64)),
             source_file: "Map0001.lmu".to_string(),
-            operation: serde_json::json!({"operation":"event.message_line.replace"}),
+            operation: serde_json::json!({"operation":"event.message_line.replace","map_id":1}),
             before_sha256: sha256(source),
             after_sha256: sha256(preview_after),
             diff: DiffSummary {
@@ -3746,6 +4001,7 @@ mod tests {
             source_file: "Map0001.lmu".to_owned(),
             operation: serde_json::json!({
                 "operation": "event.message_line.replace",
+                "map_id": 1,
                 "encoding": "windows-1252",
                 "encoding_validation": validation,
                 "encoding_serialization": {
@@ -3999,7 +4255,8 @@ mod tests {
         let initial = ProjectSession::open(&project.0).unwrap();
         let project_id = initial.project_id().to_owned();
         let base_revision = initial.project_revision().to_owned();
-        preview.operation = serde_json::json!({"operation":"event.message_line.replace"});
+        preview.operation =
+            serde_json::json!({"operation":"event.message_line.replace","map_id":1});
         apply_encoding_preview(&project, &staging, &preview);
 
         let error = verify_encoding_evidence_lineage(
@@ -4167,6 +4424,7 @@ mod tests {
         });
         preview.operation = serde_json::json!({
             "operation": "event.message_line.replace",
+            "map_id": 1,
             "encoding": "windows-1252",
             "encoding_validation": "editor_runtime_evidence_matched",
             "encoding_serialization": proof
@@ -4189,6 +4447,7 @@ mod tests {
         let (project, staging, mut preview) = fixture(b"encoded dialogue LMU");
         preview.operation = serde_json::json!({
             "operation": "event.message_line.replace",
+            "map_id": 1,
             "encoding": "windows-1252",
             "encoding_validation": "editor_runtime_evidence_matched"
         });
@@ -4206,6 +4465,7 @@ mod tests {
     fn encoding_serialization_proof_rejects_mismatched_source_or_effective_encoding() {
         let mut operation = serde_json::json!({
             "operation": "event.message_line.replace",
+            "map_id": 1,
             "encoding": "windows-1252",
             "encoding_validation": "editor_runtime_evidence_matched",
             "encoding_serialization": {
@@ -4841,7 +5101,10 @@ mod tests {
         let bundle = bundle_directory(&staging, &receipt);
         let session = ProjectSession::open(&project.0).unwrap();
         let applied_revision = session
-            .revision_after_map_file_replacement("Map0001.lmu", b"changed disposable LMU")
+            .revision_after_authorized_lcf_file_replacement(
+                "Map0001.lmu",
+                b"changed disposable LMU",
+            )
             .unwrap();
 
         fs::write(project.0.join("Map0001.lmu"), b"changed disposable LMU").unwrap();
@@ -4977,7 +5240,10 @@ mod tests {
         journal.planned_applied_revision = Some(
             ProjectSession::open(&project.0)
                 .unwrap()
-                .revision_after_map_file_replacement("Map0001.lmu", b"changed disposable LMU")
+                .revision_after_authorized_lcf_file_replacement(
+                    "Map0001.lmu",
+                    b"changed disposable LMU",
+                )
                 .unwrap(),
         );
         write_journal(&bundle, &journal).unwrap();
@@ -5001,7 +5267,10 @@ mod tests {
         journal.planned_applied_revision = Some(
             ProjectSession::open(&project.0)
                 .unwrap()
-                .revision_after_map_file_replacement("Map0001.lmu", b"changed disposable LMU")
+                .revision_after_authorized_lcf_file_replacement(
+                    "Map0001.lmu",
+                    b"changed disposable LMU",
+                )
                 .unwrap(),
         );
         write_journal(&bundle, &journal).unwrap();
@@ -5058,7 +5327,10 @@ mod tests {
         let bundle = bundle_directory(&staging, &receipt);
         let planned_revision = ProjectSession::open(&project.0)
             .unwrap()
-            .revision_after_map_file_replacement("Map0001.lmu", b"changed disposable LMU")
+            .revision_after_authorized_lcf_file_replacement(
+                "Map0001.lmu",
+                b"changed disposable LMU",
+            )
             .unwrap();
         let mut journal = read_journal(&bundle).unwrap();
         journal.state = "applying".to_owned();
@@ -5492,7 +5764,7 @@ mod tests {
         fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
 
         let error = verify_staged_preview(&project.0, &staging.0, &receipt).unwrap_err();
-        assert_eq!(error.code, "staging_manifest_mismatch");
+        assert_eq!(error.code, "operation_unsupported_for_apply");
     }
 
     #[test]
@@ -5515,6 +5787,152 @@ mod tests {
         preview.planned_bytes = b"forged plan".to_vec();
         let forged = stage_preview(&project.0, &staging.0, &preview).unwrap_err();
         assert_eq!(forged.code, "planned_bytes_hash_mismatch");
+    }
+
+    #[test]
+    fn typed_actor_name_transaction_stages_and_reads_back_exact_ldb_bytes() {
+        let (project, staging, preview) = ldb_project();
+        let original = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        assert_eq!(receipt.source_file, "RPG_RT.ldb");
+        assert_eq!(
+            receipt.operation["operation"],
+            "database.actor_name.replace"
+        );
+        assert_eq!(receipt.before_sha256, sha256(&original));
+        assert_eq!(receipt.after_sha256, sha256(&preview.planned_bytes));
+        assert_eq!(fs::read(project.0.join("RPG_RT.ldb")).unwrap(), original);
+        assert_eq!(
+            verify_staged_preview(&project.0, &staging.0, &receipt).unwrap(),
+            receipt
+        );
+
+        let tampered = preview
+            .planned_bytes
+            .iter()
+            .map(|byte| byte ^ 1)
+            .collect::<Vec<_>>();
+        let error = validate_planned_operation_bytes(
+            "RPG_RT.ldb",
+            &preview.operation,
+            &original,
+            &tampered,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "planned_operation_mismatch");
+    }
+
+    #[test]
+    fn typed_actor_name_transaction_applies_and_undoes_with_exact_project_revision() {
+        let (project, staging, preview) = ldb_project();
+        let original_ldb = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+        let original_lmt = fs::read(project.0.join("RPG_RT.lmt")).unwrap();
+        let original_map = fs::read(project.0.join("Map0001.lmu")).unwrap();
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &staged).unwrap();
+        let review = approval_review(&project, &verified);
+        let approval = record_human_approval(&project.0, &staging.0, &verified, &review).unwrap();
+
+        let applied = apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &staged.transaction_id,
+            &approval.approval_sha256,
+            "unit-test",
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
+        assert_eq!(applied.before_sha256, sha256(&original_ldb));
+        assert_eq!(applied.after_sha256, sha256(&preview.planned_bytes));
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            preview.planned_bytes
+        );
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.lmt")).unwrap(),
+            original_lmt
+        );
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            original_map
+        );
+
+        let undone = undo_applied_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &staged.transaction_id,
+            &approval.approval_sha256,
+            "unit-test",
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(undone.state, "undone");
+        assert_eq!(undone.restored_sha256, sha256(&original_ldb));
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            original_ldb
+        );
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.lmt")).unwrap(),
+            original_lmt
+        );
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            original_map
+        );
+    }
+
+    #[test]
+    fn actor_name_transaction_rejects_unbound_paths_encoding_and_missing_evidence() {
+        let (project, staging, mut preview) = ldb_project();
+        preview.source_file = "Map0001.lmu".to_owned();
+        assert_eq!(
+            stage_preview(&project.0, &staging.0, &preview)
+                .unwrap_err()
+                .code,
+            "source_operation_mismatch"
+        );
+
+        let (_, _, mut preview) = ldb_project();
+        preview.operation["encoding"] = serde_json::json!("shift_jis");
+        assert_eq!(
+            stage_preview(&project.0, &staging.0, &preview)
+                .unwrap_err()
+                .code,
+            "operation_invalid"
+        );
+
+        let (_, _, mut preview) = ldb_project();
+        preview
+            .operation
+            .as_object_mut()
+            .unwrap()
+            .remove("encoding_serialization");
+        assert_eq!(
+            stage_preview(&project.0, &staging.0, &preview)
+                .unwrap_err()
+                .code,
+            "encoding_serialization_proof_missing"
+        );
+        assert!(!staging.0.join(&preview.project_id[7..]).exists());
+
+        let (project, staging, mut preview) = ldb_project();
+        preview.operation["encoding_serialization"]["source"] = serde_json::json!("rpg_rt_ini");
+        preview.operation["encoding_serialization"]["evidence_sha256"] = serde_json::Value::Null;
+        preview.operation["encoding_serialization"]["validation"] =
+            serde_json::json!("rpg_rt_ini_declared_and_matched");
+        preview.operation["encoding_validation"] =
+            serde_json::json!("rpg_rt_ini_declared_and_matched");
+        assert_eq!(
+            stage_preview(&project.0, &staging.0, &preview)
+                .unwrap_err()
+                .code,
+            "encoding_serialization_proof_invalid"
+        );
     }
 
     #[cfg(unix)]

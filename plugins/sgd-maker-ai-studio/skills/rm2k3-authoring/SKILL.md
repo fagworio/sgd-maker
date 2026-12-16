@@ -99,6 +99,8 @@ Use `database_references` for selected `classes`, `skills`, `equipment`, `items`
 
 The optional `database_references` are comparison/review references. They do not assign a class, learn skills, equip items, or create actor records. A `base_actor_id` is only a comparison source. Keep the concept explicitly experimental unless the user approves it as narrative canon. Never infer missing fields from a selective LDB record. No Proposal or validation enables LDB writing.
 
+For the R10.04 actor-name transaction, call `actor_read` first and bind `target_actor_id`, exact `current_name`, and proposed `name` in the character proposal. The one-operation ChangeSet uses `database.actor_name.replace` with the same actor ID/names and `encoding: windows-1252`. Project Core requires Windows-1252 editor/runtime evidence for the exact project revision. The Transaction Store can stage this exact operation only when `--write-root` identifies the same marked disposable QA copy; it recomputes the output from the original LDB and rejects any other source path or encoding. Approval, apply, recovery, and Undo continue through the existing transaction contract and are limited to that disposable root. This implementation is not evidence of editor compatibility; complete the R10.05 Test Play gates before calling LDB writing homologated. Do not infer authorization or attempt these operations through a different file name or generic path.
+
 If the project lacks the records needed for a safe proposal, return a draft with open questions or explain that more evidence is needed. Do not promote `project_validate` success into permission to write.
 
 ## Presenting authoring results to the user (R08.07)

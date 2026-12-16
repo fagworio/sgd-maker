@@ -110,6 +110,19 @@ fn bind_proposal_to_change_set(
         .and_then(|value| u32::try_from(value).ok());
 
     let matches = match operation {
+        ExecutableOperation::ReplaceActorName {
+            actor_id,
+            expected_name,
+            name,
+            ..
+        } => {
+            proposal.get("kind").and_then(Value::as_str) == Some("character")
+                && payload.get("target_actor_id").and_then(Value::as_u64)
+                    == Some(u64::from(*actor_id))
+                && payload.get("current_name").and_then(Value::as_str)
+                    == Some(expected_name.as_str())
+                && payload.get("name").and_then(Value::as_str) == Some(name.as_str())
+        }
         ExecutableOperation::CreateNpcFromTemplate {
             map_id,
             source_event_id,
@@ -550,8 +563,24 @@ impl ProjectSession {
         relative_file: &str,
         planned_bytes: &[u8],
     ) -> Result<String, CoreError> {
+        if !is_map_filename(relative_file) {
+            return Err(CoreError::new(
+                "source_file_invalid",
+                "The map revision helper accepts only MapNNNN.lmu files.",
+            ));
+        }
+        self.revision_after_authorized_lcf_file_replacement(relative_file, planned_bytes)
+    }
+
+    /// Computes a revision after replacing one explicitly supported root-level
+    /// LCF source file. The filename remains allowlisted to maps and RPG_RT.ldb.
+    pub fn revision_after_authorized_lcf_file_replacement(
+        &self,
+        relative_file: &str,
+        planned_bytes: &[u8],
+    ) -> Result<String, CoreError> {
         let overrides = BTreeMap::from([(relative_file.to_owned(), planned_bytes.to_vec())]);
-        self.revision_with_map_file_overrides(&overrides)
+        self.revision_with_authorized_lcf_file_overrides(&overrides)
     }
 
     /// Computes a project revision after replacing several existing map files,
@@ -561,23 +590,28 @@ impl ProjectSession {
         &self,
         overrides: &BTreeMap<String, Vec<u8>>,
     ) -> Result<String, CoreError> {
+        if overrides.keys().any(|filename| !is_map_filename(filename)) {
+            return Err(CoreError::new(
+                "source_file_invalid",
+                "The map revision helper accepts only MapNNNN.lmu files.",
+            ));
+        }
+        self.revision_with_authorized_lcf_file_overrides(overrides)
+    }
+
+    /// Reconstructs a project revision from a bounded set of existing root-level
+    /// map files and/or RPG_RT.ldb. LMT and arbitrary project paths are excluded.
+    pub fn revision_with_authorized_lcf_file_overrides(
+        &self,
+        overrides: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<String, CoreError> {
         self.ensure_unchanged()?;
         let mut planned_sources = self.sources.clone();
         for (relative_file, planned_bytes) in overrides {
-            let relative = Path::new(relative_file);
-            let filename = relative_file.as_bytes();
-            if relative.components().count() != 1
-                || relative
-                    .components()
-                    .any(|component| !matches!(component, Component::Normal(_)))
-                || filename.len() != 11
-                || &filename[..3] != b"Map"
-                || !filename[3..7].iter().all(u8::is_ascii_digit)
-                || &filename[7..] != b".lmu"
-            {
+            if !is_authorized_revision_filename(relative_file) {
                 return Err(CoreError::new(
                     "source_file_invalid",
-                    "A revisão planejada aceita somente arquivos MapNNNN.lmu na raiz do projeto.",
+                    "A revisão planejada aceita somente MapNNNN.lmu e RPG_RT.ldb na raiz do projeto.",
                 ));
             }
             let Some(source) = planned_sources
@@ -1272,6 +1306,55 @@ impl ProjectSession {
             )
         })?;
         bind_proposal_to_change_set(proposal, &change_set, &self.project_id, &self.revision)?;
+        if matches!(
+            change_set.operations.as_slice(),
+            [ExecutableOperation::ReplaceActorName { .. }]
+        ) {
+            const SOURCE_FILE: &str = "RPG_RT.ldb";
+            let source = self
+                .sources
+                .iter()
+                .find(|source| source.relative_path == SOURCE_FILE)
+                .ok_or_else(|| {
+                    CoreError::new(
+                        "database_file_not_found",
+                        "The authorized RPG_RT.ldb is not present in this project snapshot.",
+                    )
+                })?;
+            let path = self.authorized_lcf_path(SOURCE_FILE)?;
+            let source_ldb = fs::read(&path).map_err(|_| {
+                CoreError::new(
+                    "file_unavailable",
+                    "The authorized RPG_RT.ldb is not accessible for preview.",
+                )
+            })?;
+            if source_ldb.len() as u64 != source.size || sha256(&source_ldb) != source.sha256 {
+                return Err(CoreError::new(
+                    "snapshot_inconsistent",
+                    "RPG_RT.ldb changed while the actor name preview was being prepared.",
+                ));
+            }
+            let preview = change_set::plan_change_set(
+                change_set_json,
+                &ChangeSetContext {
+                    project_id: &self.project_id,
+                    project_revision: &self.revision,
+                    proposal,
+                    map_id: 0,
+                    source_file: SOURCE_FILE,
+                    effective_encoding: self.effective_encoding.as_deref(),
+                    effective_encoding_source: &self.encoding_source,
+                    encoding_evidence_sha256: self.encoding_evidence_sha256.as_deref(),
+                    source_lmu: &source_ldb,
+                    npc_candidate: None,
+                    available_switch_ids: None,
+                    available_variable_ids: None,
+                },
+            )
+            .map_err(|error| CoreError::new(error.code, error.message))?;
+            self.ensure_unchanged()?;
+            return Ok(preview);
+        }
         let npc_candidate = match change_set.operations.as_slice() {
             [
                 ExecutableOperation::CreateNpc {
@@ -2169,6 +2252,18 @@ fn sha256(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
+fn is_map_filename(filename: &str) -> bool {
+    let bytes = filename.as_bytes();
+    bytes.len() == 11
+        && &bytes[..3] == b"Map"
+        && bytes[3..7].iter().all(u8::is_ascii_digit)
+        && &bytes[7..] == b".lmu"
+}
+
+fn is_authorized_revision_filename(filename: &str) -> bool {
+    filename == "RPG_RT.ldb" || is_map_filename(filename)
+}
+
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     let mut output = String::with_capacity(bytes.len() * 2);
@@ -2672,6 +2767,72 @@ mod tests {
             stale_report["data"]["text_encoding"]["source"],
             "unverified"
         );
+    }
+
+    #[test]
+    fn actor_name_preview_requires_same_revision_encoding_evidence_and_never_writes() {
+        let temp = fixture();
+        let original_ldb = crate::lcf_lossless::tests::ldb_fixture(1, b"Brian");
+        fs::write(temp.0.join("RPG_RT.ldb"), &original_ldb).unwrap();
+
+        let unverified = ProjectSession::open(&temp.0).unwrap();
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": unverified.project_id(),
+            "project_revision": unverified.project_revision(),
+            "kind": "character",
+            "proposal": {
+                "name": "Explorador Q",
+                "role": "QA only",
+                "base_actor_id": 1,
+                "target_actor_id": 1,
+                "current_name": "Brian",
+                "attributes": {}
+            }
+        });
+        let make_change_set = |project_id: &str, project_revision: &str| {
+            serde_json::to_vec(&json!({
+                "contract_version": "1.0",
+                "project_id": project_id,
+                "project_revision": project_revision,
+                "proposal_sha256": change_set::proposal_sha256(&proposal).unwrap(),
+                "human_approval_required": true,
+                "operations": [{
+                    "operation": "database.actor_name.replace",
+                    "actor_id": 1,
+                    "expected_name": "Brian",
+                    "name": "Explorador Q",
+                    "encoding": "windows-1252"
+                }]
+            }))
+            .unwrap()
+        };
+        let change_set = make_change_set(unverified.project_id(), unverified.project_revision());
+
+        let blocked = unverified
+            .change_set_plan(&proposal, &change_set)
+            .unwrap_err();
+        assert_eq!(blocked.code, "project_encoding_unverified");
+        assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
+
+        let evidence =
+            valid_encoding_evidence(unverified.project_id(), unverified.project_revision());
+        let verified =
+            ProjectSession::open_with_encoding_evidence(&temp.0, Some(evidence)).unwrap();
+        let preview = verified.change_set_plan(&proposal, &change_set).unwrap();
+        assert_eq!(preview.source_file, "RPG_RT.ldb");
+        assert_eq!(
+            preview.operation["operation"],
+            "database.actor_name.replace"
+        );
+        assert_eq!(
+            preview.before_sha256.strip_prefix("sha256:"),
+            Some(sha256(&original_ldb).as_str())
+        );
+        assert_ne!(preview.after_sha256, preview.before_sha256);
+        assert!(!preview.write_applied);
+        assert_eq!(preview.staging_status, "not_staged");
+        assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
     }
 
     #[test]

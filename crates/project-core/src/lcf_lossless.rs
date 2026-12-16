@@ -1857,7 +1857,7 @@ pub(crate) mod tests {
         result
     }
 
-    fn ldb_fixture(actor_id: u32, actor_name: &[u8]) -> Vec<u8> {
+    pub(crate) fn ldb_fixture(actor_id: u32, actor_name: &[u8]) -> Vec<u8> {
         let actor = object(&[
             chunk(0x01, actor_name),
             chunk(0x02, b"QA actor"),

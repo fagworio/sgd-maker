@@ -5,7 +5,8 @@
 
 use crate::lcf_lossless::{
     LosslessEditError, NewNpcEvent, NpcCommand, NpcMovement, NpcMovementRoute, NpcPageCondition,
-    NpcPageSpec, append_npc_event, append_npc_event_with_pages, replace_event_message_line,
+    NpcPageSpec, append_npc_event, append_npc_event_with_pages, replace_actor_name_windows_1252,
+    replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -32,6 +33,13 @@ pub struct ChangeSet {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", deny_unknown_fields)]
 pub enum ExecutableOperation {
+    #[serde(rename = "database.actor_name.replace")]
+    ReplaceActorName {
+        actor_id: u32,
+        expected_name: String,
+        name: String,
+        encoding: String,
+    },
     #[serde(rename = "event.message_line.replace")]
     ReplaceEventMessageLine {
         map_id: u32,
@@ -203,15 +211,18 @@ pub fn plan_change_set(
     let operation_map_id = match &operation {
         ExecutableOperation::ReplaceEventMessageLine { map_id, .. }
         | ExecutableOperation::CreateNpcFromTemplate { map_id, .. }
-        | ExecutableOperation::CreateNpc { map_id, .. } => *map_id,
+        | ExecutableOperation::CreateNpc { map_id, .. } => Some(*map_id),
+        ExecutableOperation::ReplaceActorName { .. } => None,
     };
-    if context.map_id != operation_map_id {
+    if operation_map_id.is_some_and(|map_id| context.map_id != map_id) {
         return Err(error(
             "map_identity_mismatch",
             "The ChangeSet map ID does not match the authorized map snapshot.",
         ));
     }
-    let expected_file = format!("Map{operation_map_id:04}.lmu");
+    let expected_file = operation_map_id
+        .map(|map_id| format!("Map{map_id:04}.lmu"))
+        .unwrap_or_else(|| "RPG_RT.ldb".to_owned());
     if context
         .source_file
         .chars()
@@ -224,6 +235,62 @@ pub fn plan_change_set(
         ));
     }
     let (planned_bytes, operation_summary) = match operation {
+        ExecutableOperation::ReplaceActorName {
+            actor_id,
+            expected_name,
+            name,
+            encoding,
+        } => {
+            if !encoding.eq_ignore_ascii_case("windows-1252")
+                || !context
+                    .effective_encoding
+                    .is_some_and(|effective| effective.eq_ignore_ascii_case("windows-1252"))
+                || !matches!(
+                    context.effective_encoding_source,
+                    "editor_runtime_evidence" | "editor_runtime_evidence_continuity"
+                )
+            {
+                return Err(error(
+                    "project_encoding_unverified",
+                    "Actor name planning requires Windows-1252 evidence for this exact project revision.",
+                ));
+            }
+            let encoding_validation = validate_project_encoding_with_source(
+                &name,
+                &encoding,
+                context.effective_encoding,
+                context.effective_encoding_source,
+            )?;
+            validate_encoding_evidence_linkage(context)?;
+            validate_actor_name_replacement_linkage(
+                context.proposal,
+                actor_id,
+                &expected_name,
+                &name,
+            )?;
+            let planned = replace_actor_name_windows_1252(
+                context.source_lmu,
+                actor_id,
+                &expected_name,
+                &name,
+            )?;
+            (
+                planned,
+                json!({
+                    "operation": "database.actor_name.replace",
+                    "actor_id": actor_id,
+                    "expected_name": expected_name,
+                    "name": name,
+                    "encoding": "windows-1252",
+                    "encoding_validation": encoding_validation,
+                    "encoding_serialization": encoding_serialization_proof(
+                        &encoding,
+                        context,
+                        encoding_validation,
+                    ),
+                }),
+            )
+        }
         ExecutableOperation::ReplaceEventMessageLine {
             map_id,
             event_id,
@@ -593,6 +660,10 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
         ));
     }
     match change_set.operations.into_iter().next() {
+        Some(ExecutableOperation::ReplaceActorName { .. }) => Err(error(
+            "operation_target_not_map",
+            "The database operation targets RPG_RT.ldb, not a map.",
+        )),
         Some(ExecutableOperation::ReplaceEventMessageLine { map_id, .. })
         | Some(ExecutableOperation::CreateNpcFromTemplate { map_id, .. })
         | Some(ExecutableOperation::CreateNpc { map_id, .. }) => Ok(map_id),
@@ -601,6 +672,28 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
             "The experimental planner accepts exactly one operation.",
         )),
     }
+}
+
+fn validate_actor_name_replacement_linkage(
+    proposal: &Value,
+    actor_id: u32,
+    expected_name: &str,
+    name: &str,
+) -> Result<(), ChangeSetError> {
+    let payload = proposal
+        .get("proposal")
+        .ok_or_else(|| error("proposal_invalid", "The proposal has no character payload."))?;
+    if proposal.get("kind").and_then(Value::as_str) != Some("character")
+        || payload.get("target_actor_id").and_then(Value::as_u64) != Some(u64::from(actor_id))
+        || payload.get("current_name").and_then(Value::as_str) != Some(expected_name)
+        || payload.get("name").and_then(Value::as_str) != Some(name)
+    {
+        return Err(error(
+            "actor_name_proposal_mismatch",
+            "The executable actor name must exactly match the reviewed actor ID, current name, and proposed name.",
+        ));
+    }
+    Ok(())
 }
 
 struct NpcCandidateLinkage<'a> {
@@ -835,7 +928,7 @@ fn error(code: &'static str, message: &'static str) -> ChangeSetError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lcf_lossless::tests::fixture_lmu_for_changeset;
+    use crate::lcf_lossless::tests::{fixture_lmu_for_changeset, ldb_fixture};
     use serde_json::json;
 
     fn proposal() -> Value {
@@ -1003,6 +1096,106 @@ mod tests {
             available_switch_ids: None,
             available_variable_ids: None,
         }
+    }
+
+    #[test]
+    fn actor_name_changeset_plans_only_with_revision_bound_encoding_and_exact_proposal() {
+        let project_id = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let project_revision =
+            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "kind": "character",
+            "proposal": {
+                "name": "Explorador Q",
+                "target_actor_id": 1,
+                "current_name": "Brian",
+                "base_actor_id": 1,
+                "role": "QA only",
+                "attributes": {}
+            }
+        });
+        let change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "proposal_sha256": proposal_sha256(&proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.actor_name.replace",
+                "actor_id": 1,
+                "expected_name": "Brian",
+                "name": "Explorador Q",
+                "encoding": "windows-1252"
+            }]
+        }))
+        .unwrap();
+        let ldb = ldb_fixture(1, b"Brian");
+        let context = ChangeSetContext {
+            project_id,
+            project_revision,
+            proposal: &proposal,
+            map_id: 0,
+            source_file: "RPG_RT.ldb",
+            effective_encoding: Some("windows-1252"),
+            effective_encoding_source: "editor_runtime_evidence",
+            encoding_evidence_sha256: Some(
+                "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            ),
+            source_lmu: &ldb,
+            npc_candidate: None,
+            available_switch_ids: None,
+            available_variable_ids: None,
+        };
+
+        let preview = plan_change_set(&change_set, &context).unwrap();
+        assert_eq!(preview.source_file, "RPG_RT.ldb");
+        assert_eq!(
+            preview.operation["operation"],
+            "database.actor_name.replace"
+        );
+        assert_eq!(
+            preview.operation["encoding_serialization"]["evidence_sha256"],
+            context.encoding_evidence_sha256.unwrap()
+        );
+        assert_eq!(preview.readback_status, "structural_pass");
+        assert!(!preview.write_applied);
+        assert_eq!(
+            crate::lcf_audit::audit_bytes(&preview.planned_bytes).status,
+            "ok"
+        );
+
+        let mut stale_proposal = proposal.clone();
+        stale_proposal["proposal"]["current_name"] = json!("Other");
+        let stale_change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "proposal_sha256": proposal_sha256(&stale_proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.actor_name.replace",
+                "actor_id": 1,
+                "expected_name": "Brian",
+                "name": "Explorador Q",
+                "encoding": "windows-1252"
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            plan_change_set(
+                &stale_change_set,
+                &ChangeSetContext {
+                    proposal: &stale_proposal,
+                    ..context
+                }
+            )
+            .unwrap_err()
+            .code,
+            "actor_name_proposal_mismatch"
+        );
     }
 
     #[test]
