@@ -29,6 +29,26 @@
   do host e a autoria natural integrada de R08.08. O mapa principal segue vazio,
   sem landmark de entrada de cidade para a proposta do roadmap.
 
+## 2026-12-16 — R08.06: stage rejeita ChangeSet de revisão obsoleta
+
+- **Alvo:** somente a conexão QA dedicada `sgd-maker-r03-qa`, projeto
+  `SGD Maker QA Fixture`, ID
+  `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab`.
+- **Probe negativo:** `change_set_stage` recebeu uma proposta de substituição
+  de diálogo com schema válido, ChangeSet vinculado ao mesmo ID e revisão
+  artificialmente obsoleta `sha256:000...000`. A resposta foi
+  `valid=false`, `schema_errors=[]`,
+  `context_errors=[project_revision_mismatch]`, `write_applied=false` e
+  snapshot consistente na revisão atual
+  `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`.
+- **Pós-checagem:** novo `project_inspect` confirmou a mesma revisão e o mesmo
+  `text_encoding` Windows-1252 ligado a `editor_runtime_evidence`. O doctor
+  manteve 13 transações de staging e zero incompletas; nenhum bundle foi
+  criado. Nenhuma aprovação, apply, undo ou recovery foi chamado.
+- **Limite:** este caso prova recusa de stage para contrato obsoleto. Stage
+  após edição externa do arquivo e Undo recusado após edição externa ainda
+  precisam de exercício QA separado.
+
 ## 2026-12-16 — R08.02: preflight após atualização do plugin
 
 - **Plugin:** `codex plugin list --marketplace sgd-maker-local --json`
