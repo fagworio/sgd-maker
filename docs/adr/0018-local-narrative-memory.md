@@ -1,8 +1,8 @@
 # ADR 0018 — Modelo e armazenamento local de memória narrativa
 
-- **Status:** aceito; indexação, busca, consistência e reconciliação explícita locais parciais, integração com agentes pendente
+- **Status:** aceito; adaptador MCP opcional parcial, compartilhamento contextual entre agentes pendente
 - **Data:** 2026-12-16
-- **Escopo:** R09.01/R09.02 e fatias parciais R09.03/R09.04/R09.05/R09.06
+- **Escopo:** R09.01–R09.07 (R09.07 parcial)
 - **Relacionada:** [ADR 0003](0003-project-core-and-read-only-agents.md)
 
 ## Contexto
@@ -65,6 +65,18 @@ anterior e sinaliza conflitos explícitos de conteúdo por fonte/revisão ou
 potenciais conflitos em histórico/relacionamentos. Trata-se de diagnóstico
 somente leitura: não altera estado nem declara contradição a partir de prosa.
 
+O MCP oferece, somente quando configurado no startup, `narrative_memory_search`
+e `narrative_memory_sync`. O primeiro abre SQLite existente em modo
+fisicamente somente leitura; o segundo grava fatos derivados apenas no arquivo
+SQLite apontado pelo operador, em chamada opt-in, e permanece separado das
+ferramentas transacionais de projeto. O caminho não é argumento de ferramenta:
+fica fixo por processo, precisa ser absoluto, dentro de diretório privado e
+sem symlink no arquivo. As consultas sempre usam o `project_id` e a revisão da
+única sessão MCP. O schema JSON é versionado como contrato 1.0 e nega
+propriedades extras. A sincronização/repetição idempotente usa o snapshot
+carregado; reconciliar uma revisão exige compare-and-swap com a revisão ativa
+anterior explicitamente informada.
+
 ## Consequências
 
 - A primeira implementação não requer pacote SQLite do sistema nem modifica
@@ -72,13 +84,15 @@ somente leitura: não altera estado nem declara contradição a partir de prosa.
 - A persistência é durável entre aberturas e os registros permanecem separados
   por projeto mesmo quando compartilham o arquivo de banco.
 - Não há criptografia em repouso, backup gerenciado, exportação, exclusão,
-  reconciliação automática, indexação de quests/documentos narrativos ou API
-  MCP nesta fatia. A derivação atual cobre mapas, eventos, atores, textos de
-  comandos e referências de condições de página; não deriva usos de switch/
+  reconciliação automática ou indexação de quests/documentos narrativos. A
+  configuração compartilhada do mesmo arquivo por Codex e Hermes é manual e
+  não foi homologada nesta decisão. A derivação atual cobre mapas, eventos,
+  atores, textos de comandos e referências de condições de página; não deriva usos de switch/
   variável nos comandos. A busca é SQLite substring/cursor local, não full-text
-  search, ranking semântico ou integração com contexto de agente. Diagnósticos
-  narrativos são estruturais e conservadores; não substituem análise semântica
-  humana de toda a história.
+  search ou ranking semântico. A API MCP é opt-in, mas ainda não comprova uso
+  contextual compartilhado entre agentes. Diagnósticos narrativos são
+  estruturais e conservadores; não substituem análise semântica humana de toda
+  a história.
 - Esta decisão não altera o modo read-only do MCP nem resolve o gate R08 de
   aprovação efetiva do Codex Desktop.
 
@@ -91,5 +105,8 @@ snapshots, inclusive rollback em caso de referência inválida e preservação d
 decisões não LCF.
 Um ensaio read-only na fixture QA existente derivou e persistiu 40 registros
 temporários de uma revisão, sem diagnósticos; segunda importação não inseriu
-duplicatas. Essa evidência valida a fatia local de R09.03, mas não satisfaz o
-Gate R09 de continuidade entre sessões, uso contextual e sincronização automática.
+duplicatas. O smoke MCP R09.07 repetiu a importação pelo worker, consultou
+`Brian's House` e confirmou que a revisão do projeto não mudou. Isso valida o
+adaptador MCP local, mas não satisfaz o Gate R09 de continuidade entre
+sessões/agentes, uso contextual autorizado, consentimento de envio,
+exportação ou exclusão.

@@ -1218,6 +1218,7 @@ dependencies = [
  "rmcp",
  "serde",
  "serde_json",
+ "sgd-maker-narrative-memory",
  "sgd-maker-project-core",
  "sgd-maker-transaction-store",
  "sha2 0.10.9",

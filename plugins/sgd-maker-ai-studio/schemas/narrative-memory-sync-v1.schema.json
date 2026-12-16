@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sgd-maker.local/schemas/narrative-memory-sync-v1.schema.json",
+  "title": "SGD Maker narrative memory sync request v1",
+  "type": "object",
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "expected_previous_revision": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$",
+      "description": "Revision that memory search identified as active before project refresh. Omit only for initial sync or an idempotent repeat at the same revision."
+    }
+  },
+  "required": ["contract_version"],
+  "additionalProperties": false
+}

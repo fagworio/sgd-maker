@@ -174,6 +174,79 @@ impl MemoryStore {
         })
     }
 
+    /// Opens an existing local database without creating, migrating, or changing
+    /// permissions. Read paths use this so a query remains physically read-only.
+    pub fn open_read_only(path: impl AsRef<Path>) -> Result<Self, MemoryError> {
+        let path = path.as_ref();
+        if path.as_os_str().is_empty() || !path.is_absolute() {
+            return Err(error(
+                "invalid_store_path",
+                "O banco local precisa de um caminho absoluto.",
+            ));
+        }
+        let parent = path.parent().ok_or(error(
+            "invalid_store_path",
+            "O banco local precisa estar dentro de uma pasta existente.",
+        ))?;
+        if !parent.is_dir() {
+            return Err(error(
+                "store_parent_unavailable",
+                "A pasta do banco local precisa existir antes de abrir a memória.",
+            ));
+        }
+        validate_private_parent(parent)?;
+        let metadata = std::fs::symlink_metadata(path).map_err(|_| {
+            error(
+                "store_not_initialized",
+                "O banco local existente não está acessível.",
+            )
+        })?;
+        if !metadata.file_type().is_file() {
+            return Err(error(
+                "store_symlink_rejected",
+                "O banco de memória precisa ser um arquivo regular, sem links simbólicos.",
+            ));
+        }
+        validate_private_existing_file(&metadata)?;
+
+        let connection = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|_| {
+            error(
+                "store_open_failed",
+                "Não foi possível abrir o banco local de memória em modo somente leitura.",
+            )
+        })?;
+        connection
+            .busy_timeout(Duration::from_secs(5))
+            .map_err(sql_error)?;
+        connection
+            .pragma_update(None, "foreign_keys", "ON")
+            .map_err(sql_error)?;
+        connection
+            .pragma_update(None, "trusted_schema", "OFF")
+            .map_err(sql_error)?;
+        let application_id = connection
+            .pragma_query_value(None, "application_id", |row| row.get::<_, i64>(0))
+            .map_err(sql_error)?;
+        let schema_version = connection
+            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+            .map_err(sql_error)?;
+        if application_id != APPLICATION_ID || schema_version != SCHEMA_VERSION {
+            return Err(error(
+                "store_schema_unsupported",
+                "A busca exige um banco de memória SGD Maker já inicializado na versão atual.",
+            ));
+        }
+
+        Ok(Self {
+            connection,
+            path: path.to_path_buf(),
+        })
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -1208,6 +1281,23 @@ fn validate_private_parent(path: &Path) -> Result<(), MemoryError> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn validate_private_existing_file(metadata: &std::fs::Metadata) -> Result<(), MemoryError> {
+    use std::os::unix::fs::PermissionsExt;
+    if metadata.permissions().mode() & 0o077 != 0 {
+        return Err(error(
+            "store_file_not_private",
+            "O banco local precisa impedir leitura e escrita por grupo e outros usuários.",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn validate_private_existing_file(_: &std::fs::Metadata) -> Result<(), MemoryError> {
+    Ok(())
+}
+
 #[cfg(not(unix))]
 fn validate_private_parent(_: &Path) -> Result<(), MemoryError> {
     Ok(())
@@ -1388,6 +1478,46 @@ mod tests {
         assert_eq!(actual, expected);
         assert_eq!(actual.project_revision, REVISION);
         assert_eq!(actual.references[0].target_id, "2:11");
+    }
+
+    #[test]
+    fn read_only_open_searches_existing_database_without_changing_bytes() {
+        let (directory, mut store) = TestDatabase::open();
+        store
+            .for_project(PROJECT_A)
+            .unwrap()
+            .insert(&draft(MemoryState::InGameFact, MemoryOrigin::ProjectLcf))
+            .unwrap();
+        drop(store);
+
+        let path = directory.0.join("memory.sqlite3");
+        let before = std::fs::read(&path).unwrap();
+        let mut store = MemoryStore::open_read_only(&path).unwrap();
+        let page = store
+            .for_project(PROJECT_A)
+            .unwrap()
+            .search(MemorySearchQuery {
+                text: Some("guardiã"),
+                exact_id: None,
+                memory_record_id: None,
+                entity_kind: None,
+                state: None,
+                current_project_revision: REVISION,
+                after_id: None,
+                limit: 10,
+                max_context_bytes: MAX_SEARCH_CONTEXT_BYTES,
+            })
+            .unwrap();
+        assert_eq!(page.hits.len(), 1);
+        drop(store);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        let missing = directory.0.join("missing.sqlite3");
+        assert_eq!(
+            MemoryStore::open_read_only(&missing).err().unwrap().code,
+            "store_not_initialized"
+        );
+        assert!(!missing.exists());
     }
 
     #[test]

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sgd-maker.local/schemas/narrative-memory-search-v1.schema.json",
+  "title": "SGD Maker narrative memory search request v1",
+  "type": "object",
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "text": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "exact_id": { "type": "string", "minLength": 1, "maxLength": 1024 },
+    "memory_record_id": { "type": "integer", "minimum": 1 },
+    "entity_kind": {
+      "type": "string",
+      "enum": ["character", "place", "faction", "relationship", "quest", "world_history", "event", "narrative_rule", "user_decision", "suggestion"]
+    },
+    "state": {
+      "type": "string",
+      "enum": ["in_game_fact", "user_approved", "ai_suggestion", "hypothesis", "stale", "rejected"]
+    },
+    "after_id": { "type": "integer", "minimum": 0 },
+    "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+    "max_context_bytes": { "type": "integer", "minimum": 1, "maximum": 32768 }
+  },
+  "required": ["contract_version"],
+  "anyOf": [
+    { "required": ["text"] },
+    { "required": ["exact_id"] },
+    { "required": ["memory_record_id"] },
+    { "required": ["entity_kind"] }
+  ],
+  "additionalProperties": false
+}
