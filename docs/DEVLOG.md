@@ -46,8 +46,17 @@
   sgd-maker-project-core rejects_stale_identity_revision_proposal_hash_and_unapproved_contract`
   (1 aprovado); e `cargo test -p sgd-maker-transaction-store` (41 aprovados).
   Estes cobrem refresh, mudança externa, recusa de ChangeSet obsoleto, stage
-  com hash/revisão divergentes e Undo recusado após edição externa. O exercício
-  QA end-to-end ainda está pendente.
+  com hash/revisão divergentes e Undo recusado após edição externa.
+- **Exercício MCP QA read-only:** `proposal_validate` recebeu uma proposta
+  estruturalmente válida com identidade da fixture correta e revisão
+  deliberadamente obsoleta (`sha256:` seguido de zeros). Retornou
+  `valid=false`, `schema_errors=[]`, `context_errors=[project_revision_mismatch]`,
+  `write_applied=false` e snapshot consistente na revisão atual
+  `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`.
+  Nenhum staging ou operação transacional foi chamado.
+- **Limite:** o probe comprova a rejeição de draft obsoleto na conexão QA; não
+  exercita stage depois de mudança externa nem Undo após edição externa. Esses
+  casos end-to-end em cópia descartável continuam pendentes.
 - **Limite:** o catálogo QA atualizou, mas o campo `text_encoding` não foi
   observado no processo ativo; o plugin carregado pelo Desktop permanece sem
   confirmação. Não houve staging, aprovação, apply, Undo, recovery ou escrita

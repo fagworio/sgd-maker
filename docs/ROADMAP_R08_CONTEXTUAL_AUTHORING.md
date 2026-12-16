@@ -94,6 +94,7 @@ sós, não fecham esses gates.
 | Encoding R07 no processo release independente QA | `PASS` nesta revisão | Perfil carregado e validado; nenhuma chamada transacional. |
 | Encoding R07 na conexão QA do Desktop | `BLOCKED` | A checagem ativa ainda omite `text_encoding`; reiniciar a conexão QA e confirmar o campo na própria sessão Desktop. |
 | Política de aprovação efetiva do host | `UNVERIFIED` | Exige confirmação suportada na conversa/host; TOML e annotations não bastam. |
+| R08.06 — guards de revisão | `PARTIAL` | MCP QA read-only rejeitou draft de schema válido com revisão obsoleta (`project_revision_mismatch`, `write_applied=false`); stage após alteração externa e Undo recusado após edição externa ainda precisam de exercício end-to-end numa cópia descartável. |
 | Escrita no projeto real | `NOT_ALLOWED` | MCP normal permanece read-only. |
 | R08.07 — apresentação de autoria | `PARTIAL` | Skill 0.3.17 mantém JSON dentro das ferramentas e especifica resumo legível dos drafts/preview/resultados; falta observar o comportamento numa solicitação real no Desktop. |
 
@@ -156,11 +157,12 @@ mapa, ocupação e passabilidade com origem explícita.
    revisões encadeadas, inspeção por processo novo e Undo oficial em ordem
    inversa até o hash-base. A segunda saída teve readback liblcf, mas não foi
    executada em Test Play. A sessão Desktop ainda não expõe `text_encoding`.
-4. **Guards de revisão — testes de código confirmados; exercício no fluxo QA
-   pendente.** Os testes atuais cobrem refresh, rejeição de proposta/revisão
-   obsoleta, stage com arquivo fonte alterado e Undo recusado após edição
-   externa. Confirmar também o mesmo comportamento em uma execução QA
-   descartável, sem aplicar sobre projeto real.
+4. **R08.06 — guards de revisão parcialmente exercitados em QA.** Além dos
+   testes de código, `proposal_validate` na fixture descartável rejeitou uma
+   proposta estruturalmente válida com revisão obsoleta e não escreveu.
+   Confirmar ainda stage com arquivo fonte alterado e Undo recusado após edição
+   externa em execução QA descartável; nenhum desses casos autoriza escrita
+   num projeto real.
 5. **R08.07 — primeira versão da apresentação implementada na skill 0.3.17.**
    O draft JSON fica interno e o agente deve resumir solicitação, localização
    evidenciada, gráfico, comportamento, validações e preview, distinguindo
