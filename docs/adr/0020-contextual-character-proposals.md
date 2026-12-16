@@ -203,15 +203,19 @@ identidade/revisão e ao hash da Proposal; o planner aplica `append_database_act
 somente ao buffer LDB lido da sessão autorizada. O preview relata
 `staging_status=not_staged` e `write_applied=false`.
 
-O MCP e o Transaction Store mantêm suas allowlists inalteradas para criação de
-ator. Testes cobrem vínculo Proposal/ChangeSet, plano em memória e ausência de
-escrita, schema incompleto/inválido, ID ocupado/saltado, campos não suportados
-e rejeição antes de criar bundle de staging. Um teste opt-in exporta o buffer do
+O MCP mantém a allowlist fechada para criação de ator. O Transaction Store agora
+reconhece a operação tipada e a recalcula do LDB original, comparando a contagem
+de registros e o buffer final; essa capacidade é exercitada somente em testes
+com `TempDir`, sem expor a operação pelo MCP. Testes cobrem vínculo
+Proposal/ChangeSet, plano em memória e ausência de escrita, schema
+incompleto/inválido, ID ocupado/saltado, campos não suportados e rejeição MCP
+antes de criar bundle de staging. Um teste opt-in exporta o buffer do
 preview para `TempDir` e confirma por `lcf2xml`/liblcf 0.8.1 os atores existentes
 e o novo nome/título. Isso comprova readback independente do buffer sintético
 produzido por `ProjectSession::change_set_plan`, mas não abertura/Test Play,
-preservação real em clone nem transação de criação. R10.06 continua parcial. O
-próximo gate é validar a integração na revisão QA atual e ensaiar o buffer no
-editor/runtime em clone descartável; qualquer habilitação transacional continua
-condicionada aos requisitos de preservação de R10.05 e à autorização QA
-específica.
+preservação real em clone nem homologação no editor. Outro teste sintético
+exercita o backend Transaction Store em temporários: stage recomposto a partir
+dos bytes originais e ciclo apply/undo com restauração exata. A chamada ao
+registro de aprovação dentro desse teste não é aprovação humana real. R10.06
+continua parcial; o próximo gate é homologar o buffer no editor/runtime em clone
+descartável e somente então considerar abrir a allowlist MCP.

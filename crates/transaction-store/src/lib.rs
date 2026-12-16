@@ -2249,6 +2249,60 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
         .and_then(serde_json::Value::as_str)
     {
         Some("event.message_line.replace" | "event.npc.create") => Ok(()),
+        Some("database.actor.create") => {
+            let actor_id = operation
+                .get("new_actor_id")
+                .and_then(serde_json::Value::as_u64);
+            let name = operation.get("name").and_then(serde_json::Value::as_str);
+            let title = operation.get("title").and_then(serde_json::Value::as_str);
+            let encoding = operation
+                .get("encoding")
+                .and_then(serde_json::Value::as_str);
+            let existing_actor_count = operation
+                .get("existing_actor_count")
+                .and_then(serde_json::Value::as_u64);
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "new_actor_id"
+                            | "name"
+                            | "title"
+                            | "encoding"
+                            | "default_profile"
+                            | "created_from_blank_defaults"
+                            | "existing_actor_count"
+                            | "preservation_verified"
+                    )
+                })
+            });
+            if actor_id.is_none_or(|id| id == 0 || id > u64::from(u32::MAX))
+                || name.is_none_or(|value| !valid_actor_creation_text(value, false))
+                || title.is_none_or(|value| !valid_actor_creation_text(value, true))
+                || encoding != Some("ascii")
+                || operation
+                    .get("default_profile")
+                    .and_then(serde_json::Value::as_str)
+                    != Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
+                || operation
+                    .get("created_from_blank_defaults")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || existing_actor_count.is_none()
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || !keys_valid
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The actor creation operation is malformed or outside its bounded blank-default ASCII contract.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.actor_name.replace") => {
             let actor_id = operation
                 .get("actor_id")
@@ -2289,7 +2343,7 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
         }
         _ => Err(error(
             "operation_unsupported_for_apply",
-            "Only one reviewed dialogue replacement, fresh NPC creation, or actor name replacement can be transacted.",
+            "Only reviewed dialogue replacement, fresh NPC creation, actor name replacement, or blank-default actor creation can be transacted.",
         )),
     }
 }
@@ -2299,6 +2353,13 @@ fn valid_actor_name(value: &str) -> bool {
         && value.chars().count() <= 12
         && value.len() <= 12
         && !value.chars().any(char::is_control)
+}
+
+fn valid_actor_creation_text(value: &str, allow_empty: bool) -> bool {
+    (allow_empty || !value.is_empty())
+        && value.len() <= 12
+        && value.is_ascii()
+        && value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
 }
 
 fn validate_operation_source_binding(
@@ -2313,7 +2374,9 @@ fn validate_operation_source_binding(
             .get("map_id")
             .and_then(serde_json::Value::as_u64)
             .map(|map_id| format!("Map{map_id:04}.lmu")),
-        Some("database.actor_name.replace") => Some("RPG_RT.ldb".to_owned()),
+        Some("database.actor_name.replace" | "database.actor.create") => {
+            Some("RPG_RT.ldb".to_owned())
+        }
         _ => None,
     };
     if expected.as_deref() != Some(source_file) {
@@ -2366,6 +2429,53 @@ fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the typed actor name operation recomputed from the original bytes.",
+            ));
+        }
+    }
+    if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.actor.create")
+    {
+        let actor_id = operation["new_actor_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .ok_or_else(|| error("operation_invalid", "The new actor ID is invalid."))?;
+        let name = operation["name"]
+            .as_str()
+            .ok_or_else(|| error("operation_invalid", "The new actor name is invalid."))?;
+        let title = operation["title"]
+            .as_str()
+            .ok_or_else(|| error("operation_invalid", "The new actor title is invalid."))?;
+        let recomputed = sgd_maker_project_core::lcf_lossless::append_database_actor(
+            before_bytes,
+            &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
+                id: actor_id,
+                name,
+                title,
+            },
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The actor creation bytes could not be independently recomputed from the original LDB.",
+            )
+        })?;
+        let actor_count = sgd_maker_project_core::lcf_lossless::database_actor_record_count(
+            before_bytes,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The existing actor count could not be independently read from the original LDB.",
+            )
+        })?;
+        if operation["existing_actor_count"].as_u64() != Some(u64::from(actor_count))
+            || recomputed != after_bytes
+        {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the blank actor operation recomputed from the original bytes or reports an incorrect preservation count.",
             ));
         }
     }
@@ -3881,6 +3991,62 @@ mod tests {
         }
     }
 
+    fn actor_create_preview(project: &TempDir) -> ChangePreview {
+        let source = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+        let existing_actor_count =
+            sgd_maker_project_core::lcf_lossless::database_actor_record_count(&source).unwrap();
+        let new_actor_id = existing_actor_count + 1;
+        let planned = sgd_maker_project_core::lcf_lossless::append_database_actor(
+            &source,
+            &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
+                id: new_actor_id,
+                name: "Exploradora",
+                title: "Ruinas",
+            },
+        )
+        .unwrap();
+        let session = ProjectSession::open(&project.0).unwrap();
+        ChangePreview {
+            project_id: session.project_id().to_owned(),
+            project_revision: session.project_revision().to_owned(),
+            proposal_sha256: format!("sha256:{}", "e".repeat(64)),
+            source_file: "RPG_RT.ldb".to_owned(),
+            operation: serde_json::json!({
+                "operation": "database.actor.create",
+                "new_actor_id": new_actor_id,
+                "name": "Exploradora",
+                "title": "Ruinas",
+                "encoding": "ascii",
+                "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
+                "created_from_blank_defaults": true,
+                "existing_actor_count": existing_actor_count,
+                "preservation_verified": true
+            }),
+            before_sha256: sha256(&source),
+            after_sha256: sha256(&planned),
+            diff: DiffSummary {
+                first_changed_offset: 0,
+                bytes_removed: source.len(),
+                bytes_added: planned.len(),
+            },
+            readback_status: "structural_pass",
+            staging_status: "not_staged",
+            write_applied: false,
+            human_approval_required: true,
+            planned_bytes: planned,
+        }
+    }
+
+    fn ldb_create_project() -> (TempDir, TempDir, ChangePreview) {
+        let project = TempDir::new("actor-create-project");
+        let staging = TempDir::new("actor-create-staging");
+        fs::write(project.0.join("RPG_RT.ldb"), ldb_fixture(1, b"Brian")).unwrap();
+        fs::write(project.0.join("RPG_RT.lmt"), b"disposable map tree").unwrap();
+        fs::write(project.0.join("Map0001.lmu"), b"disposable map").unwrap();
+        let preview = actor_create_preview(&project);
+        (project, staging, preview)
+    }
+
     fn ldb_project() -> (TempDir, TempDir, ChangePreview) {
         let project = TempDir::new("ldb-project");
         let staging = TempDir::new("ldb-staging");
@@ -4587,13 +4753,7 @@ mod tests {
 
         let (project, staging, mut preview) = fixture(b"planned LDB mutation");
         preview.source_file = "RPG_RT.ldb".to_owned();
-        preview.operation = serde_json::json!({
-            "operation": "database.actor.create",
-            "new_actor_id": 2,
-            "name": "Exploradora",
-            "title": "Ruinas",
-            "encoding": "ascii"
-        });
+        preview.operation = serde_json::json!({ "operation": "database.actor.delete" });
 
         let error = stage_preview(&project.0, &staging.0, &preview).unwrap_err();
 
@@ -4601,7 +4761,7 @@ mod tests {
         assert_eq!(
             fs::read_dir(&staging.0).unwrap().count(),
             0,
-            "actor creation preview must be rejected before writing staging artifacts"
+            "unsupported database operations must be rejected before writing staging artifacts"
         );
     }
 
@@ -5840,6 +6000,130 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.code, "planned_operation_mismatch");
+    }
+
+    #[test]
+    fn blank_actor_transaction_stages_only_recomputed_preserving_ldb_bytes() {
+        let (project, staging, preview) = ldb_create_project();
+        let original = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        assert_eq!(receipt.source_file, "RPG_RT.ldb");
+        assert_eq!(receipt.operation["operation"], "database.actor.create");
+        assert_eq!(receipt.operation["existing_actor_count"], 1);
+        assert_eq!(receipt.operation["preservation_verified"], true);
+        assert_eq!(receipt.before_sha256, sha256(&original));
+        assert_eq!(receipt.after_sha256, sha256(&preview.planned_bytes));
+        assert_eq!(fs::read(project.0.join("RPG_RT.ldb")).unwrap(), original);
+        assert_eq!(
+            verify_staged_preview(&project.0, &staging.0, &receipt).unwrap(),
+            receipt
+        );
+
+        let tampered = preview
+            .planned_bytes
+            .iter()
+            .map(|byte| byte ^ 1)
+            .collect::<Vec<_>>();
+        let error = validate_planned_operation_bytes(
+            "RPG_RT.ldb",
+            &preview.operation,
+            &original,
+            &tampered,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "planned_operation_mismatch");
+
+        let (invalid_count_project, invalid_count_staging, mut invalid_count) =
+            ldb_create_project();
+        invalid_count.operation["existing_actor_count"] = serde_json::json!(2);
+        assert_eq!(
+            stage_preview(
+                &invalid_count_project.0,
+                &invalid_count_staging.0,
+                &invalid_count
+            )
+            .unwrap_err()
+            .code,
+            "planned_operation_mismatch"
+        );
+
+        let (invalid_proof_project, invalid_proof_staging, mut invalid_proof) =
+            ldb_create_project();
+        invalid_proof.operation["preservation_verified"] = serde_json::json!(false);
+        assert_eq!(
+            stage_preview(
+                &invalid_proof_project.0,
+                &invalid_proof_staging.0,
+                &invalid_proof
+            )
+            .unwrap_err()
+            .code,
+            "operation_invalid"
+        );
+    }
+
+    #[test]
+    fn blank_actor_transaction_applies_and_undoes_with_exact_ldb_bytes() {
+        let (project, staging, preview) = ldb_create_project();
+        let original_ldb = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+        let original_lmt = fs::read(project.0.join("RPG_RT.lmt")).unwrap();
+        let original_map = fs::read(project.0.join("Map0001.lmu")).unwrap();
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &staged).unwrap();
+        let review = approval_review(&project, &verified);
+        let approval = record_human_approval(&project.0, &staging.0, &verified, &review).unwrap();
+
+        let applied = apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &staged.transaction_id,
+            &approval.approval_sha256,
+            "unit-test",
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
+        assert_eq!(applied.before_sha256, sha256(&original_ldb));
+        assert_eq!(applied.after_sha256, sha256(&preview.planned_bytes));
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            preview.planned_bytes
+        );
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.lmt")).unwrap(),
+            original_lmt
+        );
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            original_map
+        );
+
+        let undone = undo_applied_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &staged.transaction_id,
+            &approval.approval_sha256,
+            "unit-test",
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(undone.state, "undone");
+        assert_eq!(undone.restored_sha256, sha256(&original_ldb));
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            original_ldb
+        );
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.lmt")).unwrap(),
+            original_lmt
+        );
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            original_map
+        );
     }
 
     #[test]

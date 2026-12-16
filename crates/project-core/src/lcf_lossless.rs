@@ -690,6 +690,28 @@ pub fn append_database_actor(
     Ok(rewritten)
 }
 
+/// Returns the sequential actor-record count from a structurally valid LDB.
+pub fn database_actor_record_count(input: &[u8]) -> Result<u32, LosslessEditError> {
+    let report = lcf_audit::audit_bytes(input);
+    if report.status != "ok" || report.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "lcf_structure_unverified",
+            "The input is not a structurally valid LDB supported by the current schema.",
+        ));
+    }
+    let actors_chunk = unique_chunk(&report, "Database.actors")?;
+    let end = actors_chunk
+        .payload_offset
+        .checked_add(actors_chunk.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| error("lcf_range_invalid", "The actor array range is invalid."))?;
+    let array = input
+        .get(actors_chunk.payload_offset..end)
+        .ok_or_else(|| error("lcf_range_invalid", "The actor array range is invalid."))?;
+    let (count, _, _, _) = scan_database_actor_array(array)?;
+    Ok(count)
+}
+
 fn existing_chunks_preserved_around_new_actor(
     before: &AuditReport,
     after: &AuditReport,

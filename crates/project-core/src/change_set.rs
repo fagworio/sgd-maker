@@ -6,7 +6,8 @@
 use crate::lcf_lossless::{
     LosslessEditError, NewDatabaseActor, NewNpcEvent, NpcCommand, NpcMovement, NpcMovementRoute,
     NpcPageCondition, NpcPageSpec, append_database_actor, append_npc_event,
-    append_npc_event_with_pages, replace_actor_name_windows_1252, replace_event_message_line,
+    append_npc_event_with_pages, database_actor_record_count, replace_actor_name_windows_1252,
+    replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -317,11 +318,7 @@ pub fn plan_change_set(
                     "The experimental actor creation preview currently accepts ASCII only.",
                 ));
             }
-            let existing_actor_count = crate::lcf_audit::audit_bytes(context.source_lmu)
-                .chunks
-                .iter()
-                .filter(|chunk| chunk.logical_path.ends_with(".Actor.name"))
-                .count();
+            let existing_actor_count = database_actor_record_count(context.source_lmu)?;
             let planned = append_database_actor(
                 context.source_lmu,
                 &NewDatabaseActor {
@@ -342,7 +339,6 @@ pub fn plan_change_set(
                     "created_from_blank_defaults": true,
                     "existing_actor_count": existing_actor_count,
                     "preservation_verified": true,
-                    "staging_status": "unsupported_pending_transaction_homologation",
                 }),
             )
         }

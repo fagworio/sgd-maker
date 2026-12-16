@@ -1439,7 +1439,7 @@ fn tool_catalog_for_mode(
     if staging_enabled {
         tools.push(stateful_tool(
             "change_set_stage",
-            "Valida novamente a proposta e grava na pasta externa um bundle before/after para substituição de diálogo, criação tipada de NPC do zero ou renomeação tipada de ator. A operação de banco exige --write-root e cópia descartável marcada. Verifica o readback e retorna confirmation_context. Não altera o projeto, não aprova, não aplica e não desfaz.",
+            "Valida novamente a proposta e grava na pasta externa um bundle before/after para substituição de diálogo, criação tipada de NPC do zero ou renomeação tipada de ator. Criação de ator no LDB continua indisponível para staging até homologação própria. Operações de banco exigem --write-root e cópia descartável marcada. Verifica o readback e retorna confirmation_context. Não altera o projeto, não aprova, não aplica e não desfaz.",
             change_set_preview_args_schema(),
         ));
     }
