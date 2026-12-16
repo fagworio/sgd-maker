@@ -37,6 +37,8 @@ pub struct NewDatabaseActor<'a> {
     pub name: &'a str,
     pub title: &'a str,
     pub class_id: Option<u32>,
+    pub initial_level: Option<u8>,
+    pub final_level: Option<u8>,
     pub character_graphic: Option<DatabaseActorGraphic<'a>>,
     pub face_graphic: Option<DatabaseActorGraphic<'a>>,
 }
@@ -563,6 +565,19 @@ pub fn append_database_actor(
             "A selected actor class ID must be greater than zero; omit it for no class.",
         ));
     }
+    match (actor.initial_level, actor.final_level) {
+        (None, None) => {}
+        (Some(initial), Some(final_level))
+            if (1..=99).contains(&initial)
+                && (1..=99).contains(&final_level)
+                && initial <= final_level => {}
+        _ => {
+            return Err(error(
+                "actor_level_bounds_invalid",
+                "Actor initial and final levels must be provided together, range from 1 to 99, and initial must not exceed final.",
+            ));
+        }
+    }
     if actor.id == 0 {
         return Err(error(
             "actor_id_invalid",
@@ -940,6 +955,10 @@ fn encode_default_database_actor(
     }
     if let Some(class_id) = actor.class_id {
         push_chunk(&mut record, 0x39, &encode_varint(class_id));
+    }
+    if let (Some(initial_level), Some(final_level)) = (actor.initial_level, actor.final_level) {
+        push_chunk(&mut record, 0x07, &encode_varint(u32::from(initial_level)));
+        push_chunk(&mut record, 0x08, &encode_varint(u32::from(final_level)));
     }
     push_chunk(&mut record, 0x1f, &parameters);
     push_chunk(&mut record, 0x33, &equipment);
@@ -2508,6 +2527,8 @@ pub(crate) mod tests {
                 name: "Exploradora",
                 title: "Ruinas",
                 class_id: None,
+                initial_level: None,
+                final_level: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2575,6 +2596,8 @@ pub(crate) mod tests {
                 name: "ActorName123",
                 title: "TitleField12",
                 class_id: None,
+                initial_level: None,
+                final_level: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2594,6 +2617,8 @@ pub(crate) mod tests {
                 name: "Exploradora",
                 title: "Ruinas",
                 class_id: Some(1),
+                initial_level: Some(3),
+                final_level: Some(45),
                 character_graphic: Some(DatabaseActorGraphic {
                     name: "Actor4",
                     index: 0,
@@ -2615,6 +2640,14 @@ pub(crate) mod tests {
             &rewritten[class_id.payload_offset..class_id.payload_offset + class_id.size],
             &[1]
         );
+        for (field, expected) in [("initial_level", 3_u8), ("final_level", 45_u8)] {
+            let chunk =
+                unique_chunk(&after, &format!("Database.actors[id=2].Actor.{field}")).unwrap();
+            assert_eq!(
+                &rewritten[chunk.payload_offset..chunk.payload_offset + chunk.size],
+                &[expected]
+            );
+        }
         for (field, expected) in [
             ("character_name", b"Actor4".as_slice()),
             ("face_name", b"Actor2"),
@@ -2645,6 +2678,8 @@ pub(crate) mod tests {
                     name: "Exploradora",
                     title: "Ruinas",
                     class_id: None,
+                    initial_level: None,
+                    final_level: None,
                     character_graphic: Some(DatabaseActorGraphic {
                         name: "../Actor4",
                         index: 0,
@@ -2664,6 +2699,8 @@ pub(crate) mod tests {
                     name: "Exploradora",
                     title: "Ruinas",
                     class_id: None,
+                    initial_level: None,
+                    final_level: None,
                     character_graphic: None,
                     face_graphic: Some(DatabaseActorGraphic {
                         name: "Actor2",
@@ -2687,6 +2724,8 @@ pub(crate) mod tests {
                     name: "New",
                     title: "",
                     class_id: Some(0),
+                    initial_level: None,
+                    final_level: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2694,10 +2733,38 @@ pub(crate) mod tests {
             ),
             (
                 NewDatabaseActor {
+                    id: 2,
+                    name: "New",
+                    title: "",
+                    class_id: None,
+                    initial_level: Some(1),
+                    final_level: None,
+                    character_graphic: None,
+                    face_graphic: None,
+                },
+                "actor_level_bounds_invalid",
+            ),
+            (
+                NewDatabaseActor {
+                    id: 2,
+                    name: "New",
+                    title: "",
+                    class_id: None,
+                    initial_level: Some(50),
+                    final_level: Some(49),
+                    character_graphic: None,
+                    face_graphic: None,
+                },
+                "actor_level_bounds_invalid",
+            ),
+            (
+                NewDatabaseActor {
                     id: 1,
                     name: "New",
                     title: "",
                     class_id: None,
+                    initial_level: None,
+                    final_level: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2709,6 +2776,8 @@ pub(crate) mod tests {
                     name: "New",
                     title: "",
                     class_id: None,
+                    initial_level: None,
+                    final_level: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2720,6 +2789,8 @@ pub(crate) mod tests {
                     name: "ActorName1234",
                     title: "",
                     class_id: None,
+                    initial_level: None,
+                    final_level: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2731,6 +2802,8 @@ pub(crate) mod tests {
                     name: "Guardiã",
                     title: "",
                     class_id: None,
+                    initial_level: None,
+                    final_level: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2742,6 +2815,8 @@ pub(crate) mod tests {
                     name: "New",
                     title: "Title is too long",
                     class_id: None,
+                    initial_level: None,
+                    final_level: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2753,6 +2828,8 @@ pub(crate) mod tests {
                     name: "New",
                     title: "TitleField123",
                     class_id: None,
+                    initial_level: None,
+                    final_level: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2764,6 +2841,8 @@ pub(crate) mod tests {
                     name: "New",
                     title: "   ",
                     class_id: None,
+                    initial_level: None,
+                    final_level: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2783,6 +2862,8 @@ pub(crate) mod tests {
                     name: "",
                     title: "",
                     class_id: None,
+                    initial_level: None,
+                    final_level: None,
                     character_graphic: None,
                     face_graphic: None,
                 }

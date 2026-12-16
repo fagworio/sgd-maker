@@ -3247,6 +3247,25 @@ fn validate_actor_creation_candidate(
         .and_then(Value::as_u64)
         .and_then(|id| u32::try_from(id).ok())
         .filter(|id| *id > 0);
+    let level_values = creation.map(|value| {
+        (
+            value.get("initial_level"),
+            value.get("final_level"),
+            value.contains_key("initial_level"),
+            value.contains_key("final_level"),
+        )
+    });
+    let level_bounds_match = match level_values {
+        Some((None, None, false, false)) => true,
+        Some((Some(initial), Some(final_level), true, true)) => {
+            let initial = initial.as_u64();
+            let final_level = final_level.as_u64();
+            initial.is_some_and(|value| (1..=99).contains(&value))
+                && final_level.is_some_and(|value| (1..=99).contains(&value))
+                && initial <= final_level
+        }
+        _ => false,
+    };
     let database_references = payload.and_then(|value| value.get("database_references"));
     let database_reference_matches = match class_id {
         Some(class_id) => database_references
@@ -3273,6 +3292,13 @@ fn validate_actor_creation_candidate(
             "code": "actor_creation_database_reference_mismatch",
             "field": "database_references",
             "message": "A criação aceita somente uma referência classes cujo ID coincida com creation.class_id.",
+        }));
+    }
+    if !level_bounds_match {
+        errors.push(json!({
+            "code": "actor_creation_level_bounds_invalid",
+            "field": "creation.initial_level/final_level",
+            "message": "Optional actor level bounds must both be present, use integer values from 1 to 99, and initial_level must not exceed final_level.",
         }));
     }
     let mut expected_resources = ["character_graphic", "face_graphic"]
@@ -7263,6 +7289,27 @@ mod tests {
             }
         });
         assert!(validate_proposal_project_context(&context, &draft).is_empty());
+
+        let mut valid_levels = draft.clone();
+        valid_levels["proposal"]["creation"]["initial_level"] = json!(1);
+        valid_levels["proposal"]["creation"]["final_level"] = json!(99);
+        assert!(validate_proposal_project_context(&context, &valid_levels).is_empty());
+
+        let mut invalid_levels = valid_levels.clone();
+        invalid_levels["proposal"]["creation"]["initial_level"] = json!(50);
+        invalid_levels["proposal"]["creation"]["final_level"] = json!(49);
+        assert!(
+            validate_proposal_project_context(&context, &invalid_levels)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_level_bounds_invalid")
+        );
+        invalid_levels["proposal"]["creation"]["initial_level"] = json!(1);
+        invalid_levels["proposal"]["creation"]["final_level"] = json!(100);
+        assert!(
+            validate_proposal_project_context(&context, &invalid_levels)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_level_bounds_invalid")
+        );
 
         let mut occupied = draft.clone();
         occupied["proposal"]["creation"]["new_actor_id"] = json!(4);

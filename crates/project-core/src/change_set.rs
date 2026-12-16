@@ -57,6 +57,10 @@ pub enum ExecutableOperation {
         #[serde(default)]
         class_id: Option<u32>,
         #[serde(default)]
+        initial_level: Option<u8>,
+        #[serde(default)]
+        final_level: Option<u8>,
+        #[serde(default)]
         character_graphic: Option<ActorGraphicReference>,
         #[serde(default)]
         face_graphic: Option<ActorGraphicReference>,
@@ -325,6 +329,8 @@ pub fn plan_change_set(
             title,
             encoding,
             class_id,
+            initial_level,
+            final_level,
             character_graphic,
             face_graphic,
         } => {
@@ -337,11 +343,15 @@ pub fn plan_change_set(
             validate_actor_creation_linkage(
                 context.proposal,
                 new_actor_id,
-                &name,
-                &title,
-                class_id,
-                character_graphic.as_ref(),
-                face_graphic.as_ref(),
+                ActorCreationLinkage {
+                    name: &name,
+                    title: &title,
+                    class_id,
+                    initial_level,
+                    final_level,
+                    character_graphic: character_graphic.as_ref(),
+                    face_graphic: face_graphic.as_ref(),
+                },
             )?;
             let existing_actor_count = database_actor_record_count(context.source_lmu)?;
             let planned = append_database_actor(
@@ -351,6 +361,8 @@ pub fn plan_change_set(
                     name: &name,
                     title: &title,
                     class_id,
+                    initial_level,
+                    final_level,
                     character_graphic: character_graphic.as_ref().map(|graphic| {
                         DatabaseActorGraphic {
                             name: &graphic.name,
@@ -376,6 +388,10 @@ pub fn plan_change_set(
             });
             if let Some(class_id) = class_id {
                 summary["class_id"] = json!(class_id);
+            }
+            if let (Some(initial), Some(final_level)) = (initial_level, final_level) {
+                summary["initial_level"] = json!(initial);
+                summary["final_level"] = json!(final_level);
             }
             if let Some(graphic) = character_graphic {
                 summary["character_graphic"] =
@@ -771,15 +787,30 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
     }
 }
 
+struct ActorCreationLinkage<'a> {
+    name: &'a str,
+    title: &'a str,
+    class_id: Option<u32>,
+    initial_level: Option<u8>,
+    final_level: Option<u8>,
+    character_graphic: Option<&'a ActorGraphicReference>,
+    face_graphic: Option<&'a ActorGraphicReference>,
+}
+
 fn validate_actor_creation_linkage(
     proposal: &Value,
     actor_id: u32,
-    name: &str,
-    title: &str,
-    class_id: Option<u32>,
-    character_graphic: Option<&ActorGraphicReference>,
-    face_graphic: Option<&ActorGraphicReference>,
+    linkage: ActorCreationLinkage<'_>,
 ) -> Result<(), ChangeSetError> {
+    let ActorCreationLinkage {
+        name,
+        title,
+        class_id,
+        initial_level,
+        final_level,
+        character_graphic,
+        face_graphic,
+    } = linkage;
     let payload = proposal
         .get("proposal")
         .ok_or_else(|| error("proposal_invalid", "The proposal has no character payload."))?;
@@ -800,12 +831,24 @@ fn validate_actor_creation_linkage(
             .as_object()
             .is_some_and(|fields| !fields.contains_key("class_id")),
     };
+    let levels_match = match (initial_level, final_level) {
+        (Some(initial), Some(final_level)) => {
+            creation.get("initial_level").and_then(Value::as_u64) == Some(u64::from(initial))
+                && creation.get("final_level").and_then(Value::as_u64)
+                    == Some(u64::from(final_level))
+        }
+        (None, None) => creation.as_object().is_some_and(|fields| {
+            !fields.contains_key("initial_level") && !fields.contains_key("final_level")
+        }),
+        _ => false,
+    };
     if proposal.get("kind").and_then(Value::as_str) != Some("character")
         || payload.get("action").and_then(Value::as_str) != Some("create")
         || creation.get("new_actor_id").and_then(Value::as_u64) != Some(u64::from(actor_id))
         || creation.get("name").and_then(Value::as_str) != Some(name)
         || creation.get("title").and_then(Value::as_str) != Some(title)
         || !class_id_matches
+        || !levels_match
         || creation.get("default_profile").and_then(Value::as_str)
             != Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
         || creation.get("character_graphic") != graphic_value(character_graphic).as_ref()

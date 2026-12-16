@@ -2266,6 +2266,26 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                     .as_u64()
                     .is_some_and(|id| id > 0 && id <= u64::from(u32::MAX))
             });
+            let initial_level = operation
+                .get("initial_level")
+                .and_then(serde_json::Value::as_u64);
+            let final_level = operation
+                .get("final_level")
+                .and_then(serde_json::Value::as_u64);
+            let level_bounds_valid =
+                match (operation.get("initial_level"), operation.get("final_level")) {
+                    (None, None) => true,
+                    (Some(_), Some(_)) => {
+                        initial_level
+                            .zip(final_level)
+                            .is_some_and(|(initial, final_level)| {
+                                (1..=99).contains(&initial)
+                                    && (1..=99).contains(&final_level)
+                                    && initial <= final_level
+                            })
+                    }
+                    _ => false,
+                };
             let keys_valid = operation.as_object().is_some_and(|fields| {
                 fields.keys().all(|key| {
                     matches!(
@@ -2275,6 +2295,8 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                             | "name"
                             | "title"
                             | "class_id"
+                            | "initial_level"
+                            | "final_level"
                             | "encoding"
                             | "default_profile"
                             | "created_from_blank_defaults"
@@ -2299,6 +2321,7 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                     != Some(true)
                 || existing_actor_count.is_none()
                 || !class_id_valid
+                || !level_bounds_valid
                 || operation
                     .get("preservation_verified")
                     .and_then(serde_json::Value::as_bool)
@@ -2524,6 +2547,28 @@ fn validate_planned_operation_bytes(
                     .ok_or_else(|| error("operation_invalid", "The actor class ID is invalid."))
             })
             .transpose()?;
+        let initial_level = operation
+            .get("initial_level")
+            .map(|value| {
+                value
+                    .as_u64()
+                    .filter(|level| (1..=99).contains(level))
+                    .and_then(|level| u8::try_from(level).ok())
+                    .ok_or_else(|| {
+                        error("operation_invalid", "The actor initial level is invalid.")
+                    })
+            })
+            .transpose()?;
+        let final_level = operation
+            .get("final_level")
+            .map(|value| {
+                value
+                    .as_u64()
+                    .filter(|level| (1..=99).contains(level))
+                    .and_then(|level| u8::try_from(level).ok())
+                    .ok_or_else(|| error("operation_invalid", "The actor final level is invalid."))
+            })
+            .transpose()?;
         let recomputed = sgd_maker_project_core::lcf_lossless::append_database_actor(
             before_bytes,
             &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
@@ -2531,6 +2576,8 @@ fn validate_planned_operation_bytes(
                 name,
                 title,
                 class_id,
+                initial_level,
+                final_level,
                 character_graphic,
                 face_graphic,
             },
@@ -4091,6 +4138,8 @@ mod tests {
                 name: "Exploradora",
                 title: "Ruinas",
                 class_id: None,
+                initial_level: Some(3),
+                final_level: Some(45),
                 character_graphic: Some(character_graphic),
                 face_graphic: Some(face_graphic),
             },
@@ -4107,6 +4156,8 @@ mod tests {
                 "new_actor_id": new_actor_id,
                 "name": "Exploradora",
                 "title": "Ruinas",
+                "initial_level": 3,
+                "final_level": 45,
                 "character_graphic": {"name": "Actor4", "index": 0},
                 "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii",
@@ -6105,6 +6156,8 @@ mod tests {
         assert_eq!(receipt.operation["operation"], "database.actor.create");
         assert_eq!(receipt.operation["existing_actor_count"], 1);
         assert_eq!(receipt.operation["preservation_verified"], true);
+        assert_eq!(receipt.operation["initial_level"], 3);
+        assert_eq!(receipt.operation["final_level"], 45);
         assert_eq!(receipt.operation["character_graphic"]["name"], "Actor4");
         assert_eq!(receipt.operation["face_graphic"]["name"], "Actor2");
         assert_eq!(receipt.before_sha256, sha256(&original));
@@ -6128,6 +6181,21 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.code, "planned_operation_mismatch");
+
+        let (invalid_levels_project, invalid_levels_staging, mut invalid_levels) =
+            ldb_create_project();
+        invalid_levels.operation["initial_level"] = serde_json::json!(50);
+        invalid_levels.operation["final_level"] = serde_json::json!(49);
+        assert_eq!(
+            stage_preview(
+                &invalid_levels_project.0,
+                &invalid_levels_staging.0,
+                &invalid_levels
+            )
+            .unwrap_err()
+            .code,
+            "operation_invalid"
+        );
 
         let (invalid_count_project, invalid_count_staging, mut invalid_count) =
             ldb_create_project();

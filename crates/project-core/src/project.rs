@@ -128,6 +128,8 @@ fn bind_proposal_to_change_set(
             name,
             title,
             class_id,
+            initial_level,
+            final_level,
             character_graphic,
             face_graphic,
             ..
@@ -181,6 +183,24 @@ fn bind_proposal_to_change_set(
                         .is_none_or(|value| value.as_array().is_some_and(Vec::is_empty))
                 }
             };
+            let levels_match = match (initial_level, final_level) {
+                (Some(initial), Some(final_level)) => {
+                    creation
+                        .and_then(|value| value.get("initial_level"))
+                        .and_then(Value::as_u64)
+                        == Some(u64::from(*initial))
+                        && creation
+                            .and_then(|value| value.get("final_level"))
+                            .and_then(Value::as_u64)
+                            == Some(u64::from(*final_level))
+                }
+                (None, None) => creation.is_some_and(|value| {
+                    !value.as_object().is_some_and(|fields| {
+                        fields.contains_key("initial_level") || fields.contains_key("final_level")
+                    })
+                }),
+                _ => false,
+            };
             proposal.get("kind").and_then(Value::as_str) == Some("character")
                 && payload.get("action").and_then(Value::as_str) == Some("create")
                 && creation
@@ -199,6 +219,7 @@ fn bind_proposal_to_change_set(
                     .and_then(|value| value.get("class_id"))
                     .and_then(Value::as_u64)
                     == class_id.map(u64::from)
+                && levels_match
                 && creation
                     .and_then(|value| value.get("default_profile"))
                     .and_then(Value::as_str)
@@ -2954,6 +2975,8 @@ mod tests {
                     "name": "Exploradora",
                     "title": "Ruinas",
                     "class_id": 1,
+                    "initial_level": 3,
+                    "final_level": 45,
                     "character_graphic": {"name": "Actor4", "index": 0},
                     "face_graphic": {"name": "Actor2", "index": 8},
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1"
@@ -2972,6 +2995,8 @@ mod tests {
                 "name": "Exploradora",
                 "title": "Ruinas",
                 "class_id": 1,
+                "initial_level": 3,
+                "final_level": 45,
                 "character_graphic": {"name": "Actor4", "index": 0},
                 "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii"
@@ -2989,6 +3014,8 @@ mod tests {
         assert_eq!(preview.operation["face_graphic"]["name"], "Actor2");
         assert_eq!(preview.operation["face_graphic"]["index"], 8);
         assert_eq!(preview.operation["class_id"], 1);
+        assert_eq!(preview.operation["initial_level"], 3);
+        assert_eq!(preview.operation["final_level"], 45);
         assert_eq!(preview.operation["existing_actor_count"], 1);
         assert_eq!(preview.operation["preservation_verified"], true);
         assert_eq!(preview.readback_status, "structural_pass");
@@ -3025,6 +3052,8 @@ mod tests {
             assert!(xml.contains("<name>Exploradora</name>"));
             assert!(xml.contains("<title>Ruinas</title>"));
             assert!(xml.contains("<class_id>1</class_id>"));
+            assert!(xml.contains("<initial_level>3</initial_level>"));
+            assert!(xml.contains("<final_level>45</final_level>"));
             assert!(xml.contains("<character_name>Actor4</character_name>"));
             assert!(xml.contains("<character_index>0</character_index>"));
             assert!(xml.contains("<face_name>Actor2</face_name>"));
@@ -3034,6 +3063,21 @@ mod tests {
             assert!(xml.contains("<final_level>50</final_level>"));
         }
 
+        assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
+
+        let mut mismatched_level_proposal = proposal.clone();
+        mismatched_level_proposal["proposal"]["creation"]["final_level"] = json!(44);
+        let mut mismatched_level_change_set: Value = serde_json::from_slice(&change_set).unwrap();
+        mismatched_level_change_set["proposal_sha256"] =
+            json!(change_set::proposal_sha256(&mismatched_level_proposal).unwrap());
+        let mismatched_level_change_set = serde_json::to_vec(&mismatched_level_change_set).unwrap();
+        assert_eq!(
+            session
+                .change_set_plan(&mismatched_level_proposal, &mismatched_level_change_set)
+                .unwrap_err()
+                .code,
+            "proposal_operation_mismatch"
+        );
         assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
 
         let mut unclassed_proposal = proposal.clone();

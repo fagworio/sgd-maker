@@ -147,6 +147,8 @@
                   "name": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "^[\\x20-\\x7E]{1,12}$" },
                   "title": { "type": "string", "maxLength": 12, "pattern": "^[\\x20-\\x7E]{0,12}$" },
                   "class_id": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Existing class ID selected from the current project snapshot; must match exactly one classes database reference." },
+                  "initial_level": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Optional explicit actor starting level; must be paired with final_level." },
+                  "final_level": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Optional explicit actor maximum level; must be paired with initial_level, which cannot exceed it." },
                   "character_graphic": {
                     "type": "object", "additionalProperties": false, "required": ["name", "index"],
                     "properties": {

@@ -255,3 +255,16 @@ observado, mas não um campo geral de descrição; nível, atributos, cresciment
 habilidades e equipamentos permanecem fora deste incremento. A próxima prova
 de R10.06 continua sendo abrir em clone QA um buffer gerado e confirmar o ator
 no editor/runtime antes de discutir qualquer escrita transacional.
+
+### R10.06 — limites explícitos de nível no preview
+
+Proposal e ChangeSet podem incluir `initial_level` e `final_level` como par
+opcional. Ambos devem estar no intervalo 1–99, e o nível inicial não pode
+superar o final. O Project Core serializa os chunks nativos 0x07 e 0x08; o
+Transaction Store revalida os limites antes de recomputar o buffer. A faixa
+máxima 99 segue a documentação de diferenças do [EasyRPG Player para RM2K3](https://wiki.easyrpg.org/development/technical-details/differences-rpg-maker-2000-2003).
+
+Um preview sintético com níveis 3/45 passou no readback liblcf. Isso não
+comprova os valores no editor original nem no runtime. A extensão permanece
+preview-only, a allowlist MCP para criação continua fechada, e nenhum arquivo
+QA foi escrito. A homologação em clone e Test Play continua necessária.

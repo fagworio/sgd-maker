@@ -47,6 +47,8 @@
               "name": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "^[\\x20-\\x7E]{1,12}$" },
               "title": { "type": "string", "maxLength": 12, "pattern": "^[\\x20-\\x7E]{0,12}$" },
               "class_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "initial_level": { "type": "integer", "minimum": 1, "maximum": 99 },
+              "final_level": { "type": "integer", "minimum": 1, "maximum": 99 },
               "character_graphic": {
                 "type": "object", "additionalProperties": false, "required": ["name", "index"],
                 "properties": {
