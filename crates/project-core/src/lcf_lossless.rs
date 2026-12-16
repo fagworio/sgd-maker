@@ -598,6 +598,63 @@ pub fn append_database_actor(
             "The rewritten LDB failed structural readback.",
         ));
     }
+    let rewritten_actors_chunk = unique_chunk(&after, "Database.actors")?;
+    let rewritten_array_end = rewritten_actors_chunk
+        .payload_offset
+        .checked_add(rewritten_actors_chunk.size)
+        .filter(|end| *end <= rewritten.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The rewritten actor array range is invalid.",
+            )
+        })?;
+    let rewritten_array = rewritten
+        .get(rewritten_actors_chunk.payload_offset..rewritten_array_end)
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The rewritten actor array range is invalid.",
+            )
+        })?;
+    let (rewritten_count, _, rewritten_records_start, _) =
+        scan_database_actor_array(rewritten_array)?;
+    if rewritten_count != count + 1 {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The rewritten actor count does not match the requested one-record append.",
+        ));
+    }
+    // Compare the serialized records directly, not just their parsed values.
+    let mut preserved_records_end = rewritten_records_start;
+    for _ in 0..count {
+        read_varint(
+            rewritten_array,
+            &mut preserved_records_end,
+            rewritten_array.len(),
+        )
+        .map_err(|_| {
+            error(
+                "rewrite_readback_failed",
+                "An existing actor ID could not be reread.",
+            )
+        })?;
+        preserved_records_end =
+            scan_object_end(rewritten_array, preserved_records_end).map_err(|_| {
+                error(
+                    "rewrite_readback_failed",
+                    "An existing actor record could not be reread.",
+                )
+            })?;
+    }
+    if rewritten_array.get(rewritten_records_start..preserved_records_end)
+        != array.get(records_start..records_end)
+    {
+        return Err(error(
+            "existing_actor_record_changed",
+            "An actor record that existed before creation was not preserved byte-for-byte.",
+        ));
+    }
     let name_path = format!("Database.actors[id={}].Actor.name", actor.id);
     let name_chunk = unique_chunk(&after, &name_path)?;
     let name_end = name_chunk

@@ -317,6 +317,11 @@ pub fn plan_change_set(
                     "The experimental actor creation preview currently accepts ASCII only.",
                 ));
             }
+            let existing_actor_count = crate::lcf_audit::audit_bytes(context.source_lmu)
+                .chunks
+                .iter()
+                .filter(|chunk| chunk.logical_path.ends_with(".Actor.name"))
+                .count();
             let planned = append_database_actor(
                 context.source_lmu,
                 &NewDatabaseActor {
@@ -335,6 +340,8 @@ pub fn plan_change_set(
                     "encoding": "ascii",
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
                     "created_from_blank_defaults": true,
+                    "existing_actor_count": existing_actor_count,
+                    "preservation_verified": true,
                     "staging_status": "unsupported_pending_transaction_homologation",
                 }),
             )

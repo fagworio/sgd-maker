@@ -2918,6 +2918,8 @@ mod tests {
         assert_eq!(preview.operation["operation"], "database.actor.create");
         assert_eq!(preview.operation["new_actor_id"], 2);
         assert_eq!(preview.operation["created_from_blank_defaults"], true);
+        assert_eq!(preview.operation["existing_actor_count"], 1);
+        assert_eq!(preview.operation["preservation_verified"], true);
         assert_eq!(preview.readback_status, "structural_pass");
         assert_eq!(preview.staging_status, "not_staged");
         assert!(!preview.write_applied);
