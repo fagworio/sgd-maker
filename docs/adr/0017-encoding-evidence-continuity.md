@@ -1,6 +1,6 @@
 # ADR 0017 — Continuidade verificável da evidência de encoding
 
-- **Status:** resolver e propagação implementados; homologação QA pendente
+- **Status:** implementação aprovada em testes; integração QA PASS limitado para um elo; Codex Desktop não verificado
 - **Data:** 2026-12-16
 - **Escopo:** R08 — manter evidência de encoding após transações verificadas
 - **Relacionada:** [ADR 0016](0016-editor-runtime-encoding-evidence.md)
@@ -93,6 +93,13 @@ Project Core aceita o contexto produzido pelo verificador e expõe origem,
 revisão-base e IDs verificados em `project_inspect`; o próximo preview usa um
 marcador de continuidade próprio. Testes de unidade cobrem duas aplicações
 encadeadas, edição externa, bundle adulterado e vínculo de serialização. A
-continuidade ainda não foi executada contra o perfil real da conexão QA após
-reinicialização, nem usada em Test Play; esses gates continuam abertos. O
-MCP Desktop e o ciclo funcional permanecem separados.
+integração QA `tx-e9743b7ead318604e0d5168a` confirmou, em processo release
+independente, preview com `editor_runtime_evidence_matched`, apply com backup,
+substituição atômica/readback e inspeção por processo novo com
+`editor_runtime_evidence_continuity` para um elo. O Undo oficial restaurou a
+revisão-base e o hash original de `Map0002.lmu`; a inspeção voltou à origem
+direta sem IDs ativos de continuidade. O hash aplicado foi idêntico ao da
+substituição de ALEX previamente conferida no RPG Maker/Test Play conforme
+ADR 0016, então não foi repetida essa execução funcional. Testes de unidade
+cobrem múltiplos elos; sua integração real em várias aplicações ainda não foi
+feita. A conexão Codex Desktop segue sem `text_encoding` e não está homologada.

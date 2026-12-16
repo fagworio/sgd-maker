@@ -44,6 +44,7 @@ Os schemas versionados disponíveis são `proposal-v1`, `changeset-v1`,
 | NPC B04A/B04C | Condições de páginas, switch e contador/comparação nos perfis documentados. | Não generaliza para outros comandos, combinações ou estado de runtime desconhecido. |
 | NPC B04D | Rota cardinal determinística em um perfil de fixture; Test Play e Undo. | Não é simulação geral de obstáculos ou de interpreter. Evolução D05 fica futura. |
 | R07-ENC | Windows-1252 comprovado para a identidade, revisão, versão/editor e operações descritos em `ROADMAP_R07_ENCODING.md`. | Evidência local vinculada à revisão exata; não é suporte global a Windows-1252/Unicode nem prova de carga no Desktop. |
+| R08.05 — continuidade do encoding | Um apply/inspect/undo real no QA confirmou propagação de `editor_runtime_evidence` para a revisão aplicada por um processo novo; os testes automatizados cobrem múltiplos elos. | Integração real limitada a um elo e a uma substituição; a conexão Desktop ainda não expõe a evidência. |
 
 ### Estado observado nesta sessão
 
@@ -52,7 +53,7 @@ As conexões read-only responderam com snapshot consistente:
 | Conexão | Projeto | ID | Revisão | Snapshot | `text_encoding` |
 | --- | --- | --- | --- | --- | --- |
 | `sgd-maker` | `SegaMegaDriveMaker` | `sha256:8421dddcc9817a7f69faacb5a81cab548ef33273e5fcc00bd292f0b3259828f8` | `sha256:6c7a1305874810e979cfa9d32c58af46013d8b2b4648e6917242b9dbc896244e` | consistente | sessão ativa: ausente; release independente: `effective=null`, `source=unverified` |
-| `sgd-maker-r03-qa` | `SGD Maker QA Fixture` | `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab` | `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5` | consistente | sessão ativa: ausente; release sem perfil: `effective=null`, `source=unverified` |
+| `sgd-maker-r03-qa` | `SGD Maker QA Fixture` | `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab` | `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5` | consistente | Desktop ativo: ausente; processo release configurado: Windows-1252 via perfil; continuidade de um elo verificada após apply e removida pelo Undo |
 
 O catálogo desta sessão anuncia 16 ferramentas na conexão normal e 23 na QA;
 `switch_usage` e `variable_usage` estão presentes na QA. A chamada atual de
@@ -140,14 +141,18 @@ mapa, ocupação e passabilidade com origem explícita.
    previamente preparados. Selecionar localização apenas com evidência; caso
    falte landmark, apresentar pergunta aberta. Validar draft e preview sem
    stage neste gate.
-3. **Continuidade de encoding — resolver e propagação implementados; QA
-   integrado pendente.** [ADR 0017](adr/0017-encoding-evidence-continuity.md)
+3. **Continuidade de encoding — PASS limitado.** [ADR 0017](adr/0017-encoding-evidence-continuity.md)
    descreve a reconstrução reversa read-only da revisão usando bytes
    `before.lmu`, manifesto, autorização, journal e hashes. O Project Core só
    aceita o contexto produzido pelo resolver; preview/staging carregam o hash
    original e um marcador específico. Testes de cadeia, elo ausente, edição
-   externa e bundle adulterado passaram. Confirmar no perfil QA conectado antes
-   de usar a continuidade em homologação funcional.
+   externa e bundle adulterado passaram. Um apply/inspect/undo real no processo
+   QA independente confirmou um elo e o `project_inspect` retornou
+   `editor_runtime_evidence_continuity` com a transação verificada. A saída
+   aplicada tinha hash idêntico à substituição de ALEX já homologada em Test
+   Play no R07-ENC, portanto a evidência funcional foi reutilizada sem repetir
+   o mesmo ensaio. A sessão Desktop ainda não expõe `text_encoding`; multi-elo
+   permanece coberto por testes automatizados.
 4. **Guards de revisão — testes de código confirmados; exercício no fluxo QA
    pendente.** Os testes atuais cobrem refresh, rejeição de proposta/revisão
    obsoleta, stage com arquivo fonte alterado e Undo recusado após edição

@@ -65,13 +65,48 @@
   não considero comprovado que carregou o plugin ou o processo MCP atual. O
   próximo passo é reiniciar somente `sgd-maker-r03-qa` pela interface e
   verificar a resposta em uma conversa nova.
-- **Limites:** o resolver de continuidade foi exercitado em testes locais com
-  operações oficiais em projetos temporários, mas ainda não percorreu uma
-  cadeia aplicada na cópia QA persistente nem um novo Test Play. O Codex
-  Desktop continua com catálogo/plugin observados desatualizados.
-- **Próximo trabalho:** exercitar a continuidade em uma cadeia transacional QA
-  persistente e em novo Test Play; depois confirmar R08.02 no Desktop. O smoke
-  read-only atual só comprova o perfil na revisão-base.
+- **Limites:** a integração persistente agora confirma um elo real aplicado;
+  cadeias com múltiplos elos continuam cobertas por testes automatizados. O
+  Codex Desktop continua sem confirmar catálogo/encoding e a versão carregada
+  do plugin.
+- **Próximo trabalho:** confirmar R08.02 no Desktop e, se o roadmap ainda
+  exigir mais de um elo integrado, ampliar a fixture QA com um caso distinto.
+
+### R08.05.02 — continuidade verificada em transação QA — 2026-12-16
+
+- **Preflight:** a conexão Desktop omitiu `text_encoding`; usei processo MCP
+  release independente, iniciado pelos argumentos atuais de
+  `sgd-maker-r03-qa`. O catálogo anunciou 23 ferramentas, incluindo
+  `switch_usage` e `variable_usage`. A fixture `SGD Maker QA Fixture` manteve
+  identidade `sha256:0b136ce9…fa3fdab`, revisão-base
+  `sha256:0a691095…17f48fa5` e snapshot consistente; o perfil reportou
+  Windows-1252 e evidência `sha256:4dc3118f…bb2bd64a`.
+- **Operação:** transação `tx-e9743b7ead318604e0d5168a` substituiu somente
+  `ALEX` (mapa 2, evento 11, página 1, comando 2), de `RPG Maker 2003 ver
+  1.12a Update has` para `Olá, viajante!`. Proposal/preview validaram o perfil
+  `editor_runtime_evidence_matched`; staging externo foi relido com
+  `lcf2xml`/liblcf 0.8.1 usando Windows-1252. `before.lmu` e `after.lmu`
+  corresponderam, respectivamente, a `b24ea023…6ac810e4f` e
+  `0c6feeeb…d248e41`.
+- **Apply/continuidade:** autorização `QA_AUTOMATIC` foi registrada pelo fluxo
+  oficial. Apply confirmou backup, substituição atômica e readback; revisão
+  aplicada `sha256:318c9ce1…62996a87`. Uma nova inicialização MCP, sem estado em
+  memória reaproveitado, retornou snapshot consistente,
+  `source=editor_runtime_evidence_continuity`, revisão-base correta e
+  `verified_transaction_ids=["tx-e9743b7ead318604e0d5168a"]`.
+- **Evidência funcional já existente:** o LMU aplicado tem exatamente o hash
+  `0c6feeeb…d248e41` registrado para a substituição de ALEX cujo Test Play e
+  readback no editor estão em ENC04 acima. Não repeti Test Play para bytes
+  idênticos; esta execução valida a continuidade transacional, não uma nova
+  operação semântica.
+- **Undo/readback:** Undo oficial QA retornou `state=undone` e
+  `undo_verified=true`; `Map0002.lmu` voltou ao hash
+  `b24ea023…6ac810e4f`, a revisão-base foi restaurada, a linha original voltou
+  e o snapshot ficou consistente. `project_inspect` voltou à origem direta
+  `editor_runtime_evidence`, sem IDs de continuidade ativos.
+- **Limites:** integração real comprovada para um elo de transação; o
+  multi-elo segue coberto por testes automatizados, não por várias aplicações
+  persistentes. Nenhum projeto original foi alvo.
 
 ## 2026-12-15 — R07-ENC: homologação limitada de textos acentuados
 
