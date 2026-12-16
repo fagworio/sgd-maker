@@ -22,6 +22,7 @@ struct InspectReport {
     engine_version: Option<String>,
     liblcf_version: Option<String>,
     project_name: Option<String>,
+    player_start: Option<PlayerStartInfo>,
     maps: Vec<MapInfo>,
     actors: Vec<ActorInfo>,
     switches: Vec<SwitchInfo>,
@@ -35,6 +36,14 @@ struct InspectReport {
     switch_usage_scan: StateUsageScan,
     #[serde(skip)]
     variable_usage_scan: StateUsageScan,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct PlayerStartInfo {
+    map_id: u32,
+    map_name: Option<String>,
+    x: u32,
+    y: u32,
 }
 
 #[derive(Debug)]
@@ -622,6 +631,7 @@ fn inspect_project_with_converter_and_encoding(
         parse_map_events(&xml_path, map.id, &mut report);
     }
 
+    validate_player_start(&mut report);
     report.maps.sort_by_key(|map| map.id);
     report.actors.sort_by_key(|actor| actor.id);
     report.switches.sort_by_key(|switch| switch.id);
@@ -823,6 +833,87 @@ fn parse_map_tree_document(document: &roxmltree::Document<'_>, report: &mut Insp
             width: None,
             height: None,
         });
+    }
+
+    let start = document.descendants().find(|node| {
+        node.has_tag_name("Start")
+            && child_i32(*node, "party_map_id").is_some()
+            && child_i32(*node, "party_x").is_some()
+            && child_i32(*node, "party_y").is_some()
+    });
+    if let Some(start) = start {
+        let (Some(map_id), Some(x), Some(y)) = (
+            child_i32(start, "party_map_id"),
+            child_i32(start, "party_x"),
+            child_i32(start, "party_y"),
+        ) else {
+            return;
+        };
+        if map_id < 0 || x < 0 || y < 0 {
+            warning(
+                report,
+                "player_start_invalid",
+                "A posição inicial do jogador contém um ID ou coordenada negativa.",
+            );
+            return;
+        }
+        let map_id = map_id as u32;
+        let map_name = report
+            .maps
+            .iter()
+            .find(|map| map.id == map_id && map.node_type == MapNodeType::Map)
+            .map(|map| map.name.clone());
+        report.player_start = Some(PlayerStartInfo {
+            map_id,
+            map_name,
+            x: x as u32,
+            y: y as u32,
+        });
+    } else if document
+        .descendants()
+        .any(|node| node.has_tag_name("Start"))
+    {
+        warning(
+            report,
+            "player_start_invalid",
+            "A posição inicial do jogador está presente no LMT, mas seus campos não puderam ser interpretados.",
+        );
+    }
+}
+
+fn validate_player_start(report: &mut InspectReport) {
+    let Some(start) = report.player_start.as_ref() else {
+        return;
+    };
+    let Some(map) = report
+        .maps
+        .iter()
+        .find(|map| map.id == start.map_id && map.node_type == MapNodeType::Map)
+    else {
+        report.player_start = None;
+        warning(
+            report,
+            "player_start_map_invalid",
+            "A posição inicial do jogador aponta para um mapa inexistente na árvore LMT.",
+        );
+        return;
+    };
+    let (Some(width), Some(height)) = (map.width, map.height) else {
+        report.player_start = None;
+        warning(
+            report,
+            "player_start_map_dimensions_unavailable",
+            "As dimensões do mapa inicial não estão disponíveis para validar as coordenadas.",
+        );
+        return;
+    };
+    if start.x >= width || start.y >= height {
+        report.player_start = None;
+        warning(
+            report,
+            "player_start_out_of_bounds",
+            "A posição inicial do jogador está fora dos limites do mapa.",
+        );
     }
 }
 
@@ -2327,6 +2418,52 @@ mod tests {
         assert_eq!(report.maps[2].id, 7);
         assert_eq!(report.maps[2].name, "Floresta São João");
         assert_eq!(report.maps[2].parent_id, Some(2));
+    }
+
+    #[test]
+    fn reads_and_validates_the_lmt_player_start() {
+        let xml = r#"<LMT><TreeMap><maps>
+            <MapInfo id="0002"><name>Brian's House</name><type>1</type></MapInfo>
+            </maps><start><Start><party_map_id>2</party_map_id><party_x>18</party_x>
+            <party_y>9</party_y></Start></start></TreeMap></LMT>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let mut report = InspectReport::default();
+        parse_map_tree_document(&document, &mut report);
+
+        let map_xml = r#"<LMU><Map><width>20</width><height>15</height><events /></Map></LMU>"#;
+        let map = roxmltree::Document::parse(map_xml).unwrap();
+        parse_map_dimensions_document(&map, 2, &mut report);
+        validate_player_start(&mut report);
+
+        assert_eq!(
+            report.player_start,
+            Some(PlayerStartInfo {
+                map_id: 2,
+                map_name: Some("Brian's House".to_string()),
+                x: 18,
+                y: 9,
+            })
+        );
+        assert!(report.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn rejects_an_out_of_bounds_lmt_player_start() {
+        let xml = r#"<LMT><TreeMap><maps>
+            <MapInfo id="0002"><name>Brian's House</name><type>1</type></MapInfo>
+            </maps><start><Start><party_map_id>2</party_map_id><party_x>20</party_x>
+            <party_y>9</party_y></Start></start></TreeMap></LMT>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let mut report = InspectReport::default();
+        parse_map_tree_document(&document, &mut report);
+
+        let map_xml = r#"<LMU><Map><width>20</width><height>15</height><events /></Map></LMU>"#;
+        let map = roxmltree::Document::parse(map_xml).unwrap();
+        parse_map_dimensions_document(&map, 2, &mut report);
+        validate_player_start(&mut report);
+
+        assert!(report.player_start.is_none());
+        assert_eq!(report.diagnostics[0].code, "player_start_out_of_bounds");
     }
 
     #[test]

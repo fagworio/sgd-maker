@@ -649,6 +649,7 @@ impl ProjectSession {
             "engine_version": report.get("engine_version").cloned().unwrap_or(Value::Null),
             "liblcf_version": report.get("liblcf_version").cloned().unwrap_or(Value::Null),
             "project_name": report.get("project_name").cloned().unwrap_or(Value::Null),
+            "player_start": report.get("player_start").cloned().unwrap_or(Value::Null),
             "text_encoding": {
                 "effective": self.effective_encoding,
                 "source": self.encoding_source,

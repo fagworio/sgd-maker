@@ -1,14 +1,20 @@
 # SGD Maker — R08: autoria contextual
 
-**Estado geral:** `IN_PROGRESS`
+**Estado geral:** `PARTIAL`; autoria contextual e ciclo QA desta solicitação passaram. Política efetiva de aprovação do Codex Desktop: `HOST_APPROVAL_UNVERIFIED`.
 
-**Baseline:** `main@1ae62615404415cd76fb0fff6db7b75edea5a220`
+**Baseline da retomada:** `main@796057f998247c1d4a45c20948d656c7e5fb74f5`
 
 **Inventário R08.01:** concluído em 2026-12-16, com limites registrados
 
-**R08.02:** `PARTIAL`; após reinício, a conexão QA expõe 23 ferramentas e Windows-1252 ligado à revisão-base. Versão ativa do plugin e política efetiva de aprovação seguem `UNVERIFIED`.
+**R08.02:** `PARTIAL`; a conexão QA ativa expõe 23 ferramentas e Windows-1252 ligado à revisão-base. A skill 0.3.17 está disponível nesta conversa; a política efetiva de aprovação segue `HOST_APPROVAL_UNVERIFIED`.
 
-**R08.08:** `PENDING`; falta autoria natural no Desktop e uma localização de jogo confirmada para o cenário de mercador.
+**R08.04:** `PASS` para a localização contextual consultada na fixture QA.
+
+**R08.05:** `PASS` limitado; a continuidade de encoding já está implementada e homologada conforme ADR 0017.
+
+**R08.06:** `PASS` nos dois cenários de revisão desta execução, em clones descartáveis separados, pelo cliente MCP release QA.
+
+**R08.07–R08.08:** `PASS` para a solicitação natural desta conversa Desktop e o perfil funcional testado; política efetiva do host permanece `UNVERIFIED`.
 
 ## Objetivo e limites
 
@@ -127,53 +133,93 @@ pedir esclarecimento sobre o local quando o projeto não oferecer essa
 referência. Coordenadas e acesso só podem ser afirmados depois de leitura do
 mapa, ocupação e passabilidade com origem explícita.
 
-## R08.04–R08.08 — Próximos gates
+## R08.04–R08.08 — Resultado da retomada de 2026-12-16
 
-1. Completar R08.02 confirmando a versão do plugin carregada e a política
-   efetiva de aprovação; identidade, revisão, consistência, catálogo e encoding
-   QA foram revalidados após reiniciar a conexão.
-2. Executar uma proposta livre de NPC em contexto QA sem IDs ou coordenadas
-   previamente preparados. Selecionar localização apenas com evidência; caso
-   falte landmark, apresentar pergunta aberta. Validar draft e preview sem
-   stage neste gate.
-3. **Continuidade de encoding — PASS limitado.** [ADR 0017](adr/0017-encoding-evidence-continuity.md)
-   descreve a reconstrução reversa read-only da revisão usando bytes
-   `before.lmu`, manifesto, autorização, journal e hashes. O Project Core só
-   aceita o contexto produzido pelo resolver; preview/staging carregam o hash
-   original e um marcador específico. Testes de cadeia, elo ausente, edição
-   externa e bundle adulterado passaram. Um apply/inspect/undo real no processo
-   QA independente confirmou um elo e o `project_inspect` retornou
-   `editor_runtime_evidence_continuity` com a transação verificada. A saída
-   aplicada tinha hash idêntico à substituição de ALEX já homologada em Test
-   Play no R07-ENC, portanto a evidência funcional foi reutilizada sem repetir
-   o mesmo ensaio. R08.05.03 também comprovou duas aplicações consecutivas em
-   revisões encadeadas, inspeção por processo novo e Undo oficial em ordem
-   inversa até o hash-base. A segunda saída teve readback liblcf, mas não foi
-   executada em Test Play.
-4. **R08.06 — guards de revisão parcialmente exercitados em QA.**
-   `proposal_validate` e `change_set_stage` na fixture descartável rejeitaram
-   proposta/ChangeSet estruturalmente válidos com revisão obsoleta. O snapshot
-   permaneceu igual e o staging ficou em 13 transações, sem bundle novo. Em
-   2026-12-16, os testes focados
-   `refuses_project_overlap_stale_source_and_tampered_artifacts`,
-   `rejects_changes_to_other_project_files_since_preview` e
-   `undo_refuses_external_project_changes_without_overwriting_them` passaram
-   localmente (3/3). Duas regressões novas em `crates/mcp-server/src/main.rs`
-   também passaram: `stage_worker_rejects_external_project_edit_after_snapshot_without_staging`
-   e `undo_worker_rejects_external_project_edit_without_touching_applied_transaction`.
-   A suíte completa passou (271 aprovados, 3 ignorados), além de rustfmt e
-   Clippy. Ainda falta a homologação ponta a ponta desses cenários via MCP QA
-   numa cópia descartável; nenhum deles autoriza escrita num projeto real.
-5. **R08.07 — primeira versão da apresentação implementada na skill 0.3.17.**
-   O draft JSON fica interno e o agente deve resumir solicitação, localização
-   evidenciada, gráfico, comportamento, validações e preview, distinguindo
-   proposta/readback/Test Play. Falta observar a resposta numa conversa Desktop
-   com a nova versão carregada.
-6. Reservar apply, Test Play e Undo integrados para um pedido explicitamente
-   autorizado na cópia QA; essa homologação não equivale a Desktop funcional
-   se tiver sido executada por MCP independente.
+### Contexto e autoria contextual
 
-**Gate R08:** permanece aberto até uma solicitação natural livre atravessar
-contexto, proposta, validação, preview e ciclo QA homologado no RPG Maker
-original. Reportar separadamente catálogo/plugin Desktop, encoding, QA e
-integração interna do editor.
+A solicitação natural foi “Crie um mercador próximo à posição inicial do
+jogador. Utilize um personagem gráfico existente, com uma saudação e duas
+opções de diálogo: conhecer a cidade ou encerrar a conversa.” O `project_inspect`
+release acrescentado nesta retomada lê o início do jogador de LMT e validou
+`Brian's House`, mapa 2, coordenadas `(10,6)`. O catálogo conectado QA tinha 23
+ferramentas. `map_passability` e `npc_candidate_plan` consultados na mesma
+revisão identificaram `(10,7)` como posição livre e alcançável para interação
+desde `(10,6)`, gráfico existente `Actor1`, índice 0 e próximo ID 20. O mapa
+continha 19 eventos antes da proposta.
+
+O draft foi produzido após essas consultas e validado; o preview planejou
+`event.npc.create`, `preservation_verified=true`, `write_applied=false` e
+`staging_status=not_staged`. A fala foi `Olá, viajante! Deseja conhecer a
+cidade?`, com opções `Conhecer cidade` e `Encerrar`; as respostas foram
+`Ainda não tenho novidades sobre a cidade.` e `Até logo, viajante!`. Não foram
+inventados nomes, pontos ou informações de uma cidade. A leitura LCF e o perfil
+version-bound confirmaram Windows-1252 para a revisão QA-base.
+
+### Ciclo funcional R08.08
+
+- Transação: `tx-cc4f9e9f3b59416fd790f85a`, raiz da fixture QA descartável já
+autorizada. Staging, autorização `qa_automatic`, apply atômico, backup,
+readback e Test Play foram concluídos pelo fluxo oficial. `Map0002.lmu` passou
+do hash original `sha256:b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f`
+para `sha256:f19a0635b6389e04aefacae9dd453633f76717d935b4d7fcff2a11550ec21c30`;
+o Undo restaurou o hash original e deixou o journal `undone`. Isso não cria
+recibo de aprovação humana nem comprova a política efetiva do host.
+- Readback viu evento 20 com gráfico, posição, camada, movimento, trigger,
+saudação, duas escolhas e ambos os ramos. O Test Play do RPG Maker 2003
+original, Wine 10.0 em Xephyr `:100`, mostrou os acentos e as duas respostas.
+Capturas fora do Git: `~/.local/share/sgd-maker/qa-fixtures/experiments/r03-dialogue/evidence/r08-merchant-20261216/`
+(`02-greeting.png`, `03-city-choice.png`, `05-exit-choice.png`,
+`06-exit-branch.png`).
+- `change_set_undo` oficial retornou `undone`; a raiz voltou à revisão inicial
+`sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`,
+snapshot consistente, 36 eventos no projeto e evento 20 ausente. Os sete
+arquivos do projeto original Steam coincidiram com o manifesto inicial.
+
+### R08.06 — alteração externa e proteção de revisão
+
+Dois clones QA independentes foram criados sob
+`experiments/r08-revision-guards-20261216/`. Tentou-se salvar uma alteração
+pela interface original no Xephyr; o editor não marcou o mapa como alterado e
+os hashes permaneceram intactos, portanto essa tentativa não foi tratada como
+edição externa. Para manter a prova reproduzível, a alteração controlada foi
+produzida com `lcf2xml`/liblcf 0.8.1 em diretórios temporários: o título de um
+ator foi alterado, o LDB convertido de volta e relido com liblcf, copiando o
+resultado somente para cada clone.
+
+- **Cenário A — proposta obsoleta:** draft/preview na revisão
+`sha256:0a691095…`; após a alteração LDB, o refresh encontrou
+`sha256:fc201b4a…`. A chamada de staging respondeu com `valid=false` e
+`project_revision_mismatch`; o inventário do staging não mudou e nenhum bundle
+novo foi criado. Uma proposta nova na revisão atual validou e o preview ficou
+`not_staged`. O inventário conserva um bundle de probe anterior feito após um
+save sem alteração real; ele foi preservado e não conta como resultado deste
+gate.
+- **Cenário B — Undo conflitante:** transação QA
+`tx-06162ce378299baf3ba465f0` foi staged e aplicada em outro clone. Depois de
+uma alteração externa válida no LDB, `change_set_undo` recusou com
+`project_revision_changed`. O hash aplicado de `Map0002.lmu` permaneceu
+`sha256:18f7f53e…`; o evento 20 continua no mapa, a edição externa
+`Survivor QA B` foi preservada e `journal.json` continua `applied`. Os
+artefatos conflitantes foram mantidos, sem recovery, replay ou Undo forçado.
+
+### Estado do host e início independente de R09
+
+A skill `rm2k3-authoring` 0.3.17 está disponível nesta conversa e a solicitação
+foi conduzida nesta sessão Codex Desktop com contexto MCP. As operações
+mutáveis usaram o cliente MCP QA release configurado para `QA_AUTOMATIC`.
+Nenhum mecanismo suportado nesta execução expôs a política de aprovação
+efetivamente carregada pelo Desktop; `HOST_APPROVAL_UNVERIFIED` permanece. A
+homologação por MCP release não é apresentada como prova dessa política nem
+como execução transacional pelo processo Desktop.
+
+R09 depende de R08 para fluxo integrado. Como atividade independente permitida,
+iniciou-se somente o inventário read-only: a busca no workspace não encontrou
+módulo de memória narrativa de projeto; o roadmap R09 já define indexação
+derivada, revisão/IDs, isolamento entre projetos e invalidação após mudanças.
+Implementação e persistência continuam pendentes até resolver o gate R08 do
+host. Não foi criada memória narrativa nem índice.
+
+**Gate geral R08:** `PARTIAL` unicamente porque a política efetiva de aprovação
+do host não foi verificável por interface suportada nesta sessão. R08.04,
+R08.06, R08.07 e R08.08 passaram nos limites descritos; R08.05 já estava
+implementada. Escrita em projetos reais permanece proibida.
