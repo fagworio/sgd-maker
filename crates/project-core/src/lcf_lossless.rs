@@ -41,8 +41,40 @@ pub struct NewDatabaseActor<'a> {
     pub final_level: Option<u8>,
     pub parameter_curves: Option<&'a ActorParameterCurves>,
     pub initial_equipment: Option<&'a ActorInitialEquipment>,
+    pub skill_learnings: Option<&'a [ActorSkillLearning]>,
     pub character_graphic: Option<DatabaseActorGraphic<'a>>,
     pub face_graphic: Option<DatabaseActorGraphic<'a>>,
+}
+
+/// A skill an actor learns at a specific level. IDs must refer to existing
+/// database skills; this type describes the actor's authored learning table.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ActorSkillLearning {
+    pub level: u8,
+    pub skill_id: u32,
+}
+
+impl ActorSkillLearning {
+    pub fn validate_all(learnings: &[Self]) -> Result<(), LosslessEditError> {
+        if learnings.is_empty()
+            || learnings.len() > 256
+            || learnings.iter().any(|learning| {
+                !(1..=99).contains(&learning.level)
+                    || learning.skill_id == 0
+                    || learning.skill_id > i32::MAX as u32
+            })
+            || learnings
+                .windows(2)
+                .any(|pair| (pair[0].level, pair[0].skill_id) >= (pair[1].level, pair[1].skill_id))
+        {
+            return Err(error(
+                "actor_skill_learnings_invalid",
+                "Actor skill learnings must contain 1–256 unique entries, ordered by level and skill ID, with levels 1–99 and positive skill IDs representable as int32.",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Existing project equipment assigned to the actor's five native equipment slots.
@@ -670,6 +702,9 @@ pub fn append_database_actor(
     if let Some(equipment) = actor.initial_equipment {
         equipment.validate()?;
     }
+    if let Some(learnings) = actor.skill_learnings {
+        ActorSkillLearning::validate_all(learnings)?;
+    }
     if actor.class_id == Some(0) {
         return Err(error(
             "actor_class_id_invalid",
@@ -1079,12 +1114,29 @@ fn encode_default_database_actor(
     }
     push_chunk(&mut record, 0x1f, &parameters);
     push_chunk(&mut record, 0x33, &equipment);
-    push_chunk(&mut record, 0x3f, &[0]);
+    let learnings = actor
+        .skill_learnings
+        .map(encode_actor_skill_learnings)
+        .unwrap_or_else(|| vec![0]);
+    push_chunk(&mut record, 0x3f, &learnings);
     push_chunk(&mut record, 0x48, &[]);
     push_chunk(&mut record, 0x4a, &[]);
     push_chunk(&mut record, 0x50, &commands);
     record.extend(encode_varint(0));
     Ok(record)
+}
+
+fn encode_actor_skill_learnings(learnings: &[ActorSkillLearning]) -> Vec<u8> {
+    let mut array = encode_varint(learnings.len() as u32);
+    for (index, learning) in learnings.iter().enumerate() {
+        array.extend(encode_varint(index as u32 + 1));
+        let mut record = Vec::new();
+        push_chunk(&mut record, 0x01, &encode_varint(u32::from(learning.level)));
+        push_chunk(&mut record, 0x02, &encode_varint(learning.skill_id));
+        record.push(0);
+        array.extend(record);
+    }
+    array
 }
 
 fn validate_actor_name_ascii(name: &str) -> Result<(), LosslessEditError> {
@@ -2648,6 +2700,7 @@ pub(crate) mod tests {
                 final_level: None,
                 parameter_curves: None,
                 initial_equipment: None,
+                skill_learnings: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2719,6 +2772,7 @@ pub(crate) mod tests {
                 final_level: None,
                 parameter_curves: None,
                 initial_equipment: None,
+                skill_learnings: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2756,6 +2810,7 @@ pub(crate) mod tests {
                 final_level: None,
                 parameter_curves: Some(&curves),
                 initial_equipment: Some(&equipment),
+                skill_learnings: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2808,6 +2863,7 @@ pub(crate) mod tests {
                 final_level: None,
                 parameter_curves: Some(&short_curve),
                 initial_equipment: None,
+                skill_learnings: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2830,6 +2886,7 @@ pub(crate) mod tests {
                 final_level: None,
                 parameter_curves: Some(&curves),
                 initial_equipment: Some(&invalid_equipment),
+                skill_learnings: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2855,6 +2912,7 @@ pub(crate) mod tests {
                 final_level: None,
                 parameter_curves: None,
                 initial_equipment: Some(&empty_equipment),
+                skill_learnings: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2875,12 +2933,147 @@ pub(crate) mod tests {
                 final_level: None,
                 parameter_curves: Some(&negative_curve),
                 initial_equipment: Some(&equipment),
+                skill_learnings: None,
                 character_graphic: None,
                 face_graphic: None,
             },
         )
         .unwrap_err();
         assert_eq!(invalid.code, "actor_parameter_curve_invalid");
+    }
+
+    #[test]
+    fn database_actor_creation_serializes_ordered_skill_learnings() {
+        let original = ldb_fixture(1, b"Brian");
+        let learnings = [
+            ActorSkillLearning {
+                level: 1,
+                skill_id: 7,
+            },
+            ActorSkillLearning {
+                level: 5,
+                skill_id: 36,
+            },
+        ];
+        let rewritten = append_database_actor(
+            &original,
+            &NewDatabaseActor {
+                id: 2,
+                name: "Explorer",
+                title: "Ruins",
+                class_id: None,
+                initial_level: None,
+                final_level: None,
+                parameter_curves: None,
+                initial_equipment: None,
+                skill_learnings: Some(&learnings),
+                character_graphic: None,
+                face_graphic: None,
+            },
+        )
+        .unwrap();
+        let audit = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(audit.status, "ok");
+        let skill_array = unique_chunk(&audit, "Database.actors[id=2].Actor.skills").unwrap();
+        assert!(skill_array.size > 1);
+        assert!(audit.chunks.iter().any(|chunk| {
+            chunk.logical_path == "Database.actors[id=2].Actor.skills[id=1].Learning.level"
+        }));
+        assert!(audit.chunks.iter().any(|chunk| {
+            chunk.logical_path == "Database.actors[id=2].Actor.skills[id=1].Learning.skill_id"
+        }));
+        assert!(audit.chunks.iter().any(|chunk| {
+            chunk.logical_path == "Database.actors[id=2].Actor.skills[id=2].Learning.level"
+        }));
+        assert!(existing_chunks_preserved_around_new_actor(
+            &lcf_audit::audit_bytes(&original),
+            &audit,
+            2
+        ));
+
+        if let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") {
+            let directory = unique_temp_directory();
+            let ldb_path = directory.join("RPG_RT.ldb");
+            fs::write(&ldb_path, &rewritten).unwrap();
+            let result = Command::new(converter)
+                .args(["--2k3", "--encoding", "windows-1252"])
+                .arg(&ldb_path)
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let xml = fs::read_to_string(directory.join("RPG_RT.edb")).unwrap();
+            assert!(xml.contains(
+                "<Learning id=\"0001\">\n      <level>1</level>\n      <skill_id>7</skill_id>"
+            ));
+            assert!(xml.contains(
+                "<Learning id=\"0002\">\n      <level>5</level>\n      <skill_id>36</skill_id>"
+            ));
+            fs::remove_dir_all(directory).unwrap();
+        }
+
+        for invalid_learnings in [
+            vec![],
+            vec![ActorSkillLearning {
+                level: 0,
+                skill_id: 7,
+            }],
+            vec![ActorSkillLearning {
+                level: 100,
+                skill_id: 7,
+            }],
+            vec![ActorSkillLearning {
+                level: 1,
+                skill_id: 0,
+            }],
+            vec![ActorSkillLearning {
+                level: 1,
+                skill_id: i32::MAX as u32 + 1,
+            }],
+            vec![
+                ActorSkillLearning {
+                    level: 5,
+                    skill_id: 36,
+                },
+                ActorSkillLearning {
+                    level: 1,
+                    skill_id: 7,
+                },
+            ],
+            vec![
+                ActorSkillLearning {
+                    level: 1,
+                    skill_id: 7,
+                },
+                ActorSkillLearning {
+                    level: 1,
+                    skill_id: 7,
+                },
+            ],
+        ] {
+            let invalid = append_database_actor(
+                &original,
+                &NewDatabaseActor {
+                    id: 2,
+                    name: "Explorer",
+                    title: "Ruins",
+                    class_id: None,
+                    initial_level: None,
+                    final_level: None,
+                    parameter_curves: None,
+                    initial_equipment: None,
+                    skill_learnings: Some(&invalid_learnings),
+                    character_graphic: None,
+                    face_graphic: None,
+                },
+            )
+            .unwrap_err();
+            assert_eq!(invalid.code, "actor_skill_learnings_invalid");
+        }
     }
 
     #[test]
@@ -2898,6 +3091,7 @@ pub(crate) mod tests {
                 final_level: Some(45),
                 parameter_curves: None,
                 initial_equipment: None,
+                skill_learnings: None,
                 character_graphic: Some(DatabaseActorGraphic {
                     name: "Actor4",
                     index: 0,
@@ -2961,6 +3155,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: Some(DatabaseActorGraphic {
                         name: "../Actor4",
                         index: 0,
@@ -2984,6 +3179,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: Some(DatabaseActorGraphic {
                         name: "Actor2",
@@ -3011,6 +3207,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3026,6 +3223,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3041,6 +3239,7 @@ pub(crate) mod tests {
                     final_level: Some(49),
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3056,6 +3255,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3071,6 +3271,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3086,6 +3287,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3101,6 +3303,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3116,6 +3319,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3131,6 +3335,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3146,6 +3351,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3169,6 +3375,7 @@ pub(crate) mod tests {
                     final_level: None,
                     parameter_curves: None,
                     initial_equipment: None,
+                    skill_learnings: None,
                     character_graphic: None,
                     face_graphic: None,
                 }

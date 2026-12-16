@@ -2299,6 +2299,7 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                             | "final_level"
                             | "parameter_curves"
                             | "initial_equipment"
+                            | "skill_learnings"
                             | "encoding"
                             | "default_profile"
                             | "created_from_blank_defaults"
@@ -2322,13 +2323,15 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                     .and_then(serde_json::Value::as_bool)
                     != Some(
                         operation.get("parameter_curves").is_none()
-                            && operation.get("initial_equipment").is_none(),
+                            && operation.get("initial_equipment").is_none()
+                            && operation.get("skill_learnings").is_none(),
                     )
                 || existing_actor_count.is_none()
                 || !class_id_valid
                 || !level_bounds_valid
                 || !valid_actor_parameter_curves_operation(operation.get("parameter_curves"))
                 || !valid_actor_initial_equipment_operation(operation.get("initial_equipment"))
+                || !valid_actor_skill_learnings_operation(operation.get("skill_learnings"))
                 || operation
                     .get("preservation_verified")
                     .and_then(serde_json::Value::as_bool)
@@ -2464,6 +2467,18 @@ fn valid_actor_initial_equipment_operation(value: Option<&serde_json::Value>) ->
         .flatten()
         .all(|id| id > 0 && id <= i16::MAX as u32)
         && ids.into_iter().flatten().count() > 0
+}
+
+fn valid_actor_skill_learnings_operation(value: Option<&serde_json::Value>) -> bool {
+    let Some(value) = value else {
+        return true;
+    };
+    serde_json::from_value::<Vec<sgd_maker_project_core::lcf_lossless::ActorSkillLearning>>(
+        value.clone(),
+    )
+    .is_ok_and(|learnings| {
+        sgd_maker_project_core::lcf_lossless::ActorSkillLearning::validate_all(&learnings).is_ok()
+    })
 }
 
 fn valid_actor_graphic_name(value: &str) -> bool {
@@ -2642,6 +2657,20 @@ fn validate_planned_operation_bytes(
                 })
             })
             .transpose()?;
+        let skill_learnings = operation
+            .get("skill_learnings")
+            .map(|value| {
+                serde_json::from_value::<
+                    Vec<sgd_maker_project_core::lcf_lossless::ActorSkillLearning>,
+                >(value.clone())
+                .map_err(|_| {
+                    error(
+                        "operation_invalid",
+                        "The actor skill learnings are invalid.",
+                    )
+                })
+            })
+            .transpose()?;
         let recomputed = sgd_maker_project_core::lcf_lossless::append_database_actor(
             before_bytes,
             &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
@@ -2653,6 +2682,7 @@ fn validate_planned_operation_bytes(
                 final_level,
                 parameter_curves: parameter_curves.as_ref(),
                 initial_equipment: initial_equipment.as_ref(),
+                skill_learnings: skill_learnings.as_deref(),
                 character_graphic,
                 face_graphic,
             },
@@ -4221,6 +4251,10 @@ mod tests {
             helmet_id: Some(67),
             accessory_id: Some(76),
         };
+        let skill_learnings = [sgd_maker_project_core::lcf_lossless::ActorSkillLearning {
+            level: 1,
+            skill_id: 36,
+        }];
         let planned = sgd_maker_project_core::lcf_lossless::append_database_actor(
             &source,
             &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
@@ -4232,6 +4266,7 @@ mod tests {
                 final_level: Some(45),
                 parameter_curves: Some(&parameter_curves),
                 initial_equipment: Some(&initial_equipment),
+                skill_learnings: Some(&skill_learnings),
                 character_graphic: Some(character_graphic),
                 face_graphic: Some(face_graphic),
             },
@@ -4252,6 +4287,7 @@ mod tests {
                 "final_level": 45,
                 "parameter_curves": parameter_curves,
                 "initial_equipment": initial_equipment,
+                "skill_learnings": skill_learnings,
                 "character_graphic": {"name": "Actor4", "index": 0},
                 "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii",
@@ -6275,6 +6311,37 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.code, "planned_operation_mismatch");
+
+        let (invalid_learning_project, invalid_learning_staging, mut invalid_learning) =
+            ldb_create_project();
+        invalid_learning.operation["skill_learnings"] = serde_json::json!([]);
+        assert_eq!(
+            stage_preview(
+                &invalid_learning_project.0,
+                &invalid_learning_staging.0,
+                &invalid_learning
+            )
+            .unwrap_err()
+            .code,
+            "operation_invalid"
+        );
+
+        let (unordered_learning_project, unordered_learning_staging, mut unordered_learning) =
+            ldb_create_project();
+        unordered_learning.operation["skill_learnings"] = serde_json::json!([
+            {"level": 5, "skill_id": 36},
+            {"level": 1, "skill_id": 7}
+        ]);
+        assert_eq!(
+            stage_preview(
+                &unordered_learning_project.0,
+                &unordered_learning_staging.0,
+                &unordered_learning
+            )
+            .unwrap_err()
+            .code,
+            "operation_invalid"
+        );
 
         let (invalid_levels_project, invalid_levels_staging, mut invalid_levels) =
             ldb_create_project();

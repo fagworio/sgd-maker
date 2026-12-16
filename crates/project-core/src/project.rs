@@ -133,6 +133,7 @@ fn bind_proposal_to_change_set(
             final_level,
             parameter_curves,
             initial_equipment,
+            skill_learnings,
             character_graphic,
             face_graphic,
             ..
@@ -179,6 +180,12 @@ fn bind_proposal_to_change_set(
                     .into_iter()
                     .filter_map(|(category, id)| id.map(|id| (category, id)))
                 }))
+                .chain(
+                    skill_learnings
+                        .iter()
+                        .flatten()
+                        .map(|learning| ("skills", learning.skill_id)),
+                )
                 .collect::<BTreeSet<_>>();
             let observed_database_references = payload
                 .get("database_references")
@@ -252,6 +259,17 @@ fn bind_proposal_to_change_set(
                         .is_some_and(|fields| fields.contains_key("initial_equipment"))
                 }),
             };
+            let skill_learnings_match = match skill_learnings {
+                Some(learnings) => {
+                    creation.and_then(|value| value.get("skill_learnings"))
+                        == Some(&json!(learnings))
+                }
+                None => creation.is_some_and(|value| {
+                    !value
+                        .as_object()
+                        .is_some_and(|fields| fields.contains_key("skill_learnings"))
+                }),
+            };
             proposal.get("kind").and_then(Value::as_str) == Some("character")
                 && payload.get("action").and_then(Value::as_str) == Some("create")
                 && creation
@@ -273,6 +291,7 @@ fn bind_proposal_to_change_set(
                 && levels_match
                 && parameter_curves_match
                 && initial_equipment_match
+                && skill_learnings_match
                 && creation
                     .and_then(|value| value.get("default_profile"))
                     .and_then(Value::as_str)
@@ -3045,6 +3064,10 @@ mod tests {
             "helmet_id": 67,
             "accessory_id": 76
         });
+        let skill_learnings = json!([
+            {"level": 1, "skill_id": 7},
+            {"level": 5, "skill_id": 36}
+        ]);
         let proposal = json!({
             "contract_version": "1.0",
             "project_id": session.project_id(),
@@ -3063,7 +3086,9 @@ mod tests {
                     {"category": "equipment", "id": 44, "purpose": "escudo inicial"},
                     {"category": "equipment", "id": 55, "purpose": "armadura inicial"},
                     {"category": "equipment", "id": 67, "purpose": "elmo inicial"},
-                    {"category": "equipment", "id": 76, "purpose": "acessorio inicial"}
+                    {"category": "equipment", "id": 76, "purpose": "acessorio inicial"},
+                    {"category": "skills", "id": 7, "purpose": "habilidade inicial"},
+                    {"category": "skills", "id": 36, "purpose": "habilidade de suporte"}
                 ],
                 "resource_references": ["Actor2", "Actor4"],
                 "creation": {
@@ -3075,6 +3100,7 @@ mod tests {
                     "final_level": 45,
                     "parameter_curves": parameter_curves,
                     "initial_equipment": initial_equipment,
+                    "skill_learnings": skill_learnings,
                     "character_graphic": {"name": "Actor4", "index": 0},
                     "face_graphic": {"name": "Actor2", "index": 8},
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1"
@@ -3097,6 +3123,7 @@ mod tests {
                 "final_level": 45,
                 "parameter_curves": parameter_curves,
                 "initial_equipment": initial_equipment,
+                "skill_learnings": skill_learnings,
                 "character_graphic": {"name": "Actor4", "index": 0},
                 "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii"
@@ -3123,6 +3150,8 @@ mod tests {
         assert_eq!(preview.operation["initial_equipment"]["armor_id"], 55);
         assert_eq!(preview.operation["initial_equipment"]["helmet_id"], 67);
         assert_eq!(preview.operation["initial_equipment"]["accessory_id"], 76);
+        assert_eq!(preview.operation["skill_learnings"][0]["skill_id"], 7);
+        assert_eq!(preview.operation["skill_learnings"][1]["level"], 5);
         assert_eq!(preview.operation["existing_actor_count"], 1);
         assert_eq!(preview.operation["preservation_verified"], true);
         assert_eq!(preview.readback_status, "structural_pass");
@@ -3133,6 +3162,9 @@ mod tests {
         assert!(audit.chunks.iter().any(|chunk| {
             chunk.logical_path == "Database.actors[id=2].Actor.parameters"
                 && chunk.size == 99 * 6 * 2
+        }));
+        assert!(audit.chunks.iter().any(|chunk| {
+            chunk.logical_path == "Database.actors[id=2].Actor.skills[id=1].Learning.skill_id"
         }));
         assert!(
             audit
@@ -3180,6 +3212,12 @@ mod tests {
             assert!(xml.contains("<armor_id>55</armor_id>"));
             assert!(xml.contains("<helmet_id>67</helmet_id>"));
             assert!(xml.contains("<accessory_id>76</accessory_id>"));
+            assert!(xml.contains(
+                "<Learning id=\"0001\">\n      <level>1</level>\n      <skill_id>7</skill_id>"
+            ));
+            assert!(xml.contains(
+                "<Learning id=\"0002\">\n      <level>5</level>\n      <skill_id>36</skill_id>"
+            ));
             assert!(xml.contains("<class_id>0</class_id>"));
             assert!(xml.contains("<initial_level>1</initial_level>"));
             assert!(xml.contains("<final_level>50</final_level>"));
@@ -3222,6 +3260,21 @@ mod tests {
             "proposal_operation_mismatch"
         );
 
+        let mut mismatched_skill_proposal = proposal.clone();
+        mismatched_skill_proposal["proposal"]["creation"]["skill_learnings"][0]["skill_id"] =
+            json!(36);
+        let mut mismatched_skill_change_set: Value = serde_json::from_slice(&change_set).unwrap();
+        mismatched_skill_change_set["proposal_sha256"] =
+            json!(change_set::proposal_sha256(&mismatched_skill_proposal).unwrap());
+        let mismatched_skill_change_set = serde_json::to_vec(&mismatched_skill_change_set).unwrap();
+        assert_eq!(
+            session
+                .change_set_plan(&mismatched_skill_proposal, &mismatched_skill_change_set)
+                .unwrap_err()
+                .code,
+            "proposal_operation_mismatch"
+        );
+
         let mut mismatched_level_proposal = proposal.clone();
         mismatched_level_proposal["proposal"]["creation"]["final_level"] = json!(44);
         let mut mismatched_level_change_set: Value = serde_json::from_slice(&change_set).unwrap();
@@ -3247,7 +3300,9 @@ mod tests {
             {"category": "equipment", "id": 44, "purpose": "escudo inicial"},
             {"category": "equipment", "id": 55, "purpose": "armadura inicial"},
             {"category": "equipment", "id": 67, "purpose": "elmo inicial"},
-            {"category": "equipment", "id": 76, "purpose": "acessorio inicial"}
+            {"category": "equipment", "id": 76, "purpose": "acessorio inicial"},
+            {"category": "skills", "id": 7, "purpose": "habilidade inicial"},
+            {"category": "skills", "id": 36, "purpose": "habilidade de suporte"}
         ]);
         let mut unclassed_change_set: Value = serde_json::from_slice(&change_set).unwrap();
         unclassed_change_set["operations"][0]

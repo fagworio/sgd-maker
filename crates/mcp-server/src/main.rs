@@ -3312,6 +3312,33 @@ fn validate_actor_creation_candidate(
                     .is_some_and(|id| context.equipment_types.get(&id) == Some(expected_type))
             })
     });
+    let skill_learnings = creation.and_then(|value| value.get("skill_learnings"));
+    let skill_learnings_valid = skill_learnings.is_none_or(|value| {
+        let Some(learnings) = value.as_array() else {
+            return false;
+        };
+        !learnings.is_empty()
+            && learnings.len() <= 256
+            && learnings.iter().all(|learning| {
+                learning
+                    .get("level")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|level| (1..=99).contains(&level))
+                    && learning
+                        .get("skill_id")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|id| (1..=i32::MAX as u64).contains(&id))
+            })
+            && learnings.windows(2).all(|pair| {
+                let key = |learning: &Value| {
+                    Some((
+                        learning.get("level")?.as_u64()?,
+                        learning.get("skill_id")?.as_u64()?,
+                    ))
+                };
+                key(&pair[0]) < key(&pair[1])
+            })
+    });
     let database_references = payload.and_then(|value| value.get("database_references"));
     let mut expected_database_references = class_id
         .map(|id| ("classes".to_owned(), id))
@@ -3325,7 +3352,17 @@ fn validate_actor_creation_candidate(
                 .map(|id| ("equipment".to_owned(), id))
         }));
     }
+    if let Some(learnings) = skill_learnings.and_then(Value::as_array) {
+        expected_database_references.extend(
+            learnings
+                .iter()
+                .filter_map(|learning| learning.get("skill_id")?.as_u64())
+                .filter_map(|id| u32::try_from(id).ok())
+                .map(|id| ("skills".to_owned(), id)),
+        );
+    }
     expected_database_references.sort();
+    expected_database_references.dedup();
     let mut observed_database_references =
         database_references
             .and_then(Value::as_array)
@@ -3356,14 +3393,14 @@ fn validate_actor_creation_candidate(
     if unsupported_attributes {
         errors.push(json!({
             "code": "actor_creation_fields_unsupported",
-            "message": "A criação não aceita atributos conceituais nessa forma, habilidades ou campos de equipamento fora de creation.initial_equipment.",
+            "message": "A criação não aceita atributos conceituais nem campos não tipados; habilidades aprendidas e equipamento devem usar seus campos de criação dedicados.",
         }));
     }
     if !database_reference_matches {
         errors.push(json!({
             "code": "actor_creation_database_reference_mismatch",
             "field": "database_references",
-            "message": "database_references precisa corresponder exatamente à classe e aos equipamentos selecionados na criação.",
+            "message": "database_references precisa corresponder exatamente à classe, equipamentos e habilidades selecionados na criação.",
         }));
     }
     if !level_bounds_match {
@@ -3385,6 +3422,13 @@ fn validate_actor_creation_candidate(
             "code": "actor_creation_initial_equipment_invalid",
             "field": "creation.initial_equipment",
             "message": "Cada slot aceita apenas um ID existente de equipment no intervalo int16 e compatível com o tipo nativo do slot.",
+        }));
+    }
+    if !skill_learnings_valid {
+        errors.push(json!({
+            "code": "actor_creation_skill_learnings_invalid",
+            "field": "creation.skill_learnings",
+            "message": "Habilidades aprendidas exigem 1–256 pares únicos em ordem crescente de nível e ID, com nível 1–99 e IDs int32 positivos existentes no banco.",
         }));
     }
     let mut expected_resources = ["character_graphic", "face_graphic"]
@@ -7359,10 +7403,13 @@ mod tests {
             actor_ids: BTreeSet::from([1, 4]),
             switch_ids: BTreeSet::new(),
             variable_ids: BTreeSet::new(),
-            database_record_ids: BTreeMap::from([(
-                "equipment".to_string(),
-                BTreeSet::from([17, 44, 55, 67, 76]),
-            )]),
+            database_record_ids: BTreeMap::from([
+                (
+                    "equipment".to_string(),
+                    BTreeSet::from([17, 44, 55, 67, 76]),
+                ),
+                ("skills".to_string(), BTreeSet::from([7, 36])),
+            ]),
             equipment_types: BTreeMap::from([(17, 1), (44, 2), (55, 3), (67, 4), (76, 5)]),
             events: Vec::new(),
             asset_values: BTreeSet::new(),
@@ -7380,6 +7427,29 @@ mod tests {
             }
         });
         assert!(validate_proposal_project_context(&context, &draft).is_empty());
+
+        let mut learned_actor = draft.clone();
+        learned_actor["proposal"]["creation"]["skill_learnings"] =
+            json!([{"level": 1, "skill_id": 7}, {"level": 5, "skill_id": 36}]);
+        learned_actor["proposal"]["database_references"] = json!([
+            {"category": "skills", "id": 7}, {"category": "skills", "id": 36}
+        ]);
+        assert!(validate_proposal_project_context(&context, &learned_actor).is_empty());
+        let mut missing_skill_reference = learned_actor.clone();
+        missing_skill_reference["proposal"]["database_references"][1]["id"] = json!(999);
+        assert!(
+            validate_proposal_project_context(&context, &missing_skill_reference)
+                .iter()
+                .any(|error| error["code"] == "database_record_not_found")
+        );
+        let mut unordered_learnings = learned_actor.clone();
+        unordered_learnings["proposal"]["creation"]["skill_learnings"] =
+            json!([{"level": 5, "skill_id": 36}, {"level": 1, "skill_id": 7}]);
+        assert!(
+            validate_proposal_project_context(&context, &unordered_learnings)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_skill_learnings_invalid")
+        );
 
         let mut valid_levels = draft.clone();
         valid_levels["proposal"]["creation"]["initial_level"] = json!(1);
@@ -8014,6 +8084,24 @@ mod tests {
             &changeset["operations"][0]
         ));
 
+        changeset["operations"][0]["skill_learnings"] =
+            json!([{"level": 1, "skill_id": 7}, {"level": 5, "skill_id": 36}]);
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        changeset["operations"][0]["skill_learnings"][0]["extra"] = json!(true);
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_some()
+        );
+        changeset["operations"][0]["skill_learnings"] =
+            json!([{"level": 1, "skill_id": 7}, {"level": 5, "skill_id": 36}]);
+
         changeset["operations"][0]["initial_equipment"] = json!({
             "weapon_id": 17,
             "shield_id": 44,
@@ -8098,6 +8186,7 @@ mod tests {
                     "title": "Ruins",
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
                     "initial_equipment": {"weapon_id": 17, "shield_id": 44, "armor_id": 55, "helmet_id": 67, "accessory_id": 76},
+                    "skill_learnings": [{"level": 1, "skill_id": 7}, {"level": 5, "skill_id": 36}],
                     "parameter_curves": {
                         "max_hp": vec![101; 99],
                         "max_sp": vec![202; 99],
@@ -8114,6 +8203,11 @@ mod tests {
             "human_review_required": true
         });
         assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        proposal["proposal"]["creation"]["skill_learnings"] =
+            json!([{"level": 100, "skill_id": 36}]);
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["creation"]["skill_learnings"] =
+            json!([{"level": 1, "skill_id": 7}, {"level": 5, "skill_id": 36}]);
         proposal["proposal"]["creation"]["initial_equipment"]["weapon_id"] = json!(0);
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
         proposal["proposal"]["creation"]["initial_equipment"] = json!({"weapon_id": 17, "shield_id": 44, "armor_id": 55, "helmet_id": 67, "accessory_id": 76, "ring_id": 8});

@@ -4,10 +4,11 @@
 //! This module has no filesystem, MCP, CLI, staging, approval, or apply operation.
 
 use crate::lcf_lossless::{
-    ActorInitialEquipment, ActorParameterCurves, DatabaseActorGraphic, LosslessEditError,
-    NewDatabaseActor, NewNpcEvent, NpcCommand, NpcMovement, NpcMovementRoute, NpcPageCondition,
-    NpcPageSpec, append_database_actor, append_npc_event, append_npc_event_with_pages,
-    database_actor_record_count, replace_actor_name_windows_1252, replace_event_message_line,
+    ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
+    LosslessEditError, NewDatabaseActor, NewNpcEvent, NpcCommand, NpcMovement, NpcMovementRoute,
+    NpcPageCondition, NpcPageSpec, append_database_actor, append_npc_event,
+    append_npc_event_with_pages, database_actor_record_count, replace_actor_name_windows_1252,
+    replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -64,6 +65,8 @@ pub enum ExecutableOperation {
         parameter_curves: Option<ActorParameterCurves>,
         #[serde(default)]
         initial_equipment: Option<ActorInitialEquipment>,
+        #[serde(default)]
+        skill_learnings: Option<Vec<ActorSkillLearning>>,
         #[serde(default)]
         character_graphic: Option<ActorGraphicReference>,
         #[serde(default)]
@@ -337,6 +340,7 @@ pub fn plan_change_set(
             final_level,
             parameter_curves,
             initial_equipment,
+            skill_learnings,
             character_graphic,
             face_graphic,
         } => {
@@ -357,6 +361,7 @@ pub fn plan_change_set(
                     final_level,
                     parameter_curves: parameter_curves.as_ref(),
                     initial_equipment,
+                    skill_learnings: skill_learnings.as_deref(),
                     character_graphic: character_graphic.as_ref(),
                     face_graphic: face_graphic.as_ref(),
                 },
@@ -373,6 +378,7 @@ pub fn plan_change_set(
                     final_level,
                     parameter_curves: parameter_curves.as_ref(),
                     initial_equipment: initial_equipment.as_ref(),
+                    skill_learnings: skill_learnings.as_deref(),
                     character_graphic: character_graphic.as_ref().map(|graphic| {
                         DatabaseActorGraphic {
                             name: &graphic.name,
@@ -392,7 +398,7 @@ pub fn plan_change_set(
                 "title": title,
                 "encoding": "ascii",
                 "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
-                "created_from_blank_defaults": parameter_curves.is_none() && initial_equipment.is_none(),
+                "created_from_blank_defaults": parameter_curves.is_none() && initial_equipment.is_none() && skill_learnings.is_none(),
                 "existing_actor_count": existing_actor_count,
                 "preservation_verified": true,
             });
@@ -408,6 +414,9 @@ pub fn plan_change_set(
             }
             if let Some(equipment) = initial_equipment {
                 summary["initial_equipment"] = json!(equipment);
+            }
+            if let Some(learnings) = skill_learnings {
+                summary["skill_learnings"] = json!(learnings);
             }
             if let Some(graphic) = character_graphic {
                 summary["character_graphic"] =
@@ -811,6 +820,7 @@ struct ActorCreationLinkage<'a> {
     final_level: Option<u8>,
     parameter_curves: Option<&'a ActorParameterCurves>,
     initial_equipment: Option<ActorInitialEquipment>,
+    skill_learnings: Option<&'a [ActorSkillLearning]>,
     character_graphic: Option<&'a ActorGraphicReference>,
     face_graphic: Option<&'a ActorGraphicReference>,
 }
@@ -828,6 +838,7 @@ fn validate_actor_creation_linkage(
         final_level,
         parameter_curves,
         initial_equipment,
+        skill_learnings,
         character_graphic,
         face_graphic,
     } = linkage;
@@ -874,6 +885,12 @@ fn validate_actor_creation_linkage(
             .as_object()
             .is_some_and(|fields| !fields.contains_key("initial_equipment")),
     };
+    let skill_learnings_match = match skill_learnings {
+        Some(learnings) => creation.get("skill_learnings") == Some(&json!(learnings)),
+        None => creation
+            .as_object()
+            .is_some_and(|fields| !fields.contains_key("skill_learnings")),
+    };
     if proposal.get("kind").and_then(Value::as_str) != Some("character")
         || payload.get("action").and_then(Value::as_str) != Some("create")
         || creation.get("new_actor_id").and_then(Value::as_u64) != Some(u64::from(actor_id))
@@ -883,6 +900,7 @@ fn validate_actor_creation_linkage(
         || !levels_match
         || !parameter_curves_match
         || !initial_equipment_match
+        || !skill_learnings_match
         || creation.get("default_profile").and_then(Value::as_str)
             != Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
         || creation.get("character_graphic") != graphic_value(character_graphic).as_ref()
@@ -916,6 +934,12 @@ fn validate_actor_creation_linkage(
             .flatten()
             .map(|id| ("equipment".to_owned(), id))
         }))
+        .chain(
+            skill_learnings
+                .into_iter()
+                .flatten()
+                .map(|learning| ("skills".to_owned(), learning.skill_id)),
+        )
         .collect::<std::collections::BTreeSet<_>>();
     let observed_references = database_references.map(|references| {
         references

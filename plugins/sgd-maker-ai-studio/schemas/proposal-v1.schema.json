@@ -150,6 +150,17 @@
                   "initial_level": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Optional explicit actor starting level; must be paired with final_level." },
                   "final_level": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Optional explicit actor maximum level; must be paired with initial_level, which cannot exceed it." },
                   "parameter_curves": { "$ref": "#/$defs/actor_parameter_curves", "description": "Optional explicit values for levels 1–99. Values are constrained to the signed 16-bit LCF representation; editor/runtime limits have not been homologated." },
+                  "skill_learnings": {
+                    "type": "array", "minItems": 1, "maxItems": 256,
+                    "items": {
+                      "type": "object", "additionalProperties": false, "required": ["level", "skill_id"],
+                      "properties": {
+                        "level": { "type": "integer", "minimum": 1, "maximum": 99 },
+                        "skill_id": { "type": "integer", "minimum": 1, "maximum": 2147483647 }
+                      }
+                    },
+                    "description": "Existing skills learned at specified levels. Entries must be sorted by level then skill ID, and each distinct skill ID must match a skills database_references item."
+                  },
                   "initial_equipment": {
                     "type": "object", "minProperties": 1, "maxProperties": 5, "additionalProperties": false,
                     "properties": {
