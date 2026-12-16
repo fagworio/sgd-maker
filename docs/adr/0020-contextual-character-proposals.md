@@ -144,3 +144,33 @@ independente read-only, no mesmo snapshot autorizado.
   staging root diferente não encontrou o journal (`encoding_lineage_gap`);
   um processo MCP release independente com a raiz/staging exatos completou o
   Undo oficial. Projetos reais permanecem sem escrita.
+
+
+### Complemento da homologação R10.05 (2026-12-16)
+
+O bloqueio visual foi resolvido sem reabrir a raiz transacional. Criei uma cópia
+descartável de validação a partir da fixture de runtime já usada para o ensaio
+de encoding e copiei para ela, sem transformação, o arquivo `after.lmu` (LDB)
+exato produzido e aplicado pela transação `tx-9fa237a41921d9e64ae5051c`.
+O SHA-256 no bundle e na cópia foi
+`1e065add6bc22ff1967877f9b98c952651a7e57bf1bb85a9d88c7eb83d72d8a5`.
+
+Com `RPG_RT.exe TestPlay Window` do runtime original, Wine 10.0 no Xephyr `:100`,
+o evento de ação existente em Map 2 exibiu `Runtime actor name: Explorador Q`
+por meio do escape nativo `\N[1]`. A evidência é
+`~/.local/share/sgd-maker/qa-fixtures/experiments/r10-05-runtime-name-20261216/evidence/runtime-after-focus-check.png`
+(SHA-256 `72043fcd96a91b6a3548be7b35e8bc7c719dc7660d15201f444a3184e2f2b752`).
+O ensaio foi feito só no display dedicado; o arquivo de runtime e os eventos
+não foram editados.
+
+Após fechar o runtime, os 48/48 arquivos da cópia de validação corresponderam
+ao estado derivado esperado. O experimento de runtime que serviu de base ficou
+48/48 intacto; a fixture-base, 47/47; a raiz transacional, 48/48; e o projeto
+original, 7/7. A raiz transacional continua `undone` com o LDB no hash original
+`f5a4d9cc…30885cde`.
+
+**Status:** R10.05 está PASS para a operação única `database.actor_name.replace`
+do ator 1 (`Brian` → `Explorador Q`, ASCII, 12 caracteres) em cópia QA. Isso
+comprova o ciclo transacional e a exibição textual dessa alteração no RPG Maker
+original. Não comprova escrita geral em LDB, criação de atores, recovery após
+reinício nem limite para nomes acentuados; esses gates permanecem separados.
