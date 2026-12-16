@@ -1135,6 +1135,7 @@ dependencies = [
 name = "sgd-maker-mcp"
 version = "0.1.0"
 dependencies = [
+ "encoding_rs",
  "jsonschema",
  "rmcp",
  "serde",

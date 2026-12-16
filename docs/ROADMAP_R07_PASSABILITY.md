@@ -10,6 +10,12 @@
 - **Baseline da amostra autotile ID 37:** `main@1cc2394`
 - **Baseline da amostra autotile ID 39:** `main@1db80bb`
 
+> **Atualização R07-ENC (2026-12-15):** referências históricas abaixo que diziam
+> que o encoding efetivo não estava confirmado foram supersedidas somente para
+> Windows-1252 no perfil QA, revisão, versão e operações documentados em
+> [ROADMAP_R07_ENCODING.md](ROADMAP_R07_ENCODING.md). Isso não altera os gates
+> de passabilidade nem libera texto não ASCII em outros projetos.
+
 ## Ordem e dependências
 
 R04-HARDEN foi implementada antes desta trilha (`9640aef`, `996e8df`) e recebeu testes adicionais de interrupção real de subprocessos: approval/journal, apply e undo são encerrados em oito pontos e recovery é exercitado pelo dispatcher MCP. A reconciliação transacional continua obrigatória antes de qualquer expansão futura de escrita. No modo manual, approval/apply/undo/recovery requerem confirmação humana; a exceção `QA_AUTOMATIC` é limitada à conexão e às cópias descartáveis do ADR 0011. R04 não é dependência do analisador read-only. R01-QA-FINAL está concluída no escopo registrado em `docs/QA_FIXTURE_R01.md`; os casos funcionais já observados são reutilizados sem repetir Test Play.

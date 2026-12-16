@@ -1,5 +1,6 @@
 use crate::change_set::{self, ChangeSet, ChangeSetContext, ExecutableOperation};
 use crate::{inspect, lcf_audit};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +17,7 @@ const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 const MAX_CHANGESET_BYTES: usize = 64 * 1024;
 const DEFAULT_PAGE_SIZE: usize = 50;
 const MAX_PAGE_SIZE: usize = 100;
+const ENCODING_EVIDENCE_VERSION: &str = "1.0";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreError {
@@ -211,12 +213,183 @@ struct SourceFile {
     sha256: String,
 }
 
+/// Local operator attestation backed by an editor-authored sample and a real Test Play.
+/// It is intentionally bound to one canonical project identity and one exact revision.
+/// MCP tool arguments cannot construct or modify this record; the QA process loads it
+/// from its explicit startup configuration.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectEncodingEvidence {
+    pub contract_version: String,
+    pub project_id: String,
+    pub project_revision: String,
+    pub encoding: String,
+    pub editor_version: String,
+    pub runtime_version: String,
+    pub source_project_id: String,
+    pub source_project_revision: String,
+    pub source_lmu_sha256: String,
+    pub sample_lmu_path: String,
+    pub sample_lmu_sha256: String,
+    pub baseline_manifest_path: String,
+    pub baseline_manifest_sha256: String,
+    pub editor_binary_sha256: String,
+    pub runtime_binary_sha256: String,
+    pub editor_capture_path: String,
+    pub editor_capture_sha256: String,
+    pub test_play_capture_path: String,
+    pub test_play_capture_sha256: String,
+    pub punctuation_capture_path: String,
+    pub punctuation_capture_sha256: String,
+    pub probe_text: String,
+    pub probe_bytes_hex: String,
+    pub punctuation_text: String,
+    pub punctuation_bytes_hex: String,
+    pub test_play_confirmed: bool,
+}
+
+impl ProjectEncodingEvidence {
+    pub fn validate(&self) -> Result<(), CoreError> {
+        let encoding = encoding_rs::Encoding::for_label(self.encoding.trim().as_bytes())
+            .ok_or_else(|| {
+                CoreError::new(
+                    "encoding_evidence_invalid",
+                    "A evidência declara um encoding não suportado.",
+                )
+            })?;
+        let (bytes, _, had_errors) = encoding.encode(&self.probe_text);
+        let (punctuation_bytes, _, punctuation_errors) = encoding.encode(&self.punctuation_text);
+        let checks = [
+            (
+                self.contract_version == ENCODING_EVIDENCE_VERSION,
+                "contract_version",
+            ),
+            (is_sha256_identifier(&self.project_id), "project_id"),
+            (
+                is_sha256_identifier(&self.project_revision),
+                "project_revision",
+            ),
+            (!self.editor_version.trim().is_empty(), "editor_version"),
+            (!self.runtime_version.trim().is_empty(), "runtime_version"),
+            (
+                is_sha256_identifier(&self.source_project_id),
+                "source_project_id",
+            ),
+            (
+                is_sha256_identifier(&self.source_project_revision),
+                "source_project_revision",
+            ),
+            (is_sha256_hex(&self.sample_lmu_sha256), "sample_lmu_sha256"),
+            (is_sha256_hex(&self.source_lmu_sha256), "source_lmu_sha256"),
+            (
+                is_sha256_hex(&self.baseline_manifest_sha256),
+                "baseline_manifest_sha256",
+            ),
+            (
+                is_sha256_hex(&self.editor_binary_sha256),
+                "editor_binary_sha256",
+            ),
+            (
+                is_sha256_hex(&self.runtime_binary_sha256),
+                "runtime_binary_sha256",
+            ),
+            (!self.editor_capture_path.is_empty(), "editor_capture_path"),
+            (
+                is_sha256_hex(&self.editor_capture_sha256),
+                "editor_capture_sha256",
+            ),
+            (
+                !self.test_play_capture_path.is_empty(),
+                "test_play_capture_path",
+            ),
+            (
+                is_sha256_hex(&self.test_play_capture_sha256),
+                "test_play_capture_sha256",
+            ),
+            (
+                !self.punctuation_capture_path.is_empty(),
+                "punctuation_capture_path",
+            ),
+            (
+                is_sha256_hex(&self.punctuation_capture_sha256),
+                "punctuation_capture_sha256",
+            ),
+            (!self.sample_lmu_path.is_empty(), "sample_lmu_path"),
+            (
+                !self.baseline_manifest_path.is_empty(),
+                "baseline_manifest_path",
+            ),
+            (!self.probe_text.is_empty(), "probe_text"),
+            (is_hex(&self.probe_bytes_hex), "probe_bytes_hex"),
+            (!self.punctuation_text.is_empty(), "punctuation_text"),
+            (is_hex(&self.punctuation_bytes_hex), "punctuation_bytes_hex"),
+            (!had_errors, "probe_text_unrepresentable"),
+            (
+                hex(bytes.as_ref()) == self.probe_bytes_hex.to_ascii_lowercase(),
+                "probe_bytes_mismatch",
+            ),
+            (!punctuation_errors, "punctuation_text_unrepresentable"),
+            (
+                hex(punctuation_bytes.as_ref()) == self.punctuation_bytes_hex.to_ascii_lowercase(),
+                "punctuation_bytes_mismatch",
+            ),
+            (
+                encoding.name() == "windows-1252",
+                "encoding_not_homologated",
+            ),
+            (
+                self.source_project_id == self.project_id,
+                "source_project_identity_mismatch",
+            ),
+            (
+                self.source_project_revision == self.project_revision,
+                "source_project_revision_mismatch",
+            ),
+            (self.test_play_confirmed, "test_play_not_confirmed"),
+        ];
+        if let Some((_, reason)) = checks.iter().find(|(valid, _)| !valid) {
+            return Err(CoreError::new(
+                "encoding_evidence_invalid",
+                format!("A evidência de encoding não passou na validação de {reason}."),
+            ));
+        }
+        Ok(())
+    }
+
+    fn matches(&self, project_id: &str, project_revision: &str) -> bool {
+        self.project_id == project_id && self.project_revision == project_revision
+    }
+
+    fn sha256(&self) -> String {
+        serde_json::to_vec(self)
+            .map(|bytes| format!("sha256:{}", sha256(&bytes)))
+            .unwrap_or_else(|_| "unavailable".to_owned())
+    }
+}
+
+fn is_sha256_hex(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn is_sha256_identifier(value: &str) -> bool {
+    value.strip_prefix("sha256:").is_some_and(is_sha256_hex)
+}
+
+fn is_hex(value: &str) -> bool {
+    !value.is_empty()
+        && value.len().is_multiple_of(2)
+        && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 #[derive(Debug)]
 pub struct ProjectSession {
     root: PathBuf,
     project_id: String,
     revision: String,
     effective_encoding: Option<String>,
+    encoding_source: String,
+    encoding_evidence_sha256: Option<String>,
+    encoding_evidence: Option<ProjectEncodingEvidence>,
     sources: Vec<SourceFile>,
     inspection: OnceLock<inspect::InspectionSnapshot>,
 }
@@ -225,6 +398,13 @@ impl ProjectSession {
     /// Authorizes one canonical project directory for the lifetime of this session.
     /// Tool arguments never select another project or accept an arbitrary filesystem path.
     pub fn open(project: impl AsRef<Path>) -> Result<Self, CoreError> {
+        Self::open_with_encoding_evidence(project, None)
+    }
+
+    pub fn open_with_encoding_evidence(
+        project: impl AsRef<Path>,
+        encoding_evidence: Option<ProjectEncodingEvidence>,
+    ) -> Result<Self, CoreError> {
         let root = fs::canonicalize(project.as_ref()).map_err(|_| {
             CoreError::new(
                 "project_unavailable",
@@ -246,13 +426,23 @@ impl ProjectSession {
             ));
         }
         let revision = revision_hash(&sources);
-        let effective_encoding = project_encoding_from_ini(&root);
         let project_id = format!("sha256:{}", sha256(root.to_string_lossy().as_bytes()));
+        let declared_encoding = project_encoding_from_ini(&root);
+        let (effective_encoding, encoding_source, encoding_evidence_sha256) =
+            resolve_project_encoding(
+                declared_encoding,
+                encoding_evidence.as_ref(),
+                &project_id,
+                &revision,
+            );
         Ok(Self {
             root,
             project_id,
             revision,
             effective_encoding,
+            encoding_source,
+            encoding_evidence_sha256,
+            encoding_evidence,
             sources,
             inspection: OnceLock::new(),
         })
@@ -271,6 +461,10 @@ impl ProjectSession {
 
     pub fn project_revision(&self) -> &str {
         &self.revision
+    }
+
+    pub fn encoding_evidence_active(&self) -> bool {
+        self.encoding_source == "editor_runtime_evidence"
     }
 
     /// Computes the revision that would result from replacing one existing map
@@ -317,7 +511,8 @@ impl ProjectSession {
     /// Reopens the same canonical project directory and captures a stable revision.
     /// This refreshes in-memory context only; it never writes project files or changes roots.
     pub fn refresh(&self) -> Result<Self, CoreError> {
-        let refreshed = Self::open(&self.root)?;
+        let refreshed =
+            Self::open_with_encoding_evidence(&self.root, self.encoding_evidence.clone())?;
         if refreshed.project_id != self.project_id {
             return Err(CoreError::new(
                 "project_identity_changed",
@@ -355,6 +550,11 @@ impl ProjectSession {
             "engine_version": report.get("engine_version").cloned().unwrap_or(Value::Null),
             "liblcf_version": report.get("liblcf_version").cloned().unwrap_or(Value::Null),
             "project_name": report.get("project_name").cloned().unwrap_or(Value::Null),
+            "text_encoding": {
+                "effective": self.effective_encoding,
+                "source": self.encoding_source,
+                "evidence_sha256": self.encoding_evidence_sha256,
+            },
             "counts": Value::Object(counts),
             "diagnostics": report.get("diagnostics").cloned().unwrap_or_else(|| json!([])),
         }))
@@ -1003,6 +1203,7 @@ impl ProjectSession {
                 map_id,
                 source_file: &source.relative_path,
                 effective_encoding: self.effective_encoding.as_deref(),
+                effective_encoding_source: &self.encoding_source,
                 source_lmu: &source_lmu,
                 npc_candidate: npc_candidate.as_ref(),
                 available_switch_ids,
@@ -1245,7 +1446,10 @@ impl ProjectSession {
                     "Os arquivos do projeto mudaram desde a autorização da sessão; reinicie a sessão MCP.",
                 ));
             }
-            let report = inspect::inspect_snapshot(&self.root);
+            let report = inspect::inspect_snapshot_with_encoding(
+                &self.root,
+                self.effective_encoding.as_deref(),
+            );
             let after = source_manifest(&self.root)?;
             if revision_hash(&after) != self.revision {
                 return Err(CoreError::new(
@@ -1652,6 +1856,60 @@ fn project_encoding_from_ini(root: &Path) -> Option<String> {
     }
 }
 
+fn resolve_project_encoding(
+    declared: Option<String>,
+    evidence: Option<&ProjectEncodingEvidence>,
+    project_id: &str,
+    project_revision: &str,
+) -> (Option<String>, String, Option<String>) {
+    let Some(evidence) = evidence else {
+        let source = if declared.is_some() {
+            "rpg_rt_ini"
+        } else {
+            "unverified"
+        };
+        return (declared, source.to_owned(), None);
+    };
+    if !evidence.matches(project_id, project_revision) || evidence.validate().is_err() {
+        let source = if declared.is_some() {
+            "rpg_rt_ini"
+        } else {
+            "unverified"
+        };
+        return (declared, source.to_owned(), None);
+    }
+    let encoding = encoding_rs::Encoding::for_label(evidence.encoding.trim().as_bytes())
+        .map(|value| value.name().to_owned());
+    match (declared, encoding) {
+        (Some(declared), Some(proven)) if declared.eq_ignore_ascii_case(&proven) => (
+            Some(declared),
+            "rpg_rt_ini".to_owned(),
+            Some(evidence.sha256()),
+        ),
+        (Some(declared), Some(_proven))
+            if declared == "ambiguous" || declared.starts_with("unsupported:") =>
+        {
+            (
+                Some(declared),
+                "rpg_rt_ini_invalid".to_owned(),
+                Some(evidence.sha256()),
+            )
+        }
+        (Some(_), Some(_)) => (
+            Some("ambiguous".to_owned()),
+            "conflicting_evidence".to_owned(),
+            Some(evidence.sha256()),
+        ),
+        (Some(declared), None) => (Some(declared), "rpg_rt_ini".to_owned(), None),
+        (None, Some(proven)) => (
+            Some(proven),
+            "editor_runtime_evidence".to_owned(),
+            Some(evidence.sha256()),
+        ),
+        (None, None) => (None, "unverified".to_owned(), None),
+    }
+}
+
 fn sha256(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
@@ -2001,6 +2259,106 @@ mod tests {
             project_encoding_from_ini(&temp.0).as_deref(),
             Some("unsupported:unknown")
         );
+    }
+
+    fn valid_encoding_evidence(
+        project_id: &str,
+        project_revision: &str,
+    ) -> ProjectEncodingEvidence {
+        ProjectEncodingEvidence {
+            contract_version: ENCODING_EVIDENCE_VERSION.to_owned(),
+            project_id: project_id.to_owned(),
+            project_revision: project_revision.to_owned(),
+            encoding: "windows-1252".to_owned(),
+            editor_version: "1.1.2.1".to_owned(),
+            runtime_version: "1.1.2.1".to_owned(),
+            source_project_id: project_id.to_owned(),
+            source_project_revision: project_revision.to_owned(),
+            sample_lmu_path: "/tmp/sample/Map0001.lmu".to_owned(),
+            source_lmu_sha256: "9".repeat(64),
+            sample_lmu_sha256: "a".repeat(64),
+            baseline_manifest_path: "/tmp/baseline.json".to_owned(),
+            baseline_manifest_sha256: "8".repeat(64),
+            editor_binary_sha256: "b".repeat(64),
+            runtime_binary_sha256: "c".repeat(64),
+            editor_capture_path: "/tmp/editor.png".to_owned(),
+            editor_capture_sha256: "d".repeat(64),
+            test_play_capture_path: "/tmp/testplay.png".to_owned(),
+            test_play_capture_sha256: "e".repeat(64),
+            punctuation_capture_path: "/tmp/punctuation.png".to_owned(),
+            punctuation_capture_sha256: "f".repeat(64),
+            probe_text: "ÁÉÍÓÚ ÀÂÊÔÛ ÃÕÇ; áéíóú àâêôû ãõç!".to_owned(),
+            probe_bytes_hex: "c1c9cdd3da20c0c2cad4db20c3d5c73b20e1e9edf3fa20e0e2eaf4fb20e3f5e721"
+                .to_owned(),
+            punctuation_text: "€ “Sim!” — 50%".to_owned(),
+            punctuation_bytes_hex: "80209353696d2194209720353025".to_owned(),
+            test_play_confirmed: true,
+        }
+    }
+
+    #[test]
+    fn editor_runtime_encoding_evidence_is_bound_to_one_project_revision() {
+        let temp = fixture();
+        let initial = ProjectSession::open(&temp.0).unwrap();
+        let evidence = valid_encoding_evidence(initial.project_id(), initial.project_revision());
+
+        let verified =
+            ProjectSession::open_with_encoding_evidence(&temp.0, Some(evidence.clone())).unwrap();
+        let report = verified.project_inspect().unwrap();
+        assert!(verified.encoding_evidence_active());
+        assert_eq!(report["data"]["text_encoding"]["effective"], "windows-1252");
+        assert_eq!(
+            report["data"]["text_encoding"]["source"],
+            "editor_runtime_evidence"
+        );
+        assert_eq!(
+            report["data"]["text_encoding"]["evidence_sha256"]
+                .as_str()
+                .unwrap()
+                .len(),
+            71
+        );
+
+        fs::write(temp.0.join("Map0001.lmu"), b"changed revision").unwrap();
+        let stale = ProjectSession::open_with_encoding_evidence(&temp.0, Some(evidence)).unwrap();
+        let stale_report = stale.project_inspect().unwrap();
+        assert!(!stale.encoding_evidence_active());
+        assert_eq!(
+            stale_report["data"]["text_encoding"]["effective"],
+            Value::Null
+        );
+        assert_eq!(
+            stale_report["data"]["text_encoding"]["source"],
+            "unverified"
+        );
+    }
+
+    #[test]
+    fn encoding_evidence_rejects_invalid_probe_and_conflicting_ini_declaration() {
+        let temp = fixture();
+        let project = ProjectSession::open(&temp.0).unwrap();
+        let mut evidence =
+            valid_encoding_evidence(project.project_id(), project.project_revision());
+        evidence.probe_bytes_hex = "00".to_owned();
+        assert_eq!(
+            evidence.validate().unwrap_err().code,
+            "encoding_evidence_invalid"
+        );
+
+        let evidence = valid_encoding_evidence(project.project_id(), project.project_revision());
+        let (effective, source, _) = resolve_project_encoding(
+            Some("UTF-8".to_owned()),
+            Some(&evidence),
+            project.project_id(),
+            project.project_revision(),
+        );
+        assert_eq!(effective.as_deref(), Some("ambiguous"));
+        assert_eq!(source, "conflicting_evidence");
+
+        let (effective, source, _) =
+            resolve_project_encoding(None, Some(&evidence), project.project_id(), "sha256:stale");
+        assert_eq!(effective, None);
+        assert_eq!(source, "unverified");
     }
 
     #[cfg(unix)]

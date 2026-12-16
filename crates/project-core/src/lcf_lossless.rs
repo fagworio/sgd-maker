@@ -2662,8 +2662,13 @@ pub(crate) mod tests {
                 },
             ],
         };
-        let rewritten =
-            append_npc_event_with_pages(&original, &event, &[page], "windows-1252").unwrap();
+        let rewritten = append_npc_event_with_pages(
+            &original,
+            &event,
+            std::slice::from_ref(&page),
+            "windows-1252",
+        )
+        .unwrap();
         let after = lcf_audit::audit_bytes(&rewritten);
         assert_eq!(after.status, "ok");
         assert!(existing_event_chunks_preserved(&before, &after, event.id));
@@ -2721,6 +2726,174 @@ pub(crate) mod tests {
             assert!(xml.contains("<parameters>2</parameters>"));
             assert!(xml.contains("Cidade"));
             assert!(xml.contains("Ate logo, viajante!"));
+            fs::remove_dir_all(directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn brazilian_portuguese_npc_round_trips_windows_1252_text_and_keeps_other_events() {
+        let original = lmu_fixture(b"Existing event");
+        let before = lcf_audit::audit_bytes(&original);
+        let event = NewNpcEvent {
+            id: 8,
+            name: "Guardião",
+            x: 4,
+            y: 5,
+            layer: 1,
+            character_name: "People2",
+            character_index: 3,
+            greeting: "Olá, viajante!",
+        };
+        let page = NpcPageSpec {
+            id: 1,
+            order: 1,
+            condition: NpcPageCondition::Unconditional,
+            layer: 1,
+            character_name: "People2".to_owned(),
+            character_index: 3,
+            trigger: NpcTrigger::Action,
+            movement: NpcMovement::Stationary,
+            movement_route: None,
+            commands: vec![
+                NpcCommand::ShowMessage {
+                    lines: vec![
+                        "Olá, viajante!".to_owned(),
+                        "Você está pronto para a missão?".to_owned(),
+                    ],
+                },
+                NpcCommand::ShowChoices {
+                    cancel_behavior: NpcChoiceCancelBehavior::SelectChoice { index: 1 },
+                    choices: vec![
+                        NpcChoice {
+                            text: "Aceitar missão".to_owned(),
+                            commands: vec![NpcChoiceCommand::ShowMessage {
+                                lines: vec!["Ótimo! Sua missão começa agora.".to_owned()],
+                            }],
+                        },
+                        NpcChoice {
+                            text: "Agora não".to_owned(),
+                            commands: vec![NpcChoiceCommand::ShowMessage {
+                                lines: vec!["Até logo, viajante!".to_owned()],
+                            }],
+                        },
+                    ],
+                },
+            ],
+        };
+        let rewritten = append_npc_event_with_pages(
+            &original,
+            &event,
+            std::slice::from_ref(&page),
+            "windows-1252",
+        )
+        .unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(after.status, "ok");
+        assert!(existing_event_chunks_preserved(&before, &after, event.id));
+        for text in [
+            "Guardião",
+            "Olá, viajante!",
+            "Você está pronto para a missão?",
+            "Aceitar missão",
+            "Agora não",
+            "Ótimo! Sua missão começa agora.",
+            "Até logo, viajante!",
+        ] {
+            let (bytes, _, had_errors) = Encoding::for_label(b"windows-1252").unwrap().encode(text);
+            assert!(!had_errors, "{text}");
+            assert!(rewritten.windows(bytes.len()).any(|window| window == bytes));
+        }
+        let mut oversized_label_page = page.clone();
+        let NpcCommand::ShowChoices { choices, .. } = &mut oversized_label_page.commands[1] else {
+            panic!("choice command")
+        };
+        choices[0].text = "é".repeat(17);
+        assert_eq!(
+            append_npc_event_with_pages(
+                &original,
+                &event,
+                &[oversized_label_page],
+                "windows-1252",
+            )
+            .unwrap_err()
+            .code,
+            "npc_choice_label_invalid"
+        );
+        assert_eq!(
+            append_npc_event_with_pages(&original, &event, std::slice::from_ref(&page), "unknown")
+                .unwrap_err()
+                .code,
+            "encoding_unsupported"
+        );
+        let mut unrepresentable_page = page.clone();
+        let NpcCommand::ShowMessage { lines } = &mut unrepresentable_page.commands[0] else {
+            panic!("greeting message")
+        };
+        lines[0] = "Olá 😀".to_owned();
+        let unrepresentable_event = NewNpcEvent {
+            greeting: "Olá 😀",
+            ..event.clone()
+        };
+        assert_eq!(
+            append_npc_event_with_pages(
+                &original,
+                &unrepresentable_event,
+                &[unrepresentable_page],
+                "windows-1252",
+            )
+            .unwrap_err()
+            .code,
+            "text_not_representable"
+        );
+        let mut oversized_line_page = page.clone();
+        let NpcCommand::ShowMessage { lines } = &mut oversized_line_page.commands[0] else {
+            panic!("greeting message")
+        };
+        lines[0] = "x".repeat(MAX_MESSAGE_LINE_BYTES + 1);
+        let oversized_line = "x".repeat(MAX_MESSAGE_LINE_BYTES + 1);
+        let oversized_line_event = NewNpcEvent {
+            greeting: &oversized_line,
+            ..event.clone()
+        };
+        assert_eq!(
+            append_npc_event_with_pages(
+                &original,
+                &oversized_line_event,
+                &[oversized_line_page],
+                "windows-1252",
+            )
+            .unwrap_err()
+            .code,
+            "message_line_too_large"
+        );
+
+        if let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") {
+            let directory = unique_temp_directory();
+            let map_path = directory.join("Map0001.lmu");
+            fs::write(&map_path, rewritten).unwrap();
+            let result = Command::new(converter)
+                .args(["--2k3", "--encoding", "1252"])
+                .arg(&map_path)
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let xml = fs::read_to_string(directory.join("Map0001.emu")).unwrap();
+            for text in [
+                "Guardião",
+                "Olá, viajante!",
+                "Você está pronto para a missão?",
+                "Aceitar missão",
+                "Agora não",
+                "Ótimo! Sua missão começa agora.",
+                "Até logo, viajante!",
+            ] {
+                assert!(xml.contains(text), "missing {text}");
+            }
             fs::remove_dir_all(directory).unwrap();
         }
     }

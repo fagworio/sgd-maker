@@ -303,7 +303,14 @@ pub fn inspect_value(project: &Path) -> serde_json::Value {
 }
 
 pub(crate) fn inspect_snapshot(project: &Path) -> InspectionSnapshot {
-    let report = finalized_report(inspect_project(project));
+    inspect_snapshot_with_encoding(project, None)
+}
+
+pub(crate) fn inspect_snapshot_with_encoding(
+    project: &Path,
+    encoding: Option<&str>,
+) -> InspectionSnapshot {
+    let report = finalized_report(inspect_project_with_encoding(project, encoding));
     let passability = report.passability.clone();
     let switch_usage_scan = report.switch_usage_scan.clone();
     let variable_usage_scan = report.variable_usage_scan.clone();
@@ -348,12 +355,25 @@ fn finalized_report(mut report: InspectReport) -> InspectReport {
 }
 
 fn inspect_project(project: &Path) -> InspectReport {
-    inspect_project_with_converter(project, None)
+    inspect_project_with_encoding(project, None)
 }
 
+fn inspect_project_with_encoding(project: &Path, encoding: Option<&str>) -> InspectReport {
+    inspect_project_with_converter_and_encoding(project, None, encoding)
+}
+
+#[cfg(test)]
 fn inspect_project_with_converter(
     project: &Path,
     converter_override: Option<&Path>,
+) -> InspectReport {
+    inspect_project_with_converter_and_encoding(project, converter_override, None)
+}
+
+fn inspect_project_with_converter_and_encoding(
+    project: &Path,
+    converter_override: Option<&Path>,
+    encoding: Option<&str>,
 ) -> InspectReport {
     let mut report = InspectReport {
         engine: "RPG Maker 2003 (modo --2k3)".to_string(),
@@ -518,8 +538,19 @@ fn inspect_project_with_converter(
         .current_dir(&temp.0)
         .env("PATH", expanded_path())
         .env("LD_LIBRARY_PATH", expanded_library_path())
-        .arg("--2k3")
-        .args(&input_names);
+        .arg("--2k3");
+    if let Some(encoding) = encoding {
+        let Some(argument) = lcf2xml_encoding_argument(encoding) else {
+            error(
+                &mut report,
+                "lcf_encoding_unsupported",
+                "O encoding identificado não possui um code page explícito aceito pelo lcf2xml deste fluxo.",
+            );
+            return report;
+        };
+        command.arg("--encoding").arg(argument);
+    }
+    command.args(&input_names);
     let output = run_converter(&mut command, CONVERTER_TIMEOUT);
 
     match output {
@@ -599,6 +630,27 @@ fn inspect_project_with_converter(
     report.references.sort();
     report.references.dedup();
     report
+}
+
+fn lcf2xml_encoding_argument(encoding: &str) -> Option<&'static str> {
+    match encoding_rs::Encoding::for_label(encoding.trim().as_bytes())?.name() {
+        "UTF-8" => Some("65001"),
+        "Shift_JIS" => Some("932"),
+        "GBK" => Some("936"),
+        "EUC-KR" => Some("949"),
+        "Big5" => Some("950"),
+        "windows-874" => Some("874"),
+        "windows-1250" => Some("1250"),
+        "windows-1251" => Some("1251"),
+        "windows-1252" => Some("1252"),
+        "windows-1253" => Some("1253"),
+        "windows-1254" => Some("1254"),
+        "windows-1255" => Some("1255"),
+        "windows-1256" => Some("1256"),
+        "windows-1257" => Some("1257"),
+        "windows-1258" => Some("1258"),
+        _ => None,
+    }
 }
 
 struct ConverterOutput {
@@ -2162,6 +2214,14 @@ fn print_summary(report: &InspectReport) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_encoding_is_translated_to_lcf2xml_code_page() {
+        assert_eq!(lcf2xml_encoding_argument("windows-1252"), Some("1252"));
+        assert_eq!(lcf2xml_encoding_argument("utf-8"), Some("65001"));
+        assert_eq!(lcf2xml_encoding_argument("shift_jis"), Some("932"));
+        assert_eq!(lcf2xml_encoding_argument("unsupported-label"), None);
+    }
 
     #[test]
     fn passability_parser_enforces_the_liblcf_chipset_mask_lengths() {

@@ -79,6 +79,7 @@ pub struct ChangeSetContext<'a> {
     pub map_id: u32,
     pub source_file: &'a str,
     pub effective_encoding: Option<&'a str>,
+    pub effective_encoding_source: &'a str,
     pub source_lmu: &'a [u8],
     pub npc_candidate: Option<&'a NpcCandidatePlan>,
     pub available_switch_ids: Option<&'a BTreeSet<u32>>,
@@ -223,16 +224,28 @@ pub fn plan_change_set(
     }
     let (planned_bytes, operation_summary) = match operation {
         ExecutableOperation::ReplaceEventMessageLine {
+            map_id,
             event_id,
             page_id,
             command_index,
             text,
             encoding,
-            ..
         } => {
+            validate_message_replacement_linkage(
+                context.proposal,
+                map_id,
+                event_id,
+                page_id,
+                command_index,
+                &text,
+            )?;
             validate_command_index(command_index)?;
-            let encoding_validation =
-                validate_project_encoding(&text, &encoding, context.effective_encoding)?;
+            let encoding_validation = validate_project_encoding_with_source(
+                &text,
+                &encoding,
+                context.effective_encoding,
+                context.effective_encoding_source,
+            )?;
             let planned = replace_event_message_line(
                 context.source_lmu,
                 event_id,
@@ -302,8 +315,12 @@ pub fn plan_change_set(
                     }
                 }
             }
-            let encoding_validation =
-                validate_project_encoding(&authored_text, &encoding, context.effective_encoding)?;
+            let encoding_validation = validate_project_encoding_with_source(
+                &authored_text,
+                &encoding,
+                context.effective_encoding,
+                context.effective_encoding_source,
+            )?;
             let candidate = context.npc_candidate.ok_or_else(|| {
                 error(
                     "npc_candidate_unverified",
@@ -598,6 +615,45 @@ fn validate_npc_candidate_linkage(
     Ok(())
 }
 
+fn validate_message_replacement_linkage(
+    proposal: &Value,
+    map_id: u32,
+    event_id: u32,
+    page_id: u32,
+    command_index: usize,
+    text: &str,
+) -> Result<(), ChangeSetError> {
+    let target = proposal.get("proposal");
+    let matches = proposal.get("kind").and_then(Value::as_str) == Some("event")
+        && target
+            .and_then(|value| value.get("map_id"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(map_id))
+        && target
+            .and_then(|value| value.get("target_event_id"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(event_id))
+        && target
+            .and_then(|value| value.get("target_page_id"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(page_id))
+        && u64::try_from(command_index).ok()
+            == target
+                .and_then(|value| value.get("target_command_index"))
+                .and_then(Value::as_u64)
+        && target
+            .and_then(|value| value.get("dialogue_text"))
+            .and_then(Value::as_str)
+            == Some(text);
+    if !matches {
+        return Err(error(
+            "message_replacement_mismatch",
+            "The dialogue replacement target and exact text must match the reviewed event proposal.",
+        ));
+    }
+    Ok(())
+}
+
 fn npc_layer_code(layer: NpcLayer) -> u8 {
     match layer {
         NpcLayer::Below => 0,
@@ -626,10 +682,25 @@ pub fn proposal_sha256(proposal: &Value) -> Result<String, ChangeSetError> {
     Ok(sha256(&bytes))
 }
 
+#[cfg(test)]
 fn validate_project_encoding(
     text: &str,
     requested_encoding: &str,
     effective_encoding: Option<&str>,
+) -> Result<&'static str, ChangeSetError> {
+    validate_project_encoding_with_source(
+        text,
+        requested_encoding,
+        effective_encoding,
+        "rpg_rt_ini",
+    )
+}
+
+fn validate_project_encoding_with_source(
+    text: &str,
+    requested_encoding: &str,
+    effective_encoding: Option<&str>,
+    effective_encoding_source: &str,
 ) -> Result<&'static str, ChangeSetError> {
     let requested = encoding_rs::Encoding::for_label(requested_encoding.trim().as_bytes())
         .ok_or_else(|| {
@@ -647,7 +718,13 @@ fn validate_project_encoding(
             "project_encoding_unsupported",
             "RPG_RT.ini declares an encoding unsupported by this build.",
         )),
-        Some(value) if value.eq_ignore_ascii_case(requested.name()) => Ok("declared_and_matched"),
+        Some(value) if value.eq_ignore_ascii_case(requested.name()) => {
+            if effective_encoding_source == "editor_runtime_evidence" {
+                Ok("editor_runtime_evidence_matched")
+            } else {
+                Ok("rpg_rt_ini_declared_and_matched")
+            }
+        }
         Some(_) => Err(error(
             "project_encoding_mismatch",
             "The ChangeSet encoding does not match the project encoding declared in RPG_RT.ini.",
@@ -705,6 +782,13 @@ mod tests {
             "contract_version": "1.0",
             "kind": "event",
             "title": "Dialog line change",
+            "proposal": {
+                "map_id": 1,
+                "target_event_id": 7,
+                "target_page_id": 1,
+                "target_command_index": 1,
+                "dialogue_text": "Bem-vindo.",
+            }
         })
     }
 
@@ -851,6 +935,7 @@ mod tests {
             map_id: 1,
             source_file: "Map0001.lmu",
             effective_encoding: None,
+            effective_encoding_source: "unverified",
             source_lmu,
             npc_candidate: None,
             available_switch_ids: None,
@@ -872,7 +957,17 @@ mod tests {
         );
         assert_eq!(
             validate_project_encoding("Olá", "windows-1252", Some("windows-1252")).unwrap(),
-            "declared_and_matched"
+            "rpg_rt_ini_declared_and_matched"
+        );
+        assert_eq!(
+            validate_project_encoding_with_source(
+                "Olá",
+                "windows-1252",
+                Some("windows-1252"),
+                "editor_runtime_evidence",
+            )
+            .unwrap(),
+            "editor_runtime_evidence_matched"
         );
         assert_eq!(
             validate_project_encoding("Olá", "windows-1252", Some("Shift_JIS"))
@@ -912,6 +1007,29 @@ mod tests {
     }
 
     #[test]
+    fn message_replacement_must_match_reviewed_proposal_target_and_text() {
+        let proposal = proposal();
+        let source = fixture_lmu_for_changeset();
+        let context = planning_context(&proposal, &source);
+        for (field, value) in [
+            ("event_id", json!(8)),
+            ("page_id", json!(2)),
+            ("command_index", json!(2)),
+            ("text", json!("Different reviewed text")),
+        ] {
+            let mut changeset: Value = serde_json::from_slice(&change_set(&proposal)).unwrap();
+            changeset["operations"][0][field] = value;
+            assert_eq!(
+                plan_change_set(&serde_json::to_vec(&changeset).unwrap(), &context)
+                    .unwrap_err()
+                    .code,
+                "message_replacement_mismatch",
+                "field {field} diverged from the reviewed proposal",
+            );
+        }
+    }
+
+    #[test]
     fn fresh_npc_operation_requires_matching_candidate_and_only_returns_buffer() {
         let proposal = npc_proposal();
         let source = fixture_lmu_for_changeset();
@@ -922,6 +1040,7 @@ mod tests {
             map_id: 1,
             source_file: "Map0001.lmu",
             effective_encoding: Some("windows-1252"),
+            effective_encoding_source: "rpg_rt_ini",
             source_lmu: &source,
             npc_candidate: None,
             available_switch_ids: None,
@@ -1022,6 +1141,7 @@ mod tests {
             map_id: 1,
             source_file: "Map0001.lmu",
             effective_encoding: Some("windows-1252"),
+            effective_encoding_source: "rpg_rt_ini",
             source_lmu: &source,
             npc_candidate: Some(&candidate),
             available_switch_ids: Some(&switch_ids),
@@ -1115,6 +1235,7 @@ mod tests {
             map_id: 1,
             source_file: "Map0001.lmu",
             effective_encoding: Some("windows-1252"),
+            effective_encoding_source: "rpg_rt_ini",
             source_lmu: &source,
             npc_candidate: Some(&candidate),
             available_switch_ids: Some(&switch_ids),
@@ -1193,6 +1314,7 @@ mod tests {
             map_id: 1,
             source_file: "Map0001.lmu",
             effective_encoding: Some("windows-1252"),
+            effective_encoding_source: "rpg_rt_ini",
             source_lmu: &source,
             npc_candidate: Some(&candidate),
             available_switch_ids: None,
@@ -1223,6 +1345,7 @@ mod tests {
             non_ascii_proposal["proposal"]["pages"].clone();
         let non_ascii_context = ChangeSetContext {
             effective_encoding: None,
+            effective_encoding_source: "unverified",
             proposal: &non_ascii_proposal,
             ..context
         };
@@ -1251,6 +1374,7 @@ mod tests {
             map_id: 1,
             source_file: "Map0001.lmu",
             effective_encoding: Some("windows-1252"),
+            effective_encoding_source: "rpg_rt_ini",
             source_lmu: &source,
             npc_candidate: Some(&candidate),
             available_switch_ids: None,

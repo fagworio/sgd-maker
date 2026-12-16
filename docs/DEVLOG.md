@@ -1,5 +1,124 @@
 # Diário de desenvolvimento
 
+## 2026-12-15 — R07-ENC: homologação limitada de textos acentuados
+
+- **Baseline e identidade:** `7a41ecf177272f12bdef0f401808fdce91ca2864`;
+  projeto QA `SGD Maker QA Fixture`, ID
+  `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab`,
+  revisão inicial consistente
+  `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`.
+  O `RPG_RT.ini` não declarava encoding. Não foi editado nem se presumiu que
+  `Encoding=1252` controlaria o editor.
+- **Referência do editor/runtime:** RPG Maker 2003 Steam 1.1.2.1, Wine 10.0,
+  Xephyr `:100` em 1280×900, Xauthority privada e liblcf/lcf2xml 0.8.1. O editor
+  salvou a amostra em clone descartável. O texto
+  `ÁÉÍÓÚ ÀÂÊÔÛ ÃÕÇ; áéíóú àâêôû ãõç!` gerou os bytes
+  `c1c9cdd3da20c0c2cad4db20c3d5c73b20e1e9edf3fa20e0e2eaf4fb20e3f5e721`; a
+  pontuação `€ “Sim!” — 50%` gerou `80209353696d2194209720353025`. O Test Play
+  exibiu `Guardião`, `Olá`, `Você`, `está`, `missão` e a pontuação especial. O
+  executável do editor tem SHA-256
+  `29d5b064e8d7453a092cba7c724348bc5a3e3f1b4218f3c53e9a32b3246e8d5c`; o
+  runtime `418e710fd0b5e6affe6cabe2e34871399c5060a162cfbd4943a3376aa6e4994b`.
+  O LMU de amostra tem SHA-256
+  `5e9beb10ae5c780aeb12c7c225abef7419a3976a069e66f79b27a54498788505`.
+- **Perfil e escopo:** o perfil local
+  `~/.local/share/sgd-maker/qa-fixtures/encoding-evidence/r07-enc-windows-1252.json`
+  (`evidence_sha256` canônico
+  `4dc3118f7d96f9c11c3e77050c1089d38db5ab8c2722f153325257b8bb2bd64a`)
+  e hash bruto do JSON
+  `8b4b98e39c4ab0b4f64267a42c9d93eff8c748858ed79ea251d560c8573a60dd`
+  vincula texto/bytes, amostra, manifesto, executáveis e capturas à identidade
+  e revisão acima. O processo release independente `sgd-maker-r03-qa` com
+  `QA_AUTOMATIC` confirmou `text_encoding.effective=windows-1252`,
+  `source=editor_runtime_evidence` e hash do perfil. A conversa Codex Desktop
+  não foi usada para transacionar nem homologada com esse perfil.
+- **Criação de NPC com escolhas:** Proposal → ChangeSet → preview → staging →
+  readback independente com liblcf → autorização QA → apply atômico → RPG Maker
+  original/Test Play em cópia derivada → Undo oficial. Evento 20 em `Brian's
+  House` (mapa 2, `(8,6)`), `Guardião`, People2 índice 7, estacionário, botão de
+  ação. Saudação `Olá, viajante!` / `Você está pronto para a missão?`; escolhas
+  `Aceitar missão` e `Agora não`; ramos `Ótimo! Sua missão começa agora.` e
+  `Até logo, viajante!`. O Test Play mostrou as duas opções e os dois ramos sem
+  caracteres corrompidos ou texto cortado; a amostra adicional mostrou euro,
+  aspas curvas, travessão e `%`. A transação
+  `tx-f614179cb31eb542b110b22b` mudou `Map0002.lmu` de
+  `b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f` para
+  `1dbc7b9cb85be4e6db2390fb84f320776fa1a549a8bfe10e09537080f5ab82b6`; Undo
+  confirmou `undone` e restaurou o hash anterior. Os 19 eventos anteriores
+  foram preservados.
+- **Substituição de linha existente:** em transação separada, `ALEX` (mapa 2,
+  evento 11, página 1, comando 20110) mudou
+  `RPG Maker 2003 ver 1.12a Update has` para `Olá, viajante!`. liblcf releu
+  antes/depois; somente o nó de texto alvo diferiu e os outros 158 comandos
+  permaneceram iguais. No editor e Test Play da cópia derivada, a fala nova foi
+  seguida pela linha original `been released!`. A transação
+  `tx-ecc8bad69b31d288c6ff0c36` mudou `Map0002.lmu` de
+  `b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f` para
+  `0c6feeeb93a1dcb4d0292e1fe2f30255a21b15172de0334082c37d522d248e41`; Undo
+  oficial restaurou o hash anterior.
+- **Capturas externas:** raiz
+  `~/.local/share/sgd-maker/qa-fixtures/experiments/r07-enc-20261215/`.
+  Amostra salva pelo editor `evidence/editor-sample-saved.png`:
+  `c79230c960bd3ab63cfd449159e960cce9fc2d2dc9189032004cba7291979df2`;
+  saudação/probes Test Play `evidence/testplay-guardiao-greeting-complete-crop.png`:
+  `73e9926094ccd523862c3176e7c519022769ee6452dc99fa53490323b2faa234`;
+  pontuação `evidence/testplay-guardiao-special-punctuation.png`:
+  `802895ebf3164e0cfcff45ad6d20a2c980ddffa3526158fbee8fdc59c3419f63`;
+  escolhas `apply-validation/testplay-choices.png`:
+  `df4fcaf2bc675c6fecb029322605302a6a98dbf5eac17e4b4c2d40a3b43cd960`;
+  ramo aceitar `apply-validation/testplay-accept-branch.png`:
+  `87a64f7866b8cbe2d43e0a1f0fa73b6bed44f13dc9b3540098cde3c303eed63a`;
+  ramo recusar `apply-validation/testplay-decline-branch.png`:
+  `f7f712cd1837ce9347e25224375afeeb1c82f361ce902852d226f502ff4e021e`;
+  linha `ALEX` no editor `line-edit-validation/evidence/editor-alex-accented-line.png`:
+  `fc9249079cb80898637e76609b79342b285c5bfb28674f499e8599f499dcfce8`;
+  Test Play da linha `line-edit-validation/evidence/testplay-alex-accented-line.png`:
+  `016312f243bcd567f86702855477fc98d5acdc11b50dff83209515a531ead665`.
+- **Integridade e efeito colateral observado:** após os dois ciclos, os 48/48
+  arquivos do clone QA e os 7/7 do projeto original protegido coincidiram com
+  seus manifestos iniciais. O editor foi aberto somente em cópias de validação;
+  nelas, normalizou o nome do descritor `.r3proj` e alterou apenas
+  `RPG_RT.lmt/active_node`. A raiz transacional não foi aberta no editor; nenhuma
+  alteração do original ou da instalação Steam ocorreu.
+- **Implementação:** o perfil é carregado somente na inicialização local da
+  conexão QA, valida os artefatos e a revisão exata, e aparece em `project_inspect`
+  como evidência de editor/runtime. Project Core, Proposal, ChangeSet,
+  `lcf2xml` e serializador usam encoding explícito. Sem evidência atual,
+  conflito, encoding desconhecido ou caractere não representável, escrita
+  acentuada continua bloqueada. Adicionado schema
+  `project-encoding-evidence-v1`; plugin atualizado para `0.3.14`. Também foi
+  corrigida a vinculação: uma operação de substituição `20110` precisa coincidir
+  exatamente com mapa, evento, página, índice e texto da proposta revisada.
+- **Escopo:** R07-ENC é **PASS limitado** para Windows-1252, esta identidade e
+  revisão QA, RPG Maker 2003 1.1.2.1 e as duas operações descritas. Outros
+  projetos, encodings, operações, payloads opacos, Unicode geral e carregamento
+  do perfil no Codex Desktop não estão homologados. D05 continua futuro. Não
+  repetir B04A/B/C/D.
+- **Verificações desta evolução:**
+
+  ```sh
+  cargo fmt --all -- --check
+  cargo clippy --workspace --all-targets -- -D warnings
+  env LD_LIBRARY_PATH=/home/joaofagner/.local/lib SGD_MAKER_LCF2XML=/home/joaofagner/.local/bin/lcf2xml cargo test --workspace
+  cargo build --release --workspace
+  PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_qa_lcf_semantics.py
+  PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_qa_runner_reporting.py
+  git diff --check
+  ```
+
+  Resultado: 255 testes Rust aprovados, 3 ignorados, 0 falhas; os scripts
+  Python passaram com 3 e 4 testes. O perfil local validou contra
+  `project-encoding-evidence-v1.schema.json`. `lcf2xml --2k3 --encoding 1252`
+  releu em diretório temporário e retornou as cinco strings exatas de nome,
+  saudação, probe de caracteres e pontuação. O preflight read-only de um
+  processo MCP release recém compilado anunciou 23 ferramentas, identidade/
+  revisão iguais e `text_encoding.effective=windows-1252` com evidência
+  vinculada. A conexão MCP exposta ao chat não retornou o campo `text_encoding`;
+  não foi usada como autorização e a conversa Codex Desktop continua sem
+  homologação para esse perfil. A CI será conferida após o push. Roadmap em
+  [R07-ENC](ROADMAP_R07_ENCODING.md); decisão em
+  [ADR 0016](adr/0016-editor-runtime-encoding-evidence.md).
+
 ## 2026-12-14 — R07-B02/B03: primeiro NPC aplicado, testado e desfeito
 
 - **Escopo/alvo:** baseline `main@98fbe7b`. Usei exclusivamente a conexão
