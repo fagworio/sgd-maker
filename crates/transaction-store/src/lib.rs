@@ -2261,6 +2261,11 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
             let existing_actor_count = operation
                 .get("existing_actor_count")
                 .and_then(serde_json::Value::as_u64);
+            let class_id_valid = operation.get("class_id").is_none_or(|value| {
+                value
+                    .as_u64()
+                    .is_some_and(|id| id > 0 && id <= u64::from(u32::MAX))
+            });
             let keys_valid = operation.as_object().is_some_and(|fields| {
                 fields.keys().all(|key| {
                     matches!(
@@ -2269,6 +2274,7 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                             | "new_actor_id"
                             | "name"
                             | "title"
+                            | "class_id"
                             | "encoding"
                             | "default_profile"
                             | "created_from_blank_defaults"
@@ -2292,6 +2298,7 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                     .and_then(serde_json::Value::as_bool)
                     != Some(true)
                 || existing_actor_count.is_none()
+                || !class_id_valid
                 || operation
                     .get("preservation_verified")
                     .and_then(serde_json::Value::as_bool)
@@ -2507,12 +2514,23 @@ fn validate_planned_operation_bytes(
         };
         let character_graphic = parse_graphic("character_graphic", 7)?;
         let face_graphic = parse_graphic("face_graphic", 8)?;
+        let class_id = operation
+            .get("class_id")
+            .map(|value| {
+                value
+                    .as_u64()
+                    .filter(|id| *id > 0 && *id <= u64::from(u32::MAX))
+                    .and_then(|id| u32::try_from(id).ok())
+                    .ok_or_else(|| error("operation_invalid", "The actor class ID is invalid."))
+            })
+            .transpose()?;
         let recomputed = sgd_maker_project_core::lcf_lossless::append_database_actor(
             before_bytes,
             &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
                 id: actor_id,
                 name,
                 title,
+                class_id,
                 character_graphic,
                 face_graphic,
             },
@@ -4072,6 +4090,7 @@ mod tests {
                 id: new_actor_id,
                 name: "Exploradora",
                 title: "Ruinas",
+                class_id: None,
                 character_graphic: Some(character_graphic),
                 face_graphic: Some(face_graphic),
             },

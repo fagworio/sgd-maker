@@ -237,3 +237,21 @@ apply, Undo e Test Play reais não foram executados para o ator criado. A
 abertura no RPG Maker original de um clone derivado do buffer, com conferência
 dos gráficos e preservação dos registros existentes, é pré-requisito para
 considerar uma fronteira transacional QA específica.
+
+### R10.06 — classe opcional no preview de ator
+
+Uma criação experimental pode selecionar uma classe já existente por meio de
+`creation.class_id`. A Proposal deve citar exatamente uma referência
+`database_references` da categoria `classes` com o mesmo ID observado no
+snapshot; referências adicionais, divergentes ou malformadas são rejeitadas.
+O ChangeSet transporta o mesmo ID e o Project Core emite o chunk nativo
+`Actor.class_id` (0x39) no buffer planejado. A ausência de classe é representada
+pela ausência do campo e da referência, nunca por `null` ou ID zero.
+
+Isso é somente suporte estrutural de preview e readback. Não altera a
+allowlist MCP, não habilita staging e não comprova abertura do ator, gráficos ou
+uso da classe no RPG Maker/Test Play. `Actor` tem campo `title` no schema
+observado, mas não um campo geral de descrição; nível, atributos, crescimento,
+habilidades e equipamentos permanecem fora deste incremento. A próxima prova
+de R10.06 continua sendo abrir em clone QA um buffer gerado e confirmar o ator
+no editor/runtime antes de discutir qualquer escrita transacional.

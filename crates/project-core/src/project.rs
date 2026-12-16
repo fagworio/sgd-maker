@@ -127,6 +127,7 @@ fn bind_proposal_to_change_set(
             new_actor_id,
             name,
             title,
+            class_id,
             character_graphic,
             face_graphic,
             ..
@@ -159,6 +160,27 @@ fn bind_proposal_to_change_set(
             if let Some(resources) = &mut proposal_resources {
                 resources.sort_unstable();
             }
+            let database_references_match = match class_id {
+                Some(class_id) => payload
+                    .get("database_references")
+                    .and_then(Value::as_array)
+                    .is_some_and(|references| {
+                        references.len() == 1
+                            && references[0].get("category").and_then(Value::as_str)
+                                == Some("classes")
+                            && references[0].get("id").and_then(Value::as_u64)
+                                == Some(u64::from(*class_id))
+                    }),
+                None => {
+                    creation.is_some_and(|value| {
+                        !value
+                            .as_object()
+                            .is_some_and(|fields| fields.contains_key("class_id"))
+                    }) && payload
+                        .get("database_references")
+                        .is_none_or(|value| value.as_array().is_some_and(Vec::is_empty))
+                }
+            };
             proposal.get("kind").and_then(Value::as_str) == Some("character")
                 && payload.get("action").and_then(Value::as_str) == Some("create")
                 && creation
@@ -174,6 +196,10 @@ fn bind_proposal_to_change_set(
                     .and_then(Value::as_str)
                     == Some(title.as_str())
                 && creation
+                    .and_then(|value| value.get("class_id"))
+                    .and_then(Value::as_u64)
+                    == class_id.map(u64::from)
+                && creation
                     .and_then(|value| value.get("default_profile"))
                     .and_then(Value::as_str)
                     == Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
@@ -185,10 +211,7 @@ fn bind_proposal_to_change_set(
                     .get("attributes")
                     .and_then(Value::as_object)
                     .is_some_and(serde_json::Map::is_empty)
-                && payload
-                    .get("database_references")
-                    .and_then(Value::as_array)
-                    .is_none_or(Vec::is_empty)
+                && database_references_match
                 && (expected_resources.is_empty() && payload.get("resource_references").is_none()
                     || proposal_resources.as_ref() == Some(&expected_resources))
         }
@@ -2924,12 +2947,13 @@ mod tests {
                 "base_actor_id": 1,
                 "action": "create",
                 "attributes": {},
-                "database_references": [],
+                "database_references": [{"category": "classes", "id": 1, "purpose": "classe verificada"}],
                 "resource_references": ["Actor2", "Actor4"],
                 "creation": {
                     "new_actor_id": 2,
                     "name": "Exploradora",
                     "title": "Ruinas",
+                    "class_id": 1,
                     "character_graphic": {"name": "Actor4", "index": 0},
                     "face_graphic": {"name": "Actor2", "index": 8},
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1"
@@ -2947,6 +2971,7 @@ mod tests {
                 "new_actor_id": 2,
                 "name": "Exploradora",
                 "title": "Ruinas",
+                "class_id": 1,
                 "character_graphic": {"name": "Actor4", "index": 0},
                 "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii"
@@ -2963,6 +2988,7 @@ mod tests {
         assert_eq!(preview.operation["character_graphic"]["index"], 0);
         assert_eq!(preview.operation["face_graphic"]["name"], "Actor2");
         assert_eq!(preview.operation["face_graphic"]["index"], 8);
+        assert_eq!(preview.operation["class_id"], 1);
         assert_eq!(preview.operation["existing_actor_count"], 1);
         assert_eq!(preview.operation["preservation_verified"], true);
         assert_eq!(preview.readback_status, "structural_pass");
@@ -2998,6 +3024,7 @@ mod tests {
             assert!(xml.contains("<Actor id=\"0002\">"));
             assert!(xml.contains("<name>Exploradora</name>"));
             assert!(xml.contains("<title>Ruinas</title>"));
+            assert!(xml.contains("<class_id>1</class_id>"));
             assert!(xml.contains("<character_name>Actor4</character_name>"));
             assert!(xml.contains("<character_index>0</character_index>"));
             assert!(xml.contains("<face_name>Actor2</face_name>"));
@@ -3007,6 +3034,41 @@ mod tests {
             assert!(xml.contains("<final_level>50</final_level>"));
         }
 
+        assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
+
+        let mut unclassed_proposal = proposal.clone();
+        unclassed_proposal["proposal"]["creation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("class_id");
+        unclassed_proposal["proposal"]["database_references"] = json!([]);
+        let mut unclassed_change_set: Value = serde_json::from_slice(&change_set).unwrap();
+        unclassed_change_set["operations"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("class_id");
+        unclassed_change_set["proposal_sha256"] =
+            json!(change_set::proposal_sha256(&unclassed_proposal).unwrap());
+        let unclassed_change_set = serde_json::to_vec(&unclassed_change_set).unwrap();
+        let unclassed_preview = session
+            .change_set_plan(&unclassed_proposal, &unclassed_change_set)
+            .unwrap();
+        assert!(unclassed_preview.operation.get("class_id").is_none());
+
+        let mut malformed_proposal = unclassed_proposal.clone();
+        malformed_proposal["proposal"]["creation"]["class_id"] = Value::Null;
+        let mut malformed_change_set: Value =
+            serde_json::from_slice(&unclassed_change_set).unwrap();
+        malformed_change_set["proposal_sha256"] =
+            json!(change_set::proposal_sha256(&malformed_proposal).unwrap());
+        let malformed_change_set = serde_json::to_vec(&malformed_change_set).unwrap();
+        assert_eq!(
+            session
+                .change_set_plan(&malformed_proposal, &malformed_change_set)
+                .unwrap_err()
+                .code,
+            "proposal_operation_mismatch"
+        );
         assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
 
         let mut mismatched = proposal.clone();

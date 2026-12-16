@@ -55,6 +55,8 @@ pub enum ExecutableOperation {
         title: String,
         encoding: String,
         #[serde(default)]
+        class_id: Option<u32>,
+        #[serde(default)]
         character_graphic: Option<ActorGraphicReference>,
         #[serde(default)]
         face_graphic: Option<ActorGraphicReference>,
@@ -322,6 +324,7 @@ pub fn plan_change_set(
             name,
             title,
             encoding,
+            class_id,
             character_graphic,
             face_graphic,
         } => {
@@ -336,6 +339,7 @@ pub fn plan_change_set(
                 new_actor_id,
                 &name,
                 &title,
+                class_id,
                 character_graphic.as_ref(),
                 face_graphic.as_ref(),
             )?;
@@ -346,6 +350,7 @@ pub fn plan_change_set(
                     id: new_actor_id,
                     name: &name,
                     title: &title,
+                    class_id,
                     character_graphic: character_graphic.as_ref().map(|graphic| {
                         DatabaseActorGraphic {
                             name: &graphic.name,
@@ -369,6 +374,9 @@ pub fn plan_change_set(
                 "existing_actor_count": existing_actor_count,
                 "preservation_verified": true,
             });
+            if let Some(class_id) = class_id {
+                summary["class_id"] = json!(class_id);
+            }
             if let Some(graphic) = character_graphic {
                 summary["character_graphic"] =
                     json!({"name": graphic.name, "index": graphic.index});
@@ -768,6 +776,7 @@ fn validate_actor_creation_linkage(
     actor_id: u32,
     name: &str,
     title: &str,
+    class_id: Option<u32>,
     character_graphic: Option<&ActorGraphicReference>,
     face_graphic: Option<&ActorGraphicReference>,
 ) -> Result<(), ChangeSetError> {
@@ -783,11 +792,20 @@ fn validate_actor_creation_linkage(
     let graphic_value = |graphic: Option<&ActorGraphicReference>| {
         graphic.map(|graphic| json!({"name": graphic.name, "index": graphic.index}))
     };
+    let class_id_matches = match class_id {
+        Some(class_id) => {
+            creation.get("class_id").and_then(Value::as_u64) == Some(u64::from(class_id))
+        }
+        None => creation
+            .as_object()
+            .is_some_and(|fields| !fields.contains_key("class_id")),
+    };
     if proposal.get("kind").and_then(Value::as_str) != Some("character")
         || payload.get("action").and_then(Value::as_str) != Some("create")
         || creation.get("new_actor_id").and_then(Value::as_u64) != Some(u64::from(actor_id))
         || creation.get("name").and_then(Value::as_str) != Some(name)
         || creation.get("title").and_then(Value::as_str) != Some(title)
+        || !class_id_matches
         || creation.get("default_profile").and_then(Value::as_str)
             != Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
         || creation.get("character_graphic") != graphic_value(character_graphic).as_ref()
@@ -796,14 +814,28 @@ fn validate_actor_creation_linkage(
             .get("attributes")
             .and_then(Value::as_object)
             .is_some_and(|attributes| !attributes.is_empty())
-        || payload
-            .get("database_references")
-            .and_then(Value::as_array)
-            .is_some_and(|references| !references.is_empty())
     {
         return Err(error(
             "actor_creation_proposal_mismatch",
-            "Actor creation fields must exactly match the revision-bound Proposal; attributes and database references are not supported.",
+            "Actor creation fields must exactly match the revision-bound Proposal; attributes are not supported.",
+        ));
+    }
+    let database_references = match payload.get("database_references") {
+        None => Some(&[][..]),
+        Some(value) => value.as_array().map(Vec::as_slice),
+    };
+    let class_reference_matches = match class_id {
+        Some(class_id) => database_references.is_some_and(|references| {
+            references.len() == 1
+                && references[0].get("category").and_then(Value::as_str) == Some("classes")
+                && references[0].get("id").and_then(Value::as_u64) == Some(u64::from(class_id))
+        }),
+        None => database_references.is_some_and(<[Value]>::is_empty),
+    };
+    if !class_reference_matches {
+        return Err(error(
+            "actor_creation_database_reference_mismatch",
+            "Actor creation may reference only the selected existing class, matching its typed class_id exactly.",
         ));
     }
     let mut expected_resources = character_graphic

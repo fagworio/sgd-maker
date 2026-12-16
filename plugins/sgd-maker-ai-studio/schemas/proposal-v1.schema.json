@@ -146,6 +146,7 @@
                   "new_actor_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
                   "name": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "^[\\x20-\\x7E]{1,12}$" },
                   "title": { "type": "string", "maxLength": 12, "pattern": "^[\\x20-\\x7E]{0,12}$" },
+                  "class_id": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Existing class ID selected from the current project snapshot; must match exactly one classes database reference." },
                   "character_graphic": {
                     "type": "object", "additionalProperties": false, "required": ["name", "index"],
                     "properties": {

@@ -3239,19 +3239,42 @@ fn validate_actor_creation_candidate(
         .and_then(|value| value.get("attributes"))
         .and_then(Value::as_object)
         .is_some_and(|attributes| !attributes.is_empty());
-    let unsupported_database_references = payload
-        .and_then(|value| value.get("database_references"))
-        .and_then(Value::as_array)
-        .is_some_and(|references| !references.is_empty());
-    if unsupported_attributes || unsupported_database_references {
-        errors.push(json!({
-            "code": "actor_creation_fields_unsupported",
-            "message": "O preview inicial persiste nome, título e referências visuais de recursos existentes; atributos, classe, habilidades e equipamentos ainda não podem ser aplicados.",
-        }));
-    }
     let creation = proposal
         .pointer("/proposal/creation")
         .and_then(Value::as_object);
+    let class_id = creation
+        .and_then(|value| value.get("class_id"))
+        .and_then(Value::as_u64)
+        .and_then(|id| u32::try_from(id).ok())
+        .filter(|id| *id > 0);
+    let database_references = payload.and_then(|value| value.get("database_references"));
+    let database_reference_matches = match class_id {
+        Some(class_id) => database_references
+            .and_then(Value::as_array)
+            .is_some_and(|references| {
+                references.len() == 1
+                    && references[0].get("category").and_then(Value::as_str) == Some("classes")
+                    && references[0].get("id").and_then(Value::as_u64) == Some(u64::from(class_id))
+            }),
+        None => {
+            creation.is_some_and(|value| !value.contains_key("class_id"))
+                && database_references
+                    .is_none_or(|value| value.as_array().is_some_and(Vec::is_empty))
+        }
+    };
+    if unsupported_attributes {
+        errors.push(json!({
+            "code": "actor_creation_fields_unsupported",
+            "message": "O preview inicial ainda não persiste atributos, habilidades ou equipamentos.",
+        }));
+    }
+    if !database_reference_matches {
+        errors.push(json!({
+            "code": "actor_creation_database_reference_mismatch",
+            "field": "database_references",
+            "message": "A criação aceita somente uma referência classes cujo ID coincida com creation.class_id.",
+        }));
+    }
     let mut expected_resources = ["character_graphic", "face_graphic"]
         .into_iter()
         .filter_map(|field| {
@@ -7278,7 +7301,7 @@ mod tests {
             actor_ids: BTreeSet::from([1, 2]),
             switch_ids: BTreeSet::new(),
             variable_ids: BTreeSet::new(),
-            database_record_ids: BTreeMap::new(),
+            database_record_ids: BTreeMap::from([("classes".to_string(), BTreeSet::from([1]))]),
             events: Vec::new(),
             asset_values: BTreeSet::from(["Actor2".to_string(), "Actor4".to_string()]),
             lcf_files: BTreeSet::new(),
@@ -7289,16 +7312,37 @@ mod tests {
                 "action": "create",
                 "base_actor_id": 1,
                 "attributes": {},
-                "database_references": [],
+                "database_references": [{"category": "classes", "id": 1, "purpose": "classe existente"}],
                 "resource_references": ["Actor2", "Actor4"],
                 "creation": {
                     "new_actor_id": 3,
+                    "class_id": 1,
                     "character_graphic": {"name": "Actor4", "index": 0},
                     "face_graphic": {"name": "Actor2", "index": 8}
                 }
             }
         });
         assert!(validate_proposal_project_context(&context, &proposal).is_empty());
+
+        proposal["proposal"]["creation"]["class_id"] = json!(2);
+        assert!(
+            validate_proposal_project_context(&context, &proposal)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_database_reference_mismatch")
+        );
+        proposal["proposal"]["creation"]["class_id"] = json!(1);
+        proposal["proposal"]["database_references"] = json!([
+            {"category": "classes", "id": 1, "purpose": "classe existente"},
+            {"category": "skills", "id": 3, "purpose": "referência não autorizada"}
+        ]);
+        assert!(
+            validate_proposal_project_context(&context, &proposal)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_database_reference_mismatch")
+        );
+        proposal["proposal"]["database_references"] = json!([
+            {"category": "classes", "id": 1, "purpose": "classe existente"}
+        ]);
 
         proposal["proposal"]["resource_references"] = json!(["Actor4"]);
         assert!(
