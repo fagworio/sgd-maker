@@ -1876,6 +1876,79 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
     }
 }
 
+fn validate_encoding_serialization_proof(
+    operation: &serde_json::Value,
+) -> Result<(), StagingError> {
+    let validation = operation
+        .get("encoding_validation")
+        .and_then(serde_json::Value::as_str);
+    let Some(proof) = operation.get("encoding_serialization") else {
+        if validation == Some("editor_runtime_evidence_matched") {
+            return Err(error(
+                "encoding_serialization_proof_missing",
+                "An editor/runtime encoding validation must be bound to the staged serialization.",
+            ));
+        }
+        return Ok(());
+    };
+    let requested = proof
+        .get("requested_encoding")
+        .and_then(serde_json::Value::as_str);
+    let contract_version = proof
+        .get("contract_version")
+        .and_then(serde_json::Value::as_str);
+    let effective = proof
+        .get("effective_encoding")
+        .and_then(serde_json::Value::as_str);
+    let source = proof.get("source").and_then(serde_json::Value::as_str);
+    let proof_validation = proof.get("validation").and_then(serde_json::Value::as_str);
+    let evidence_sha256 = proof
+        .get("evidence_sha256")
+        .and_then(serde_json::Value::as_str);
+    let operation_encoding = operation
+        .get("encoding")
+        .and_then(serde_json::Value::as_str);
+    if contract_version != Some("1.0")
+        || requested.is_none()
+        || requested != operation_encoding
+        || proof_validation != validation
+        || source.is_none()
+    {
+        return Err(error(
+            "encoding_serialization_proof_invalid",
+            "The encoding proof does not match the reviewed operation and validation result.",
+        ));
+    }
+    let valid = match source {
+        Some("editor_runtime_evidence") => {
+            evidence_sha256.is_some_and(|value| {
+                value.strip_prefix("sha256:").is_some_and(|digest| {
+                    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+            }) && effective == requested
+                && validation == Some("editor_runtime_evidence_matched")
+        }
+        Some("rpg_rt_ini") => {
+            evidence_sha256.is_none()
+                && effective == requested
+                && validation == Some("rpg_rt_ini_declared_and_matched")
+        }
+        Some("unverified") => {
+            evidence_sha256.is_none()
+                && effective.is_none()
+                && validation == Some("ascii_safe_encoding_unverified")
+        }
+        _ => false,
+    };
+    if !valid {
+        return Err(error(
+            "encoding_serialization_proof_invalid",
+            "The encoding source, profile hash, effective encoding and validation marker are inconsistent.",
+        ));
+    }
+    Ok(())
+}
+
 fn read_approval(directory: &Path) -> Result<HumanApprovalReceipt, StagingError> {
     let bytes = read_regular_file(&directory.join(APPROVAL_FILE), "approval_missing")?;
     serde_json::from_slice(&bytes).map_err(|_| {
@@ -2672,6 +2745,7 @@ fn validate_receipt(receipt: &StagingReceipt) -> Result<(), StagingError> {
     validate_digest(&receipt.before_sha256, "staging_receipt_invalid")?;
     validate_digest(&receipt.after_sha256, "staging_receipt_invalid")?;
     validate_map_filename(&receipt.source_file)?;
+    validate_encoding_serialization_proof(&receipt.operation)?;
     Ok(())
 }
 
@@ -2789,6 +2863,7 @@ fn validate_preview(preview: &ChangePreview) -> Result<(), StagingError> {
         ));
     }
     ensure_supported_operation(&preview.operation)?;
+    validate_encoding_serialization_proof(&preview.operation)?;
     if preview.planned_bytes.len() as u64 > MAX_STAGED_FILE_BYTES {
         return Err(error(
             "planned_file_too_large",
@@ -3298,6 +3373,88 @@ mod tests {
             preview.planned_bytes
         );
         assert!(!transaction_dir.join(PENDING_FILE).exists());
+    }
+
+    #[test]
+    fn staging_preserves_the_editor_runtime_encoding_proof_in_receipt_and_manifest() {
+        let (project, staging, mut preview) = fixture(b"encoded dialogue LMU");
+        let proof = serde_json::json!({
+            "contract_version": "1.0",
+            "requested_encoding": "windows-1252",
+            "effective_encoding": "windows-1252",
+            "source": "editor_runtime_evidence",
+            "evidence_sha256": format!("sha256:{}", "a".repeat(64)),
+            "validation": "editor_runtime_evidence_matched"
+        });
+        preview.operation = serde_json::json!({
+            "operation": "event.message_line.replace",
+            "encoding": "windows-1252",
+            "encoding_validation": "editor_runtime_evidence_matched",
+            "encoding_serialization": proof
+        });
+
+        let receipt = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let directory = bundle_directory(&staging, &receipt);
+        let manifest = read_manifest(&directory.join(MANIFEST_FILE), "test").unwrap();
+
+        assert_eq!(receipt.operation["encoding_serialization"], proof);
+        assert_eq!(manifest.operation, preview.operation);
+        assert_eq!(
+            verify_staged_preview(&project.0, &staging.0, &receipt).unwrap(),
+            receipt
+        );
+    }
+
+    #[test]
+    fn staging_rejects_editor_runtime_validation_without_its_evidence_link() {
+        let (project, staging, mut preview) = fixture(b"encoded dialogue LMU");
+        preview.operation = serde_json::json!({
+            "operation": "event.message_line.replace",
+            "encoding": "windows-1252",
+            "encoding_validation": "editor_runtime_evidence_matched"
+        });
+        let error = stage_preview(&project.0, &staging.0, &preview).unwrap_err();
+
+        assert_eq!(error.code, "encoding_serialization_proof_missing");
+        assert!(!staging.0.join(&preview.project_id[7..]).exists());
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"original disposable LMU"
+        );
+    }
+
+    #[test]
+    fn encoding_serialization_proof_rejects_mismatched_source_or_effective_encoding() {
+        let mut operation = serde_json::json!({
+            "operation": "event.message_line.replace",
+            "encoding": "windows-1252",
+            "encoding_validation": "editor_runtime_evidence_matched",
+            "encoding_serialization": {
+                "contract_version": "1.0",
+                "requested_encoding": "windows-1252",
+                "effective_encoding": "windows-1252",
+                "source": "editor_runtime_evidence",
+                "evidence_sha256": format!("sha256:{}", "a".repeat(64)),
+                "validation": "editor_runtime_evidence_matched"
+            }
+        });
+        assert!(validate_encoding_serialization_proof(&operation).is_ok());
+
+        operation["encoding_serialization"]["contract_version"] = serde_json::json!("2.0");
+        assert_eq!(
+            validate_encoding_serialization_proof(&operation)
+                .unwrap_err()
+                .code,
+            "encoding_serialization_proof_invalid"
+        );
+        operation["encoding_serialization"]["contract_version"] = serde_json::json!("1.0");
+        operation["encoding_serialization"]["effective_encoding"] = serde_json::json!("shift_jis");
+        assert_eq!(
+            validate_encoding_serialization_proof(&operation)
+                .unwrap_err()
+                .code,
+            "encoding_serialization_proof_invalid"
+        );
     }
 
     #[test]

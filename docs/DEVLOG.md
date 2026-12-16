@@ -1,21 +1,52 @@
 # Diário de desenvolvimento
 
-## 2026-12-16 — R08.05: contrato de continuidade da evidência de encoding
+## 2026-12-16 — R08.04: validação dos guards de revisão e estado MCP
 
-- **Análise:** `ProjectEncodingEvidence` exige identidade e revisão exatas. Os
-  recibos do Transaction Store já incluem revisões e hashes, porém ainda não
-  registram qual evidência e qual validação de encoding autorizaram a
-  serialização; portanto, não é seguro reutilizar o perfil R07 após alteração.
-- **Decisão:** ADR 0017 especifica continuidade somente por elos de transação
-  tipada, autorizada, aplicada, lida de volta e ligada ao elo anterior. A
-  cadeia deve falhar fechada perante edições externas, Undo, journals
-  inconsistentes ou elos ausentes.
-- **Limite:** isto documenta o contrato, não implementa nem ativa continuidade.
-  Windows-1252 continua válido apenas para a revisão exata comprovada. Nenhum
-  projeto foi escrito e nenhuma operação MCP transacional foi chamada.
-- **Próximo trabalho:** adicionar metadados de encoding aos registros oficiais,
-  implementar a leitura/validação da cadeia sem tocar na raiz e cobrir os casos
-  positivos/negativos do ADR antes de anunciar continuidade.
+- **MCP QA read-only:** a sessão respondeu com 23 ferramentas, incluindo
+  `switch_usage` e `variable_usage`. `project_inspect` confirmou `SGD Maker QA
+  Fixture`, identidade `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab`,
+  revisão `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`
+  e snapshot consistente. A resposta não incluiu `text_encoding`; os processos
+  locais examinados continuam apontando para inodes de executáveis `(deleted)`.
+- **Contexto:** `map_list` e `map_read` identificaram Basement (ID 1), Brian's
+  House (ID 2) e World Map (ID 3). O World Map tem eventos genéricos sem
+  referência a cidade/entrada. Não há base para inventar a localização do
+  cenário “mercador na entrada da cidade”; nenhuma proposta ou operação foi
+  criada.
+- **Testes de regressão existentes:** `cargo test -p
+  sgd-maker-project-core refresh_keeps_the_authorized_project_and_captures_the_saved_revision`
+  (1 aprovado); `cargo test -p
+  sgd-maker-project-core rejects_stale_identity_revision_proposal_hash_and_unapproved_contract`
+  (1 aprovado); e `cargo test -p sgd-maker-transaction-store` (41 aprovados).
+  Estes cobrem refresh, mudança externa, recusa de ChangeSet obsoleto, stage
+  com hash/revisão divergentes e Undo recusado após edição externa. O exercício
+  QA end-to-end ainda está pendente.
+- **Limite:** o catálogo QA atualizou, mas o campo `text_encoding` não foi
+  observado no processo ativo; o plugin carregado pelo Desktop permanece sem
+  confirmação. Não houve staging, aprovação, apply, Undo, recovery ou escrita
+  no projeto.
+
+## 2026-12-16 — R08.05: primeiro elo da continuidade de encoding
+
+- **Análise:** `ProjectEncodingEvidence` exige identidade e revisão exatas. O
+  preview validava o encoding, mas seu resultado transacional não carregava o
+  hash do perfil, impedindo vincular a prova à operação serializada.
+- **Implementação parcial:** preview v1 inclui `encoding_serialization` com
+  encoding pedido/efetivo, origem, marcador e hash do perfil de editor/runtime.
+  Transaction Store valida coerência e preserva o objeto no recibo e manifesto
+  de staging. O schema `encoding-serialization-v1` foi adicionado e o plugin
+  atualizado para 0.3.15.
+- **Verificações:** `cargo test --workspace` (suíte aprovada; Project Core:
+  137 aprovados e 3 ignorados; Transaction Store: 44 aprovados); `cargo fmt
+  --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`;
+  `cargo build --release --workspace`; validação JSON do schema e manifesto.
+- **Limite:** a cadeia de journals/readback e a propagação para uma revisão
+  posterior ainda não foram implementadas. Windows-1252 continua válido apenas
+  para a revisão exata comprovada. Nenhum projeto foi escrito nem ferramenta
+  transacional MCP chamada.
+- **Próximo trabalho:** implementar verificação read-only de autorização,
+  journal, hashes before/after e revisão resultante, com testes para Undo,
+  edição externa e elos ausentes.
 
 ## 2026-12-15 — R07-ENC: homologação limitada de textos acentuados
 

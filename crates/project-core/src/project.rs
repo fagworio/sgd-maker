@@ -1204,6 +1204,7 @@ impl ProjectSession {
                 source_file: &source.relative_path,
                 effective_encoding: self.effective_encoding.as_deref(),
                 effective_encoding_source: &self.encoding_source,
+                encoding_evidence_sha256: self.encoding_evidence_sha256.as_deref(),
                 source_lmu: &source_lmu,
                 npc_candidate: npc_candidate.as_ref(),
                 available_switch_ids,

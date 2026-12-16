@@ -80,6 +80,7 @@ pub struct ChangeSetContext<'a> {
     pub source_file: &'a str,
     pub effective_encoding: Option<&'a str>,
     pub effective_encoding_source: &'a str,
+    pub encoding_evidence_sha256: Option<&'a str>,
     pub source_lmu: &'a [u8],
     pub npc_candidate: Option<&'a NpcCandidatePlan>,
     pub available_switch_ids: Option<&'a BTreeSet<u32>>,
@@ -246,6 +247,7 @@ pub fn plan_change_set(
                 context.effective_encoding,
                 context.effective_encoding_source,
             )?;
+            validate_encoding_evidence_linkage(context)?;
             let planned = replace_event_message_line(
                 context.source_lmu,
                 event_id,
@@ -264,6 +266,11 @@ pub fn plan_change_set(
                     "text": text,
                     "encoding": encoding,
                     "encoding_validation": encoding_validation,
+                    "encoding_serialization": encoding_serialization_proof(
+                        &encoding,
+                        context,
+                        encoding_validation,
+                    ),
                 }),
             )
         }
@@ -321,6 +328,7 @@ pub fn plan_change_set(
                 context.effective_encoding,
                 context.effective_encoding_source,
             )?;
+            validate_encoding_evidence_linkage(context)?;
             let candidate = context.npc_candidate.ok_or_else(|| {
                 error(
                     "npc_candidate_unverified",
@@ -488,6 +496,11 @@ pub fn plan_change_set(
                     "pages": pages,
                     "encoding": encoding,
                     "encoding_validation": encoding_validation,
+                    "encoding_serialization": encoding_serialization_proof(
+                        &encoding,
+                        context,
+                        encoding_validation,
+                    ),
                     "passability": candidate.passability,
                     "preservation": candidate.preservation,
                 }),
@@ -511,6 +524,47 @@ pub fn plan_change_set(
         write_applied: false,
         human_approval_required: true,
         planned_bytes,
+    })
+}
+
+fn encoding_serialization_proof(
+    requested_encoding: &str,
+    context: &ChangeSetContext<'_>,
+    validation: &str,
+) -> Value {
+    json!({
+        "contract_version": "1.0",
+        "requested_encoding": requested_encoding,
+        "effective_encoding": context.effective_encoding,
+        "source": context.effective_encoding_source,
+        "evidence_sha256": if context.effective_encoding_source == "editor_runtime_evidence" {
+            context.encoding_evidence_sha256
+        } else {
+            None
+        },
+        "validation": validation,
+    })
+}
+
+fn validate_encoding_evidence_linkage(
+    context: &ChangeSetContext<'_>,
+) -> Result<(), ChangeSetError> {
+    if context.effective_encoding_source == "editor_runtime_evidence"
+        && !context
+            .encoding_evidence_sha256
+            .is_some_and(is_sha256_identifier_for_change_set)
+    {
+        return Err(error(
+            "encoding_evidence_missing",
+            "Editor/runtime encoding evidence must be linked to the planned serialization.",
+        ));
+    }
+    Ok(())
+}
+
+fn is_sha256_identifier_for_change_set(value: &str) -> bool {
+    value.strip_prefix("sha256:").is_some_and(|digest| {
+        digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
     })
 }
 
@@ -936,6 +990,7 @@ mod tests {
             source_file: "Map0001.lmu",
             effective_encoding: None,
             effective_encoding_source: "unverified",
+            encoding_evidence_sha256: None,
             source_lmu,
             npc_candidate: None,
             available_switch_ids: None,
@@ -1007,6 +1062,46 @@ mod tests {
     }
 
     #[test]
+    fn preview_binds_editor_runtime_encoding_evidence_to_serialized_dialogue() {
+        let mut proposal = proposal();
+        proposal["proposal"]["dialogue_text"] = json!("Olá, viajante!");
+        let mut changeset: Value = serde_json::from_slice(&change_set(&proposal)).unwrap();
+        changeset["operations"][0]["text"] = json!("Olá, viajante!");
+        let source = fixture_lmu_for_changeset();
+        let mut context = planning_context(&proposal, &source);
+        context.effective_encoding = Some("windows-1252");
+        context.effective_encoding_source = "editor_runtime_evidence";
+        context.encoding_evidence_sha256 =
+            Some("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+
+        let preview = plan_change_set(&serde_json::to_vec(&changeset).unwrap(), &context).unwrap();
+
+        assert_eq!(
+            preview.operation["encoding_validation"],
+            "editor_runtime_evidence_matched"
+        );
+        assert_eq!(
+            preview.operation["encoding_serialization"],
+            json!({
+                "contract_version": "1.0",
+                "requested_encoding": "windows-1252",
+                "effective_encoding": "windows-1252",
+                "source": "editor_runtime_evidence",
+                "evidence_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "validation": "editor_runtime_evidence_matched",
+            })
+        );
+
+        context.encoding_evidence_sha256 = None;
+        assert_eq!(
+            plan_change_set(&serde_json::to_vec(&changeset).unwrap(), &context)
+                .unwrap_err()
+                .code,
+            "encoding_evidence_missing"
+        );
+    }
+
+    #[test]
     fn message_replacement_must_match_reviewed_proposal_target_and_text() {
         let proposal = proposal();
         let source = fixture_lmu_for_changeset();
@@ -1041,6 +1136,7 @@ mod tests {
             source_file: "Map0001.lmu",
             effective_encoding: Some("windows-1252"),
             effective_encoding_source: "rpg_rt_ini",
+            encoding_evidence_sha256: None,
             source_lmu: &source,
             npc_candidate: None,
             available_switch_ids: None,
@@ -1142,6 +1238,7 @@ mod tests {
             source_file: "Map0001.lmu",
             effective_encoding: Some("windows-1252"),
             effective_encoding_source: "rpg_rt_ini",
+            encoding_evidence_sha256: None,
             source_lmu: &source,
             npc_candidate: Some(&candidate),
             available_switch_ids: Some(&switch_ids),
@@ -1236,6 +1333,7 @@ mod tests {
             source_file: "Map0001.lmu",
             effective_encoding: Some("windows-1252"),
             effective_encoding_source: "rpg_rt_ini",
+            encoding_evidence_sha256: None,
             source_lmu: &source,
             npc_candidate: Some(&candidate),
             available_switch_ids: Some(&switch_ids),
@@ -1315,6 +1413,7 @@ mod tests {
             source_file: "Map0001.lmu",
             effective_encoding: Some("windows-1252"),
             effective_encoding_source: "rpg_rt_ini",
+            encoding_evidence_sha256: None,
             source_lmu: &source,
             npc_candidate: Some(&candidate),
             available_switch_ids: None,
@@ -1346,6 +1445,7 @@ mod tests {
         let non_ascii_context = ChangeSetContext {
             effective_encoding: None,
             effective_encoding_source: "unverified",
+            encoding_evidence_sha256: None,
             proposal: &non_ascii_proposal,
             ..context
         };
@@ -1375,6 +1475,7 @@ mod tests {
             source_file: "Map0001.lmu",
             effective_encoding: Some("windows-1252"),
             effective_encoding_source: "rpg_rt_ini",
+            encoding_evidence_sha256: None,
             source_lmu: &source,
             npc_candidate: Some(&candidate),
             available_switch_ids: None,

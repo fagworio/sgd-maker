@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fagworio/sgd-maker/blob/main/plugins/sgd-maker-ai-studio/schemas/encoding-serialization-v1.schema.json",
+  "title": "SGD Maker encoding serialization proof v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "requested_encoding",
+    "effective_encoding",
+    "source",
+    "evidence_sha256",
+    "validation"
+  ],
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "requested_encoding": { "type": "string", "minLength": 1 },
+    "effective_encoding": { "type": ["string", "null"] },
+    "source": {
+      "enum": ["editor_runtime_evidence", "rpg_rt_ini", "unverified"]
+    },
+    "evidence_sha256": {
+      "type": ["string", "null"],
+      "pattern": "^sha256:[0-9a-fA-F]{64}$"
+    },
+    "validation": {
+      "enum": [
+        "editor_runtime_evidence_matched",
+        "rpg_rt_ini_declared_and_matched",
+        "ascii_safe_encoding_unverified"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "source": { "const": "editor_runtime_evidence" } } },
+      "then": {
+        "properties": {
+          "effective_encoding": { "type": "string" },
+          "evidence_sha256": { "type": "string" },
+          "validation": { "const": "editor_runtime_evidence_matched" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "source": { "const": "rpg_rt_ini" } } },
+      "then": {
+        "properties": {
+          "effective_encoding": { "type": "string" },
+          "evidence_sha256": { "type": "null" },
+          "validation": { "const": "rpg_rt_ini_declared_and_matched" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "source": { "const": "unverified" } } },
+      "then": {
+        "properties": {
+          "effective_encoding": { "type": "null" },
+          "evidence_sha256": { "type": "null" },
+          "validation": { "const": "ascii_safe_encoding_unverified" }
+        }
+      }
+    }
+  ]
+}

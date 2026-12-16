@@ -30,12 +30,12 @@ passabilidade, planejamento de NPC em memória, validação de propostas e previ
 O modo QA acrescenta staging, recovery, approval, apply e undo sob suas
 restrições próprias.
 
-O Agent Plugin do repositório está em `0.3.14`. A skill
+O Agent Plugin do repositório está em `0.3.15`. A skill
 `rm2k3-authoring` descreve consulta seletiva vinculada a `project_id` e
 `project_revision`, citações por registro, tratamento de valores desconhecidos,
 validação de drafts e limites distintos entre preview e operação transacional.
-Os schemas versionados disponíveis são `proposal-v1`, `changeset-v1` e
-`project-encoding-evidence-v1`.
+Os schemas versionados disponíveis são `proposal-v1`, `changeset-v1`,
+`project-encoding-evidence-v1` e `encoding-serialization-v1`.
 
 | Perfil/contrato | Evidência existente | Limite mantido |
 | --- | --- | --- |
@@ -54,18 +54,21 @@ As conexões read-only responderam com snapshot consistente:
 | `sgd-maker` | `SegaMegaDriveMaker` | `sha256:8421dddcc9817a7f69faacb5a81cab548ef33273e5fcc00bd292f0b3259828f8` | `sha256:6c7a1305874810e979cfa9d32c58af46013d8b2b4648e6917242b9dbc896244e` | consistente | sessão ativa: ausente; release independente: `effective=null`, `source=unverified` |
 | `sgd-maker-r03-qa` | `SGD Maker QA Fixture` | `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab` | `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5` | consistente | sessão ativa: ausente; release sem perfil: `effective=null`, `source=unverified` |
 
-O inventário de ferramentas exposto pelas conexões ativas contém 16 nomes no
-perfil normal e 21 no QA. Faltam `switch_usage` e `variable_usage` em ambos,
-que estão no catálogo-fonte atual. `codex mcp get` aponta ambos os perfis para
-o binário release do checkout; porém, os processos MCP vivos examinados em
-`/proc` usam inodes removidos (`(deleted)`). Uma inicialização independente,
-somente de leitura, do binário atual anunciou as 18 ferramentas normais e
-confirmou os mesmos IDs/revisões consistentes para ambos os projetos. O binário atual tem SHA-256
+O catálogo desta sessão anuncia 16 ferramentas na conexão normal e 23 na QA;
+`switch_usage` e `variable_usage` estão presentes na QA. A chamada atual de
+`project_inspect` pela QA confirmou a identidade/revisão acima, mas omitiu
+`text_encoding`, que o release atual expõe. Os processos MCP visíveis em
+`/proc` ainda usam inodes removidos (`(deleted)`). Uma inicialização
+independente, somente de leitura, do binário atual anunciou as 18 ferramentas
+normais e confirmou os mesmos IDs/revisões consistentes para ambos os projetos.
+O binário atual tem SHA-256
 `e0c61e25de00ec156710c77b80cea2a42e352407a743f807d224a759c3912c6a`. Isso
-explica o catálogo antigo; nenhum processo foi encerrado nesta checagem.
+confirma que a conexão QA atualizou parcialmente seu catálogo, mas não comprova
+que carregou o executável/perfil atuais; nenhum processo foi encerrado nesta
+checagem.
 
 O cache local do marketplace tem apenas `0.3.13`, enquanto o manifesto do
-repositório é `0.3.14`. A conexão antiga omite `text_encoding`; o build atual
+repositório é `0.3.15`. A conexão antiga omite `text_encoding`; o build atual
 retorna o objeto, mas sem perfil retorna `effective=null`, `source=unverified`
 e `evidence_sha256=null`. A configuração local de `sgd-maker-r03-qa` foi
 atualizada com `--encoding-evidence` para o perfil QA version-bound. Um novo
@@ -85,8 +88,8 @@ sós, não fecham esses gates.
 | Contratos e capacidades de código | `PASS` | Catálogo-fonte e testes do MCP; perfis acima. |
 | Identidade/revisão do projeto normal | `PASS` nesta consulta | `project_inspect`; revisão expira quando os arquivos de entrada mudam. |
 | Identidade/revisão da fixture QA | `PASS` nesta consulta | `project_inspect`; não autoriza nova operação. |
-| Catálogo MCP conectado | `BLOCKED` | Processos ativos são antigos; conexão precisa carregar o binário atual por procedimento suportado. |
-| Plugin Desktop atualizado | `BLOCKED` | Cache local 0.3.13 versus repositório 0.3.14; atualizar pelo marketplace local e confirmar versão carregada. |
+| Catálogo MCP conectado | `PARTIAL` | QA anuncia 23 ferramentas e inclui os scanners; normal continua em 16. Processos observados têm executáveis removidos, e a resposta QA omitiu `text_encoding`; recarregar/reiniciar as conexões afetadas e validar ambas as saídas. |
+| Plugin Desktop atualizado | `BLOCKED` | Cache local 0.3.13 versus repositório 0.3.15; atualizar pelo marketplace local e confirmar versão carregada. |
 | Encoding R07 no processo release independente QA | `PASS` nesta revisão | Perfil carregado e validado; nenhuma chamada transacional. |
 | Encoding R07 na conexão QA do Desktop | `BLOCKED` | Configuração local atualizada, mas processo Desktop ainda antigo; reiniciar a conexão QA e confirmar `text_encoding` na própria sessão Desktop. |
 | Política de aprovação efetiva do host | `UNVERIFIED` | Exige confirmação suportada na conversa/host; TOML e annotations não bastam. |
@@ -134,15 +137,17 @@ mapa, ocupação e passabilidade com origem explícita.
    previamente preparados. Selecionar localização apenas com evidência; caso
    falte landmark, apresentar pergunta aberta. Validar draft e preview sem
    stage neste gate.
-3. **Continuidade de encoding — contrato definido, implementação pendente.**
-   [ADR 0017](adr/0017-encoding-evidence-continuity.md) limita a continuidade
-   a uma cadeia de transações aplicadas e verificadas que vinculem a evidência
-   base, encoding usado, operação tipada, hashes e revisões. Até haver recibos
-   que carreguem essa prova e testes positivos/negativos, invalidar a evidência
-   velha após qualquer mudança.
-4. Exercitar mudança externa após uma proposta e confirmar refresh/rejeição de
-   ChangeSet obsoleto; conferir Undo após alteração externa sem enfraquecer os
-   guards existentes.
+3. **Continuidade de encoding — metadado de preview/staging implementado;
+   resolução da cadeia pendente.** [ADR 0017](adr/0017-encoding-evidence-continuity.md)
+   registra o contrato v1 no preview e valida/preserva o hash no recibo e
+   manifesto de staging. Ainda não comprova aplicação nem revisão posterior;
+   até existir verificador de journal/readback, invalidar a evidência velha
+   após qualquer mudança.
+4. **Guards de revisão — testes de código confirmados; exercício no fluxo QA
+   pendente.** Os testes atuais cobrem refresh, rejeição de proposta/revisão
+   obsoleta, stage com arquivo fonte alterado e Undo recusado após edição
+   externa. Confirmar também o mesmo comportamento em uma execução QA
+   descartável, sem aplicar sobre projeto real.
 5. Implementar apenas a apresentação de autoria necessária para mostrar
    localização, gráfico, comportamento, validações e preview em termos
    compreensíveis, mantendo JSON/LCF internos.

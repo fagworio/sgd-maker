@@ -1,6 +1,6 @@
 # ADR 0017 — Continuidade verificável da evidência de encoding
 
-- **Status:** proposta aprovada para implementação em R08
+- **Status:** implementação parcial; continuidade permanece desativada
 - **Data:** 2026-12-16
 - **Escopo:** R08 — manter evidência de encoding após transações verificadas
 - **Relacionada:** [ADR 0016](0016-editor-runtime-encoding-evidence.md)
@@ -83,7 +83,12 @@ fallback implícito.
 
 ## Estado
 
-Este ADR define o contrato, mas não implementa nem ativa continuidade. Até os
-recibos carregarem a prova de encoding e todos os testes passarem, o perfil
-permanece válido apenas para a revisão exata de R07-ENC. A validação no Codex
-Desktop e novos ciclos de apply/Test Play/Undo continuam gates separados.
+O preview agora inclui `encoding_serialization` v1 com encoding pedido/efetivo,
+fonte, marcador de validação e hash do perfil quando a origem é
+`editor_runtime_evidence`. O Transaction Store valida a coerência do objeto e
+preserva-o no recibo/manifesto de staging; testes positivos e negativos cobrem
+esse vínculo. Ainda não existe resolução de elos aplicados nem propagação ao
+`project_inspect`/próximo preview. Portanto, a continuidade permanece
+desativada e o perfil válido apenas para a revisão exata R07-ENC. A validação
+no Codex Desktop e novos ciclos de apply/Test Play/Undo continuam gates
+separados.
