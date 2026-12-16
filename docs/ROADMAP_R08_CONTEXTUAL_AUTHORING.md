@@ -85,7 +85,7 @@ configuração em disco e a versão do CLI não fecham esses gates.
 | Encoding R07 no processo release independente QA | `PASS` nesta revisão | Perfil carregado e validado; nenhuma chamada transacional. |
 | Encoding R07 na conexão QA ativa | `PASS` nesta revisão | `project_inspect` retornou Windows-1252, evidência `editor_runtime_evidence` e revisão-base exata. |
 | Política de aprovação efetiva do host | `UNVERIFIED` | Exige confirmação suportada na conversa/host; TOML e annotations não bastam. |
-| R08.06 — guards de revisão | `PARTIAL` | `proposal_validate` e `change_set_stage` QA rejeitaram contrato com revisão obsoleta (`project_revision_mismatch`); pós-checagem confirmou snapshot e 13 transações de staging sem inclusão. Stage após edição externa do arquivo e Undo recusado após edição externa ainda precisam de exercício end-to-end numa cópia descartável. |
+| R08.06 — guards de revisão | `PARTIAL` | Além dos probes QA que rejeitaram contratos obsoletos sem criar bundle, três regressões focadas da Transaction Store passaram: fonte/arquivo alterado após preview e Undo recusado após edição externa. Stage após edição externa e Undo ainda precisam de exercício ponta a ponta numa cópia descartável via fluxo QA. |
 | Escrita no projeto real | `NOT_ALLOWED` | MCP normal permanece read-only. |
 | R08.07 — apresentação de autoria | `PARTIAL` | Skill 0.3.17 mantém JSON dentro das ferramentas e especifica resumo legível dos drafts/preview/resultados; falta observar o comportamento numa solicitação real no Desktop. |
 
@@ -149,13 +149,17 @@ mapa, ocupação e passabilidade com origem explícita.
    revisões encadeadas, inspeção por processo novo e Undo oficial em ordem
    inversa até o hash-base. A segunda saída teve readback liblcf, mas não foi
    executada em Test Play.
-4. **R08.06 — guards de revisão parcialmente exercitados em QA.** Além dos
-   testes de código, `proposal_validate` e `change_set_stage` na fixture
-   descartável rejeitaram proposta/ChangeSet estruturalmente válidos com
-   revisão obsoleta. O snapshot permaneceu igual e o staging ficou em 13
-   transações, sem bundle novo. Confirmar ainda stage com arquivo fonte alterado
-   e Undo recusado após edição externa em QA; nenhum desses casos autoriza
-   escrita num projeto real.
+4. **R08.06 — guards de revisão parcialmente exercitados em QA.**
+   `proposal_validate` e `change_set_stage` na fixture descartável rejeitaram
+   proposta/ChangeSet estruturalmente válidos com revisão obsoleta. O snapshot
+   permaneceu igual e o staging ficou em 13 transações, sem bundle novo. Em
+   2026-12-16, os testes focados
+   `refuses_project_overlap_stale_source_and_tampered_artifacts`,
+   `rejects_changes_to_other_project_files_since_preview` e
+   `undo_refuses_external_project_changes_without_overwriting_them` passaram
+   localmente (3/3). Falta reproduzir stage após edição externa e Undo recusado
+   após edição externa ponta a ponta via MCP numa cópia descartável; nenhum
+   desses casos autoriza escrita num projeto real.
 5. **R08.07 — primeira versão da apresentação implementada na skill 0.3.17.**
    O draft JSON fica interno e o agente deve resumir solicitação, localização
    evidenciada, gráfico, comportamento, validações e preview, distinguindo

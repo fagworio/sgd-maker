@@ -49,6 +49,22 @@
   após edição externa do arquivo e Undo recusado após edição externa ainda
   precisam de exercício QA separado.
 
+## 2026-12-16 — R08.06: regressões locais para edição externa
+
+- **Verificação focada:** `cargo test -p sgd-maker-transaction-store
+  refuses_project_overlap_stale_source_and_tampered_artifacts`,
+  `cargo test -p sgd-maker-transaction-store
+  rejects_changes_to_other_project_files_since_preview` e `cargo test -p
+  sgd-maker-transaction-store
+  undo_refuses_external_project_changes_without_overwriting_them` passaram
+  (3 testes, 0 falhas).
+- **Cobertura confirmada:** os testes recusam staging quando a fonte LMU ou
+  outro arquivo do projeto muda após o preview, e recusam Undo após edição
+  externa sem sobrescrever os bytes editados.
+- **Limite:** são regressões da Transaction Store em fixtures de teste; não
+  substituem o ensaio ponta a ponta via MCP QA descrito no roadmap. Nenhuma
+  transação QA foi aberta ou alterada nesta verificação.
+
 ## 2026-12-16 — R08.02: preflight após atualização do plugin
 
 - **Plugin:** `codex plugin list --marketplace sgd-maker-local --json`
