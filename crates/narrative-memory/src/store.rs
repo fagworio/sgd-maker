@@ -1,0 +1,869 @@
+use crate::model::{
+    MemoryDraft, MemoryEntityKind, MemoryOrigin, MemoryRecord, MemoryReference,
+    MemoryReferenceKind, MemoryState, ModelError, ProjectId,
+};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const APPLICATION_ID: i64 = 0x5347_444d;
+const SCHEMA_VERSION: i64 = 1;
+pub const MAX_PAGE_SIZE: usize = 100;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryError {
+    pub code: &'static str,
+    pub message: &'static str,
+}
+
+impl std::fmt::Display for MemoryError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for MemoryError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryFilter {
+    pub entity_kind: Option<MemoryEntityKind>,
+    pub state: Option<MemoryState>,
+    pub after_id: Option<i64>,
+    pub limit: usize,
+}
+
+impl Default for MemoryFilter {
+    fn default() -> Self {
+        Self {
+            entity_kind: None,
+            state: None,
+            after_id: None,
+            limit: 50,
+        }
+    }
+}
+
+pub struct MemoryStore {
+    connection: Connection,
+    path: PathBuf,
+}
+
+pub struct ProjectMemory<'a> {
+    connection: &'a mut Connection,
+    project_id: ProjectId,
+}
+
+impl MemoryStore {
+    /// Opens a local SQLite file. The parent directory must already exist and be
+    /// private to the user; applications should create it with mode 0700.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, MemoryError> {
+        let path = path.as_ref();
+        if path.as_os_str().is_empty() || !path.is_absolute() {
+            return Err(error(
+                "invalid_store_path",
+                "O banco local precisa de um caminho absoluto.",
+            ));
+        }
+        let parent = path.parent().ok_or(error(
+            "invalid_store_path",
+            "O banco local precisa estar dentro de uma pasta existente.",
+        ))?;
+        if !parent.is_dir() {
+            return Err(error(
+                "store_parent_unavailable",
+                "A pasta do banco local precisa existir antes de abrir a memória.",
+            ));
+        }
+        validate_private_parent(parent)?;
+        if std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+            return Err(error(
+                "store_symlink_rejected",
+                "O banco de memória não pode ser um link simbólico.",
+            ));
+        }
+        prepare_database_file(path)?;
+
+        let mut connection = Connection::open(path).map_err(|_| {
+            error(
+                "store_open_failed",
+                "Não foi possível abrir o banco local de memória.",
+            )
+        })?;
+        connection
+            .busy_timeout(Duration::from_secs(5))
+            .map_err(sql_error)?;
+        connection
+            .pragma_update(None, "foreign_keys", "ON")
+            .map_err(sql_error)?;
+        connection
+            .pragma_update(None, "trusted_schema", "OFF")
+            .map_err(sql_error)?;
+        connection
+            .pragma_update(None, "synchronous", "FULL")
+            .map_err(sql_error)?;
+        initialize_schema(&mut connection)?;
+        set_private_file_permissions(path)?;
+
+        Ok(Self {
+            connection,
+            path: path.to_path_buf(),
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn for_project(
+        &mut self,
+        project_id: impl Into<String>,
+    ) -> Result<ProjectMemory<'_>, MemoryError> {
+        let project_id =
+            ProjectId::parse(project_id).map_err(|_| model_error(ModelError::InvalidProjectId))?;
+        Ok(ProjectMemory {
+            connection: &mut self.connection,
+            project_id,
+        })
+    }
+}
+
+impl ProjectMemory<'_> {
+    pub fn project_id(&self) -> &ProjectId {
+        &self.project_id
+    }
+
+    /// Stores a new game-derived fact, AI suggestion, or hypothesis.
+    /// User-approved, stale, and rejected states require later explicit workflows
+    /// and cannot be authored through this storage API.
+    pub fn insert(&mut self, draft: &MemoryDraft) -> Result<MemoryRecord, MemoryError> {
+        draft.validate().map_err(model_error)?;
+        let created_at = now_unix_ms()?;
+        let transaction = self.connection.transaction().map_err(sql_error)?;
+        validate_memory_references(&transaction, &self.project_id, &draft.references)?;
+        transaction
+            .execute(
+                "INSERT INTO memory_records (
+                    project_id, entity_kind, title, content, state, origin_kind,
+                    origin_reference, project_revision, evidence_sha256,
+                    created_at_unix_ms, updated_at_unix_ms
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                params![
+                    self.project_id.as_str(),
+                    draft.entity_kind.as_db(),
+                    draft.title,
+                    draft.content,
+                    draft.state.as_db(),
+                    draft.origin.as_db(),
+                    draft.origin_reference,
+                    draft.project_revision,
+                    draft.evidence_sha256,
+                    created_at,
+                ],
+            )
+            .map_err(sql_error)?;
+        let id = transaction.last_insert_rowid();
+        for (ordinal, reference) in draft.references.iter().enumerate() {
+            transaction
+                .execute(
+                    "INSERT INTO memory_references (
+                        project_id, record_id, ordinal, reference_kind, target_id
+                    ) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        self.project_id.as_str(),
+                        id,
+                        ordinal as i64,
+                        reference.kind.as_db(),
+                        reference.target_id,
+                    ],
+                )
+                .map_err(sql_error)?;
+        }
+        let row = load_record_row(&transaction, &self.project_id, id)?.ok_or(error(
+            "store_readback_failed",
+            "O registro narrativo gravado não pôde ser lido de volta.",
+        ))?;
+        let record = materialize_record(&transaction, &self.project_id, row)?;
+        transaction.commit().map_err(sql_error)?;
+        Ok(record)
+    }
+
+    pub fn get(&mut self, id: i64) -> Result<Option<MemoryRecord>, MemoryError> {
+        if id <= 0 {
+            return Ok(None);
+        }
+        load_record_row(self.connection, &self.project_id, id)?
+            .map(|row| materialize_record(self.connection, &self.project_id, row))
+            .transpose()
+    }
+
+    pub fn list(&mut self, filter: MemoryFilter) -> Result<Vec<MemoryRecord>, MemoryError> {
+        if filter.limit == 0
+            || filter.limit > MAX_PAGE_SIZE
+            || filter.after_id.is_some_and(|id| id < 0)
+        {
+            return Err(error(
+                "invalid_memory_page",
+                "A página precisa ter de 1 a 100 itens e um cursor não negativo.",
+            ));
+        }
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT id, entity_kind, title, content, state, origin_kind,
+                        origin_reference, project_revision, evidence_sha256,
+                        created_at_unix_ms, updated_at_unix_ms
+                   FROM memory_records
+                  WHERE project_id = ?1
+                    AND (?2 IS NULL OR entity_kind = ?2)
+                    AND (?3 IS NULL OR state = ?3)
+                    AND (?4 IS NULL OR id > ?4)
+                  ORDER BY id ASC LIMIT ?5",
+            )
+            .map_err(sql_error)?;
+        let rows = statement
+            .query_map(
+                params![
+                    self.project_id.as_str(),
+                    filter.entity_kind.map(MemoryEntityKind::as_db),
+                    filter.state.map(MemoryState::as_db),
+                    filter.after_id,
+                    filter.limit as i64,
+                ],
+                |row| {
+                    Ok(RecordRow {
+                        id: row.get(0)?,
+                        entity_kind: row.get(1)?,
+                        title: row.get(2)?,
+                        content: row.get(3)?,
+                        state: row.get(4)?,
+                        origin: row.get(5)?,
+                        origin_reference: row.get(6)?,
+                        project_revision: row.get(7)?,
+                        evidence_sha256: row.get(8)?,
+                        created_at: row.get(9)?,
+                        updated_at: row.get(10)?,
+                    })
+                },
+            )
+            .map_err(sql_error)?;
+        let rows = rows.collect::<Result<Vec<_>, _>>().map_err(sql_error)?;
+        drop(statement);
+        rows.into_iter()
+            .map(|row| materialize_record(self.connection, &self.project_id, row))
+            .collect()
+    }
+}
+
+fn load_record_row(
+    connection: &Connection,
+    project_id: &ProjectId,
+    id: i64,
+) -> Result<Option<RecordRow>, MemoryError> {
+    connection
+        .query_row(
+            "SELECT id, entity_kind, title, content, state, origin_kind,
+                    origin_reference, project_revision, evidence_sha256,
+                    created_at_unix_ms, updated_at_unix_ms
+               FROM memory_records
+              WHERE project_id = ?1 AND id = ?2",
+            params![project_id.as_str(), id],
+            |row| {
+                Ok(RecordRow {
+                    id: row.get(0)?,
+                    entity_kind: row.get(1)?,
+                    title: row.get(2)?,
+                    content: row.get(3)?,
+                    state: row.get(4)?,
+                    origin: row.get(5)?,
+                    origin_reference: row.get(6)?,
+                    project_revision: row.get(7)?,
+                    evidence_sha256: row.get(8)?,
+                    created_at: row.get(9)?,
+                    updated_at: row.get(10)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(sql_error)
+}
+
+fn materialize_record(
+    connection: &Connection,
+    project_id: &ProjectId,
+    row: RecordRow,
+) -> Result<MemoryRecord, MemoryError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT reference_kind, target_id FROM memory_references
+                  WHERE project_id = ?1 AND record_id = ?2 ORDER BY ordinal ASC",
+        )
+        .map_err(sql_error)?;
+    let refs = statement
+        .query_map(params![project_id.as_str(), row.id], |reference| {
+            Ok((
+                reference.get::<_, String>(0)?,
+                reference.get::<_, String>(1)?,
+            ))
+        })
+        .map_err(sql_error)?;
+    let mut references = Vec::new();
+    for result in refs {
+        let (kind, target_id) = result.map_err(sql_error)?;
+        references.push(MemoryReference {
+            kind: MemoryReferenceKind::from_db(&kind).ok_or(error(
+                "store_schema_invalid",
+                "O banco contém um tipo de referência desconhecido.",
+            ))?,
+            target_id,
+        });
+    }
+    Ok(MemoryRecord {
+        id: row.id,
+        project_id: project_id.clone(),
+        entity_kind: MemoryEntityKind::from_db(&row.entity_kind).ok_or(error(
+            "store_schema_invalid",
+            "O banco contém um tipo de registro desconhecido.",
+        ))?,
+        title: row.title,
+        content: row.content,
+        state: MemoryState::from_db(&row.state).ok_or(error(
+            "store_schema_invalid",
+            "O banco contém um estado de memória desconhecido.",
+        ))?,
+        origin: MemoryOrigin::from_db(&row.origin).ok_or(error(
+            "store_schema_invalid",
+            "O banco contém uma origem de memória desconhecida.",
+        ))?,
+        origin_reference: row.origin_reference,
+        project_revision: row.project_revision,
+        evidence_sha256: row.evidence_sha256,
+        references,
+        created_at_unix_ms: row.created_at,
+        updated_at_unix_ms: row.updated_at,
+    })
+}
+
+struct RecordRow {
+    id: i64,
+    entity_kind: String,
+    title: String,
+    content: String,
+    state: String,
+    origin: String,
+    origin_reference: String,
+    project_revision: String,
+    evidence_sha256: Option<String>,
+    created_at: i64,
+    updated_at: i64,
+}
+
+fn initialize_schema(connection: &mut Connection) -> Result<(), MemoryError> {
+    let application_id: i64 = connection
+        .pragma_query_value(None, "application_id", |row| row.get(0))
+        .map_err(sql_error)?;
+    let user_version: i64 = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(sql_error)?;
+    if application_id != 0 && application_id != APPLICATION_ID {
+        return Err(error(
+            "store_application_mismatch",
+            "O arquivo SQLite pertence a outro aplicativo.",
+        ));
+    }
+    if user_version > SCHEMA_VERSION {
+        return Err(error(
+            "store_schema_newer",
+            "A versão do banco local é mais nova que esta implementação.",
+        ));
+    }
+    if user_version == SCHEMA_VERSION {
+        if application_id != APPLICATION_ID {
+            return Err(error(
+                "store_application_mismatch",
+                "O banco não contém a identidade esperada da memória narrativa.",
+            ));
+        }
+        return Ok(());
+    }
+    let transaction = connection.transaction().map_err(sql_error)?;
+    transaction
+        .execute_batch(
+            "CREATE TABLE memory_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id TEXT NOT NULL CHECK(length(project_id) = 71),
+                entity_kind TEXT NOT NULL CHECK(entity_kind IN (
+                    'character', 'place', 'faction', 'relationship', 'quest',
+                    'world_history', 'event', 'narrative_rule', 'user_decision', 'suggestion'
+                )),
+                title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 512),
+                content TEXT NOT NULL CHECK(length(content) BETWEEN 1 AND 16384),
+                state TEXT NOT NULL CHECK(state IN (
+                    'in_game_fact', 'user_approved', 'ai_suggestion',
+                    'hypothesis', 'stale', 'rejected'
+                )),
+                origin_kind TEXT NOT NULL CHECK(origin_kind IN (
+                    'project_lcf', 'authorized_document', 'user', 'agent'
+                )),
+                origin_reference TEXT NOT NULL CHECK(length(origin_reference) BETWEEN 1 AND 1024),
+                project_revision TEXT NOT NULL CHECK(length(project_revision) = 71),
+                evidence_sha256 TEXT CHECK(evidence_sha256 IS NULL OR length(evidence_sha256) = 71),
+                created_at_unix_ms INTEGER NOT NULL,
+                updated_at_unix_ms INTEGER NOT NULL,
+                UNIQUE(project_id, id)
+            );
+            CREATE INDEX memory_records_project_id_idx ON memory_records(project_id, id);
+            CREATE INDEX memory_records_project_state_idx ON memory_records(project_id, state, id);
+            CREATE INDEX memory_records_project_kind_idx ON memory_records(project_id, entity_kind, id);
+            CREATE TABLE memory_references (
+                project_id TEXT NOT NULL,
+                record_id INTEGER NOT NULL,
+                ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+                reference_kind TEXT NOT NULL CHECK(reference_kind IN (
+                    'memory_record', 'project_map', 'project_event', 'actor', 'quest'
+                )),
+                target_id TEXT NOT NULL CHECK(length(target_id) BETWEEN 1 AND 256),
+                PRIMARY KEY(project_id, record_id, ordinal),
+                FOREIGN KEY(project_id, record_id) REFERENCES memory_records(project_id, id) ON DELETE CASCADE
+            );
+            CREATE INDEX memory_references_target_idx
+                ON memory_references(project_id, reference_kind, target_id);",
+        )
+        .map_err(sql_error)?;
+    transaction
+        .pragma_update(None, "application_id", APPLICATION_ID)
+        .map_err(sql_error)?;
+    transaction
+        .pragma_update(None, "user_version", SCHEMA_VERSION)
+        .map_err(sql_error)?;
+    transaction.commit().map_err(sql_error)
+}
+
+fn validate_memory_references(
+    transaction: &Transaction<'_>,
+    project_id: &ProjectId,
+    references: &[MemoryReference],
+) -> Result<(), MemoryError> {
+    for reference in references {
+        if reference.kind != MemoryReferenceKind::MemoryRecord {
+            continue;
+        }
+        let target_id = reference.target_id.parse::<i64>().map_err(|_| {
+            error(
+                "memory_reference_invalid",
+                "A referência a outro registro precisa conter um ID local válido.",
+            )
+        })?;
+        let exists = transaction
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM memory_records WHERE project_id = ?1 AND id = ?2)",
+                params![project_id.as_str(), target_id],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(sql_error)?;
+        if !exists {
+            return Err(error(
+                "memory_reference_cross_project_or_missing",
+                "A memória referenciada não existe no projeto autorizado.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn now_unix_ms() -> Result<i64, MemoryError> {
+    let duration = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| {
+        error(
+            "clock_invalid",
+            "O relógio do sistema está antes do Unix epoch.",
+        )
+    })?;
+    i64::try_from(duration.as_millis()).map_err(|_| {
+        error(
+            "clock_invalid",
+            "O horário excede o limite de armazenamento.",
+        )
+    })
+}
+
+#[cfg(unix)]
+fn set_private_file_permissions(path: &Path) -> Result<(), MemoryError> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut permissions = std::fs::metadata(path)
+        .map_err(|_| {
+            error(
+                "store_permissions_failed",
+                "Não foi possível verificar o banco local.",
+            )
+        })?
+        .permissions();
+    permissions.set_mode(0o600);
+    std::fs::set_permissions(path, permissions).map_err(|_| {
+        error(
+            "store_permissions_failed",
+            "Não foi possível restringir as permissões do banco local.",
+        )
+    })
+}
+
+#[cfg(unix)]
+fn validate_private_parent(path: &Path) -> Result<(), MemoryError> {
+    use std::os::unix::fs::PermissionsExt;
+    let metadata = std::fs::metadata(path).map_err(|_| {
+        error(
+            "store_parent_unavailable",
+            "A pasta do banco local não está acessível.",
+        )
+    })?;
+    if metadata.permissions().mode() & 0o077 != 0 {
+        return Err(error(
+            "store_parent_not_private",
+            "A pasta do banco local precisa impedir acesso de grupo e outros usuários.",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn validate_private_parent(_: &Path) -> Result<(), MemoryError> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn prepare_database_file(path: &Path) -> Result<(), MemoryError> {
+    use std::os::unix::fs::OpenOptionsExt;
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+    {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(_) => {
+            return Err(error(
+                "store_open_failed",
+                "Não foi possível criar o banco local de memória.",
+            ));
+        }
+    }
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|_| error("store_open_failed", "O banco local não está acessível."))?;
+    if !metadata.file_type().is_file() {
+        return Err(error(
+            "store_file_invalid",
+            "O caminho do banco local precisa apontar para um arquivo regular.",
+        ));
+    }
+    set_private_file_permissions(path)
+}
+
+#[cfg(not(unix))]
+fn prepare_database_file(path: &Path) -> Result<(), MemoryError> {
+    if std::fs::symlink_metadata(path).is_ok_and(|metadata| !metadata.file_type().is_file()) {
+        return Err(error(
+            "store_file_invalid",
+            "O caminho do banco local precisa apontar para um arquivo regular.",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn set_private_file_permissions(_: &Path) -> Result<(), MemoryError> {
+    Ok(())
+}
+
+fn model_error(model_error: ModelError) -> MemoryError {
+    match model_error {
+        ModelError::InvalidProjectId => error(
+            "project_id_invalid",
+            "O ID do projeto não é um SHA-256 canônico.",
+        ),
+        ModelError::InvalidProjectRevision => error(
+            "project_revision_invalid",
+            "A revisão de origem precisa ser um SHA-256 canônico.",
+        ),
+        ModelError::InvalidEvidenceDigest => error(
+            "evidence_sha256_invalid",
+            "O hash da evidência precisa ser um SHA-256 canônico.",
+        ),
+        ModelError::InvalidOriginReference => error(
+            "origin_reference_invalid",
+            "A origem precisa identificar um registro ou fonte autorizada.",
+        ),
+        ModelError::InvalidStateOrigin => error(
+            "memory_state_origin_mismatch",
+            "O estado da memória não corresponde à origem declarada.",
+        ),
+        ModelError::UserDecisionRequired => error(
+            "user_decision_required",
+            "Aprovar, rejeitar ou marcar conteúdo obsoleto exige o fluxo humano/de sincronização próprio.",
+        ),
+        ModelError::InvalidText => error(
+            "memory_text_invalid",
+            "Título e conteúdo precisam ser não vazios, sem NUL e respeitar os limites.",
+        ),
+        ModelError::TooManyReferences => error(
+            "memory_references_too_many",
+            "Um registro pode conter no máximo 64 referências.",
+        ),
+        ModelError::InvalidReference => error(
+            "memory_reference_invalid",
+            "Cada referência precisa de identificador válido e limitado.",
+        ),
+    }
+}
+
+fn sql_error(_: rusqlite::Error) -> MemoryError {
+    error(
+        "store_operation_failed",
+        "A operação no banco de memória local falhou.",
+    )
+}
+
+fn error(code: &'static str, message: &'static str) -> MemoryError {
+    MemoryError { code, message }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    const PROJECT_A: &str =
+        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const PROJECT_B: &str =
+        "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const REVISION: &str =
+        "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+    static NEXT_TEST_DIR: AtomicU64 = AtomicU64::new(1);
+
+    struct TestDatabase(PathBuf);
+
+    impl TestDatabase {
+        fn open() -> (Self, MemoryStore) {
+            let id = NEXT_TEST_DIR.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "sgd-maker-narrative-memory-{}-{id}",
+                std::process::id()
+            ));
+            std::fs::create_dir(&dir).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            let path = dir.join("memory.sqlite3");
+            let store = MemoryStore::open(&path).unwrap();
+            (Self(dir), store)
+        }
+    }
+
+    impl Drop for TestDatabase {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn draft(state: MemoryState, origin: MemoryOrigin) -> MemoryDraft {
+        MemoryDraft {
+            entity_kind: MemoryEntityKind::Character,
+            title: "Mara".into(),
+            content: "A guardiã protege o portão norte.".into(),
+            state,
+            origin,
+            origin_reference: "map:2/event:11".into(),
+            project_revision: REVISION.into(),
+            evidence_sha256: None,
+            references: vec![MemoryReference {
+                kind: MemoryReferenceKind::ProjectEvent,
+                target_id: "2:11".into(),
+            }],
+        }
+    }
+
+    #[test]
+    fn persists_typed_records_and_references_across_reopen() {
+        let (directory, mut store) = TestDatabase::open();
+        let expected = {
+            let mut project = store.for_project(PROJECT_A).unwrap();
+            project
+                .insert(&draft(MemoryState::InGameFact, MemoryOrigin::ProjectLcf))
+                .unwrap()
+        };
+        drop(store);
+
+        let mut store = MemoryStore::open(directory.0.join("memory.sqlite3")).unwrap();
+        let actual = store
+            .for_project(PROJECT_A)
+            .unwrap()
+            .get(expected.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(actual.project_revision, REVISION);
+        assert_eq!(actual.references[0].target_id, "2:11");
+    }
+
+    #[test]
+    fn project_scope_prevents_cross_project_reads_and_reference_links() {
+        let (_directory, mut store) = TestDatabase::open();
+        let record = store
+            .for_project(PROJECT_A)
+            .unwrap()
+            .insert(&draft(MemoryState::AiSuggestion, MemoryOrigin::Agent))
+            .unwrap();
+        assert!(
+            store
+                .for_project(PROJECT_B)
+                .unwrap()
+                .get(record.id)
+                .unwrap()
+                .is_none()
+        );
+
+        let mut cross_project_reference = draft(MemoryState::AiSuggestion, MemoryOrigin::Agent);
+        cross_project_reference.references = vec![MemoryReference {
+            kind: MemoryReferenceKind::MemoryRecord,
+            target_id: record.id.to_string(),
+        }];
+        let error = store
+            .for_project(PROJECT_B)
+            .unwrap()
+            .insert(&cross_project_reference)
+            .unwrap_err();
+        assert_eq!(error.code, "memory_reference_cross_project_or_missing");
+    }
+
+    #[test]
+    fn refuses_unconfirmed_states_and_mismatched_origins() {
+        let (_directory, mut store) = TestDatabase::open();
+        let mut project = store.for_project(PROJECT_A).unwrap();
+        let error = project
+            .insert(&draft(MemoryState::UserApproved, MemoryOrigin::User))
+            .unwrap_err();
+        assert_eq!(error.code, "user_decision_required");
+        let error = project
+            .insert(&draft(MemoryState::InGameFact, MemoryOrigin::Agent))
+            .unwrap_err();
+        assert_eq!(error.code, "memory_state_origin_mismatch");
+        assert!(project.list(MemoryFilter::default()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn listing_is_project_scoped_filtered_and_cursor_paginated() {
+        let (_directory, mut store) = TestDatabase::open();
+        let mut project = store.for_project(PROJECT_A).unwrap();
+        let first = project
+            .insert(&draft(MemoryState::InGameFact, MemoryOrigin::ProjectLcf))
+            .unwrap();
+        let mut second_draft = draft(MemoryState::AiSuggestion, MemoryOrigin::Agent);
+        second_draft.entity_kind = MemoryEntityKind::Place;
+        let second = project.insert(&second_draft).unwrap();
+
+        let items = project
+            .list(MemoryFilter {
+                entity_kind: None,
+                state: Some(MemoryState::AiSuggestion),
+                after_id: Some(first.id),
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(
+            items.iter().map(|item| item.id).collect::<Vec<_>>(),
+            [second.id]
+        );
+        assert_eq!(items[0].entity_kind, MemoryEntityKind::Place);
+    }
+
+    #[test]
+    fn insert_rolls_back_record_when_reference_is_missing() {
+        let (_directory, mut store) = TestDatabase::open();
+        let mut project = store.for_project(PROJECT_A).unwrap();
+        let mut invalid = draft(MemoryState::InGameFact, MemoryOrigin::ProjectLcf);
+        invalid.references = vec![MemoryReference {
+            kind: MemoryReferenceKind::MemoryRecord,
+            target_id: "999".into(),
+        }];
+        assert!(project.insert(&invalid).is_err());
+        assert!(project.list(MemoryFilter::default()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn rejects_symlinked_database_and_invalid_pagination() {
+        let (directory, store) = TestDatabase::open();
+        let mut store = store;
+        let bad_path = directory.0.join("linked.sqlite3");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(directory.0.join("memory.sqlite3"), &bad_path).unwrap();
+            assert_eq!(
+                MemoryStore::open(&bad_path).err().unwrap().code,
+                "store_symlink_rejected"
+            );
+        }
+        let error = store
+            .for_project(PROJECT_A)
+            .unwrap()
+            .list(MemoryFilter {
+                limit: MAX_PAGE_SIZE + 1,
+                ..MemoryFilter::default()
+            })
+            .unwrap_err();
+        assert_eq!(error.code, "invalid_memory_page");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(directory.0.join("memory.sqlite3"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_public_parent_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!(
+            "sgd-maker-narrative-memory-public-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let error = MemoryStore::open(dir.join("memory.sqlite3")).err().unwrap();
+        assert_eq!(error.code, "store_parent_not_private");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn validates_revision_and_digest_before_persistence() {
+        let (_directory, mut store) = TestDatabase::open();
+        let mut invalid = draft(MemoryState::InGameFact, MemoryOrigin::ProjectLcf);
+        invalid.project_revision = "unknown".into();
+        assert_eq!(
+            store
+                .for_project(PROJECT_A)
+                .unwrap()
+                .insert(&invalid)
+                .unwrap_err()
+                .code,
+            "project_revision_invalid"
+        );
+        let mut invalid = draft(MemoryState::InGameFact, MemoryOrigin::ProjectLcf);
+        invalid.evidence_sha256 = Some("sha256:bad".into());
+        assert_eq!(
+            store
+                .for_project(PROJECT_A)
+                .unwrap()
+                .insert(&invalid)
+                .unwrap_err()
+                .code,
+            "evidence_sha256_invalid"
+        );
+    }
+}

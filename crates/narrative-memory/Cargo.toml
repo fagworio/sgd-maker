@@ -1,0 +1,12 @@
+[package]
+name = "sgd-maker-narrative-memory"
+version = "0.1.0"
+edition = "2024"
+description = "Modelo tipado e armazenamento local de memória narrativa por projeto"
+
+[dependencies]
+rusqlite = { version = "=0.44.0", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

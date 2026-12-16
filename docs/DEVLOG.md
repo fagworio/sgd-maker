@@ -1,5 +1,35 @@
 # Diário de desenvolvimento
 
+## 2026-12-16 — R09.01/R09.02: modelo e persistência narrativa locais
+
+- **Anexos analisados:** os dois textos anexados descrevem o mesmo roadmap mestre;
+  o segundo acrescenta uma visão executiva e formata o checklist final. R09
+  começa por um modelo de entidades/rastreabilidade e SQLite local, antes da
+  indexação Project Core, recuperação contextual e integração MCP.
+- **Implementação:** criado o crate `sgd-maker-narrative-memory`, sem dependência
+  do Project Core, MCP, CLI ou bridge. O modelo cobre as dez categorias de
+  R09.01, com identidade do projeto, origem, referências, revisão, estado e
+  digest opcional de evidência. SQLite embutido evita depender da biblioteca do
+  sistema. A API oferece inserção, leitura, lista filtrada/paginada e readback.
+- **Proteções:** consultas são escopadas pelo ID canônico do projeto; referências
+  a outras memórias só aceitam registros do mesmo projeto. Inserção não aprova,
+  rejeita nem marca registros obsoletos. Em Unix a pasta precisa ser privada e
+  o arquivo recebe modo `0600`; o caminho final não pode ser symlink.
+- **Testes focados:** `cargo test -p sgd-maker-narrative-memory` — 10 testes
+  aprovados, incluindo reabertura, isolamento, estados, paginação, rollback,
+  validação de hashes e permissões.
+- **Validação da workspace:** `cargo fmt --all -- --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace` (283 aprovados, 3 ignorados, 0 falhas),
+  `cargo build --workspace --release` e `git diff --check` passaram.
+- **Limites:** R09.01 e R09.02 continuam parciais. Ainda não há indexação,
+  atualização/aprovação explícita, invalidadores, exportação/exclusão, localização
+  padrão do banco ou ferramentas MCP. R09 não atingiu seu gate de continuidade
+  entre sessões. A integração dos agentes segue condicionada ao R08, que permanece
+  `PARTIAL` por `HOST_APPROVAL_UNVERIFIED`.
+- **Proteção dos dados:** os arquivos locais não rastreados `Map0002.emu` e
+  `RPG_RT.edb` foram preservados e não incluídos nesta alteração.
+
 ## 2026-12-16 — R08.02: conexão QA atualizada após reinício
 
 - **Ação observada:** João confirmou o reinício da conexão. O `doctor mcp-qa`

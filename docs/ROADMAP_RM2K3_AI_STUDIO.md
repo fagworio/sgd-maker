@@ -232,13 +232,19 @@ A análise de movimento é uma faixa separada da autoria de NPC descrita abaixo.
 
 **R08.04/R08.06–R08.08 — retomada de 2026-12-16:** o início foi lido do LMT (`Brian's House`, mapa 2, `(10,6)`); o NPC Mercador foi criado em `(10,7)` com `Actor1`, duas opções e respostas, exibido no Test Play e desfeito. O cenário A rejeitou staging obsoleto (`project_revision_mismatch`) sem novo bundle; o cenário B recusou Undo após edição externa e preservou journal `applied`, bytes do LMU aplicado e alteração LDB. Evidências e limites em [ROADMAP_R08_CONTEXTUAL_AUTHORING.md](ROADMAP_R08_CONTEXTUAL_AUTHORING.md). A política efetiva do Codex Desktop segue `HOST_APPROVAL_UNVERIFIED`, portanto R08 permanece `PARTIAL`; QA_AUTOMATIC release não comprova a política do host.
 
-### R09 — Memória narrativa e contexto por projeto | P1 | depende de R08 para o fluxo integrado
+### R09 — Memória narrativa e contexto por projeto | P1 | `IN_PROGRESS`; integração de agentes depende de R08
 - Índice derivado de mapas, personagens, lore e missões; busca seletiva; memória de decisões e fatos aprovados por projeto, vinculada a IDs e revisão. Invalidar índices ao detectar alteração externa.
 - Armazenar histórico local, permitir exclusão/exportação, limitar contexto e distinguir fatos do jogo de sugestões. Não misturar projetos, não enviar recursos inteiros sem autorização.
 
 **Gate:** duas sessões reconhecem o mesmo fato aprovado; mudança/reversão do projeto invalida contexto antigo; teste de isolamento e remoção de memória.
 
-**R09.00 — inventário independente iniciado (2026-12-16):** a busca read-only do workspace não encontrou módulo de memória narrativa/indexação por projeto. O roadmap delimita fatos aprovados ligados a IDs/revisão, busca seletiva, remoção/exportação, isolamento e invalidação após mudanças. Nenhuma persistência ou índice foi implementado. A integração R09 permanece bloqueada pela dependência R08 enquanto `HOST_APPROVAL_UNVERIFIED`; apenas desenho e testes desacoplados podem avançar sem esse gate.
+**R09.00 — inventário independente (2026-12-16):** a busca read-only não encontrou módulo de memória narrativa. A integração com agentes continua dependente de R08 enquanto `HOST_APPROVAL_UNVERIFIED`; modelo e persistência local podem avançar como componentes desacoplados.
+
+**R09.01 — modelo tipado, parcial (2026-12-16):** o crate `sgd-maker-narrative-memory` representa personagens, locais, facções, relacionamentos, missões, história, eventos, regras, decisões e sugestões. Os registros vinculam projeto, origem, referência, revisão, hash opcional de evidência e estado. A API de escrita aceita fatos derivados, sugestões e hipóteses; aprovação, rejeição e obsolescência ainda exigem fluxos explícitos que não foram implementados. Não há inferência nem integração com Project Core.
+
+**R09.02 — SQLite local, parcial (2026-12-16):** SQLite com biblioteca embarcada foi escolhido para não depender de pacote SQLite do sistema. O armazenamento fornece inserção, leitura, listagem filtrada/paginada, referências a registros do mesmo projeto e readback após escrita. O escopo por projeto é imposto nas consultas e nas referências internas. No Unix, exige pasta sem permissões de grupo/outros e restringe o arquivo a `0600`; rejeita symlink no arquivo do banco. Não há localização padrão, exportação/exclusão de memória, migração além do schema inicial, backup gerenciado ou acesso por MCP.
+
+**Validação da fatia:** dez testes unitários cobrem persistência/reabertura, isolamento, referências, estados sem aprovação, paginação, rollback, revisão/evidência, symlink e permissões locais. Isto não satisfaz o Gate R09, que continua pendente até duas sessões, proposta contextual, invalidação, exportação/exclusão e testes de isolamento completos. A leitura do host permanece `HOST_APPROVAL_UNVERIFIED`; avançar com integração MCP depende da resolução desse gate.
 
 ### R10 — Personagens e banco de dados | P1 | depende de R08
 - Propor atores, classes, atributos, equipamentos, itens, habilidades, inimigos e grupos. Preservar IDs e referências cruzadas, limites reais da versão, fórmulas, animações e recursos existentes.
