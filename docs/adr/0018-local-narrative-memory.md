@@ -87,9 +87,11 @@ o host obteve aprovação; a política efetiva do Codex continua sem verificaç�
 - A persistência é durável entre aberturas e os registros permanecem separados
   por projeto mesmo quando compartilham o arquivo de banco.
 - Não há criptografia em repouso, backup gerenciado, reconciliação automática
-  ou indexação de quests/documentos narrativos. A configuração compartilhada
-  do mesmo arquivo por Codex e Hermes é manual e
-  não foi homologada nesta decisão. A derivação atual cobre mapas, eventos,
+  ou indexação de quests/documentos narrativos. Nesta máquina, as configurações
+  locais das conexões normais de Codex e Hermes apontam para o mesmo banco
+  privado e sessões CLI independentes recuperaram o mesmo fato atual. Isso não
+  comprova o carregamento dessas configurações nos aplicativos Desktop nem o
+  uso de fato aprovado em autoria. A derivação atual cobre mapas, eventos,
   atores, textos de comandos e referências de condições de página; não deriva
   usos de switch/variável nos comandos. A busca é SQLite substring/cursor local, não full-text
   search ou ranking semântico. A API MCP é opt-in, mas ainda não comprova uso
@@ -114,5 +116,14 @@ duplicatas. O smoke MCP R09.07 repetiu a importação pelo worker, consultou
 R09.08 exercitaram decisão hash-bound, journal, recuperação em request posterior,
 referência cruzada, isolamento entre projetos, exportação/exclusão com CAS e
 persistência entre quatro processos MCP independentes compartilhando um SQLite
-temporário. Nenhum teste demonstra aprovação humana real, duas conversas
-Codex/Hermes, nem proposta contextual de jogo baseada no fato.
+temporário. Em 2026-12-16, as entradas locais normais de Codex e Hermes foram
+configuradas para o mesmo SQLite privado (`0700` no diretório e `0600` no
+arquivo); um sync read-only da sessão corrente gravou 15 fatos derivados do
+projeto `SegaMegaDriveMaker`, e processos CLI independentes de Codex e Hermes
+recuperaram `MAP0001` com o mesmo `project_id`, revisão e classificação
+`current_project_revision`. Os 15 registros são `in_game_fact`; nenhuma decisão
+`user_approved` foi criada. O Codex Desktop ativo ainda anunciou o catálogo
+anterior sem ferramentas `narrative_memory_*`, e Hermes Desktop não foi
+verificado. Nenhum teste demonstra confirmação humana real, uma memória
+narrativa aprovada recuperada em outra sessão, nem Proposal de jogo baseada
+nesse fato. A revisão do projeto não mudou durante o sync e a busca.
