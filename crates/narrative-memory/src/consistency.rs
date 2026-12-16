@@ -120,7 +120,7 @@ fn analyze_records(
         BTreeMap::<(String, String, String, String), (i64, String, String)>::new();
 
     for record in records {
-        if record.origin == MemoryOrigin::ProjectLcf {
+        if record.origin == MemoryOrigin::ProjectLcf && record.state == MemoryState::InGameFact {
             if record.project_revision == project_revision {
                 current_project_facts += 1;
             } else {
@@ -137,6 +137,9 @@ fn analyze_records(
         }
 
         for reference in &record.references {
+            if record.origin == MemoryOrigin::ProjectLcf && record.state == MemoryState::Stale {
+                continue;
+            }
             let resolved = match reference.kind {
                 MemoryReferenceKind::MemoryRecord => reference
                     .target_id
@@ -411,6 +414,38 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn explicitly_stale_project_facts_do_not_conflict_with_current_snapshot() {
+        let mut stale = record(
+            1,
+            MemoryEntityKind::Event,
+            "map:99/event:404",
+            "{\"text\":\"historical\"}",
+        );
+        stale.state = MemoryState::Stale;
+        stale.project_revision =
+            "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc".into();
+        stale.references.push(MemoryReference {
+            kind: MemoryReferenceKind::ProjectMap,
+            target_id: "99".into(),
+        });
+
+        let report = analyze_records(
+            PROJECT,
+            REVISION,
+            &[stale],
+            &BTreeSet::from([2]),
+            &BTreeSet::from([(2, 11)]),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        );
+
+        assert_eq!(report.current_project_facts, 0);
+        assert_eq!(report.older_project_facts, 0);
+        assert!(report.diagnostics.is_empty());
     }
 
     #[test]

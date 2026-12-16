@@ -23,5 +23,5 @@ pub use project_index::{
 pub use store::{
     MAX_PAGE_SIZE, MAX_SEARCH_CONTEXT_BYTES, MAX_SEARCH_TEXT_BYTES, MemoryError, MemoryFilter,
     MemoryFreshness, MemorySearchHit, MemorySearchPage, MemorySearchQuery, MemoryStore,
-    ProjectFactImportSummary, ProjectMemory,
+    ProjectFactImportSummary, ProjectFactReconciliationSummary, ProjectMemory,
 };

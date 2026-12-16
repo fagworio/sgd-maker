@@ -1,8 +1,8 @@
 # ADR 0018 — Modelo e armazenamento local de memória narrativa
 
-- **Status:** aceito; indexação, busca e consistência local parciais, integração com agentes pendente
+- **Status:** aceito; indexação, busca, consistência e reconciliação explícita locais parciais, integração com agentes pendente
 - **Data:** 2026-12-16
-- **Escopo:** R09.01/R09.02 e fatias parciais R09.03/R09.04/R09.05
+- **Escopo:** R09.01/R09.02 e fatias parciais R09.03/R09.04/R09.05/R09.06
 - **Relacionada:** [ADR 0003](0003-project-core-and-read-only-agents.md)
 
 ## Contexto
@@ -37,8 +37,19 @@ revisão, consistência e contagens, e produz um lote imutável vinculado à rev
 transação SQLite; uma repetição idêntica na mesma revisão é idempotente. A
 migração de schema v1 para v2 adiciona referências a switches/variáveis. A
 importação serializa escritores e recusa fontes LCF ambíguas sem apagar registros.
-Uma revisão diferente é recusada enquanto a reconciliação
-R09.06 não existir; dados antigos são mantidos e nenhum arquivo LCF é alterado.
+Uma revisão diferente é recusada na importação comum; dados antigos são mantidos
+até uma reconciliação explícita e nenhum arquivo LCF é alterado.
+
+`ProjectMemory::reconcile_project_facts` é a operação explícita de atualização
+para fatos derivados LCF. Ela exige lote completo e sem diagnósticos, revisão
+nova, e uma revisão anterior esperada que corresponda a todos os fatos ativos
+(compare-and-swap). Dentro de uma transação SQLite imediata, marca os fatos
+LCF ativos anteriores como `stale`, importa a derivação nova e só confirma se
+todo o lote foi persistido. Fatos anteriores permanecem consultáveis como
+histórico; decisões e origens não LCF não são alteradas. Reconciliar para hash
+anteriormente visto representa Undo sem replay nem inferir ordem temporal dos
+hashes. Erros de validação ou persistência revertem a transação inteira. A API
+não observa mudanças por conta própria e não reconcilia documentos narrativos.
 
 `ProjectMemory::search` oferece busca textual por substring, filtros de tipo e
 estado, ID de entidade/referência exato e ID interno de registro. O caller precisa
@@ -61,7 +72,7 @@ somente leitura: não altera estado nem declara contradição a partir de prosa.
 - A persistência é durável entre aberturas e os registros permanecem separados
   por projeto mesmo quando compartilham o arquivo de banco.
 - Não há criptografia em repouso, backup gerenciado, exportação, exclusão,
-  reconciliação entre revisões, indexação de quests/documentos narrativos ou API
+  reconciliação automática, indexação de quests/documentos narrativos ou API
   MCP nesta fatia. A derivação atual cobre mapas, eventos, atores, textos de
   comandos e referências de condições de página; não deriva usos de switch/
   variável nos comandos. A busca é SQLite substring/cursor local, não full-text
@@ -75,8 +86,10 @@ somente leitura: não altera estado nem declara contradição a partir de prosa.
 
 Os testes do crate verificam reabertura, isolamento, validação, referências,
 paginação, rollback, permissões, migração, derivação, importação idempotente,
-busca seletiva e classificação de revisão.
+busca seletiva, classificação de revisão e reconciliação transacional entre
+snapshots, inclusive rollback em caso de referência inválida e preservação de
+decisões não LCF.
 Um ensaio read-only na fixture QA existente derivou e persistiu 40 registros
 temporários de uma revisão, sem diagnósticos; segunda importação não inseriu
 duplicatas. Essa evidência valida a fatia local de R09.03, mas não satisfaz o
-Gate R09 de continuidade entre sessões, uso contextual e reconciliação.
+Gate R09 de continuidade entre sessões, uso contextual e sincronização automática.

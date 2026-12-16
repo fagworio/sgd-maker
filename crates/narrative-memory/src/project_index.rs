@@ -622,7 +622,7 @@ fn contract_error() -> DerivationError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MemoryStore, ProjectFactCoverage};
+    use crate::{MemoryFilter, MemoryStore, ProjectFactCoverage};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     const REVISION: &str =
@@ -806,6 +806,239 @@ mod tests {
         drop(project);
         drop(store);
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn reconciliation_preserves_history_and_reconciles_a_project_undo() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let revision_2 = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+        let id = NEXT_IMPORT_DIR.fetch_add(1, Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!(
+            "sgd-maker-fact-reconcile-{}-{id}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut store = MemoryStore::open(directory.join("memory.sqlite3")).unwrap();
+        let mut project = store.for_project(PROJECT).unwrap();
+
+        let initial = reconciliation_batch(
+            REVISION,
+            &[
+                (MemoryEntityKind::Place, "map:2", "Brian's House"),
+                (MemoryEntityKind::Event, "map:2/event:11", "First dialogue"),
+                (
+                    MemoryEntityKind::Event,
+                    "map:2/event:12",
+                    "Removed dialogue",
+                ),
+            ],
+        );
+        let first = project.reconcile_project_facts(None, &initial).unwrap();
+        assert_eq!(first.invalidated_records, 0);
+        assert_eq!(first.added_sources, 3);
+        assert_eq!(first.unchanged_sources, 0);
+
+        let user_decision = MemoryDraft {
+            entity_kind: MemoryEntityKind::UserDecision,
+            title: "Keep the northern route".into(),
+            content: "The route is part of the approved story.".into(),
+            state: MemoryState::Hypothesis,
+            origin: MemoryOrigin::User,
+            origin_reference: "user:decision-1".into(),
+            project_revision: REVISION.into(),
+            evidence_sha256: None,
+            references: vec![],
+        };
+        let decision = project.insert(&user_decision).unwrap();
+
+        let changed = reconciliation_batch(
+            revision_2,
+            &[
+                (MemoryEntityKind::Place, "map:2", "Brian's House"),
+                (
+                    MemoryEntityKind::Event,
+                    "map:2/event:11",
+                    "Updated dialogue",
+                ),
+                (MemoryEntityKind::Character, "actor:1", "Brian"),
+            ],
+        );
+        let mut invalid_refresh = changed.clone();
+        invalid_refresh.records[0].references = vec![MemoryReference {
+            kind: MemoryReferenceKind::MemoryRecord,
+            target_id: "999999".into(),
+        }];
+        assert_eq!(
+            project
+                .reconcile_project_facts(Some(REVISION), &invalid_refresh)
+                .unwrap_err()
+                .code,
+            "memory_reference_cross_project_or_missing"
+        );
+        assert_eq!(
+            project
+                .list(MemoryFilter {
+                    state: Some(MemoryState::InGameFact),
+                    limit: 100,
+                    ..MemoryFilter::default()
+                })
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(
+            project
+                .list(MemoryFilter {
+                    state: Some(MemoryState::Stale),
+                    limit: 100,
+                    ..MemoryFilter::default()
+                })
+                .unwrap()
+                .len(),
+            0
+        );
+
+        let reconciled = project
+            .reconcile_project_facts(Some(REVISION), &changed)
+            .unwrap();
+        assert_eq!(reconciled.invalidated_records, 3);
+        assert_eq!(reconciled.unchanged_sources, 1);
+        assert_eq!(reconciled.changed_sources, 1);
+        assert_eq!(reconciled.added_sources, 1);
+        assert_eq!(reconciled.removed_sources, 1);
+        assert_eq!(
+            project
+                .list(MemoryFilter {
+                    state: Some(MemoryState::InGameFact),
+                    limit: 100,
+                    ..MemoryFilter::default()
+                })
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(
+            project
+                .list(MemoryFilter {
+                    state: Some(MemoryState::Stale),
+                    limit: 100,
+                    ..MemoryFilter::default()
+                })
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(
+            project.get(decision.id).unwrap().unwrap().state,
+            MemoryState::Hypothesis
+        );
+
+        let failure = project
+            .reconcile_project_facts(Some(REVISION), &changed)
+            .unwrap_err();
+        assert_eq!(failure.code, "project_fact_previous_revision_mismatch");
+        assert_eq!(
+            project
+                .list(MemoryFilter {
+                    state: Some(MemoryState::InGameFact),
+                    limit: 100,
+                    ..MemoryFilter::default()
+                })
+                .unwrap()
+                .len(),
+            3
+        );
+
+        // Reconcile a Project Core refresh back to the exact prior snapshot, as after Undo.
+        let undone = project
+            .reconcile_project_facts(Some(revision_2), &initial)
+            .unwrap();
+        assert_eq!(undone.project_revision, REVISION);
+        assert_eq!(undone.invalidated_records, 3);
+        assert_eq!(undone.unchanged_sources, 1);
+        assert_eq!(undone.changed_sources, 1);
+        assert_eq!(undone.added_sources, 1);
+        assert_eq!(undone.removed_sources, 1);
+        assert_eq!(
+            project
+                .list(MemoryFilter {
+                    state: Some(MemoryState::InGameFact),
+                    limit: 100,
+                    ..MemoryFilter::default()
+                })
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(
+            project
+                .list(MemoryFilter {
+                    state: Some(MemoryState::Stale),
+                    limit: 100,
+                    ..MemoryFilter::default()
+                })
+                .unwrap()
+                .len(),
+            6
+        );
+        assert_eq!(
+            project.get(decision.id).unwrap().unwrap().state,
+            MemoryState::Hypothesis
+        );
+
+        drop(project);
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    fn reconciliation_batch(
+        revision: &str,
+        facts: &[(MemoryEntityKind, &str, &str)],
+    ) -> DerivedProjectFacts {
+        DerivedProjectFacts {
+            project_id: ProjectId::parse(PROJECT).unwrap(),
+            project_revision: revision.into(),
+            coverage: ProjectFactCoverage {
+                maps: facts
+                    .iter()
+                    .filter(|(kind, _, _)| *kind == MemoryEntityKind::Place)
+                    .count(),
+                events: facts
+                    .iter()
+                    .filter(|(kind, _, _)| *kind == MemoryEntityKind::Event)
+                    .count(),
+                actors: facts
+                    .iter()
+                    .filter(|(kind, _, _)| *kind == MemoryEntityKind::Character)
+                    .count(),
+                event_commands_with_text: 0,
+                page_condition_switch_references: 0,
+                page_condition_variable_references: 0,
+                page_condition_actor_references: 0,
+                unavailable_sources: vec![],
+            },
+            diagnostics: vec![],
+            records: facts
+                .iter()
+                .map(|(entity_kind, source, text)| MemoryDraft {
+                    entity_kind: *entity_kind,
+                    title: (*text).into(),
+                    content: serde_json::json!({"text": text}).to_string(),
+                    state: MemoryState::InGameFact,
+                    origin: MemoryOrigin::ProjectLcf,
+                    origin_reference: (*source).into(),
+                    project_revision: revision.into(),
+                    evidence_sha256: Some(format!(
+                        "sha256:{:x}",
+                        Sha256::digest(serde_json::json!({"text": text}).to_string().as_bytes())
+                    )),
+                    references: vec![],
+                })
+                .collect(),
+        }
     }
 
     #[test]
