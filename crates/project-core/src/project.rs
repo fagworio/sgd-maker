@@ -248,6 +248,18 @@ pub struct ProjectEncodingEvidence {
     pub test_play_confirmed: bool,
 }
 
+/// A transaction-store-verified link from a base editor/runtime profile to the
+/// exact current project revision. MCP arguments cannot construct this value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectEncodingContinuity {
+    pub project_id: String,
+    pub base_revision: String,
+    pub current_revision: String,
+    pub encoding: String,
+    pub evidence_sha256: String,
+    pub transaction_ids: Vec<String>,
+}
+
 impl ProjectEncodingEvidence {
     pub fn validate(&self) -> Result<(), CoreError> {
         let encoding = encoding_rs::Encoding::for_label(self.encoding.trim().as_bytes())
@@ -360,7 +372,7 @@ impl ProjectEncodingEvidence {
         self.project_id == project_id && self.project_revision == project_revision
     }
 
-    fn sha256(&self) -> String {
+    pub fn evidence_sha256(&self) -> String {
         serde_json::to_vec(self)
             .map(|bytes| format!("sha256:{}", sha256(&bytes)))
             .unwrap_or_else(|_| "unavailable".to_owned())
@@ -390,6 +402,7 @@ pub struct ProjectSession {
     encoding_source: String,
     encoding_evidence_sha256: Option<String>,
     encoding_evidence: Option<ProjectEncodingEvidence>,
+    encoding_continuity: Option<ProjectEncodingContinuity>,
     sources: Vec<SourceFile>,
     inspection: OnceLock<inspect::InspectionSnapshot>,
 }
@@ -443,9 +456,67 @@ impl ProjectSession {
             encoding_source,
             encoding_evidence_sha256,
             encoding_evidence,
+            encoding_continuity: None,
             sources,
             inspection: OnceLock::new(),
         })
+    }
+
+    /// Opens a snapshot using a continuity record returned by the transaction
+    /// store's read-only lineage verifier.
+    pub fn open_with_encoding_continuity(
+        project: impl AsRef<Path>,
+        continuity: ProjectEncodingContinuity,
+    ) -> Result<Self, CoreError> {
+        let mut session = Self::open(project)?;
+        let encoding = encoding_rs::Encoding::for_label(continuity.encoding.trim().as_bytes())
+            .ok_or_else(|| {
+                CoreError::new(
+                    "encoding_evidence_invalid",
+                    "The verified encoding continuity record names an unsupported encoding.",
+                )
+            })?;
+        if !is_sha256_identifier(&continuity.project_id)
+            || !is_sha256_identifier(&continuity.base_revision)
+            || !is_sha256_identifier(&continuity.current_revision)
+            || !is_sha256_identifier(&continuity.evidence_sha256)
+            || continuity.project_id != session.project_id
+            || continuity.current_revision != session.revision
+            || continuity.base_revision == continuity.current_revision
+            || continuity.transaction_ids.is_empty()
+            || continuity.transaction_ids.len() > 256
+            || continuity.transaction_ids.iter().any(|transaction_id| {
+                transaction_id.len() != 27
+                    || !transaction_id.starts_with("tx-")
+                    || !transaction_id[3..]
+                        .bytes()
+                        .all(|byte| byte.is_ascii_hexdigit())
+            })
+            || continuity
+                .transaction_ids
+                .iter()
+                .collect::<BTreeSet<_>>()
+                .len()
+                != continuity.transaction_ids.len()
+        {
+            return Err(CoreError::new(
+                "encoding_continuity_mismatch",
+                "The verified encoding continuity record does not match the current project identity and revision.",
+            ));
+        }
+        if let Some(declared) = session.effective_encoding.as_deref()
+            && !declared.eq_ignore_ascii_case(encoding.name())
+        {
+            return Err(CoreError::new(
+                "project_encoding_mismatch",
+                "The verified editor/runtime encoding conflicts with RPG_RT.ini.",
+            ));
+        }
+        session.effective_encoding = Some(encoding.name().to_owned());
+        session.encoding_source = "editor_runtime_evidence_continuity".to_owned();
+        session.encoding_evidence_sha256 = Some(continuity.evidence_sha256.clone());
+        session.encoding_continuity = Some(continuity);
+        Ok(session)
     }
 
     pub fn project_id(&self) -> &str {
@@ -464,7 +535,10 @@ impl ProjectSession {
     }
 
     pub fn encoding_evidence_active(&self) -> bool {
-        self.encoding_source == "editor_runtime_evidence"
+        matches!(
+            self.encoding_source.as_str(),
+            "editor_runtime_evidence" | "editor_runtime_evidence_continuity"
+        )
     }
 
     /// Computes the revision that would result from replacing one existing map
@@ -475,42 +549,67 @@ impl ProjectSession {
         relative_file: &str,
         planned_bytes: &[u8],
     ) -> Result<String, CoreError> {
+        let overrides = BTreeMap::from([(relative_file.to_owned(), planned_bytes.to_vec())]);
+        self.revision_with_map_file_overrides(&overrides)
+    }
+
+    /// Computes a project revision after replacing several existing map files,
+    /// without writing them. This is used to verify a transaction chain backwards
+    /// from the live snapshot using the exact staged before-bytes.
+    pub fn revision_with_map_file_overrides(
+        &self,
+        overrides: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<String, CoreError> {
         self.ensure_unchanged()?;
-        let relative = Path::new(relative_file);
-        let filename = relative_file.as_bytes();
-        if relative.components().count() != 1
-            || relative
-                .components()
-                .any(|component| !matches!(component, Component::Normal(_)))
-            || filename.len() != 11
-            || &filename[..3] != b"Map"
-            || !filename[3..7].iter().all(u8::is_ascii_digit)
-            || &filename[7..] != b".lmu"
-        {
-            return Err(CoreError::new(
-                "source_file_invalid",
-                "A revisão planejada aceita somente um MapNNNN.lmu na raiz do projeto.",
-            ));
-        }
-        let Some(index) = self
-            .sources
-            .iter()
-            .position(|source| source.relative_path == relative_file)
-        else {
-            return Err(CoreError::new(
-                "source_file_invalid",
-                "O mapa indicado não pertence ao snapshot autorizado.",
-            ));
-        };
         let mut planned_sources = self.sources.clone();
-        planned_sources[index].size = planned_bytes.len() as u64;
-        planned_sources[index].sha256 = sha256(planned_bytes);
+        for (relative_file, planned_bytes) in overrides {
+            let relative = Path::new(relative_file);
+            let filename = relative_file.as_bytes();
+            if relative.components().count() != 1
+                || relative
+                    .components()
+                    .any(|component| !matches!(component, Component::Normal(_)))
+                || filename.len() != 11
+                || &filename[..3] != b"Map"
+                || !filename[3..7].iter().all(u8::is_ascii_digit)
+                || &filename[7..] != b".lmu"
+            {
+                return Err(CoreError::new(
+                    "source_file_invalid",
+                    "A revisão planejada aceita somente arquivos MapNNNN.lmu na raiz do projeto.",
+                ));
+            }
+            let Some(source) = planned_sources
+                .iter_mut()
+                .find(|source| source.relative_path == *relative_file)
+            else {
+                return Err(CoreError::new(
+                    "source_file_invalid",
+                    "O mapa indicado não pertence ao snapshot autorizado.",
+                ));
+            };
+            source.size = planned_bytes.len() as u64;
+            source.sha256 = sha256(planned_bytes);
+        }
         Ok(revision_hash(&planned_sources))
     }
 
     /// Reopens the same canonical project directory and captures a stable revision.
     /// This refreshes in-memory context only; it never writes project files or changes roots.
     pub fn refresh(&self) -> Result<Self, CoreError> {
+        if let Some(continuity) = self.encoding_continuity.as_ref() {
+            let refreshed = Self::open(&self.root)?;
+            if refreshed.project_id != self.project_id {
+                return Err(CoreError::new(
+                    "project_identity_changed",
+                    "A identidade do projeto autorizado mudou; a sessão não foi atualizada.",
+                ));
+            }
+            if refreshed.project_revision() == continuity.current_revision {
+                return Self::open_with_encoding_continuity(&self.root, continuity.clone());
+            }
+            return Ok(refreshed);
+        }
         let refreshed =
             Self::open_with_encoding_evidence(&self.root, self.encoding_evidence.clone())?;
         if refreshed.project_id != self.project_id {
@@ -554,6 +653,13 @@ impl ProjectSession {
                 "effective": self.effective_encoding,
                 "source": self.encoding_source,
                 "evidence_sha256": self.encoding_evidence_sha256,
+                "base_project_revision": self.encoding_continuity
+                    .as_ref()
+                    .map(|continuity| continuity.base_revision.as_str())
+                    .or_else(|| self.encoding_evidence.as_ref().map(|evidence| evidence.project_revision.as_str())),
+                "verified_transaction_ids": self.encoding_continuity
+                    .as_ref()
+                    .map(|continuity| continuity.transaction_ids.as_slice()),
             },
             "counts": Value::Object(counts),
             "diagnostics": report.get("diagnostics").cloned().unwrap_or_else(|| json!([])),
@@ -1885,7 +1991,7 @@ fn resolve_project_encoding(
         (Some(declared), Some(proven)) if declared.eq_ignore_ascii_case(&proven) => (
             Some(declared),
             "rpg_rt_ini".to_owned(),
-            Some(evidence.sha256()),
+            Some(evidence.evidence_sha256()),
         ),
         (Some(declared), Some(_proven))
             if declared == "ambiguous" || declared.starts_with("unsupported:") =>
@@ -1893,19 +1999,19 @@ fn resolve_project_encoding(
             (
                 Some(declared),
                 "rpg_rt_ini_invalid".to_owned(),
-                Some(evidence.sha256()),
+                Some(evidence.evidence_sha256()),
             )
         }
         (Some(_), Some(_)) => (
             Some("ambiguous".to_owned()),
             "conflicting_evidence".to_owned(),
-            Some(evidence.sha256()),
+            Some(evidence.evidence_sha256()),
         ),
         (Some(declared), None) => (Some(declared), "rpg_rt_ini".to_owned(), None),
         (None, Some(proven)) => (
             Some(proven),
             "editor_runtime_evidence".to_owned(),
-            Some(evidence.sha256()),
+            Some(evidence.evidence_sha256()),
         ),
         (None, None) => (None, "unverified".to_owned(), None),
     }
@@ -2191,6 +2297,30 @@ mod tests {
     }
 
     #[test]
+    fn map_file_overrides_reconstruct_a_prior_revision_without_writing() {
+        let temp = fixture();
+        let initial = ProjectSession::open(&temp.0).unwrap();
+        let initial_revision = initial.project_revision().to_owned();
+        let before = fs::read(temp.0.join("Map0001.lmu")).unwrap();
+        let planned = initial
+            .revision_after_map_file_replacement("Map0001.lmu", b"planned map")
+            .unwrap();
+        fs::write(temp.0.join("Map0001.lmu"), b"planned map").unwrap();
+
+        let applied = ProjectSession::open(&temp.0).unwrap();
+        assert_eq!(applied.project_revision(), planned);
+        let reconstructed = applied
+            .revision_with_map_file_overrides(&BTreeMap::from([("Map0001.lmu".to_owned(), before)]))
+            .unwrap();
+
+        assert_eq!(reconstructed, initial_revision);
+        assert_eq!(
+            fs::read(temp.0.join("Map0001.lmu")).unwrap(),
+            b"planned map"
+        );
+    }
+
+    #[test]
     fn refresh_keeps_the_authorized_project_and_captures_the_saved_revision() {
         let temp = fixture();
         let session = ProjectSession::open(&temp.0).unwrap();
@@ -2332,6 +2462,40 @@ mod tests {
             stale_report["data"]["text_encoding"]["source"],
             "unverified"
         );
+    }
+
+    #[test]
+    fn verified_encoding_continuity_is_bound_to_the_current_snapshot() {
+        let temp = fixture();
+        let original = ProjectSession::open(&temp.0).unwrap();
+        let continuity = ProjectEncodingContinuity {
+            project_id: original.project_id().to_owned(),
+            base_revision: format!("sha256:{}", "a".repeat(64)),
+            current_revision: original.project_revision().to_owned(),
+            encoding: "windows-1252".to_owned(),
+            evidence_sha256: format!("sha256:{}", "b".repeat(64)),
+            transaction_ids: vec!["tx-000000000000000000000000".to_owned()],
+        };
+
+        let session = ProjectSession::open_with_encoding_continuity(&temp.0, continuity).unwrap();
+        let inspection = session.project_inspect().unwrap();
+        assert_eq!(
+            inspection["data"]["text_encoding"]["source"],
+            "editor_runtime_evidence_continuity"
+        );
+        assert_eq!(
+            inspection["data"]["text_encoding"]["base_project_revision"],
+            format!("sha256:{}", "a".repeat(64))
+        );
+        assert!(session.encoding_evidence_active());
+
+        fs::write(temp.0.join("Map0001.lmu"), b"external change").unwrap();
+        let refreshed = session.refresh().unwrap();
+        assert_eq!(
+            refreshed.project_revision(),
+            revision_hash(&source_manifest(&temp.0).unwrap())
+        );
+        assert!(!refreshed.encoding_evidence_active());
     }
 
     #[test]

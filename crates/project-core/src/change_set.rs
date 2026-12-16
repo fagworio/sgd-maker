@@ -537,7 +537,10 @@ fn encoding_serialization_proof(
         "requested_encoding": requested_encoding,
         "effective_encoding": context.effective_encoding,
         "source": context.effective_encoding_source,
-        "evidence_sha256": if context.effective_encoding_source == "editor_runtime_evidence" {
+        "evidence_sha256": if matches!(
+            context.effective_encoding_source,
+            "editor_runtime_evidence" | "editor_runtime_evidence_continuity"
+        ) {
             context.encoding_evidence_sha256
         } else {
             None
@@ -549,10 +552,12 @@ fn encoding_serialization_proof(
 fn validate_encoding_evidence_linkage(
     context: &ChangeSetContext<'_>,
 ) -> Result<(), ChangeSetError> {
-    if context.effective_encoding_source == "editor_runtime_evidence"
-        && !context
-            .encoding_evidence_sha256
-            .is_some_and(is_sha256_identifier_for_change_set)
+    if matches!(
+        context.effective_encoding_source,
+        "editor_runtime_evidence" | "editor_runtime_evidence_continuity"
+    ) && !context
+        .encoding_evidence_sha256
+        .is_some_and(is_sha256_identifier_for_change_set)
     {
         return Err(error(
             "encoding_evidence_missing",
@@ -773,10 +778,12 @@ fn validate_project_encoding_with_source(
             "RPG_RT.ini declares an encoding unsupported by this build.",
         )),
         Some(value) if value.eq_ignore_ascii_case(requested.name()) => {
-            if effective_encoding_source == "editor_runtime_evidence" {
-                Ok("editor_runtime_evidence_matched")
-            } else {
-                Ok("rpg_rt_ini_declared_and_matched")
+            match effective_encoding_source {
+                "editor_runtime_evidence" => Ok("editor_runtime_evidence_matched"),
+                "editor_runtime_evidence_continuity" => {
+                    Ok("editor_runtime_evidence_continuity_verified")
+                }
+                _ => Ok("rpg_rt_ini_declared_and_matched"),
             }
         }
         Some(_) => Err(error(
@@ -1090,6 +1097,18 @@ mod tests {
                 "evidence_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 "validation": "editor_runtime_evidence_matched",
             })
+        );
+
+        context.effective_encoding_source = "editor_runtime_evidence_continuity";
+        let continued_preview =
+            plan_change_set(&serde_json::to_vec(&changeset).unwrap(), &context).unwrap();
+        assert_eq!(
+            continued_preview.operation["encoding_validation"],
+            "editor_runtime_evidence_continuity_verified"
+        );
+        assert_eq!(
+            continued_preview.operation["encoding_serialization"]["evidence_sha256"],
+            "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         );
 
         context.encoding_evidence_sha256 = None;

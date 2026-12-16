@@ -6,7 +6,7 @@
 
 **Inventário R08.01:** concluído em 2026-12-16, com limites registrados
 
-**R08.02/R08.08 Desktop:** `BLOCKED` por catálogo/processo MCP antigo e plugin local abaixo da versão do repositório
+**R08.02/R08.08 Desktop:** `BLOCKED` até validar a conexão após atualização suportada; plugin 0.3.16 já está instalado pelo CLI, mas ainda não foi confirmado no processo Desktop ativo
 
 ## Objetivo e limites
 
@@ -30,7 +30,7 @@ passabilidade, planejamento de NPC em memória, validação de propostas e previ
 O modo QA acrescenta staging, recovery, approval, apply e undo sob suas
 restrições próprias.
 
-O Agent Plugin do repositório está em `0.3.15`. A skill
+O Agent Plugin do repositório está em `0.3.16`. A skill
 `rm2k3-authoring` descreve consulta seletiva vinculada a `project_id` e
 `project_revision`, citações por registro, tratamento de valores desconhecidos,
 validação de drafts e limites distintos entre preview e operação transacional.
@@ -67,15 +67,15 @@ confirma que a conexão QA atualizou parcialmente seu catálogo, mas não compro
 que carregou o executável/perfil atuais; nenhum processo foi encerrado nesta
 checagem.
 
-O cache local do marketplace tem apenas `0.3.13`, enquanto o manifesto do
-repositório é `0.3.15`. A conexão antiga omite `text_encoding`; o build atual
-retorna o objeto, mas sem perfil retorna `effective=null`, `source=unverified`
-e `evidence_sha256=null`. A configuração local de `sgd-maker-r03-qa` foi
-atualizada com `--encoding-evidence` para o perfil QA version-bound. Um novo
-processo release QA independente confirmou 23 ferramentas e encoding
-`windows-1252` com fonte `editor_runtime_evidence` para a identidade/revisão
-exatas; nenhuma ferramenta transacional foi chamada. Isso não comprova que o
-processo Desktop já recarregou a configuração. A interface
+O plugin local foi atualizado e habilitado pelo CLI para `0.3.16`, igual ao
+manifesto do repositório. A conexão Desktop ativa ainda omite `text_encoding`;
+o build atual retorna o objeto, mas sem perfil retorna `effective=null`,
+`source=unverified` e `evidence_sha256=null`. A configuração local de
+`sgd-maker-r03-qa` foi atualizada com `--encoding-evidence` para o perfil QA
+version-bound. Um processo release QA independente confirmou 23 ferramentas e
+encoding `windows-1252` com fonte `editor_runtime_evidence` para a
+identidade/revisão exatas; nenhuma ferramenta transacional foi chamada. Isso
+não comprova que o processo Desktop já recarregou a configuração. A interface
 desta sessão não fornece uma leitura suportada
 da versão de plugin efetivamente carregada no Desktop nem da política de
 aprovação aplicada pelo host. A configuração em disco e a versão do CLI, por si
@@ -88,8 +88,8 @@ sós, não fecham esses gates.
 | Contratos e capacidades de código | `PASS` | Catálogo-fonte e testes do MCP; perfis acima. |
 | Identidade/revisão do projeto normal | `PASS` nesta consulta | `project_inspect`; revisão expira quando os arquivos de entrada mudam. |
 | Identidade/revisão da fixture QA | `PASS` nesta consulta | `project_inspect`; não autoriza nova operação. |
-| Catálogo MCP conectado | `PARTIAL` | QA anuncia 23 ferramentas e inclui os scanners; normal continua em 16. Processos observados têm executáveis removidos, e a resposta QA omitiu `text_encoding`; recarregar/reiniciar as conexões afetadas e validar ambas as saídas. |
-| Plugin Desktop atualizado | `BLOCKED` | Cache local 0.3.13 versus repositório 0.3.15; atualizar pelo marketplace local e confirmar versão carregada. |
+| Catálogo MCP conectado | `PARTIAL` | O processo QA independente atual anuncia 23 ferramentas e inclui os scanners; a conexão ativa do Desktop ainda omite `text_encoding`. Reiniciar a conexão QA e validar a resposta nela. |
+| Plugin Desktop atualizado | `PARTIAL` | CLI confirma 0.3.16 instalado e habilitado no marketplace local; falta confirmar a versão carregada no Desktop. |
 | Encoding R07 no processo release independente QA | `PASS` nesta revisão | Perfil carregado e validado; nenhuma chamada transacional. |
 | Encoding R07 na conexão QA do Desktop | `BLOCKED` | Configuração local atualizada, mas processo Desktop ainda antigo; reiniciar a conexão QA e confirmar `text_encoding` na própria sessão Desktop. |
 | Política de aprovação efetiva do host | `UNVERIFIED` | Exige confirmação suportada na conversa/host; TOML e annotations não bastam. |
@@ -103,15 +103,18 @@ catálogo normal (ou o catálogo menor esperado quando explicitamente
 configurado), incluir `switch_usage` e `variable_usage`, identificar o projeto
 selecionado e responder com snapshot consistente. A versão do plugin precisa
 ser observada na interface carregada. Para alegar encoding, `project_inspect`
-precisa retornar os três campos exigidos pela skill: encoding efetivo,
-`editor_runtime_evidence` e hash de evidência não nulo.
+precisa retornar encoding efetivo e hash não nulo, com origem
+`editor_runtime_evidence` na revisão-base ou
+`editor_runtime_evidence_continuity` acompanhada pela revisão-base e pelos IDs
+da cadeia verificada.
 
 O argumento de evidência foi adicionado somente à conexão QA dedicada e
-validado em processo release independente. Nenhum processo Desktop foi
-reiniciado. Atualize o plugin local para 0.3.14 e reinicie as conexões afetadas
-pelos controles suportados do Codex Desktop; depois confirme catálogo, versão
-do plugin, identidade/revisão e encoding na conversa Desktop. Não é necessário
-repetir investigações históricas sobre App Server/reload.
+validado em processo release independente. O plugin 0.3.16 está instalado e
+habilitado pelo CLI, mas sua carga no Desktop ainda não foi observada. Reinicie
+somente `sgd-maker-r03-qa` pelos controles suportados do Codex Desktop; depois
+confirme catálogo, versão do plugin, identidade/revisão e encoding numa
+conversa nova. Não é necessário repetir investigações históricas sobre App
+Server/reload.
 
 ## R08.03 — Contexto seletivo
 
@@ -137,12 +140,14 @@ mapa, ocupação e passabilidade com origem explícita.
    previamente preparados. Selecionar localização apenas com evidência; caso
    falte landmark, apresentar pergunta aberta. Validar draft e preview sem
    stage neste gate.
-3. **Continuidade de encoding — metadado de preview/staging implementado;
-   resolução da cadeia pendente.** [ADR 0017](adr/0017-encoding-evidence-continuity.md)
-   registra o contrato v1 no preview e valida/preserva o hash no recibo e
-   manifesto de staging. Ainda não comprova aplicação nem revisão posterior;
-   até existir verificador de journal/readback, invalidar a evidência velha
-   após qualquer mudança.
+3. **Continuidade de encoding — resolver e propagação implementados; QA
+   integrado pendente.** [ADR 0017](adr/0017-encoding-evidence-continuity.md)
+   descreve a reconstrução reversa read-only da revisão usando bytes
+   `before.lmu`, manifesto, autorização, journal e hashes. O Project Core só
+   aceita o contexto produzido pelo resolver; preview/staging carregam o hash
+   original e um marcador específico. Testes de cadeia, elo ausente, edição
+   externa e bundle adulterado passaram. Confirmar no perfil QA conectado antes
+   de usar a continuidade em homologação funcional.
 4. **Guards de revisão — testes de código confirmados; exercício no fluxo QA
    pendente.** Os testes atuais cobrem refresh, rejeição de proposta/revisão
    obsoleta, stage com arquivo fonte alterado e Undo recusado após edição

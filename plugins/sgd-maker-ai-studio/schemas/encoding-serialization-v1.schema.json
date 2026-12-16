@@ -17,7 +17,7 @@
     "requested_encoding": { "type": "string", "minLength": 1 },
     "effective_encoding": { "type": ["string", "null"] },
     "source": {
-      "enum": ["editor_runtime_evidence", "rpg_rt_ini", "unverified"]
+      "enum": ["editor_runtime_evidence", "editor_runtime_evidence_continuity", "rpg_rt_ini", "unverified"]
     },
     "evidence_sha256": {
       "type": ["string", "null"],
@@ -39,6 +39,16 @@
           "effective_encoding": { "type": "string" },
           "evidence_sha256": { "type": "string" },
           "validation": { "const": "editor_runtime_evidence_matched" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "source": { "const": "editor_runtime_evidence_continuity" } } },
+      "then": {
+        "properties": {
+          "effective_encoding": { "type": "string" },
+          "evidence_sha256": { "type": "string" },
+          "validation": { "const": "editor_runtime_evidence_continuity_verified" }
         }
       }
     },

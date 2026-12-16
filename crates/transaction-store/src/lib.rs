@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use sgd_maker_project_core::ProjectSession;
 use sgd_maker_project_core::change_set::ChangePreview;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const MANIFEST_VERSION: &str = "1.0";
 const MAX_STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_ENCODING_LINEAGE_TRANSACTIONS: usize = 256;
+const MAX_STAGING_BUCKET_ENTRIES: usize = 4096;
 const BEFORE_FILE: &str = "before.lmu";
 const AFTER_FILE: &str = "after.lmu";
 const MANIFEST_FILE: &str = "manifest.json";
@@ -94,6 +97,19 @@ pub struct RecoveryReport {
     pub retained_staged: Vec<String>,
     pub recovered_applications: Vec<String>,
     pub recovered_undos: Vec<String>,
+}
+
+/// Read-only proof that a project revision descends from a specific editor/runtime
+/// encoding profile through applied, authorized and byte-verifiable transactions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncodingEvidenceLineage {
+    pub project_id: String,
+    pub base_revision: String,
+    pub current_revision: String,
+    pub encoding: String,
+    pub evidence_sha256: String,
+    /// Transactions are ordered oldest to newest.
+    pub transaction_ids: Vec<String>,
 }
 
 /// All fields a client must show and bind before the separate approval action.
@@ -521,6 +537,353 @@ pub fn verify_staged_preview(
     let confirmed_session = open_project_session(&project_root)?;
     ensure_project_revision(&confirmed_session, &manifest.project_revision)?;
     Ok(receipt(&manifest))
+}
+
+/// Resolves an editor/runtime encoding profile through the exact applied
+/// transaction chain that produced the current project revision. This verifier
+/// is strictly read-only: it inspects staging bundles and reconstructs previous
+/// revisions from their before-bytes without replaying or modifying anything.
+pub fn verify_encoding_evidence_lineage(
+    project_root: impl AsRef<Path>,
+    staging_root: impl AsRef<Path>,
+    expected_project_id: &str,
+    base_revision: &str,
+    evidence_sha256: &str,
+    encoding: &str,
+) -> Result<EncodingEvidenceLineage, StagingError> {
+    validate_digest(expected_project_id, "project_identity_invalid")?;
+    validate_digest(base_revision, "encoding_lineage_invalid")?;
+    validate_digest(evidence_sha256, "encoding_lineage_invalid")?;
+    if encoding.trim().is_empty() || encoding.len() > 64 {
+        return Err(error(
+            "encoding_lineage_invalid",
+            "The encoding evidence does not name a supported encoding label.",
+        ));
+    }
+
+    let project_root = canonical_directory(project_root.as_ref(), "project_unavailable")?;
+    let staging_root = canonical_directory(staging_root.as_ref(), "staging_root_invalid")?;
+    if paths_overlap(&project_root, &staging_root) {
+        return Err(error(
+            "staging_root_inside_project",
+            "The staging directory must be separate from the authorized project.",
+        ));
+    }
+    let project = open_project_session(&project_root)?;
+    if project.project_id() != expected_project_id {
+        return Err(error(
+            "project_identity_mismatch",
+            "The encoding lineage belongs to a different canonical project.",
+        ));
+    }
+    let current_revision = project.project_revision().to_owned();
+    if current_revision == base_revision {
+        return Ok(EncodingEvidenceLineage {
+            project_id: expected_project_id.to_owned(),
+            base_revision: base_revision.to_owned(),
+            current_revision,
+            encoding: encoding.to_owned(),
+            evidence_sha256: evidence_sha256.to_owned(),
+            transaction_ids: Vec::new(),
+        });
+    }
+
+    let bucket = project_bucket(&project_root, &staging_root)?;
+    let bucket_entries = fs::read_dir(&bucket).map_err(|_| {
+        error(
+            "encoding_lineage_gap",
+            "The project transaction bucket is unavailable; encoding continuity cannot be proven.",
+        )
+    })?;
+    let mut applied = Vec::new();
+    let mut entry_count = 0usize;
+    for entry in bucket_entries {
+        entry_count += 1;
+        if entry_count > MAX_STAGING_BUCKET_ENTRIES {
+            return Err(error(
+                "encoding_lineage_limit_exceeded",
+                "The transaction bucket exceeds the bounded lineage scan limit.",
+            ));
+        }
+        let entry = entry.map_err(|_| {
+            error(
+                "encoding_lineage_invalid",
+                "A transaction bucket entry could not be inspected.",
+            )
+        })?;
+        let file_type = entry.file_type().map_err(|_| {
+            error(
+                "encoding_lineage_invalid",
+                "A transaction bucket entry could not be inspected.",
+            )
+        })?;
+        if file_type.is_symlink() {
+            return Err(error(
+                "staging_path_invalid",
+                "The transaction bucket must not contain symlink entries.",
+            ));
+        }
+        if !file_type.is_dir() {
+            continue;
+        }
+        let transaction_id = entry.file_name().to_string_lossy().into_owned();
+        if !valid_transaction_id(&transaction_id) {
+            return Err(error(
+                "transaction_id_invalid",
+                "A transaction directory has an invalid identifier.",
+            ));
+        }
+        ensure_plain_directory(&entry.path())?;
+        let journal_path = entry.path().join(JOURNAL_FILE);
+        let journal_metadata = match fs::symlink_metadata(&journal_path) {
+            Ok(metadata) => metadata,
+            Err(io_error) if io_error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                return Err(error(
+                    "transaction_journal_invalid",
+                    "A transaction journal could not be inspected.",
+                ));
+            }
+        };
+        if journal_metadata.file_type().is_symlink() || !journal_metadata.is_file() {
+            return Err(error(
+                "transaction_journal_invalid",
+                "A transaction journal must be a regular file.",
+            ));
+        }
+        let journal = read_journal(&entry.path())?;
+        if journal.transaction_id != transaction_id {
+            return Err(error(
+                "transaction_journal_mismatch",
+                "A transaction journal does not match its directory identifier.",
+            ));
+        }
+        match journal.state.as_str() {
+            "applied" => applied.push((transaction_id, entry.path(), journal)),
+            "applying" | "undoing" => {
+                return Err(error(
+                    "encoding_lineage_indeterminate",
+                    "An interrupted apply or undo prevents proof of encoding continuity.",
+                ));
+            }
+            "approved" | "undone" => {}
+            _ => {
+                return Err(error(
+                    "transaction_journal_mismatch",
+                    "A transaction journal has an unsupported state.",
+                ));
+            }
+        }
+    }
+
+    let mut cursor = current_revision.clone();
+    let mut overrides = BTreeMap::<String, Vec<u8>>::new();
+    let mut transaction_ids_newest_first = Vec::new();
+    let mut visited = std::collections::BTreeSet::new();
+    while cursor != base_revision {
+        if transaction_ids_newest_first.len() >= MAX_ENCODING_LINEAGE_TRANSACTIONS
+            || !visited.insert(cursor.clone())
+        {
+            return Err(error(
+                "encoding_lineage_limit_exceeded",
+                "The encoding evidence chain exceeds its bounded length or contains a cycle.",
+            ));
+        }
+        let matching: Vec<usize> = applied
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (_, _, journal))| {
+                (journal.applied_revision.as_deref() == Some(cursor.as_str())).then_some(index)
+            })
+            .collect();
+        if matching.len() != 1 {
+            return Err(error(
+                if matching.is_empty() {
+                    "encoding_lineage_gap"
+                } else {
+                    "encoding_lineage_ambiguous"
+                },
+                "No unique verified applied transaction links the current revision to the encoding evidence base.",
+            ));
+        }
+        let (transaction_id, directory, journal) = applied.swap_remove(matching[0]);
+        let verified = verify_applied_encoding_transaction(
+            &project_root,
+            expected_project_id,
+            &directory,
+            &transaction_id,
+            &journal,
+            evidence_sha256,
+            encoding,
+        )?;
+        let current_map_bytes = match overrides.get(&verified.receipt.source_file) {
+            Some(bytes) => bytes.clone(),
+            None => {
+                let target = authorized_map_path(&project_root, &verified.receipt.source_file)?;
+                read_regular_file(&target, "source_file_invalid")?
+            }
+        };
+        if sha256(&current_map_bytes) != verified.receipt.after_sha256 {
+            return Err(error(
+                "encoding_lineage_hash_mismatch",
+                "The applied transaction after-bytes do not match the reconstructed project snapshot.",
+            ));
+        }
+        overrides.insert(verified.receipt.source_file.clone(), verified.before_bytes);
+        let previous_revision = project
+            .revision_with_map_file_overrides(&overrides)
+            .map_err(|_| {
+                error(
+                    "encoding_lineage_revision_mismatch",
+                    "A prior project revision could not be reconstructed from staged before-bytes.",
+                )
+            })?;
+        if previous_revision != verified.receipt.project_revision
+            || journal.applied_revision.as_deref() != Some(cursor.as_str())
+            || journal.planned_applied_revision.as_deref() != Some(cursor.as_str())
+        {
+            return Err(error(
+                "encoding_lineage_revision_mismatch",
+                "The staged bytes and journal do not reconstruct the linked project revisions.",
+            ));
+        }
+        transaction_ids_newest_first.push(transaction_id);
+        cursor = previous_revision;
+    }
+    transaction_ids_newest_first.reverse();
+
+    Ok(EncodingEvidenceLineage {
+        project_id: expected_project_id.to_owned(),
+        base_revision: base_revision.to_owned(),
+        current_revision,
+        encoding: encoding.to_owned(),
+        evidence_sha256: evidence_sha256.to_owned(),
+        transaction_ids: transaction_ids_newest_first,
+    })
+}
+
+struct VerifiedAppliedEncodingTransaction {
+    receipt: StagingReceipt,
+    before_bytes: Vec<u8>,
+}
+
+fn verify_applied_encoding_transaction(
+    project_root: &Path,
+    project_id: &str,
+    directory: &Path,
+    transaction_id: &str,
+    journal: &TransactionJournal,
+    evidence_sha256: &str,
+    encoding: &str,
+) -> Result<VerifiedAppliedEncodingTransaction, StagingError> {
+    let manifest = read_manifest(&directory.join(MANIFEST_FILE), "staging_manifest_invalid")?;
+    validate_manifest_identity(&manifest, project_id, transaction_id, "staged")?;
+    let receipt = receipt(&manifest);
+    validate_receipt(&receipt)?;
+    ensure_supported_operation(&receipt.operation)?;
+    let proof = receipt
+        .operation
+        .get("encoding_serialization")
+        .filter(|_| {
+            receipt
+                .operation
+                .get("operation")
+                .and_then(serde_json::Value::as_str)
+                == Some("event.message_line.replace")
+                || receipt
+                    .operation
+                    .get("operation")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("event.npc.create")
+        })
+        .ok_or_else(|| {
+            error(
+                "encoding_lineage_gap",
+                "An applied transaction in the revision chain has no encoding serialization proof.",
+            )
+        })?;
+    let source = proof.get("source").and_then(serde_json::Value::as_str);
+    let validation = proof.get("validation").and_then(serde_json::Value::as_str);
+    let source_and_validation_match = matches!(
+        (source, validation),
+        (
+            Some("editor_runtime_evidence"),
+            Some("editor_runtime_evidence_matched")
+        ) | (
+            Some("editor_runtime_evidence_continuity"),
+            Some("editor_runtime_evidence_continuity_verified")
+        )
+    );
+    if !source_and_validation_match
+        || proof
+            .get("evidence_sha256")
+            .and_then(serde_json::Value::as_str)
+            != Some(evidence_sha256)
+        || proof
+            .get("effective_encoding")
+            .and_then(serde_json::Value::as_str)
+            != Some(encoding)
+        || proof
+            .get("requested_encoding")
+            .and_then(serde_json::Value::as_str)
+            != Some(encoding)
+    {
+        return Err(error(
+            "encoding_lineage_proof_mismatch",
+            "An applied transaction does not carry the exact editor/runtime encoding evidence being resolved.",
+        ));
+    }
+    let before_bytes = read_regular_file(&directory.join(BEFORE_FILE), "staging_file_invalid")?;
+    let after_bytes = read_regular_file(&directory.join(AFTER_FILE), "staging_file_invalid")?;
+    if sha256(&before_bytes) != receipt.before_sha256
+        || sha256(&after_bytes) != receipt.after_sha256
+    {
+        return Err(error(
+            "staging_hash_mismatch",
+            "A transaction bundle no longer matches its recorded before/after hashes.",
+        ));
+    }
+    let contents = transaction_contents(directory)?;
+    let mode = authorization_mode_from_contents(&contents)?.ok_or_else(|| {
+        error(
+            "transaction_authorization_missing",
+            "An applied transaction has no valid approval or QA authorization record.",
+        )
+    })?;
+    let authorization = read_transaction_authorization(directory, mode)?;
+    let connection_name = match &authorization {
+        TransactionAuthorization::Human(receipt) => receipt.connection_name.as_str(),
+        TransactionAuthorization::QaAutomatic(receipt) => receipt.connection_name.as_str(),
+    };
+    verify_transaction_authorization(
+        &receipt,
+        &authorization,
+        authorization.digest(),
+        project_root,
+        connection_name,
+    )?;
+    validate_journal(journal, &receipt, &authorization)?;
+    let last_event = journal.events.last().ok_or_else(|| {
+        error(
+            "transaction_journal_mismatch",
+            "An applied transaction journal has no committed applied event.",
+        )
+    })?;
+    if journal.state != "applied"
+        || journal.applied_revision != journal.planned_applied_revision
+        || last_event.state != "applied"
+        || last_event.project_revision.as_deref() != journal.applied_revision.as_deref()
+        || last_event.source_sha256 != receipt.after_sha256
+    {
+        return Err(error(
+            "transaction_journal_mismatch",
+            "The applied journal event does not match the authorized transaction and output hash.",
+        ));
+    }
+    Ok(VerifiedAppliedEncodingTransaction {
+        receipt,
+        before_bytes,
+    })
 }
 
 /// Restricts the opt-in write process to the exact disposable project passed at
@@ -1883,7 +2246,10 @@ fn validate_encoding_serialization_proof(
         .get("encoding_validation")
         .and_then(serde_json::Value::as_str);
     let Some(proof) = operation.get("encoding_serialization") else {
-        if validation == Some("editor_runtime_evidence_matched") {
+        if matches!(
+            validation,
+            Some("editor_runtime_evidence_matched" | "editor_runtime_evidence_continuity_verified")
+        ) {
             return Err(error(
                 "encoding_serialization_proof_missing",
                 "An editor/runtime encoding validation must be bound to the staged serialization.",
@@ -1927,6 +2293,14 @@ fn validate_encoding_serialization_proof(
                 })
             }) && effective == requested
                 && validation == Some("editor_runtime_evidence_matched")
+        }
+        Some("editor_runtime_evidence_continuity") => {
+            evidence_sha256.is_some_and(|value| {
+                value.strip_prefix("sha256:").is_some_and(|digest| {
+                    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+            }) && effective == requested
+                && validation == Some("editor_runtime_evidence_continuity_verified")
         }
         Some("rpg_rt_ini") => {
             evidence_sha256.is_none()
@@ -3349,6 +3723,411 @@ mod tests {
             .join(&receipt.transaction_id)
     }
 
+    fn encoding_preview(
+        project: &TempDir,
+        planned_bytes: &[u8],
+        evidence_sha256: &str,
+        continuity_verified: bool,
+    ) -> ChangePreview {
+        let session = ProjectSession::open(&project.0).unwrap();
+        let before_bytes = fs::read(project.0.join("Map0001.lmu")).unwrap();
+        let (source, validation) = if continuity_verified {
+            (
+                "editor_runtime_evidence_continuity",
+                "editor_runtime_evidence_continuity_verified",
+            )
+        } else {
+            ("editor_runtime_evidence", "editor_runtime_evidence_matched")
+        };
+        ChangePreview {
+            project_id: session.project_id().to_owned(),
+            project_revision: session.project_revision().to_owned(),
+            proposal_sha256: format!("sha256:{}", "c".repeat(64)),
+            source_file: "Map0001.lmu".to_owned(),
+            operation: serde_json::json!({
+                "operation": "event.message_line.replace",
+                "encoding": "windows-1252",
+                "encoding_validation": validation,
+                "encoding_serialization": {
+                    "contract_version": "1.0",
+                    "requested_encoding": "windows-1252",
+                    "effective_encoding": "windows-1252",
+                    "source": source,
+                    "evidence_sha256": evidence_sha256,
+                    "validation": validation
+                }
+            }),
+            before_sha256: sha256(&before_bytes),
+            after_sha256: sha256(planned_bytes),
+            diff: DiffSummary {
+                first_changed_offset: 0,
+                bytes_removed: before_bytes.len(),
+                bytes_added: planned_bytes.len(),
+            },
+            readback_status: "structural_pass",
+            staging_status: "not_staged",
+            write_applied: false,
+            human_approval_required: true,
+            planned_bytes: planned_bytes.to_vec(),
+        }
+    }
+
+    fn apply_encoding_preview(
+        project: &TempDir,
+        staging: &TempDir,
+        preview: &ChangePreview,
+    ) -> ApplicationReceipt {
+        let staged = stage_preview(&project.0, &staging.0, preview).unwrap();
+        let approval = record_human_approval(
+            &project.0,
+            &staging.0,
+            &staged,
+            &approval_review(project, &staged),
+        )
+        .unwrap();
+        apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &staged.transaction_id,
+            &approval.approval_sha256,
+            "unit-test",
+            || Ok(()),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn encoding_lineage_reconstructs_multiple_applied_revisions_without_writing() {
+        let (project, staging, _) = fixture(b"unrelated preview");
+        let initial = ProjectSession::open(&project.0).unwrap();
+        let project_id = initial.project_id().to_owned();
+        let base_revision = initial.project_revision().to_owned();
+        let evidence_sha256 = format!("sha256:{}", "a".repeat(64));
+        let first = apply_encoding_preview(
+            &project,
+            &staging,
+            &encoding_preview(&project, b"first encoded dialogue", &evidence_sha256, false),
+        );
+        let second = apply_encoding_preview(
+            &project,
+            &staging,
+            &encoding_preview(&project, b"second encoded dialogue", &evidence_sha256, true),
+        );
+        let bytes_after_apply = fs::read(project.0.join("Map0001.lmu")).unwrap();
+        let actual_revision = ProjectSession::open(&project.0)
+            .unwrap()
+            .project_revision()
+            .to_owned();
+
+        let lineage = verify_encoding_evidence_lineage(
+            &project.0,
+            &staging.0,
+            &project_id,
+            &base_revision,
+            &evidence_sha256,
+            "windows-1252",
+        )
+        .unwrap();
+
+        assert_eq!(lineage.base_revision, base_revision);
+        assert_eq!(lineage.current_revision, actual_revision);
+        assert_eq!(
+            lineage.transaction_ids,
+            [first.transaction_id, second.transaction_id]
+        );
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            bytes_after_apply
+        );
+    }
+
+    #[test]
+    fn encoding_lineage_rejects_a_gap_or_external_project_edit() {
+        let (project, staging, _) = fixture(b"unrelated preview");
+        let initial = ProjectSession::open(&project.0).unwrap();
+        let project_id = initial.project_id().to_owned();
+        let base_revision = initial.project_revision().to_owned();
+        let evidence_sha256 = format!("sha256:{}", "b".repeat(64));
+        apply_encoding_preview(
+            &project,
+            &staging,
+            &encoding_preview(
+                &project,
+                b"applied encoded dialogue",
+                &evidence_sha256,
+                false,
+            ),
+        );
+        fs::write(project.0.join("Map0001.lmu"), b"external edit").unwrap();
+
+        let error = verify_encoding_evidence_lineage(
+            &project.0,
+            &staging.0,
+            &project_id,
+            &base_revision,
+            &evidence_sha256,
+            "windows-1252",
+        )
+        .unwrap_err();
+
+        assert_eq!(error.code, "encoding_lineage_gap");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"external edit"
+        );
+    }
+
+    #[test]
+    fn encoding_lineage_rejects_approval_or_staging_tampering() {
+        let (project, staging, _) = fixture(b"unrelated preview");
+        let initial = ProjectSession::open(&project.0).unwrap();
+        let project_id = initial.project_id().to_owned();
+        let base_revision = initial.project_revision().to_owned();
+        let evidence_sha256 = format!("sha256:{}", "d".repeat(64));
+        let applied = apply_encoding_preview(
+            &project,
+            &staging,
+            &encoding_preview(
+                &project,
+                b"applied encoded dialogue",
+                &evidence_sha256,
+                false,
+            ),
+        );
+        let directory = staging
+            .0
+            .join(project_id.trim_start_matches("sha256:"))
+            .join(applied.transaction_id);
+        fs::write(directory.join(AFTER_FILE), b"tampered staged bytes").unwrap();
+
+        let error = verify_encoding_evidence_lineage(
+            &project.0,
+            &staging.0,
+            &project_id,
+            &base_revision,
+            &evidence_sha256,
+            "windows-1252",
+        )
+        .unwrap_err();
+
+        assert_eq!(error.code, "staging_hash_mismatch");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            b"applied encoded dialogue"
+        );
+    }
+
+    #[test]
+    fn encoding_lineage_rejects_tampered_approval_receipts() {
+        let (project, staging, _) = fixture(b"unrelated preview");
+        let initial = ProjectSession::open(&project.0).unwrap();
+        let project_id = initial.project_id().to_owned();
+        let base_revision = initial.project_revision().to_owned();
+        let evidence_sha256 = format!("sha256:{}", "1".repeat(64));
+        let applied = apply_encoding_preview(
+            &project,
+            &staging,
+            &encoding_preview(
+                &project,
+                b"applied encoded dialogue",
+                &evidence_sha256,
+                false,
+            ),
+        );
+        let directory = staging
+            .0
+            .join(project_id.trim_start_matches("sha256:"))
+            .join(applied.transaction_id);
+        let approval_path = directory.join(APPROVAL_FILE);
+        let mut approval: serde_json::Value =
+            serde_json::from_slice(&fs::read(&approval_path).unwrap()).unwrap();
+        approval["project_name"] = serde_json::json!("tampered project");
+        fs::write(&approval_path, serde_json::to_vec(&approval).unwrap()).unwrap();
+
+        let error = verify_encoding_evidence_lineage(
+            &project.0,
+            &staging.0,
+            &project_id,
+            &base_revision,
+            &evidence_sha256,
+            "windows-1252",
+        )
+        .unwrap_err();
+
+        assert_eq!(error.code, "approval_mismatch");
+    }
+
+    #[test]
+    fn encoding_lineage_rejects_a_different_profile_base() {
+        let (project, staging, _) = fixture(b"unrelated preview");
+        let initial = ProjectSession::open(&project.0).unwrap();
+        let project_id = initial.project_id().to_owned();
+        let base_revision = initial.project_revision().to_owned();
+        let evidence_sha256 = format!("sha256:{}", "e".repeat(64));
+        apply_encoding_preview(
+            &project,
+            &staging,
+            &encoding_preview(
+                &project,
+                b"applied encoded dialogue",
+                &evidence_sha256,
+                false,
+            ),
+        );
+
+        let error = verify_encoding_evidence_lineage(
+            &project.0,
+            &staging.0,
+            &project_id,
+            &format!("sha256:{}", "f".repeat(64)),
+            &evidence_sha256,
+            "windows-1252",
+        )
+        .unwrap_err();
+
+        assert_eq!(error.code, "encoding_lineage_gap");
+        assert_ne!(
+            ProjectSession::open(&project.0).unwrap().project_revision(),
+            base_revision
+        );
+    }
+
+    #[test]
+    fn encoding_lineage_rejects_applied_transactions_without_encoding_proof() {
+        let (project, staging, mut preview) = fixture(b"unrelated preview");
+        let initial = ProjectSession::open(&project.0).unwrap();
+        let project_id = initial.project_id().to_owned();
+        let base_revision = initial.project_revision().to_owned();
+        preview.operation = serde_json::json!({"operation":"event.message_line.replace"});
+        apply_encoding_preview(&project, &staging, &preview);
+
+        let error = verify_encoding_evidence_lineage(
+            &project.0,
+            &staging.0,
+            &project_id,
+            &base_revision,
+            &format!("sha256:{}", "9".repeat(64)),
+            "windows-1252",
+        )
+        .unwrap_err();
+
+        assert_eq!(error.code, "encoding_lineage_gap");
+    }
+
+    #[test]
+    fn encoding_lineage_rejects_interrupted_or_tampered_journals() {
+        for state in ["applying", "tampered"] {
+            let (project, staging, _) = fixture(b"unrelated preview");
+            let initial = ProjectSession::open(&project.0).unwrap();
+            let project_id = initial.project_id().to_owned();
+            let base_revision = initial.project_revision().to_owned();
+            let evidence_sha256 = format!("sha256:{}", "7".repeat(64));
+            let applied = apply_encoding_preview(
+                &project,
+                &staging,
+                &encoding_preview(
+                    &project,
+                    b"applied encoded dialogue",
+                    &evidence_sha256,
+                    false,
+                ),
+            );
+            let directory = staging
+                .0
+                .join(project_id.trim_start_matches("sha256:"))
+                .join(applied.transaction_id);
+            let mut journal = read_journal(&directory).unwrap();
+            if state == "applying" {
+                journal.state = "applying".to_owned();
+            } else {
+                journal.events.last_mut().unwrap().source_sha256 =
+                    format!("sha256:{}", "8".repeat(64));
+            }
+            write_journal(&directory, &journal).unwrap();
+
+            let error = verify_encoding_evidence_lineage(
+                &project.0,
+                &staging.0,
+                &project_id,
+                &base_revision,
+                &evidence_sha256,
+                "windows-1252",
+            )
+            .unwrap_err();
+            assert_eq!(
+                error.code,
+                if state == "applying" {
+                    "encoding_lineage_indeterminate"
+                } else {
+                    "transaction_journal_mismatch"
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn encoding_lineage_accepts_official_undo_only_at_the_restored_revision() {
+        let (project, staging, _) = fixture(b"unrelated preview");
+        let original_bytes = fs::read(project.0.join("Map0001.lmu")).unwrap();
+        let initial = ProjectSession::open(&project.0).unwrap();
+        let project_id = initial.project_id().to_owned();
+        let base_revision = initial.project_revision().to_owned();
+        let evidence_sha256 = format!("sha256:{}", "6".repeat(64));
+        let preview = encoding_preview(
+            &project,
+            b"applied encoded dialogue",
+            &evidence_sha256,
+            false,
+        );
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let approval = record_human_approval(
+            &project.0,
+            &staging.0,
+            &staged,
+            &approval_review(&project, &staged),
+        )
+        .unwrap();
+        let application = apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &staged.transaction_id,
+            &approval.approval_sha256,
+            "unit-test",
+            || Ok(()),
+        )
+        .unwrap();
+        let undone = undo_applied_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &staged.transaction_id,
+            &approval.approval_sha256,
+            "unit-test",
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(application.state, "applied");
+        assert_eq!(undone.state, "undone");
+        assert_eq!(
+            fs::read(project.0.join("Map0001.lmu")).unwrap(),
+            original_bytes
+        );
+
+        let lineage = verify_encoding_evidence_lineage(
+            &project.0,
+            &staging.0,
+            &project_id,
+            &base_revision,
+            &evidence_sha256,
+            "windows-1252",
+        )
+        .unwrap();
+        assert!(lineage.transaction_ids.is_empty());
+        assert_eq!(lineage.current_revision, base_revision);
+    }
+
     #[test]
     fn stages_exact_bytes_outside_project_and_verifies_them() {
         let (project, staging, preview) = fixture(b"changed disposable LMU");
@@ -3439,6 +4218,19 @@ mod tests {
             }
         });
         assert!(validate_encoding_serialization_proof(&operation).is_ok());
+
+        operation["encoding_validation"] =
+            serde_json::json!("editor_runtime_evidence_continuity_verified");
+        operation["encoding_serialization"]["source"] =
+            serde_json::json!("editor_runtime_evidence_continuity");
+        operation["encoding_serialization"]["validation"] =
+            serde_json::json!("editor_runtime_evidence_continuity_verified");
+        assert!(validate_encoding_serialization_proof(&operation).is_ok());
+        operation["encoding_validation"] = serde_json::json!("editor_runtime_evidence_matched");
+        operation["encoding_serialization"]["source"] =
+            serde_json::json!("editor_runtime_evidence");
+        operation["encoding_serialization"]["validation"] =
+            serde_json::json!("editor_runtime_evidence_matched");
 
         operation["encoding_serialization"]["contract_version"] = serde_json::json!("2.0");
         assert_eq!(

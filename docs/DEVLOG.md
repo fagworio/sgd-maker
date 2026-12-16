@@ -26,27 +26,52 @@
   confirmação. Não houve staging, aprovação, apply, Undo, recovery ou escrita
   no projeto.
 
-## 2026-12-16 — R08.05: primeiro elo da continuidade de encoding
+## 2026-12-16 — R08.05: continuidade verificável de encoding
 
 - **Análise:** `ProjectEncodingEvidence` exige identidade e revisão exatas. O
   preview validava o encoding, mas seu resultado transacional não carregava o
   hash do perfil, impedindo vincular a prova à operação serializada.
-- **Implementação parcial:** preview v1 inclui `encoding_serialization` com
-  encoding pedido/efetivo, origem, marcador e hash do perfil de editor/runtime.
-  Transaction Store valida coerência e preserva o objeto no recibo e manifesto
-  de staging. O schema `encoding-serialization-v1` foi adicionado e o plugin
-  atualizado para 0.3.15.
-- **Verificações:** `cargo test --workspace` (suíte aprovada; Project Core:
-  137 aprovados e 3 ignorados; Transaction Store: 44 aprovados); `cargo fmt
-  --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`;
-  `cargo build --release --workspace`; validação JSON do schema e manifesto.
-- **Limite:** a cadeia de journals/readback e a propagação para uma revisão
-  posterior ainda não foram implementadas. Windows-1252 continua válido apenas
-  para a revisão exata comprovada. Nenhum projeto foi escrito nem ferramenta
-  transacional MCP chamada.
-- **Próximo trabalho:** implementar verificação read-only de autorização,
-  journal, hashes before/after e revisão resultante, com testes para Undo,
-  edição externa e elos ausentes.
+- **Implementação:** preview v1 inclui `encoding_serialization` com encoding
+  pedido/efetivo, origem, marcador e hash do perfil. Transaction Store valida e
+  preserva essa prova. O resolver read-only reverte virtualmente `before.lmu`
+  para conferir a cadeia de revisões, a autorização, os hashes e o journal até
+  o snapshot atual. Project Core recebe somente o contexto retornado pelo
+  resolver, expõe revisão-base/IDs no `project_inspect` e gera um marcador
+  próprio para previews subsequentes. O schema foi ampliado e o plugin está em
+  0.3.16.
+- **Testes direcionados:** cadeia de duas aplicações (direta e contínua),
+  recusa de elo ausente/edição externa, bundle adulterado, continuidade
+  vinculada ao snapshot atual e marcador de preview aprovado. Os testes MCP de
+  validação do perfil original também passaram. Nenhum projeto do usuário foi
+  escrito durante estes ensaios de unidade.
+- **Verificações finais:** `cargo test --workspace` (269 aprovados, 3
+  ignorados); `cargo clippy --workspace --all-targets -- -D warnings`;
+  `cargo build --release --workspace`; `cargo fmt --all -- --check`, validação
+  JSON e `git diff --check` passaram. O Transaction Store executou 52 testes,
+  incluindo 8 específicos de `encoding_lineage`; Project Core executou 139
+  testes aprovados e 3 fixtures locais ignoradas; MCP executou 65.
+- **Smoke read-only:** o binário release atual iniciou pela configuração QA
+  dedicada e anunciou 23 ferramentas, incluindo `switch_usage` e
+  `variable_usage`. `project_inspect` retornou `SGD Maker QA Fixture`, ID
+  `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab`,
+  revisão consistente
+  `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5` e
+  Windows-1252 ligado ao perfil base. A revisão ainda é igual à base; portanto,
+  este smoke confirma o caminho direto do perfil, não uma cadeia aplicada real.
+  Foram chamadas somente `initialize`, `tools/list` e `project_inspect`; nenhum
+  staging, approval, apply, undo ou recovery foi chamado.
+- **Plugin Desktop:** o CLI instalou e habilitou `sgd-maker-ai-studio` 0.3.16
+  pelo marketplace local. A conexão Desktop ainda omite `text_encoding`, então
+  não considero comprovado que carregou o plugin ou o processo MCP atual. O
+  próximo passo é reiniciar somente `sgd-maker-r03-qa` pela interface e
+  verificar a resposta em uma conversa nova.
+- **Limites:** o resolver de continuidade foi exercitado em testes locais com
+  operações oficiais em projetos temporários, mas ainda não percorreu uma
+  cadeia aplicada na cópia QA persistente nem um novo Test Play. O Codex
+  Desktop continua com catálogo/plugin observados desatualizados.
+- **Próximo trabalho:** exercitar a continuidade em uma cadeia transacional QA
+  persistente e em novo Test Play; depois confirmar R08.02 no Desktop. O smoke
+  read-only atual só comprova o perfil na revisão-base.
 
 ## 2026-12-15 — R07-ENC: homologação limitada de textos acentuados
 

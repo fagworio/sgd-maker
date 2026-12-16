@@ -1,6 +1,6 @@
 # ADR 0017 — Continuidade verificável da evidência de encoding
 
-- **Status:** implementação parcial; continuidade permanece desativada
+- **Status:** resolver e propagação implementados; homologação QA pendente
 - **Data:** 2026-12-16
 - **Escopo:** R08 — manter evidência de encoding após transações verificadas
 - **Relacionada:** [ADR 0016](0016-editor-runtime-encoding-evidence.md)
@@ -33,7 +33,8 @@ como efetiva em uma revisão posterior somente se todos os elos forem válidos:
    recibo.
 3. O recibo vincula o hash original, o hash planejado, a operação tipada, o
    encoding e o resultado explícito
-   `editor_runtime_evidence_matched` obtido no preview.
+   `editor_runtime_evidence_matched` obtido no preview-base ou
+   `editor_runtime_evidence_continuity_verified` obtido após resolver os elos.
 4. A autorização e o journal pertencem à mesma transação e projeto; o estado
    final é `applied`, a revisão aplicada corresponde à revisão calculada pelo
    Project Core e o readback do arquivo coincide com o hash planejado.
@@ -83,12 +84,15 @@ fallback implícito.
 
 ## Estado
 
-O preview agora inclui `encoding_serialization` v1 com encoding pedido/efetivo,
-fonte, marcador de validação e hash do perfil quando a origem é
-`editor_runtime_evidence`. O Transaction Store valida a coerência do objeto e
-preserva-o no recibo/manifesto de staging; testes positivos e negativos cobrem
-esse vínculo. Ainda não existe resolução de elos aplicados nem propagação ao
-`project_inspect`/próximo preview. Portanto, a continuidade permanece
-desativada e o perfil válido apenas para a revisão exata R07-ENC. A validação
-no Codex Desktop e novos ciclos de apply/Test Play/Undo continuam gates
-separados.
+O preview inclui `encoding_serialization` v1 e o Transaction Store valida e
+preserva o objeto no recibo/manifesto. O verificador read-only reconstrói
+revisões anteriores do snapshot atual com os bytes `before.lmu`, verifica
+autorização, estado aplicado, hash da saída e vínculo de cada revisão; rejeita
+elos ausentes, ambíguos, interrompidos, alterados externamente ou adulterados.
+Project Core aceita o contexto produzido pelo verificador e expõe origem,
+revisão-base e IDs verificados em `project_inspect`; o próximo preview usa um
+marcador de continuidade próprio. Testes de unidade cobrem duas aplicações
+encadeadas, edição externa, bundle adulterado e vínculo de serialização. A
+continuidade ainda não foi executada contra o perfil real da conexão QA após
+reinicialização, nem usada em Test Play; esses gates continuam abertos. O
+MCP Desktop e o ciclo funcional permanecem separados.

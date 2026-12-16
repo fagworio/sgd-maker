@@ -8,7 +8,8 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, ServiceExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sgd_maker_project_core::{
-    CoreError, ProjectEncodingEvidence, ProjectSession, ProposalContextIndex, ProposalMapContext,
+    CoreError, ProjectEncodingContinuity, ProjectEncodingEvidence, ProjectSession,
+    ProposalContextIndex, ProposalMapContext,
     passability::{MapPassabilityQuery, Position, QueryMode, RuntimeState},
 };
 use std::ffi::OsString;
@@ -610,12 +611,13 @@ fn execute_worker_request(request: WorkerRequest) -> CallToolResult {
             );
         }
     };
-    let project = match ProjectSession::open_with_encoding_evidence(
+    let project = match open_project_with_encoding_context(
         &project_root,
-        request.encoding_evidence.clone(),
+        request.staging_root.as_deref(),
+        request.encoding_evidence.as_ref(),
     ) {
         Ok(project) => project,
-        Err(error) => return core_error_result(error),
+        Err(code) => return error_result("encoding_context_invalid", &code),
     };
     if project.project_id() != request.expected_project_id {
         return error_result(
@@ -2975,6 +2977,47 @@ fn canonical_project_root(path: &Path) -> Result<PathBuf, String> {
         .map_err(|_| "A pasta de projeto autorizada não pôde ser canonicalizada.".to_string())
 }
 
+fn open_project_with_encoding_context(
+    project_root: &Path,
+    staging_root: Option<&Path>,
+    evidence: Option<&ProjectEncodingEvidence>,
+) -> Result<ProjectSession, String> {
+    let project = ProjectSession::open(project_root).map_err(|error| error.code.to_owned())?;
+    let Some(evidence) = evidence else {
+        return Ok(project);
+    };
+    evidence.validate().map_err(|error| error.code.to_owned())?;
+    if evidence.project_id != project.project_id() {
+        return Err("encoding_evidence_project_mismatch".to_owned());
+    }
+    if evidence.project_revision == project.project_revision() {
+        return ProjectSession::open_with_encoding_evidence(project_root, Some(evidence.clone()))
+            .map_err(|error| error.code.to_owned());
+    }
+    let staging_root = staging_root.ok_or_else(|| "encoding_lineage_unavailable".to_owned())?;
+    let lineage = sgd_maker_transaction_store::verify_encoding_evidence_lineage(
+        project_root,
+        staging_root,
+        &evidence.project_id,
+        &evidence.project_revision,
+        &evidence.evidence_sha256(),
+        &evidence.encoding,
+    )
+    .map_err(|error| error.code.to_owned())?;
+    ProjectSession::open_with_encoding_continuity(
+        project_root,
+        ProjectEncodingContinuity {
+            project_id: lineage.project_id,
+            base_revision: lineage.base_revision,
+            current_revision: lineage.current_revision,
+            encoding: lineage.encoding,
+            evidence_sha256: lineage.evidence_sha256,
+            transaction_ids: lineage.transaction_ids,
+        },
+    )
+    .map_err(|error| error.code.to_owned())
+}
+
 fn load_qa_encoding_evidence(
     path: &Path,
     project_root: &Path,
@@ -3016,11 +3059,9 @@ fn load_qa_encoding_evidence(
     evidence
         .validate()
         .map_err(|error| error.code.to_string())?;
-    if evidence.project_id != project.project_id()
-        || evidence.project_revision != project.project_revision()
-    {
+    if evidence.project_id != project.project_id() {
         return Err(
-            "O perfil de encoding não está vinculado à identidade e revisão QA atuais.".to_string(),
+            "O perfil de encoding não está vinculado à identidade do projeto QA atual.".to_string(),
         );
     }
     let mut baseline_manifest = None;
@@ -3063,6 +3104,7 @@ fn load_qa_encoding_evidence(
             .as_deref()
             .ok_or_else(|| "O manifesto baseline da evidência não foi validado.".to_string())?,
     )?;
+    open_project_with_encoding_context(project_root, staging_root, Some(&evidence))?;
     Ok(evidence)
 }
 
@@ -3120,12 +3162,19 @@ fn verify_qa_encoding_sample(
             "O manifesto não confirma que o clone de editor veio do mesmo snapshot QA.".to_string(),
         );
     }
-    let source_lmu = project_root.join("Map0001.lmu");
-    let source_bytes = fs::read(&source_lmu)
-        .map_err(|_| "Map0001.lmu da revisão QA autorizada não pôde ser lido.".to_string())?;
-    if sha256_hex(&source_bytes) != evidence.source_lmu_sha256
+    let source_is_in_baseline = baseline
+        .get("qa_source_files")
+        .and_then(Value::as_array)
+        .is_some_and(|files| {
+            files.iter().any(|file| {
+                file.get("path").and_then(Value::as_str) == Some("Map0001.lmu")
+                    && file.get("sha256").and_then(Value::as_str)
+                        == Some(evidence.source_lmu_sha256.as_str())
+            })
+        });
+    if !source_is_in_baseline
         || project.project_id() != evidence.source_project_id
-        || project.project_revision() != evidence.source_project_revision
+        || evidence.project_revision != evidence.source_project_revision
     {
         return Err("A evidência não deriva dos bytes da revisão QA autorizada.".to_string());
     }
@@ -3433,21 +3482,17 @@ async fn main() {
         },
         None => None,
     };
-    let project =
-        match ProjectSession::open_with_encoding_evidence(&project_root, encoding_evidence.clone())
-        {
-            Ok(project) if encoding_evidence.is_none() || project.encoding_evidence_active() => {
-                Arc::new(RwLock::new(AuthorizedProject::from(&project)))
-            }
-            Ok(_) => {
-                eprintln!("O perfil de encoding QA não foi aplicado a esta revisão.");
-                std::process::exit(2);
-            }
-            Err(error) => {
-                eprintln!("{}", error.code);
-                std::process::exit(1);
-            }
-        };
+    let project = match open_project_with_encoding_context(
+        &project_root,
+        staging_root.as_deref(),
+        encoding_evidence.as_ref(),
+    ) {
+        Ok(project) => Arc::new(RwLock::new(AuthorizedProject::from(&project))),
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    };
     let server = SgdMakerMcp {
         project,
         project_root,
