@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sgd-maker-ai-studio",
-  "version": "0.3.29",
-  "description": "RPG Maker 2003 analysis and structured proposals, including typed actor-name transactions, preview-only actor creation with optional class, level bounds, and graphics, bounded NPC choices, revision-bound QA evidence, and project-scoped narrative memory.",
+  "version": "0.3.30",
+  "description": "RPG Maker 2003 analysis and structured proposals, including typed actor-name transactions, preview-only actor creation with optional class, level bounds, explicit parameter curves and graphics, bounded NPC choices, revision-bound QA evidence, and project-scoped narrative memory.",
   "author": {
     "name": "SGD Maker contributors"
   },

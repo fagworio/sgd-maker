@@ -39,8 +39,64 @@ pub struct NewDatabaseActor<'a> {
     pub class_id: Option<u32>,
     pub initial_level: Option<u8>,
     pub final_level: Option<u8>,
+    pub parameter_curves: Option<&'a ActorParameterCurves>,
     pub character_graphic: Option<DatabaseActorGraphic<'a>>,
     pub face_graphic: Option<DatabaseActorGraphic<'a>>,
+}
+
+/// Explicit RM2K3 actor parameter values, one entry per level 1 through 99.
+/// Values are limited to the signed 16-bit representation used by liblcf; this
+/// type does not assert that every representable value is accepted by the editor.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ActorParameterCurves {
+    pub max_hp: Vec<i16>,
+    pub max_sp: Vec<i16>,
+    pub attack: Vec<i16>,
+    pub defense: Vec<i16>,
+    pub spirit: Vec<i16>,
+    pub agility: Vec<i16>,
+}
+
+impl ActorParameterCurves {
+    pub const LEVEL_COUNT: usize = 99;
+
+    fn validate(&self) -> Result<(), LosslessEditError> {
+        let curves = [
+            &self.max_hp,
+            &self.max_sp,
+            &self.attack,
+            &self.defense,
+            &self.spirit,
+            &self.agility,
+        ];
+        for values in curves {
+            if values.len() != Self::LEVEL_COUNT || values.iter().any(|value| *value < 0) {
+                return Err(error(
+                    "actor_parameter_curve_invalid",
+                    "Each actor parameter curve must contain exactly 99 non-negative int16 values.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn encode_lcf_payload(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(Self::LEVEL_COUNT * 6 * 2);
+        for values in [
+            &self.max_hp,
+            &self.max_sp,
+            &self.attack,
+            &self.defense,
+            &self.spirit,
+            &self.agility,
+        ] {
+            for value in values {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        bytes
+    }
 }
 
 /// A project-local RPG Maker database graphic reference and its native index.
@@ -559,6 +615,9 @@ pub fn append_database_actor(
     }
     validate_database_actor_graphic(actor.character_graphic, "character")?;
     validate_database_actor_graphic(actor.face_graphic, "face")?;
+    if let Some(curves) = actor.parameter_curves {
+        curves.validate()?;
+    }
     if actor.class_id == Some(0) {
         return Err(error(
             "actor_class_id_invalid",
@@ -925,12 +984,18 @@ fn scan_database_actor_array(array: &[u8]) -> Result<(u32, u32, usize, usize), L
 fn encode_default_database_actor(
     actor: &NewDatabaseActor<'_>,
 ) -> Result<Vec<u8>, LosslessEditError> {
-    let mut parameters = Vec::with_capacity(99 * 6 * 2);
-    for default_value in [1_i16, 0, 1, 1, 1, 1] {
-        for _ in 0..99 {
-            parameters.extend_from_slice(&default_value.to_le_bytes());
-        }
-    }
+    let parameters = actor
+        .parameter_curves
+        .map(ActorParameterCurves::encode_lcf_payload)
+        .unwrap_or_else(|| {
+            let mut parameters = Vec::with_capacity(99 * 6 * 2);
+            for default_value in [1_i16, 0, 1, 1, 1, 1] {
+                for _ in 0..99 {
+                    parameters.extend_from_slice(&default_value.to_le_bytes());
+                }
+            }
+            parameters
+        });
     let mut equipment = Vec::with_capacity(10);
     for _ in 0..5 {
         equipment.extend_from_slice(&0_i16.to_le_bytes());
@@ -2529,6 +2594,7 @@ pub(crate) mod tests {
                 class_id: None,
                 initial_level: None,
                 final_level: None,
+                parameter_curves: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2598,12 +2664,99 @@ pub(crate) mod tests {
                 class_id: None,
                 initial_level: None,
                 final_level: None,
+                parameter_curves: None,
                 character_graphic: None,
                 face_graphic: None,
             },
         )
         .unwrap();
         assert_eq!(lcf_audit::audit_bytes(&boundary).status, "ok");
+    }
+
+    #[test]
+    fn database_actor_creation_serializes_explicit_parameter_curves_and_rejects_invalid_shapes() {
+        let original = ldb_fixture(1, b"Brian");
+        let curves = ActorParameterCurves {
+            max_hp: vec![101; 99],
+            max_sp: vec![202; 99],
+            attack: vec![303; 99],
+            defense: vec![404; 99],
+            spirit: vec![505; 99],
+            agility: vec![606; 99],
+        };
+        let rewritten = append_database_actor(
+            &original,
+            &NewDatabaseActor {
+                id: 2,
+                name: "Explorer",
+                title: "Ruins",
+                class_id: None,
+                initial_level: None,
+                final_level: None,
+                parameter_curves: Some(&curves),
+                character_graphic: None,
+                face_graphic: None,
+            },
+        )
+        .unwrap();
+        let audit = lcf_audit::audit_bytes(&rewritten);
+        let chunk = unique_chunk(&audit, "Database.actors[id=2].Actor.parameters").unwrap();
+        let payload = &rewritten[chunk.payload_offset..chunk.payload_offset + chunk.size];
+        assert_eq!(payload.len(), ActorParameterCurves::LEVEL_COUNT * 6 * 2);
+        for (index, expected) in [101_i16, 202, 303, 404, 505, 606].into_iter().enumerate() {
+            let start = index * ActorParameterCurves::LEVEL_COUNT * 2;
+            let end = start + ActorParameterCurves::LEVEL_COUNT * 2;
+            let (values, remainder) = payload[start..end].as_chunks::<2>();
+            assert!(remainder.is_empty());
+            assert!(
+                values
+                    .iter()
+                    .all(|value| i16::from_le_bytes(*value) == expected)
+            );
+        }
+        assert!(existing_chunks_preserved_around_new_actor(
+            &lcf_audit::audit_bytes(&original),
+            &audit,
+            2
+        ));
+
+        let mut short_curve = curves.clone();
+        short_curve.max_hp.pop();
+        let invalid = append_database_actor(
+            &original,
+            &NewDatabaseActor {
+                id: 2,
+                name: "Explorer",
+                title: "Ruins",
+                class_id: None,
+                initial_level: None,
+                final_level: None,
+                parameter_curves: Some(&short_curve),
+                character_graphic: None,
+                face_graphic: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(invalid.code, "actor_parameter_curve_invalid");
+
+        let mut negative_curve = curves;
+        negative_curve.attack[0] = -1;
+        let invalid = append_database_actor(
+            &original,
+            &NewDatabaseActor {
+                id: 2,
+                name: "Explorer",
+                title: "Ruins",
+                class_id: None,
+                initial_level: None,
+                final_level: None,
+                parameter_curves: Some(&negative_curve),
+                character_graphic: None,
+                face_graphic: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(invalid.code, "actor_parameter_curve_invalid");
     }
 
     #[test]
@@ -2619,6 +2772,7 @@ pub(crate) mod tests {
                 class_id: Some(1),
                 initial_level: Some(3),
                 final_level: Some(45),
+                parameter_curves: None,
                 character_graphic: Some(DatabaseActorGraphic {
                     name: "Actor4",
                     index: 0,
@@ -2680,6 +2834,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: None,
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: Some(DatabaseActorGraphic {
                         name: "../Actor4",
                         index: 0,
@@ -2701,6 +2856,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: None,
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: Some(DatabaseActorGraphic {
                         name: "Actor2",
@@ -2726,6 +2882,7 @@ pub(crate) mod tests {
                     class_id: Some(0),
                     initial_level: None,
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2739,6 +2896,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: Some(1),
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2752,6 +2910,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: Some(50),
                     final_level: Some(49),
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2765,6 +2924,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: None,
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2778,6 +2938,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: None,
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2791,6 +2952,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: None,
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2804,6 +2966,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: None,
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2817,6 +2980,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: None,
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2830,6 +2994,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: None,
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2843,6 +3008,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: None,
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2864,6 +3030,7 @@ pub(crate) mod tests {
                     class_id: None,
                     initial_level: None,
                     final_level: None,
+                    parameter_curves: None,
                     character_graphic: None,
                     face_graphic: None,
                 }

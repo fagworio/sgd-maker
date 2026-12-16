@@ -2297,6 +2297,7 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                             | "class_id"
                             | "initial_level"
                             | "final_level"
+                            | "parameter_curves"
                             | "encoding"
                             | "default_profile"
                             | "created_from_blank_defaults"
@@ -2318,10 +2319,11 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                 || operation
                     .get("created_from_blank_defaults")
                     .and_then(serde_json::Value::as_bool)
-                    != Some(true)
+                    != Some(operation.get("parameter_curves").is_none())
                 || existing_actor_count.is_none()
                 || !class_id_valid
                 || !level_bounds_valid
+                || !valid_actor_parameter_curves_operation(operation.get("parameter_curves"))
                 || operation
                     .get("preservation_verified")
                     .and_then(serde_json::Value::as_bool)
@@ -2332,7 +2334,7 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
             {
                 return Err(error(
                     "operation_invalid",
-                    "The actor creation operation is malformed or outside its bounded blank-default ASCII contract.",
+                    "The actor creation operation is malformed or outside its typed ASCII actor-creation contract.",
                 ));
             }
             Ok(())
@@ -2411,6 +2413,30 @@ fn valid_actor_graphic_operation(graphic: Option<&serde_json::Value>, maximum_in
     valid_keys
         && name.is_some_and(valid_actor_graphic_name)
         && index.is_some_and(|value| value <= maximum_index)
+}
+
+fn valid_actor_parameter_curves_operation(value: Option<&serde_json::Value>) -> bool {
+    let Some(value) = value else {
+        return true;
+    };
+    let Ok(curves) = serde_json::from_value::<
+        sgd_maker_project_core::lcf_lossless::ActorParameterCurves,
+    >(value.clone()) else {
+        return false;
+    };
+    [
+        curves.max_hp,
+        curves.max_sp,
+        curves.attack,
+        curves.defense,
+        curves.spirit,
+        curves.agility,
+    ]
+    .iter()
+    .all(|values| {
+        values.len() == sgd_maker_project_core::lcf_lossless::ActorParameterCurves::LEVEL_COUNT
+            && values.iter().all(|value| *value >= 0)
+    })
 }
 
 fn valid_actor_graphic_name(value: &str) -> bool {
@@ -2569,6 +2595,15 @@ fn validate_planned_operation_bytes(
                     .ok_or_else(|| error("operation_invalid", "The actor final level is invalid."))
             })
             .transpose()?;
+        let parameter_curves = operation
+            .get("parameter_curves")
+            .map(|value| {
+                serde_json::from_value::<
+                    sgd_maker_project_core::lcf_lossless::ActorParameterCurves,
+                >(value.clone())
+                .map_err(|_| error("operation_invalid", "The actor parameter curves are invalid."))
+            })
+            .transpose()?;
         let recomputed = sgd_maker_project_core::lcf_lossless::append_database_actor(
             before_bytes,
             &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
@@ -2578,6 +2613,7 @@ fn validate_planned_operation_bytes(
                 class_id,
                 initial_level,
                 final_level,
+                parameter_curves: parameter_curves.as_ref(),
                 character_graphic,
                 face_graphic,
             },
@@ -4131,6 +4167,14 @@ mod tests {
             name: "Actor2",
             index: 8,
         };
+        let parameter_curves = sgd_maker_project_core::lcf_lossless::ActorParameterCurves {
+            max_hp: vec![101; 99],
+            max_sp: vec![202; 99],
+            attack: vec![303; 99],
+            defense: vec![404; 99],
+            spirit: vec![505; 99],
+            agility: vec![606; 99],
+        };
         let planned = sgd_maker_project_core::lcf_lossless::append_database_actor(
             &source,
             &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
@@ -4140,6 +4184,7 @@ mod tests {
                 class_id: None,
                 initial_level: Some(3),
                 final_level: Some(45),
+                parameter_curves: Some(&parameter_curves),
                 character_graphic: Some(character_graphic),
                 face_graphic: Some(face_graphic),
             },
@@ -4158,11 +4203,12 @@ mod tests {
                 "title": "Ruinas",
                 "initial_level": 3,
                 "final_level": 45,
+                "parameter_curves": parameter_curves,
                 "character_graphic": {"name": "Actor4", "index": 0},
                 "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii",
                 "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
-                "created_from_blank_defaults": true,
+                "created_from_blank_defaults": false,
                 "existing_actor_count": existing_actor_count,
                 "preservation_verified": true
             }),

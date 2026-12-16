@@ -268,3 +268,23 @@ Um preview sintético com níveis 3/45 passou no readback liblcf. Isso não
 comprova os valores no editor original nem no runtime. A extensão permanece
 preview-only, a allowlist MCP para criação continua fechada, e nenhum arquivo
 QA foi escrito. A homologação em clone e Test Play continua necessária.
+
+### R10.06 — curvas explícitas de atributos
+
+Uma Proposal e um ChangeSet de criação podem levar, opcionalmente, seis curvas
+explícitas (`max_hp`, `max_sp`, `attack`, `defense`, `spirit`, `agility`),
+cada uma com 99 pontos para os níveis 1–99. O encoder escreve os vetores
+sequencialmente no chunk nativo `Actor.parameters` (0x1f), como valores
+little-endian `int16`. Se o campo não for informado, mantém-se a serialização
+prévia de defaults em branco. A Proposal e o ChangeSet devem conter exatamente
+os mesmos valores. A camada MCP valida forma, contagem e representabilidade;
+Project Core e Transaction Store repetem as verificações ao planejar e
+recompor.
+
+O limite 0–32767 é somente o intervalo não negativo representável pelo campo
+`int16`; não implica que o editor/runtime original aceite todo esse intervalo.
+Não se calcula automaticamente uma curva a partir de uma estatística de um
+único nível. Mesmo com readback independente por liblcf no teste do buffer,
+curvas ainda não passaram por abertura no RPG Maker original e Test Play.
+`database.actor.create` continua fora da allowlist MCP de staging e não há
+escrita em projeto. Esta extensão não inicia R10.07.

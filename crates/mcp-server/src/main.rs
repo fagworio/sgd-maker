@@ -3266,6 +3266,25 @@ fn validate_actor_creation_candidate(
         }
         _ => false,
     };
+    let parameter_curves = creation.and_then(|value| value.get("parameter_curves"));
+    let parameter_curves_valid = parameter_curves.is_none_or(|curves| {
+        let Some(curves) = curves.as_object() else {
+            return false;
+        };
+        let names = ["max_hp", "max_sp", "attack", "defense", "spirit", "agility"];
+        curves.len() == names.len()
+            && names.iter().all(|name| {
+                curves
+                    .get(*name)
+                    .and_then(Value::as_array)
+                    .is_some_and(|values| {
+                        values.len() == 99
+                            && values.iter().all(|value| {
+                                value.as_u64().is_some_and(|value| value <= i16::MAX as u64)
+                            })
+                    })
+            })
+    });
     let database_references = payload.and_then(|value| value.get("database_references"));
     let database_reference_matches = match class_id {
         Some(class_id) => database_references
@@ -3284,7 +3303,7 @@ fn validate_actor_creation_candidate(
     if unsupported_attributes {
         errors.push(json!({
             "code": "actor_creation_fields_unsupported",
-            "message": "O preview inicial ainda não persiste atributos, habilidades ou equipamentos.",
+            "message": "A criação não aceita atributos conceituais nessa forma, habilidades ou equipamentos; curvas explícitas ficam em creation.parameter_curves.",
         }));
     }
     if !database_reference_matches {
@@ -3299,6 +3318,13 @@ fn validate_actor_creation_candidate(
             "code": "actor_creation_level_bounds_invalid",
             "field": "creation.initial_level/final_level",
             "message": "Optional actor level bounds must both be present, use integer values from 1 to 99, and initial_level must not exceed final_level.",
+        }));
+    }
+    if !parameter_curves_valid {
+        errors.push(json!({
+            "code": "actor_creation_parameter_curves_invalid",
+            "field": "creation.parameter_curves",
+            "message": "Each optional actor parameter curve must contain exactly 99 non-negative values representable as signed 16-bit LCF values.",
         }));
     }
     let mut expected_resources = ["character_graphic", "face_graphic"]
@@ -7311,6 +7337,26 @@ mod tests {
                 .any(|error| error["code"] == "actor_creation_level_bounds_invalid")
         );
 
+        let mut explicit_curves = draft.clone();
+        explicit_curves["proposal"]["creation"]["parameter_curves"] = json!({
+            "max_hp": vec![101; 99],
+            "max_sp": vec![202; 99],
+            "attack": vec![303; 99],
+            "defense": vec![404; 99],
+            "spirit": vec![505; 99],
+            "agility": vec![606; 99]
+        });
+        assert!(validate_proposal_project_context(&context, &explicit_curves).is_empty());
+        explicit_curves["proposal"]["creation"]["parameter_curves"]["max_hp"]
+            .as_array_mut()
+            .unwrap()
+            .pop();
+        assert!(
+            validate_proposal_project_context(&context, &explicit_curves)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_parameter_curves_invalid")
+        );
+
         let mut occupied = draft.clone();
         occupied["proposal"]["creation"]["new_actor_id"] = json!(4);
         let errors = validate_proposal_project_context(&context, &occupied);
@@ -7870,6 +7916,31 @@ mod tests {
             &changeset["operations"][0]
         ));
 
+        changeset["operations"][0]["parameter_curves"] = json!({
+            "max_hp": vec![101; 99],
+            "max_sp": vec![202; 99],
+            "attack": vec![303; 99],
+            "defense": vec![404; 99],
+            "spirit": vec![505; 99],
+            "agility": vec![606; 99]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        changeset["operations"][0]["parameter_curves"]["max_hp"]
+            .as_array_mut()
+            .unwrap()
+            .pop();
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_some()
+        );
+
         changeset["operations"][0]["encoding"] = json!("windows-1252");
         assert!(
             change_set_validator()
@@ -7877,6 +7948,47 @@ mod tests {
                 .next()
                 .is_some()
         );
+    }
+
+    #[test]
+    fn actor_creation_proposal_schema_accepts_only_complete_int16_parameter_curves() {
+        let mut proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "character",
+            "title": "Actor curves",
+            "summary": "Preview contract test.",
+            "evidence": [],
+            "proposal": {
+                "name": "Explorer",
+                "role": "QA draft",
+                "base_actor_id": null,
+                "action": "create",
+                "attributes": {},
+                "creation": {
+                    "new_actor_id": 2,
+                    "name": "Explorer",
+                    "title": "Ruins",
+                    "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
+                    "parameter_curves": {
+                        "max_hp": vec![101; 99],
+                        "max_sp": vec![202; 99],
+                        "attack": vec![303; 99],
+                        "defense": vec![404; 99],
+                        "spirit": vec![505; 99],
+                        "agility": vec![606; 99]
+                    }
+                }
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(32768);
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
     }
 
     #[test]

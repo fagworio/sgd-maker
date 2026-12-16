@@ -4,10 +4,10 @@
 //! This module has no filesystem, MCP, CLI, staging, approval, or apply operation.
 
 use crate::lcf_lossless::{
-    DatabaseActorGraphic, LosslessEditError, NewDatabaseActor, NewNpcEvent, NpcCommand,
-    NpcMovement, NpcMovementRoute, NpcPageCondition, NpcPageSpec, append_database_actor,
-    append_npc_event, append_npc_event_with_pages, database_actor_record_count,
-    replace_actor_name_windows_1252, replace_event_message_line,
+    ActorParameterCurves, DatabaseActorGraphic, LosslessEditError, NewDatabaseActor, NewNpcEvent,
+    NpcCommand, NpcMovement, NpcMovementRoute, NpcPageCondition, NpcPageSpec,
+    append_database_actor, append_npc_event, append_npc_event_with_pages,
+    database_actor_record_count, replace_actor_name_windows_1252, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -60,6 +60,8 @@ pub enum ExecutableOperation {
         initial_level: Option<u8>,
         #[serde(default)]
         final_level: Option<u8>,
+        #[serde(default)]
+        parameter_curves: Option<ActorParameterCurves>,
         #[serde(default)]
         character_graphic: Option<ActorGraphicReference>,
         #[serde(default)]
@@ -331,6 +333,7 @@ pub fn plan_change_set(
             class_id,
             initial_level,
             final_level,
+            parameter_curves,
             character_graphic,
             face_graphic,
         } => {
@@ -349,6 +352,7 @@ pub fn plan_change_set(
                     class_id,
                     initial_level,
                     final_level,
+                    parameter_curves: parameter_curves.as_ref(),
                     character_graphic: character_graphic.as_ref(),
                     face_graphic: face_graphic.as_ref(),
                 },
@@ -363,6 +367,7 @@ pub fn plan_change_set(
                     class_id,
                     initial_level,
                     final_level,
+                    parameter_curves: parameter_curves.as_ref(),
                     character_graphic: character_graphic.as_ref().map(|graphic| {
                         DatabaseActorGraphic {
                             name: &graphic.name,
@@ -382,7 +387,7 @@ pub fn plan_change_set(
                 "title": title,
                 "encoding": "ascii",
                 "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
-                "created_from_blank_defaults": true,
+                "created_from_blank_defaults": parameter_curves.is_none(),
                 "existing_actor_count": existing_actor_count,
                 "preservation_verified": true,
             });
@@ -392,6 +397,9 @@ pub fn plan_change_set(
             if let (Some(initial), Some(final_level)) = (initial_level, final_level) {
                 summary["initial_level"] = json!(initial);
                 summary["final_level"] = json!(final_level);
+            }
+            if let Some(curves) = parameter_curves {
+                summary["parameter_curves"] = json!(curves);
             }
             if let Some(graphic) = character_graphic {
                 summary["character_graphic"] =
@@ -793,6 +801,7 @@ struct ActorCreationLinkage<'a> {
     class_id: Option<u32>,
     initial_level: Option<u8>,
     final_level: Option<u8>,
+    parameter_curves: Option<&'a ActorParameterCurves>,
     character_graphic: Option<&'a ActorGraphicReference>,
     face_graphic: Option<&'a ActorGraphicReference>,
 }
@@ -808,6 +817,7 @@ fn validate_actor_creation_linkage(
         class_id,
         initial_level,
         final_level,
+        parameter_curves,
         character_graphic,
         face_graphic,
     } = linkage;
@@ -842,6 +852,12 @@ fn validate_actor_creation_linkage(
         }),
         _ => false,
     };
+    let parameter_curves_match = match parameter_curves {
+        Some(curves) => creation.get("parameter_curves") == Some(&json!(curves)),
+        None => creation
+            .as_object()
+            .is_some_and(|fields| !fields.contains_key("parameter_curves")),
+    };
     if proposal.get("kind").and_then(Value::as_str) != Some("character")
         || payload.get("action").and_then(Value::as_str) != Some("create")
         || creation.get("new_actor_id").and_then(Value::as_u64) != Some(u64::from(actor_id))
@@ -849,6 +865,7 @@ fn validate_actor_creation_linkage(
         || creation.get("title").and_then(Value::as_str) != Some(title)
         || !class_id_matches
         || !levels_match
+        || !parameter_curves_match
         || creation.get("default_profile").and_then(Value::as_str)
             != Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
         || creation.get("character_graphic") != graphic_value(character_graphic).as_ref()

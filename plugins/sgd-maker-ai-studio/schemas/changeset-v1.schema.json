@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/fagworio/sgd-maker/blob/main/plugins/sgd-maker-ai-studio/schemas/changeset-v1.schema.json",
   "title": "SGD Maker experimental executable ChangeSet v1",
-  "description": "Typed contract for one bounded dialogue replacement, fresh NPC event creation, or an in-memory actor database preview. Actor creation is not accepted for staging or apply pending transaction homologation. The ChangeSet itself grants no authorization.",
+  "description": "Typed contract for one bounded dialogue replacement, fresh NPC event creation, or an in-memory actor database preview with optional explicit parameter curves. Actor creation is not accepted for staging or apply pending transaction homologation. The ChangeSet itself grants no authorization.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -49,6 +49,7 @@
               "class_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
               "initial_level": { "type": "integer", "minimum": 1, "maximum": 99 },
               "final_level": { "type": "integer", "minimum": 1, "maximum": 99 },
+              "parameter_curves": { "$ref": "#/$defs/actor_parameter_curves" },
               "character_graphic": {
                 "type": "object", "additionalProperties": false, "required": ["name", "index"],
                 "properties": {
@@ -113,6 +114,25 @@
     }
   },
   "$defs": {
+    "actor_parameter_curve": {
+      "type": "array",
+      "minItems": 99,
+      "maxItems": 99,
+      "items": { "type": "integer", "minimum": 0, "maximum": 32767 }
+    },
+    "actor_parameter_curves": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_hp", "max_sp", "attack", "defense", "spirit", "agility"],
+      "properties": {
+        "max_hp": { "$ref": "#/$defs/actor_parameter_curve" },
+        "max_sp": { "$ref": "#/$defs/actor_parameter_curve" },
+        "attack": { "$ref": "#/$defs/actor_parameter_curve" },
+        "defense": { "$ref": "#/$defs/actor_parameter_curve" },
+        "spirit": { "$ref": "#/$defs/actor_parameter_curve" },
+        "agility": { "$ref": "#/$defs/actor_parameter_curve" }
+      }
+    },
     "npc_pages": {
       "type": "array",
       "minItems": 1,

@@ -130,6 +130,7 @@ fn bind_proposal_to_change_set(
             class_id,
             initial_level,
             final_level,
+            parameter_curves,
             character_graphic,
             face_graphic,
             ..
@@ -201,6 +202,16 @@ fn bind_proposal_to_change_set(
                 }),
                 _ => false,
             };
+            let parameter_curves_match = match parameter_curves {
+                Some(curves) => {
+                    creation.and_then(|value| value.get("parameter_curves")) == Some(&json!(curves))
+                }
+                None => creation.is_some_and(|value| {
+                    !value
+                        .as_object()
+                        .is_some_and(|fields| fields.contains_key("parameter_curves"))
+                }),
+            };
             proposal.get("kind").and_then(Value::as_str) == Some("character")
                 && payload.get("action").and_then(Value::as_str) == Some("create")
                 && creation
@@ -220,6 +231,7 @@ fn bind_proposal_to_change_set(
                     .and_then(Value::as_u64)
                     == class_id.map(u64::from)
                 && levels_match
+                && parameter_curves_match
                 && creation
                     .and_then(|value| value.get("default_profile"))
                     .and_then(Value::as_str)
@@ -2956,6 +2968,14 @@ mod tests {
         let original_ldb = crate::lcf_lossless::tests::ldb_fixture(1, b"Brian");
         fs::write(temp.0.join("RPG_RT.ldb"), &original_ldb).unwrap();
         let session = ProjectSession::open(&temp.0).unwrap();
+        let parameter_curves = json!({
+            "max_hp": vec![101; 99],
+            "max_sp": vec![202; 99],
+            "attack": vec![303; 99],
+            "defense": vec![404; 99],
+            "spirit": vec![505; 99],
+            "agility": vec![606; 99]
+        });
         let proposal = json!({
             "contract_version": "1.0",
             "project_id": session.project_id(),
@@ -2977,6 +2997,7 @@ mod tests {
                     "class_id": 1,
                     "initial_level": 3,
                     "final_level": 45,
+                    "parameter_curves": parameter_curves,
                     "character_graphic": {"name": "Actor4", "index": 0},
                     "face_graphic": {"name": "Actor2", "index": 8},
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1"
@@ -2997,6 +3018,7 @@ mod tests {
                 "class_id": 1,
                 "initial_level": 3,
                 "final_level": 45,
+                "parameter_curves": parameter_curves,
                 "character_graphic": {"name": "Actor4", "index": 0},
                 "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii"
@@ -3008,7 +3030,7 @@ mod tests {
         assert_eq!(preview.source_file, "RPG_RT.ldb");
         assert_eq!(preview.operation["operation"], "database.actor.create");
         assert_eq!(preview.operation["new_actor_id"], 2);
-        assert_eq!(preview.operation["created_from_blank_defaults"], true);
+        assert_eq!(preview.operation["created_from_blank_defaults"], false);
         assert_eq!(preview.operation["character_graphic"]["name"], "Actor4");
         assert_eq!(preview.operation["character_graphic"]["index"], 0);
         assert_eq!(preview.operation["face_graphic"]["name"], "Actor2");
@@ -3016,6 +3038,8 @@ mod tests {
         assert_eq!(preview.operation["class_id"], 1);
         assert_eq!(preview.operation["initial_level"], 3);
         assert_eq!(preview.operation["final_level"], 45);
+        assert_eq!(preview.operation["parameter_curves"]["max_hp"][0], 101);
+        assert_eq!(preview.operation["parameter_curves"]["agility"][98], 606);
         assert_eq!(preview.operation["existing_actor_count"], 1);
         assert_eq!(preview.operation["preservation_verified"], true);
         assert_eq!(preview.readback_status, "structural_pass");
@@ -3023,6 +3047,10 @@ mod tests {
         assert!(!preview.write_applied);
         let audit = crate::lcf_audit::audit_bytes(&preview.planned_bytes);
         assert_eq!(audit.status, "ok");
+        assert!(audit.chunks.iter().any(|chunk| {
+            chunk.logical_path == "Database.actors[id=2].Actor.parameters"
+                && chunk.size == 99 * 6 * 2
+        }));
         assert!(
             audit
                 .chunks
@@ -3058,12 +3086,33 @@ mod tests {
             assert!(xml.contains("<character_index>0</character_index>"));
             assert!(xml.contains("<face_name>Actor2</face_name>"));
             assert!(xml.contains("<face_index>8</face_index>"));
+            assert!(xml.contains("<maxhp>101 101"));
+            assert!(xml.contains("<maxsp>202 202"));
+            assert!(xml.contains("<attack>303 303"));
+            assert!(xml.contains("<defense>404 404"));
+            assert!(xml.contains("<spirit>505 505"));
+            assert!(xml.contains("<agility>606 606"));
             assert!(xml.contains("<class_id>0</class_id>"));
             assert!(xml.contains("<initial_level>1</initial_level>"));
             assert!(xml.contains("<final_level>50</final_level>"));
         }
 
         assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
+
+        let mut mismatched_curve_proposal = proposal.clone();
+        mismatched_curve_proposal["proposal"]["creation"]["parameter_curves"]["attack"][0] =
+            json!(999);
+        let mut mismatched_curve_change_set: Value = serde_json::from_slice(&change_set).unwrap();
+        mismatched_curve_change_set["proposal_sha256"] =
+            json!(change_set::proposal_sha256(&mismatched_curve_proposal).unwrap());
+        let mismatched_curve_change_set = serde_json::to_vec(&mismatched_curve_change_set).unwrap();
+        assert_eq!(
+            session
+                .change_set_plan(&mismatched_curve_proposal, &mismatched_curve_change_set)
+                .unwrap_err()
+                .code,
+            "proposal_operation_mismatch"
+        );
 
         let mut mismatched_level_proposal = proposal.clone();
         mismatched_level_proposal["proposal"]["creation"]["final_level"] = json!(44);
