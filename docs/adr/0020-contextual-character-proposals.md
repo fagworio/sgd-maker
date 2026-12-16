@@ -104,7 +104,7 @@ independente read-only, no mesmo snapshot autorizado.
 - **Evidência posterior de encoding (2026-12-16):** em uma segunda cópia QA,
   RPG Maker 2003 Steam 1.1.2.1 salvou o campo de nome `João–Ç` como bytes
   `4a 6f e3 6f 96 c7`; após fechar/reabrir o editor e executar Test Play, o
-  runtime exibiu `João–Ç` via `\\N[1]`. Isso identifica Windows-1252 para o
+  runtime exibiu `João–Ç` via `\N[1]`. Isso identifica Windows-1252 para o
   campo/amostra nesse ambiente, não para todos os campos LDB ou LMU. O editor
   ainda mostrou aviso de projeto criado por versão mais nova. O salvamento
   também alterou `System.save_count` e título LMT, então não prova o writer do
@@ -112,11 +112,35 @@ independente read-only, no mesmo snapshot autorizado.
 - `replace_actor_name_windows_1252` foi adicionado como primitivo exclusivamente
   em memória. Ele exige conversão sem perda, texto representável, valor anterior
   exato, ID único e preserva fingerprints dos chunks não selecionados. Um teste
-  opt-in sobre o LDB QA real salvado pelo editor mudou `João–Ç` para `Guardiã`
-  somente no buffer. Não há integração com Proposal, ChangeSet, Transaction
-  Store, staging, apply ou MCP.
-- O experimento anterior comprovou 12 caracteres ASCII; o limite para nomes
-  acentuados ainda não foi medido. R10.04/R10.05 continuam bloqueadas: staging,
-  apply, recovery e Undo para `RPG_RT.ldb` dependem de contrato tipado e testes
-  transacionais específicos, readback independente e homologação do ciclo
-  completo. Projetos reais permanecem sem escrita.
+  opt-in sobre o LDB QA real salvo pelo editor mudou `João–Ç` para `Guardiã`
+  somente no buffer.
+- **R10.04-A:** `database.actor_name.replace` agora é reconhecida no contrato
+  ChangeSet e no preview Project Core/MCP. A operação exige que ID, nome atual
+  e nome proposto coincidam com a Proposal, e que a prova Windows-1252 esteja
+  ligada à revisão atual. O preview lê `RPG_RT.ldb`, retorna hashes/diff e
+  permanece `write_applied=false`, `staging_status=not_staged`; teste sintético
+  confirma que projeto sem prova de encoding é recusado e que o arquivo não
+  muda. A skill/plugin 0.3.22 explica essa fronteira.
+- **R10.04-B:** o Transaction Store aceita staging e transação somente para
+  `database.actor_name.replace` em `RPG_RT.ldb`. Recalcula o arquivo planejado
+  a partir dos bytes originais, liga o alvo ao ID/nome anterior/novo e à prova
+  de Windows-1252, e usa o journal, backup, substituição atômica, readback,
+  recovery e Undo existentes. O MCP exige `--write-root` idêntico à cópia
+  descartável marcada antes de permitir staging. Operações genéricas no LDB,
+  outros arquivos e projetos reais continuam bloqueados.
+- Testes sintéticos em diretórios temporários cobrem stage, adulteração,
+  apply e Undo com restauração exata dos bytes e revisão. Em R10.05, o ciclo
+  QA real `tx-9fa237a41921d9e64ae5051c` também passou por liblcf 0.8.1 readback,
+  autorização QA_AUTOMATIC, apply atômico com backup/readback e Undo oficial;
+  a LDB voltou ao hash inicial `sha256:f5a4d9cc…30885cde`.
+- O clone não foi aberto no editor nem executado em Test Play nesta transação:
+  a janela do RPG Maker 2003 1.1.2.1 apareceu no Xephyr `:100`, mas o seletor
+  `Open Project` mostrou conteúdo preto e não permitiu escolher o clone. O
+  editor vazio foi fechado sem salvar. Por isso, R10.05 permanece parcial, não
+  homologada.
+- O preflight comparou 48/48 hashes da raiz transacional, 47/47 da fixture-base
+  e 7/7 do projeto original sem diferenças. O limite de nomes acentuados e
+  recovery após reinício continuam sem comprovação. Uma conexão MCP Desktop com
+  staging root diferente não encontrou o journal (`encoding_lineage_gap`);
+  um processo MCP release independente com a raiz/staging exatos completou o
+  Undo oficial. Projetos reais permanecem sem escrita.
