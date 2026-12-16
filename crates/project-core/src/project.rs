@@ -2953,6 +2953,13 @@ mod tests {
             assert!(xml.contains("<Actor id=\"0002\">"));
             assert!(xml.contains("<name>Exploradora</name>"));
             assert!(xml.contains("<title>Ruinas</title>"));
+            assert!(xml.contains("<character_name></character_name>"));
+            assert!(xml.contains("<character_index>0</character_index>"));
+            assert!(xml.contains("<face_name></face_name>"));
+            assert!(xml.contains("<face_index>0</face_index>"));
+            assert!(xml.contains("<class_id>0</class_id>"));
+            assert!(xml.contains("<initial_level>1</initial_level>"));
+            assert!(xml.contains("<final_level>50</final_level>"));
         }
 
         assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
