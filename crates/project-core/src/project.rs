@@ -2311,6 +2311,7 @@ mod tests {
     use super::*;
     use crate::npc_authoring::{NpcCandidateRequest, NpcLayer};
     use crate::passability::{MapPassabilityQuery, Position, QueryMode, RuntimeState};
+    use std::process::Command;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn collect_incomplete_edge_causes(result: &Value) -> std::collections::BTreeSet<String> {
@@ -2928,6 +2929,30 @@ mod tests {
                 .iter()
                 .any(|chunk| { chunk.logical_path == "Database.actors[id=2].Actor.name" })
         );
+
+        if let Ok(converter) = std::env::var("SGD_MAKER_LCF2XML") {
+            let directory = TempDir::new();
+            let ldb_path = directory.0.join("RPG_RT.ldb");
+            fs::write(&ldb_path, &preview.planned_bytes).unwrap();
+            let result = Command::new(converter)
+                .args(["--2k3", "--encoding", "windows-1252"])
+                .arg(&ldb_path)
+                .current_dir(&directory.0)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let xml = fs::read_to_string(directory.0.join("RPG_RT.edb")).unwrap();
+            assert!(xml.contains("<Actor id=\"0001\">"));
+            assert!(xml.contains("<name>Brian</name>"));
+            assert!(xml.contains("<Actor id=\"0002\">"));
+            assert!(xml.contains("<name>Exploradora</name>"));
+            assert!(xml.contains("<title>Ruinas</title>"));
+        }
+
         assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
 
         let mut mismatched = proposal;

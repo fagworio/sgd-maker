@@ -206,9 +206,12 @@ somente ao buffer LDB lido da sessão autorizada. O preview relata
 O MCP e o Transaction Store mantêm suas allowlists inalteradas para criação de
 ator. Testes cobrem vínculo Proposal/ChangeSet, plano em memória e ausência de
 escrita, schema incompleto/inválido, ID ocupado/saltado, campos não suportados
-e rejeição antes de criar bundle de staging. Essa integração não comprova
-readback independente por liblcf do buffer do Project Core nesta fatia, nem
-abertura/Test Play ou transação real de criação. R10.06 continua parcial. O
-próximo gate é o readback independente e o ensaio do buffer em clone descartável;
-qualquer habilitação transacional continua condicionada aos requisitos de
-preservação de R10.05 e a autorização QA específica.
+e rejeição antes de criar bundle de staging. Um teste opt-in exporta o buffer do
+preview para `TempDir` e confirma por `lcf2xml`/liblcf 0.8.1 os atores existentes
+e o novo nome/título. Isso comprova readback independente do buffer sintético
+produzido por `ProjectSession::change_set_plan`, mas não abertura/Test Play,
+preservação real em clone nem transação de criação. R10.06 continua parcial. O
+próximo gate é validar a integração na revisão QA atual e ensaiar o buffer no
+editor/runtime em clone descartável; qualquer habilitação transacional continua
+condicionada aos requisitos de preservação de R10.05 e à autorização QA
+específica.
