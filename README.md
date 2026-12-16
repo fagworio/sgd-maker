@@ -183,6 +183,8 @@ Em outra cópia descartável, a página 1 de ALEX foi condicionada à Potion (it
 
 A R10.02 acrescenta ao draft conceitual `character` um perfil comparativo tipado e referências opcionais a registros do LDB e recursos já encontrados no snapshot. O validador confere IDs de ator, categoria/ID de banco e nome exato de asset. Isso valida existência e forma dos dados da proposta; não comprova balanceamento, combinação de classe/habilidade, disponibilidade visual no RTP nem autoriza escrita. Consulte [ADR 0020](docs/adr/0020-contextual-character-proposals.md).
 
+A R10.03 adiciona um primitivo de laboratório que substitui o nome ASCII de um ator em um buffer LDB e verifica a preservação dos chunks não selecionados; ele não grava no disco nem integra o fluxo transacional. O editor 1.1.2.1 mostrou limite de 12 caracteres para ASCII na amostra QA `Brian` → `Explorador Q`, mas seu salvamento também incrementou `System.save_count` e atualizou o título no LMT. A codificação efetiva LDB não foi comprovada; toda escrita LDB segue bloqueada. Consulte [ADR 0020](docs/adr/0020-contextual-character-proposals.md) e [roadmap](docs/ROADMAP_RM2K3_AI_STUDIO.md).
+
 Compile e inicie o servidor para uma pasta explicitamente autorizada:
 
 ```sh

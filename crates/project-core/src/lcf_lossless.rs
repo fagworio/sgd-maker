@@ -21,6 +21,7 @@ const MAX_MESSAGE_LINE_BYTES: usize = 4_096;
 const MAX_EVENT_NAME_BYTES: usize = 11;
 const MAX_GRAPHIC_FILENAME_BYTES: usize = 255;
 const MAX_EVENT_COMMAND_BYTES: usize = 8_192;
+const MAX_ACTOR_NAME_ASCII_BYTES: usize = 12;
 const EVENT_COMMAND_TERMINATOR: [u8; 4] = [0; 4];
 
 /// A new, minimal action-button NPC represented entirely in an LMU buffer.
@@ -372,6 +373,127 @@ pub fn replace_event_message_line(
         ));
     }
     Ok(rewritten)
+}
+
+/// Replaces one existing actor name in an LDB buffer using ASCII bytes only.
+///
+/// The 12-byte bound and ASCII restriction reflect the first RPG Maker editor
+/// experiment. ASCII does not identify the file's effective encoding. This
+/// function returns a buffer only: it is not connected to ChangeSet, the
+/// Transaction Store, CLI, MCP, or any filesystem writer.
+pub fn replace_actor_name_ascii(
+    input: &[u8],
+    actor_id: u32,
+    expected_current_name: &str,
+    replacement_name: &str,
+) -> Result<Vec<u8>, LosslessEditError> {
+    let before = lcf_audit::audit_bytes(input);
+    if before.status != "ok" || before.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "lcf_structure_unverified",
+            "The input is not a structurally valid LDB supported by the current schema.",
+        ));
+    }
+    if actor_id == 0 {
+        return Err(error(
+            "actor_id_invalid",
+            "An RPG Maker actor ID must be greater than zero.",
+        ));
+    }
+    validate_actor_name_ascii(expected_current_name)?;
+    validate_actor_name_ascii(replacement_name)?;
+
+    let actors_chunk = unique_chunk(&before, "Database.actors")?;
+    let name_path = format!("Database.actors[id={actor_id}].Actor.name");
+    let name_chunk = unique_chunk(&before, &name_path)?;
+    let name_end = name_chunk
+        .payload_offset
+        .checked_add(name_chunk.size)
+        .ok_or_else(|| error("lcf_range_invalid", "The actor name range overflowed."))?;
+    if input.get(name_chunk.payload_offset..name_end) != Some(expected_current_name.as_bytes()) {
+        return Err(error(
+            "actor_name_conflict",
+            "The actor name bytes do not match the expected current value.",
+        ));
+    }
+
+    let actors_payload_end = actors_chunk
+        .payload_offset
+        .checked_add(actors_chunk.size)
+        .ok_or_else(|| error("lcf_range_invalid", "The actors array range overflowed."))?;
+    let name_patch = Replacement {
+        start: name_chunk.offset,
+        end: name_end,
+        bytes: rebuild_chunk(input, name_chunk, replacement_name.as_bytes())?,
+    };
+    let actors_payload = apply_replacements(
+        input,
+        actors_chunk.payload_offset,
+        actors_payload_end,
+        &[name_patch],
+    )?;
+    let actors_patch = Replacement {
+        start: actors_chunk.offset,
+        end: actors_payload_end,
+        bytes: rebuild_chunk(input, actors_chunk, &actors_payload)?,
+    };
+    let rewritten = apply_replacements(input, 0, input.len(), &[actors_patch])?;
+
+    let after = lcf_audit::audit_bytes(&rewritten);
+    if after.status != "ok" || after.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The rewritten LDB failed structural readback.",
+        ));
+    }
+    let rewritten_name = unique_chunk(&after, &name_path)?;
+    let rewritten_name_end = rewritten_name
+        .payload_offset
+        .checked_add(rewritten_name.size)
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The rewritten actor name range overflowed.",
+            )
+        })?;
+    if rewritten.get(rewritten_name.payload_offset..rewritten_name_end)
+        != Some(replacement_name.as_bytes())
+    {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The rewritten actor name bytes do not match the requested ASCII value.",
+        ));
+    }
+    if !unmodified_chunks_preserved(
+        &before,
+        &after,
+        &[
+            actors_chunk.logical_path.as_str(),
+            name_chunk.logical_path.as_str(),
+        ],
+    ) {
+        return Err(error(
+            "unmodified_chunk_changed",
+            "An LDB chunk outside the selected actor name and actors array changed.",
+        ));
+    }
+    Ok(rewritten)
+}
+
+fn validate_actor_name_ascii(name: &str) -> Result<(), LosslessEditError> {
+    if name.is_empty() || !name.is_ascii() || name.bytes().any(|byte| byte.is_ascii_control()) {
+        return Err(error(
+            "actor_name_ascii_invalid",
+            "The experimental actor name must be non-empty ASCII without control bytes.",
+        ));
+    }
+    if name.len() > MAX_ACTOR_NAME_ASCII_BYTES {
+        return Err(error(
+            "actor_name_too_large",
+            "The experimental actor name exceeds the 12-byte editor limit.",
+        ));
+    }
+    Ok(())
 }
 
 /// Appends one new stationary action-button NPC with a single greeting line.
@@ -1576,13 +1698,13 @@ fn unique_chunk<'a>(
     let Some(found) = matches.next() else {
         return Err(error(
             "target_record_not_found",
-            "The requested event, page, or command field does not exist in this LMU.",
+            "The requested record or field does not exist in the LCF file.",
         ));
     };
     if matches.next().is_some() {
         return Err(error(
             "target_record_ambiguous",
-            "The requested event or page ID appears more than once in this LMU.",
+            "The requested record ID appears more than once in the LCF file.",
         ));
     }
     Ok(found)
@@ -1676,6 +1798,22 @@ pub(crate) mod tests {
         result
     }
 
+    fn ldb_fixture(actor_id: u32, actor_name: &[u8]) -> Vec<u8> {
+        let actor = object(&[
+            chunk(0x01, actor_name),
+            chunk(0x02, b"QA actor"),
+            chunk(0x7e, b"actor-extension"),
+        ]);
+        let mut actors = encode_varint(1);
+        actors.extend(encode_varint(actor_id));
+        actors.extend(actor);
+        let database = object(&[chunk(0x0b, &actors), chunk(0x7f, b"database-extension")]);
+        let mut bytes = encode_varint(b"LcfDataBase".len() as u32);
+        bytes.extend_from_slice(b"LcfDataBase");
+        bytes.extend(database);
+        bytes
+    }
+
     fn text_command(code: u32, text: &[u8]) -> Vec<u8> {
         let mut command = encode_varint(code);
         command.extend(encode_varint(0));
@@ -1760,6 +1898,138 @@ pub(crate) mod tests {
             replace_event_message_line(&original, 7, 1, 1, "Olá, viajante", "windows-1252")
                 .unwrap();
         assert_eq!(rewritten, original);
+    }
+
+    #[test]
+    fn actor_name_ascii_replacement_preserves_unknown_ldb_chunks() {
+        let original = ldb_fixture(1, b"Brian");
+        let before = lcf_audit::audit_bytes(&original);
+
+        let rewritten = replace_actor_name_ascii(&original, 1, "Brian", "Explorador Q").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        let name_path = "Database.actors[id=1].Actor.name";
+        let name = unique_chunk(&after, name_path).unwrap();
+        assert_eq!(
+            &rewritten[name.payload_offset..name.payload_offset + name.size],
+            b"Explorador Q"
+        );
+        assert_eq!(after.status, "ok");
+        assert_eq!(after.format.as_deref(), Some("ldb"));
+        assert!(unmodified_chunks_preserved(
+            &before,
+            &after,
+            &["Database.actors", name_path]
+        ));
+        assert_eq!(
+            before
+                .chunks
+                .iter()
+                .filter(|chunk| !chunk.recognized)
+                .count(),
+            2
+        );
+        assert_eq!(
+            after
+                .chunks
+                .iter()
+                .filter(|chunk| !chunk.recognized)
+                .count(),
+            2
+        );
+        for unknown_path in [
+            "Database.actors[id=1].Actor.unknown_0x7e",
+            "Database.unknown_0x7f",
+        ] {
+            assert_eq!(
+                unique_chunk(&before, unknown_path).unwrap().payload_sha256,
+                unique_chunk(&after, unknown_path).unwrap().payload_sha256
+            );
+        }
+    }
+
+    #[test]
+    fn actor_name_ascii_replacement_rejects_stale_and_invalid_inputs() {
+        let original = ldb_fixture(1, b"Brian");
+
+        assert_eq!(
+            replace_actor_name_ascii(&original, 1, "Stale", "New Name")
+                .unwrap_err()
+                .code,
+            "actor_name_conflict"
+        );
+        assert_eq!(
+            replace_actor_name_ascii(&original, 1, "Brian", "This name is too long")
+                .unwrap_err()
+                .code,
+            "actor_name_too_large"
+        );
+        assert_eq!(
+            replace_actor_name_ascii(&original, 1, "Brian", "Guardião")
+                .unwrap_err()
+                .code,
+            "actor_name_ascii_invalid"
+        );
+        assert_eq!(
+            replace_actor_name_ascii(&original, 1, "Brian", "Guard\n")
+                .unwrap_err()
+                .code,
+            "actor_name_ascii_invalid"
+        );
+        assert_eq!(
+            replace_actor_name_ascii(&original, 1, "Brian", "")
+                .unwrap_err()
+                .code,
+            "actor_name_ascii_invalid"
+        );
+        assert_eq!(
+            replace_actor_name_ascii(&original, 0, "Brian", "Guarda")
+                .unwrap_err()
+                .code,
+            "actor_id_invalid"
+        );
+        assert_eq!(
+            replace_actor_name_ascii(&original, 2, "Brian", "Guarda")
+                .unwrap_err()
+                .code,
+            "target_record_not_found"
+        );
+        assert_eq!(
+            replace_actor_name_ascii(b"not an ldb", 1, "Brian", "Guarda")
+                .unwrap_err()
+                .code,
+            "lcf_structure_unverified"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires SGD_MAKER_R10_QA_LDB to point to the disposable fixture LDB"]
+    fn r10_03_buffer_only_actor_name_edit_accepts_real_qa_ldb() {
+        let path = std::env::var_os("SGD_MAKER_R10_QA_LDB")
+            .expect("set SGD_MAKER_R10_QA_LDB to an explicit disposable LDB");
+        let original = fs::read(path).unwrap();
+        let before = lcf_audit::audit_bytes(&original);
+        assert_eq!(before.status, "ok");
+        assert_eq!(before.format.as_deref(), Some("ldb"));
+        let name_path = "Database.actors[id=1].Actor.name";
+        let name = unique_chunk(&before, name_path).unwrap();
+        assert_eq!(
+            &original[name.payload_offset..name.payload_offset + name.size],
+            b"Brian"
+        );
+
+        let rewritten = replace_actor_name_ascii(&original, 1, "Brian", "Explorador Q").unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        let rewritten_name = unique_chunk(&after, name_path).unwrap();
+        assert_eq!(
+            &rewritten[rewritten_name.payload_offset
+                ..rewritten_name.payload_offset + rewritten_name.size],
+            b"Explorador Q"
+        );
+        assert!(unmodified_chunks_preserved(
+            &before,
+            &after,
+            &["Database.actors", name_path]
+        ));
     }
 
     #[test]

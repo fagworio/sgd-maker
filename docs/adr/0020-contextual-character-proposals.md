@@ -58,11 +58,11 @@ independente read-only, no mesmo snapshot autorizado.
 - O perfil percentual é uma sugestão experimental, não uma fórmula do RPG
   Maker; requer revisão humana e futura validação de balanceamento.
 - Campos não publicados pelo catálogo são desconhecidos, não ausentes.
-- R10.03 permanece investigação. `lcf_audit` mostra atores em
-  `Database.actors` e campo `Actor.name` de ID `0x01`; o registry marca campos
-  Actor como payload opaco. O Transaction Store só aceita `MapNNNN.lmu` na
-  raiz, logo uma alteração de `RPG_RT.ldb` exigirá contrato próprio de arquivo,
-  proteção de concorrência/revisão, bundle, rollback, recovery e readback.
+- A investigação inicial R10.03 foi ampliada pelo protótipo buffer-only descrito
+  abaixo; a alteração de `RPG_RT.ldb` continua sem contrato transacional. O
+  Transaction Store só aceita `MapNNNN.lmu` na raiz, logo qualquer operação LDB
+  exigirá allowlist tipada, proteção de concorrência/revisão, bundle, backup,
+  rollback, recovery e readback próprios.
 - A fonte versionada de liblcf 0.8.1 confirma que `rpg::Actor::name` é
   `DBString`; o tipo declara `size_type = uint32_t`, o que é apenas o limite
   representável pelo modelo da biblioteca, não um limite homologado do editor.
@@ -80,3 +80,28 @@ independente read-only, no mesmo snapshot autorizado.
 - Nenhuma escrita em LDB será habilitada antes de demonstração versionada de
   preservação binária de campos/chunks não afetados, codificação efetiva do
   nome, leitura independente e abertura/Test Play no RPG Maker original.
+- **Resultado R10.03 (2026-12-16):** o editor Steam 1.1.2.1 aceitou `Explorador Q`
+  (12 caracteres ASCII) e rejeitou a 13ª letra no campo Name de Actor 1 em clone
+  QA; isso não estabelece o limite em bytes/caracteres para outras codificações.
+  O salvamento pelo editor alterou o nome `Brian` → `Explorador Q`, incrementou
+  `System.save_count` de 2681 para 2683 e atualizou no LMT o título `Picture
+  Tutorial` → `SGD Maker QA Fixture`. Esses efeitos ocorreram apenas na cópia
+  descartável e mostram que a gravação do editor não é uma medição isolada do
+  serializador do SGD Maker.
+- O Project Core possui agora um protótipo exclusivamente em memória,
+  `replace_actor_name_ascii`. Ele requer nome anterior exato, ID de ator único,
+  ASCII sem controles e até 12 bytes; audita o LDB de saída e compara hashes dos
+  demais chunks, inclusive chunks desconhecidos aninhados e de raiz. Testes
+  sintéticos cobrem o caminho positivo e entradas inválidas/conflitantes. Um
+  teste opt-in no LDB QA real passou para `Brian` → `Explorador Q`, sem gravar o
+  resultado em arquivo. O protótipo não está ligado a writer, Proposal,
+  ChangeSet, Transaction Store, CLI ou MCP.
+- A evidência de encoding continua inconclusiva: o ensaio de nome usou somente
+  ASCII. `lcf2xml`/liblcf 0.8.1 converteu o LDB para XML bem formado com
+  `--encoding 1252`, enquanto forçar UTF-8 produziu XML inválido; isso não
+  comprova que Windows-1252 seja a codificação efetiva do editor/runtime. Uma
+  amostra acentuada criada e relida pelo editor/runtime continua necessária.
+- O experimento não habilita R10.04/R10.05. Continuam bloqueados staging/apply
+  para `RPG_RT.ldb`, alterações em projetos reais e conclusão do gate de escrita
+  até prova lossless independente, encoding demonstrado, contrato transacional
+  dedicado, undo e Test Play original.
