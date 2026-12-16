@@ -127,3 +127,7 @@ anterior sem ferramentas `narrative_memory_*`, e Hermes Desktop não foi
 verificado. Nenhum teste demonstra confirmação humana real, uma memória
 narrativa aprovada recuperada em outra sessão, nem Proposal de jogo baseada
 nesse fato. A revisão do projeto não mudou durante o sync e a busca.
+O export read-only real do projeto principal percorreu os 15 fatos em duas
+páginas, limitadas por orçamento; outra sessão release, escopada à fixture QA
+e ao mesmo SQLite, exportou zero registros sob um `project_id` diferente.
+Essas chamadas não alteraram a memória nem os projetos.
