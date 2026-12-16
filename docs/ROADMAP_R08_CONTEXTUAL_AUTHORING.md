@@ -1,0 +1,142 @@
+# SGD Maker — R08: autoria contextual
+
+**Estado geral:** `IN_PROGRESS`
+
+**Baseline:** `main@1ae62615404415cd76fb0fff6db7b75edea5a220`
+
+**Inventário R08.01:** concluído em 2026-12-16, com limites registrados
+
+**R08.02/R08.08 Desktop:** `BLOCKED` por catálogo/processo MCP antigo e plugin local abaixo da versão do repositório
+
+## Objetivo e limites
+
+Permitir que o agente encontre o contexto necessário no projeto selecionado e
+prepare propostas tipadas ligadas à identidade/revisão atuais. O RPG Maker 2003
+continua sendo o editor e a referência funcional. O MCP normal continua
+somente leitura; escrita continua restrita aos fluxos QA já existentes e a
+cópias descartáveis explicitamente autorizadas. Este roadmap não libera
+projetos reais.
+
+## R08.01 — Inventário de capacidades
+
+### Capacidades encontradas no código
+
+O catálogo testado em `crates/mcp-server/src/main.rs` tem 18 ferramentas
+read-only/stateful no modo normal, 19 com staging opt-in e 23 no processo QA
+dedicado com staging e escrita. Os testes de catálogo enumeram exatamente os
+nomes e contagens. As ferramentas cobrem inspeção/refresh/validação do projeto,
+mapas, eventos, atores, recursos, switches e variáveis, consultas de
+passabilidade, planejamento de NPC em memória, validação de propostas e preview.
+O modo QA acrescenta staging, recovery, approval, apply e undo sob suas
+restrições próprias.
+
+O Agent Plugin do repositório está em `0.3.14`. A skill
+`rm2k3-authoring` descreve consulta seletiva vinculada a `project_id` e
+`project_revision`, citações por registro, tratamento de valores desconhecidos,
+validação de drafts e limites distintos entre preview e operação transacional.
+Os schemas versionados disponíveis são `proposal-v1`, `changeset-v1` e
+`project-encoding-evidence-v1`.
+
+| Perfil/contrato | Evidência existente | Limite mantido |
+| --- | --- | --- |
+| Substituição de diálogo `20110` | Passou em cópia QA; preserva o comando inicial `10110`; existe staging e fluxo transacional tipado. | Uma linha/caso homologado; não cobre comandos arbitrários, faces ou entrada numérica. |
+| NPC B04B | NPC novo de uma página, saudação, duas escolhas e um comando de fala em cada ramo; Test Play e Undo em QA. | Limite dos rótulos nativos e perfil funcional específico. |
+| NPC B04A/B04C | Condições de páginas, switch e contador/comparação nos perfis documentados. | Não generaliza para outros comandos, combinações ou estado de runtime desconhecido. |
+| NPC B04D | Rota cardinal determinística em um perfil de fixture; Test Play e Undo. | Não é simulação geral de obstáculos ou de interpreter. Evolução D05 fica futura. |
+| R07-ENC | Windows-1252 comprovado para a identidade, revisão, versão/editor e operações descritos em `ROADMAP_R07_ENCODING.md`. | Evidência local vinculada à revisão exata; não é suporte global a Windows-1252/Unicode nem prova de carga no Desktop. |
+
+### Estado observado nesta sessão
+
+As conexões read-only responderam com snapshot consistente:
+
+| Conexão | Projeto | ID | Revisão | Snapshot | `text_encoding` |
+| --- | --- | --- | --- | --- | --- |
+| `sgd-maker` | `SegaMegaDriveMaker` | `sha256:8421dddcc9817a7f69faacb5a81cab548ef33273e5fcc00bd292f0b3259828f8` | `sha256:6c7a1305874810e979cfa9d32c58af46013d8b2b4648e6917242b9dbc896244e` | consistente | ausente |
+| `sgd-maker-r03-qa` | `SGD Maker QA Fixture` | `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab` | `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5` | consistente | ausente |
+
+O inventário de ferramentas exposto nesta sessão contém 16 nomes no perfil
+normal e 21 no QA. Faltam `switch_usage` e `variable_usage` em ambos, que estão
+no catálogo-fonte atual. `codex mcp get` aponta ambos os perfis para o binário
+release do checkout; porém, os processos MCP vivos examinados em `/proc` usam
+inodes removidos (`(deleted)`). O binário atual tem SHA-256
+`e0c61e25de00ec156710c77b80cea2a42e352407a743f807d224a759c3912c6a`. Isso
+explica o catálogo antigo; nenhum processo foi encerrado nesta checagem.
+
+O cache local do marketplace tem apenas `0.3.13`, enquanto o manifesto do
+repositório é `0.3.14`. A configuração ativa de `sgd-maker-r03-qa` não inclui
+`--encoding-evidence`; seu `project_inspect` não pode, portanto, comprovar a
+evidência R07-ENC. A interface desta sessão não fornece uma leitura suportada
+da versão de plugin efetivamente carregada no Desktop nem da política de
+aprovação aplicada pelo host. A configuração em disco e a versão do CLI, por si
+sós, não fecham esses gates.
+
+### Matriz de prontidão
+
+| Requisito | Estado | Evidência/ação necessária |
+| --- | --- | --- |
+| Contratos e capacidades de código | `PASS` | Catálogo-fonte e testes do MCP; perfis acima. |
+| Identidade/revisão do projeto normal | `PASS` nesta consulta | `project_inspect`; revisão expira quando os arquivos de entrada mudam. |
+| Identidade/revisão da fixture QA | `PASS` nesta consulta | `project_inspect`; não autoriza nova operação. |
+| Catálogo MCP conectado | `BLOCKED` | Processos ativos são antigos; conexão precisa carregar o binário atual por procedimento suportado. |
+| Plugin Desktop atualizado | `BLOCKED` | Cache local 0.3.13 versus repositório 0.3.14; atualizar pelo marketplace local e confirmar versão carregada. |
+| Encoding R07 no Desktop/QA conectado | `BLOCKED` | `text_encoding` ausente e `--encoding-evidence` ausente da configuração ativa; não usar texto não ASCII nesse contexto. |
+| Política de aprovação efetiva do host | `UNVERIFIED` | Exige confirmação suportada na conversa/host; TOML e annotations não bastam. |
+| Escrita no projeto real | `NOT_ALLOWED` | MCP normal permanece read-only. |
+
+## R08.02 — Prontidão Desktop
+
+Não declarar Desktop atualizado só porque a configuração em disco aponta para
+`target/release/sgd-maker-mcp`. O processo precisa anunciar os 18 nomes do
+catálogo normal (ou o catálogo menor esperado quando explicitamente
+configurado), incluir `switch_usage` e `variable_usage`, identificar o projeto
+selecionado e responder com snapshot consistente. A versão do plugin precisa
+ser observada na interface carregada. Para alegar encoding, `project_inspect`
+precisa retornar os três campos exigidos pela skill: encoding efetivo,
+`editor_runtime_evidence` e hash de evidência não nulo.
+
+Nenhum processo foi reiniciado automaticamente. Enquanto o host não expuser um
+recarregamento verificável nesta sessão, o operador deve atualizar a conexão
+afetada pelo controle suportado do Codex Desktop. Não é necessário repetir
+investigações históricas sobre App Server/reload.
+
+## R08.03 — Contexto seletivo
+
+O projeto atualmente selecionado, `SegaMegaDriveMaker`, contém 2 entradas na
+árvore de mapas: raiz e mapa 1 `MAP0001` (100×100); `map_read` retornou zero
+eventos. A lista de personagens contém 14 registros. Consultas de atores e
+recursos estão disponíveis, mas não é necessário enviar esses registros todos
+ao modelo sem um pedido que os use.
+
+Não há evidência de uma cidade ou de sua entrada nesse projeto. O cenário de
+roadmap “mercador próximo à entrada da cidade” não autoriza inventar coordenada
+ou ponto narrativo. Uma proposta desse tipo deve consultar o mapa relevante e
+pedir esclarecimento sobre o local quando o projeto não oferecer essa
+referência. Coordenadas e acesso só podem ser afirmados depois de leitura do
+mapa, ocupação e passabilidade com origem explícita.
+
+## R08.04–R08.08 — Próximos gates
+
+1. Resolver R08.02 pela atualização suportada da conexão e do plugin; repetir
+   somente identidade, revisão, consistência, catálogo e carregamento da
+   evidência de encoding.
+2. Executar uma proposta livre de NPC em contexto QA sem IDs ou coordenadas
+   previamente preparados. Selecionar localização apenas com evidência; caso
+   falte landmark, apresentar pergunta aberta. Validar draft e preview sem
+   stage neste gate.
+3. Desenhar continuidade de encoding somente a partir dos recibos/manifests
+   oficiais de transações verificadas. Até existir vínculo verificável entre
+   revisão anterior/posterior, hashes e operação, invalidar a evidência velha.
+4. Exercitar mudança externa após uma proposta e confirmar refresh/rejeição de
+   ChangeSet obsoleto; conferir Undo após alteração externa sem enfraquecer os
+   guards existentes.
+5. Implementar apenas a apresentação de autoria necessária para mostrar
+   localização, gráfico, comportamento, validações e preview em termos
+   compreensíveis, mantendo JSON/LCF internos.
+6. Reservar apply, Test Play e Undo integrados para um pedido explicitamente
+   autorizado na cópia QA; essa homologação não equivale a Desktop funcional
+   se tiver sido executada por MCP independente.
+
+**Gate R08:** permanece aberto até uma solicitação natural livre atravessar
+contexto, proposta, validação, preview e ciclo QA homologado no RPG Maker
+original. Reportar separadamente catálogo/plugin Desktop, encoding, QA e
+integração interna do editor.

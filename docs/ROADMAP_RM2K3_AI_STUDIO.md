@@ -218,7 +218,7 @@ A análise de movimento é uma faixa separada da autoria de NPC descrita abaixo.
 
 **Gate R07-B04A/B/C/D — registros homologados em perfis limitados:** os perfis testados em cópias descartáveis estão descritos em [ROADMAP_R07_PASSABILITY.md](ROADMAP_R07_PASSABILITY.md). B04C e B04D foram exercitados pelo processo MCP release independente com `QA_AUTOMATIC`; isso não comprova separadamente a experiência de autoria livre pelo plugin Codex Desktop. Permanecem os limites de cada perfil e a proibição de escrever em projetos reais.
 
-### R08 — Autoria externa e contexto dos agentes | P0 | autoria via projeto salvo depende de R05–R07; plugin contextual depende também de R02
+### R08 — Autoria externa e contexto dos agentes | P0 | `IN_PROGRESS`; autoria via projeto salvo depende de R05–R07; plugin contextual depende também de R02
 - Codex Desktop e Hermes Desktop fornecem as conversas; não duplicar sessões, provedores ou chat em uma aplicação própria. Os plugins nativos desses agentes permanecem limitados ao contexto MCP e a propostas estruturadas.
 - Plugin interno do RPG Maker: adaptar somente ABI verificada; oferecer comando `AI Studio` se o mecanismo suportar. Abrir/ativar janela apenas se APIs reais existirem. Seleção de mapa/evento só será automática se API documentada permitir; caso contrário, leitura começa pelo último salvamento explicitamente selecionado no MCP. Nunca manipular memória do editor.
 - Se o editor não oferecer save/reload seguros, pedir que o usuário salve antes do `project_refresh`. A instalação deve ser reversível e não bloquear/crashar o editor.
@@ -226,7 +226,9 @@ A análise de movimento é uma faixa separada da autoria de NPC descrita abaixo.
 
 **Gate MVP (v0.1):** o Codex Desktop pode analisar e produzir propostas vinculadas ao projeto salvo através do MCP sem depender de R02. Aplicar e testar NPC depende de contratos/autorização R03–R04/R07 e dos gates da fixture; o plugin interno com contexto de projeto/mapa/evento selecionado continua bloqueado em R02. Não tratar MCP/bridge como integração interna do editor nem prometer suporte nativo a Windows fora do ambiente testado.
 
-### R09 — Memória narrativa e contexto por projeto | P1 | depende de R07
+**R08.01 — inventário concluído em 2026-12-16:** o catálogo-fonte oferece 18 ferramentas normais, 19 com staging e 23 na conexão QA dedicada; os processos expostos nesta sessão estão obsoletos (16/21 e executáveis removidos). O plugin-fonte está em 0.3.14, mas o cache local observado está em 0.3.13. Ambas as conexões responderam com snapshot consistente, porém sem `text_encoding`; a conexão QA ativa também não está configurada com `--encoding-evidence`. O perfil R07-ENC não foi homologado pelo Desktop. O projeto normal tem somente `MAP0001`, sem eventos ou landmark de cidade; localização semântica não pode ser inventada. Matriz, perfis e próximos gates em [ROADMAP_R08_CONTEXTUAL_AUTHORING.md](ROADMAP_R08_CONTEXTUAL_AUTHORING.md). R08.02/R08.08 continuam pendentes.
+
+### R09 — Memória narrativa e contexto por projeto | P1 | depende de R08 para o fluxo integrado
 - Índice derivado de mapas, personagens, lore e missões; busca seletiva; memória de decisões e fatos aprovados por projeto, vinculada a IDs e revisão. Invalidar índices ao detectar alteração externa.
 - Armazenar histórico local, permitir exclusão/exportação, limitar contexto e distinguir fatos do jogo de sugestões. Não misturar projetos, não enviar recursos inteiros sem autorização.
 
