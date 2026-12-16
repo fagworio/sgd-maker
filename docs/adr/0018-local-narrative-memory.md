@@ -89,9 +89,10 @@ o host obteve aprovação; a política efetiva do Codex continua sem verificaç�
 - Não há criptografia em repouso, backup gerenciado, reconciliação automática
   ou indexação de quests/documentos narrativos. Nesta máquina, as configurações
   locais das conexões normais de Codex e Hermes apontam para o mesmo banco
-  privado e sessões CLI independentes recuperaram o mesmo fato atual. Isso não
-  comprova o carregamento dessas configurações nos aplicativos Desktop nem o
-  uso de fato aprovado em autoria. A derivação atual cobre mapas, eventos,
+  privado; sessões CLI independentes recuperaram o mesmo fato atual e, após
+  restart da conexão, a sessão Codex ativa também consultou a memória. Isso não
+  comprova o uso de fato aprovado em autoria nem o Hermes Desktop. A derivação
+  atual cobre mapas, eventos,
   atores, textos de comandos e referências de condições de página; não deriva
   usos de switch/variável nos comandos. A busca é SQLite substring/cursor local, não full-text
   search ou ranking semântico. A API MCP é opt-in, mas ainda não comprova uso
@@ -122,11 +123,16 @@ arquivo); um sync read-only da sessão corrente gravou 15 fatos derivados do
 projeto `SegaMegaDriveMaker`, e processos CLI independentes de Codex e Hermes
 recuperaram `MAP0001` com o mesmo `project_id`, revisão e classificação
 `current_project_revision`. Os 15 registros são `in_game_fact`; nenhuma decisão
-`user_approved` foi criada. O Codex Desktop ativo ainda anunciou o catálogo
-anterior sem ferramentas `narrative_memory_*`, e Hermes Desktop não foi
-verificado. Nenhum teste demonstra confirmação humana real, uma memória
-narrativa aprovada recuperada em outra sessão, nem Proposal de jogo baseada
-nesse fato. A revisão do projeto não mudou durante o sync e a busca.
+`user_approved` foi criada. Antes do restart, o Codex Desktop anunciou o
+catálogo anterior sem ferramentas `narrative_memory_*`. Após João reiniciar a
+conexão MCP, a sessão ativa expôs 24 ferramentas; `project_inspect` retornou
+snapshot consistente e o mesmo `project_id`/revisão. A chamada real
+`narrative_memory_search` retornou `MAP0001` como `in_game_fact` com freshness
+`current_project_revision`; export filtrado por `user_approved` não encontrou
+registros. Hermes Desktop não foi verificado. Nenhum teste demonstra confirmação
+humana real, uma memória narrativa aprovada recuperada em outra sessão, nem
+Proposal de jogo baseada nesse fato. A revisão do projeto não mudou durante as
+consultas.
 O export read-only real do projeto principal percorreu os 15 fatos em duas
 páginas, limitadas por orçamento; outra sessão release, escopada à fixture QA
 e ao mesmo SQLite, exportou zero registros sob um `project_id` diferente.
