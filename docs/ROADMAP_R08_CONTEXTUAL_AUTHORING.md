@@ -44,7 +44,7 @@ Os schemas versionados disponíveis são `proposal-v1`, `changeset-v1`,
 | NPC B04A/B04C | Condições de páginas, switch e contador/comparação nos perfis documentados. | Não generaliza para outros comandos, combinações ou estado de runtime desconhecido. |
 | NPC B04D | Rota cardinal determinística em um perfil de fixture; Test Play e Undo. | Não é simulação geral de obstáculos ou de interpreter. Evolução D05 fica futura. |
 | R07-ENC | Windows-1252 comprovado para a identidade, revisão, versão/editor e operações descritos em `ROADMAP_R07_ENCODING.md`. | Evidência local vinculada à revisão exata; não é suporte global a Windows-1252/Unicode nem prova de carga no Desktop. |
-| R08.05 — continuidade do encoding | Um apply/inspect/undo real no QA confirmou propagação de `editor_runtime_evidence` para a revisão aplicada por um processo novo; os testes automatizados cobrem múltiplos elos. | Integração real limitada a um elo e a uma substituição; a conexão Desktop ainda não expõe a evidência. |
+| R08.05 — continuidade do encoding | Duas aplicações QA consecutivas foram inspecionadas por processo novo; a segunda usou `editor_runtime_evidence_continuity`, e os Undos oficiais em ordem inversa restauraram a revisão/hash-base. | A segunda saída teve readback liblcf, sem Test Play próprio; a conexão Desktop ainda não expõe a evidência. |
 
 ### Estado observado nesta sessão
 
@@ -151,8 +151,10 @@ mapa, ocupação e passabilidade com origem explícita.
    `editor_runtime_evidence_continuity` com a transação verificada. A saída
    aplicada tinha hash idêntico à substituição de ALEX já homologada em Test
    Play no R07-ENC, portanto a evidência funcional foi reutilizada sem repetir
-   o mesmo ensaio. A sessão Desktop ainda não expõe `text_encoding`; multi-elo
-   permanece coberto por testes automatizados.
+   o mesmo ensaio. R08.05.03 também comprovou duas aplicações consecutivas em
+   revisões encadeadas, inspeção por processo novo e Undo oficial em ordem
+   inversa até o hash-base. A segunda saída teve readback liblcf, mas não foi
+   executada em Test Play. A sessão Desktop ainda não expõe `text_encoding`.
 4. **Guards de revisão — testes de código confirmados; exercício no fluxo QA
    pendente.** Os testes atuais cobrem refresh, rejeição de proposta/revisão
    obsoleta, stage com arquivo fonte alterado e Undo recusado após edição

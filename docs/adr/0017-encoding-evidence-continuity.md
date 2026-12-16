@@ -1,6 +1,6 @@
 # ADR 0017 — Continuidade verificável da evidência de encoding
 
-- **Status:** implementação aprovada em testes; integração QA PASS limitado para um elo; Codex Desktop não verificado
+- **Status:** implementação e integração QA PASS limitado para duas operações consecutivas; Codex Desktop não verificado
 - **Data:** 2026-12-16
 - **Escopo:** R08 — manter evidência de encoding após transações verificadas
 - **Relacionada:** [ADR 0016](0016-editor-runtime-encoding-evidence.md)
@@ -100,6 +100,12 @@ substituição atômica/readback e inspeção por processo novo com
 revisão-base e o hash original de `Map0002.lmu`; a inspeção voltou à origem
 direta sem IDs ativos de continuidade. O hash aplicado foi idêntico ao da
 substituição de ALEX previamente conferida no RPG Maker/Test Play conforme
-ADR 0016, então não foi repetida essa execução funcional. Testes de unidade
-cobrem múltiplos elos; sua integração real em várias aplicações ainda não foi
-feita. A conexão Codex Desktop segue sem `text_encoding` e não está homologada.
+ADR 0016, então não foi repetida essa execução funcional. Em seguida, duas
+operações QA consecutivas (`tx-d64fb1b77981c3496ded7d23` e
+`tx-c8fa902bc29331513e6c20dd`) foram aplicadas em revisões encadeadas. Uma
+inicialização MCP nova verificou ambos os IDs; os Undos oficiais em ordem
+inversa restauraram o hash e a revisão-base. A segunda saída foi relida por
+liblcf 0.8.1, mas não foi aberta no RPG Maker nem executada em Test Play; isto
+comprova a continuidade de encoding/transação e não a apresentação visual do
+segundo texto. A conexão Codex Desktop segue sem `text_encoding` e não está
+homologada.

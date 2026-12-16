@@ -104,9 +104,42 @@
   `b24ea023…6ac810e4f`, a revisão-base foi restaurada, a linha original voltou
   e o snapshot ficou consistente. `project_inspect` voltou à origem direta
   `editor_runtime_evidence`, sem IDs de continuidade ativos.
-- **Limites:** integração real comprovada para um elo de transação; o
-  multi-elo segue coberto por testes automatizados, não por várias aplicações
-  persistentes. Nenhum projeto original foi alvo.
+- **Limite desta primeira execução:** confirmou um elo real aplicado; a
+  continuação com dois elos persistentes está registrada em R08.05.03 abaixo.
+  Nenhum projeto original foi alvo.
+
+### R08.05.03 — duas operações consecutivas e Undo em ordem inversa — 2026-12-16
+
+- **Escopo:** mesmo projeto QA, perfil e revisão-base de R08.05.02; processo
+  MCP release independente com 23 ferramentas e `QA_AUTOMATIC`. A conexão
+  ativa do Desktop continuou omitindo `text_encoding`.
+- **Operação 1:** `tx-d64fb1b77981c3496ded7d23` substituiu ALEX (mapa 2, evento
+  11, página 1, comando 2) por `Olá, viajante!`. Preview usou diretamente a
+  evidência R07; apply confirmou staging, aprovação QA automática, backup,
+  substituição atômica e readback. `Map0002.lmu` foi de
+  `b24ea023…6ac810e4f` para `0c6feeeb…d248e41`; revisão aplicada
+  `318c9ce1…62996a87`.
+- **Operação 2:** `tx-c8fa902bc29331513e6c20dd`, na revisão produzida pela
+  operação 1, alterou a mesma linha para `Olá, viajante! Tudo bem?`. O preview
+  retornou `source=editor_runtime_evidence_continuity` e
+  `editor_runtime_evidence_continuity_verified`; não foi feita nova análise ou
+  edição do perfil-base. liblcf 0.8.1 releu o LMU staged com Windows-1252 e
+  confirmou o texto. Apply confirmou backup, substituição atômica e readback;
+  hash resultante `4fd0f87b…345c68bd`, revisão
+  `804e3a62…11fe606`.
+- **Continuidade:** uma nova inicialização MCP retornou
+  `verified_transaction_ids=["tx-d64fb1b77981c3496ded7d23",
+  "tx-c8fa902bc29331513e6c20dd"]` na revisão da operação 2. Após Undo oficial
+  da operação 2, nova inspeção manteve somente o ID da operação 1 e sua revisão.
+- **Restauração:** Undo oficial da operação 1 retornou `undo_verified=true`,
+  restaurou `Map0002.lmu` ao hash original `b24ea023…6ac810e4f` e à revisão-base
+  `0a691095…17f48fa5`. A inspeção voltou a `editor_runtime_evidence`, sem IDs
+  contínuos; `event_read` confirmou o diálogo original e snapshot consistente.
+- **Limite funcional:** a primeira saída tem o mesmo hash já homologado em
+  Test Play no R07-ENC. A segunda saída teve readback independente por liblcf,
+  mas não foi aberta no RPG Maker nem executada em Test Play; este registro
+  comprova a cadeia de encoding/transação, não sua apresentação visual. Nenhum
+  projeto protegido foi alvo.
 
 ## 2026-12-15 — R07-ENC: homologação limitada de textos acentuados
 
