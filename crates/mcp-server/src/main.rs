@@ -3127,8 +3127,14 @@ fn validate_proposal_project_context(
     let Some(kind) = proposal.get("kind").and_then(Value::as_str) else {
         return Vec::new();
     };
+    if kind == "character" {
+        let mut errors = validate_actor_references(context, proposal, kind);
+        errors.extend(validate_character_database_references(context, proposal));
+        errors.extend(validate_character_resource_references(context, proposal));
+        return errors;
+    }
     if !matches!(kind, "npc" | "event") {
-        return validate_actor_references(context, proposal, kind);
+        return Vec::new();
     }
     let Some(raw_map_id) = proposal.pointer("/proposal/map_id").and_then(Value::as_u64) else {
         return Vec::new();
@@ -3273,6 +3279,63 @@ fn validate_actor_references(
             "message": format!("O ator referenciado pelo campo {field} não existe no projeto autorizado."),
         })]
     }
+}
+
+fn validate_character_database_references(
+    context: &ProposalContextIndex,
+    proposal: &Value,
+) -> Vec<Value> {
+    let Some(references) = proposal
+        .pointer("/proposal/database_references")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    references
+        .iter()
+        .filter_map(|reference| {
+            let category = reference.get("category")?.as_str()?;
+            let id = reference.get("id")?.as_u64().and_then(|value| u32::try_from(value).ok())?;
+            let exists = context
+                .database_record_ids
+                .get(category)
+                .is_some_and(|ids| ids.contains(&id));
+            (!exists).then(|| {
+                json!({
+                    "code": "database_record_not_found",
+                    "field": "database_references",
+                    "category": category,
+                    "id": id,
+                    "message": format!("A referência {category}:{id} não existe no banco de dados do projeto autorizado."),
+                })
+            })
+        })
+        .collect()
+}
+
+fn validate_character_resource_references(
+    context: &ProposalContextIndex,
+    proposal: &Value,
+) -> Vec<Value> {
+    let Some(references) = proposal
+        .pointer("/proposal/resource_references")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    references
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|reference| !context.asset_values.contains(*reference))
+        .map(|reference| {
+            json!({
+                "code": "asset_reference_not_found",
+                "field": "resource_references",
+                "record_id": reference,
+                "message": format!("A referência de recurso {reference} não existe no snapshot do projeto autorizado."),
+            })
+        })
+        .collect()
 }
 
 fn validate_numeric_references(
@@ -6913,6 +6976,109 @@ mod tests {
             proposal["proposal"] = proposal_data;
             assert!(proposal_validator().iter_errors(&proposal).next().is_none());
         }
+    }
+
+    #[test]
+    fn character_schema_types_attribute_profiles_and_database_references() {
+        let base = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "kind": "character",
+            "title": "Exploradora experimental",
+            "summary": "Comparação conceitual para revisão.",
+            "evidence": [{"tool":"database_record_read","record_id":"skills:36","observation":"Registro consultado."}],
+            "proposal": {
+                "name": "Exploradora das Ruinas",
+                "role": "Investigadora experimental de vestígios da civilização antiga.",
+                "base_actor_id": 13,
+                "attributes": {"attribute_profile": {
+                    "profile": "balanced_explorer_support",
+                    "reference_level": 50,
+                    "reference_values": {"max_hp":2050,"max_sp":190,"attack":227,"defense":241,"agility":225,"spirit":229},
+                    "stat_adjustments_percent": {"max_hp":0,"max_sp":5,"attack":0,"defense":5,"agility":5,"spirit":5},
+                    "specializations": ["exploration","support"]
+                }},
+                "database_references": [{"category":"skills","id":36,"purpose":"referência de cura"}],
+                "resource_references": ["Actor2"]
+            },
+            "assumptions": [], "open_questions": [], "status": "draft", "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&base).next().is_none());
+
+        let mut invalid_adjustment = base.clone();
+        invalid_adjustment["proposal"]["attributes"]["attribute_profile"]["stat_adjustments_percent"]
+            ["spirit"] = json!(21);
+        assert!(
+            proposal_validator()
+                .iter_errors(&invalid_adjustment)
+                .next()
+                .is_some()
+        );
+
+        let mut invalid_category = base;
+        invalid_category["proposal"]["database_references"][0]["category"] = json!("actors");
+        assert!(
+            proposal_validator()
+                .iter_errors(&invalid_category)
+                .next()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn character_database_and_resource_references_must_exist_in_snapshot() {
+        let context = ProposalContextIndex {
+            status: "ok".to_string(),
+            diagnostics: Vec::new(),
+            maps: BTreeMap::new(),
+            actor_ids: BTreeSet::from([13]),
+            switch_ids: BTreeSet::new(),
+            variable_ids: BTreeSet::new(),
+            database_record_ids: BTreeMap::from([
+                ("classes".to_owned(), BTreeSet::from([1])),
+                ("skills".to_owned(), BTreeSet::from([36])),
+                ("equipment".to_owned(), BTreeSet::from([17, 55])),
+            ]),
+            events: Vec::new(),
+            asset_values: BTreeSet::from(["Actor2".to_string()]),
+            lcf_files: BTreeSet::new(),
+        };
+        let valid = json!({
+            "kind":"character",
+            "proposal": {
+                "base_actor_id":13,
+                "database_references":[{"category":"classes","id":1},{"category":"skills","id":36},{"category":"equipment","id":17}],
+                "resource_references":["Actor2"]
+            }
+        });
+        assert!(validate_proposal_project_context(&context, &valid).is_empty());
+
+        let invalid = json!({
+            "kind":"character",
+            "proposal": {
+                "base_actor_id":99,
+                "database_references":[{"category":"skills","id":999}],
+                "resource_references":["MissingCharset"]
+            }
+        });
+        let errors = validate_proposal_project_context(&context, &invalid);
+        assert_eq!(errors.len(), 3);
+        assert!(
+            errors
+                .iter()
+                .any(|error| error["code"] == "actor_not_found")
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|error| error["code"] == "database_record_not_found")
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|error| error["code"] == "asset_reference_not_found")
+        );
     }
 
     #[test]

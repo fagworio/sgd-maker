@@ -91,6 +91,14 @@ The server does not claim QA_AUTOMATIC identifies a person or records human appr
 - `event`: propose an event flow with explicit evidence-linked map, switch, and variable references. Do not invent command codes or assert the proposal is executable.
 - Keep `name`, `role`, `map_id`, `x`, `y`, and `dialogue_concept` for an NPC inside `proposal`. Include coordinates only after reading map dimensions and occupied events.
 
+### Contextual character comparison (R10.02)
+
+For a character comparison, use the selected existing actor's `actor_read` result as the source of all reference stats and cite that actor ID. The optional `attributes.attribute_profile` object is typed by the Proposal schema: it binds one level, six reference values (`max_hp`, `max_sp`, `attack`, `defense`, `agility`, `spirit`), six proposed percentage adjustments limited to -20…20, and one or both specializations `exploration`/`support`. These adjustments are experimental design suggestions, not game data or canonical facts. Do not imply they are persisted.
+
+Use `database_references` for selected `classes`, `skills`, `equipment`, `items`, `enemies`, `troops`, `states`, or `animations`; each pair of category and ID must have been returned by the current snapshot. The context validator rejects absent IDs. Use `resource_references` only for exact resource values returned by `asset_list`; absent values are rejected. Cite those same records in `evidence` as `database_record_read` IDs `category:id` or `asset_list` IDs equal to the exact resource value. The validator checks existence, not whether an observation sentence is accurate or whether a class/skill combination is compatible in battle.
+
+The optional `database_references` are comparison/review references. They do not assign a class, learn skills, equip items, or create actor records. A `base_actor_id` is only a comparison source. Keep the concept explicitly experimental unless the user approves it as narrative canon. Never infer missing fields from a selective LDB record. No Proposal or validation enables LDB writing.
+
 If the project lacks the records needed for a safe proposal, return a draft with open questions or explain that more evidence is needed. Do not promote `project_validate` success into permission to write.
 
 ## Presenting authoring results to the user (R08.07)

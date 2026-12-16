@@ -36,7 +36,8 @@
             "enum": [
               "project_inspect", "project_refresh", "project_validate", "map_list", "map_read",
               "event_read", "actor_list", "actor_read", "switch_list", "switch_usage",
-              "variable_list", "variable_usage", "asset_list", "lcf_audit"
+              "variable_list", "variable_usage", "asset_list", "lcf_audit",
+              "database_catalog_list", "database_record_read"
             ]
           },
           "record_id": { "type": "string", "minLength": 1, "maxLength": 120 },
@@ -126,8 +127,53 @@
               "name": { "type": "string", "minLength": 1, "maxLength": 120 },
               "role": { "type": "string", "minLength": 1, "maxLength": 500 },
               "base_actor_id": { "type": ["integer", "null"], "minimum": 1, "maximum": 4294967295 },
-              "attributes": { "type": "object", "additionalProperties": true },
-              "resource_references": { "type": "array", "items": { "type": "string" } }
+              "attributes": {
+                "type": "object",
+                "properties": {
+                  "attribute_profile": {
+                    "type": "object",
+                    "required": ["profile", "reference_level", "reference_values", "stat_adjustments_percent", "specializations"],
+                    "properties": {
+                      "profile": { "const": "balanced_explorer_support" },
+                      "reference_level": { "type": "integer", "minimum": 1, "maximum": 99 },
+                      "reference_values": { "$ref": "#/$defs/actor_attribute_values" },
+                      "stat_adjustments_percent": {
+                        "type": "object",
+                        "required": ["max_hp", "max_sp", "attack", "defense", "agility", "spirit"],
+                        "properties": {
+                          "max_hp": { "type": "integer", "minimum": -20, "maximum": 20 },
+                          "max_sp": { "type": "integer", "minimum": -20, "maximum": 20 },
+                          "attack": { "type": "integer", "minimum": -20, "maximum": 20 },
+                          "defense": { "type": "integer", "minimum": -20, "maximum": 20 },
+                          "agility": { "type": "integer", "minimum": -20, "maximum": 20 },
+                          "spirit": { "type": "integer", "minimum": -20, "maximum": 20 }
+                        },
+                        "additionalProperties": false
+                      },
+                      "specializations": {
+                        "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true,
+                        "items": { "enum": ["exploration", "support"] }
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": true
+              },
+              "database_references": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["category", "id", "purpose"],
+                  "properties": {
+                    "category": { "enum": ["classes", "skills", "equipment", "items", "enemies", "troops", "states", "animations"] },
+                    "id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+                    "purpose": { "type": "string", "minLength": 1, "maxLength": 200 }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "resource_references": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 255 } }
             },
             "additionalProperties": false
           }
@@ -174,6 +220,19 @@
     }
   ],
   "$defs": {
+    "actor_attribute_values": {
+      "type": "object",
+      "required": ["max_hp", "max_sp", "attack", "defense", "agility", "spirit"],
+      "properties": {
+        "max_hp": { "type": "integer", "minimum": 1, "maximum": 999999 },
+        "max_sp": { "type": "integer", "minimum": 0, "maximum": 999999 },
+        "attack": { "type": "integer", "minimum": 0, "maximum": 999999 },
+        "defense": { "type": "integer", "minimum": 0, "maximum": 999999 },
+        "agility": { "type": "integer", "minimum": 0, "maximum": 999999 },
+        "spirit": { "type": "integer", "minimum": 0, "maximum": 999999 }
+      },
+      "additionalProperties": false
+    },
     "npc_pages": {
       "type": "array",
       "minItems": 1,
