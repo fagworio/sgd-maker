@@ -853,6 +853,7 @@ impl ProjectSession {
             "troops",
             "states",
             "animations",
+            "battler_animations",
             "switches",
             "variables",
             "events",
@@ -2030,6 +2031,7 @@ fn database_record_ids(report: &Value) -> BTreeMap<String, BTreeSet<u32>> {
         ("troops", "troops"),
         ("states", "states"),
         ("animations", "animations"),
+        ("battler_animations", "battler_animations"),
     ] {
         let values = report
             .get(field)
@@ -2102,6 +2104,9 @@ fn actor_summary(actor: &Value) -> Value {
         "face",
         "face_index",
         "initial_equipment",
+        "battle_x",
+        "battle_y",
+        "battler_animation_id",
     ] {
         if let Some(value) = actor.get(field) {
             summary.insert(field.to_owned(), value.clone());
@@ -2123,9 +2128,10 @@ fn database_category_field(category: &str) -> Result<(&'static str, bool), CoreE
         "troops" => Ok(("troops", false)),
         "states" => Ok(("states", false)),
         "animations" => Ok(("animations", false)),
+        "battler_animations" => Ok(("battler_animations", false)),
         _ => Err(CoreError::new(
             "unsupported_database_category",
-            "A categoria deve ser classes, skills, equipment, items, enemies, troops, states ou animations.",
+            "A categoria deve ser classes, skills, equipment, items, enemies, troops, states, animations ou battler_animations.",
         )),
     }
 }
@@ -2583,6 +2589,9 @@ mod tests {
             "initial_level": 1,
             "final_level": 50,
             "initial_equipment": {"weapon_id": 2},
+            "battle_x": 260,
+            "battle_y": 120,
+            "battler_animation_id": 3,
             "parameters": {"max_hp": [100, 200]},
             "skills": [{"id": 1}, {"id": 2}],
         });
@@ -2591,6 +2600,9 @@ mod tests {
 
         assert_eq!(summary["id"], 7);
         assert_eq!(summary["name"], "Rin");
+        assert_eq!(summary["battle_x"], 260);
+        assert_eq!(summary["battle_y"], 120);
+        assert_eq!(summary["battler_animation_id"], 3);
         assert_eq!(summary["skill_count"], 2);
         assert!(summary.get("parameters").is_none());
         assert!(summary.get("skills").is_none());
@@ -2617,7 +2629,8 @@ mod tests {
                     "enemies": [{"id": 1, "name": "Slime", "action_count": 1}],
                     "troops": [{"id": 1, "name": "Grupo 1", "member_count": 2}],
                     "states": [{"id": 1, "name": "Morte", "priority": 100}],
-                    "animations": [{"id": 1, "name": "Cura", "frame_count": 2}]
+                    "animations": [{"id": 1, "name": "Cura", "frame_count": 2}],
+                    "battler_animations": [{"id": 2, "name": "Hero classic", "pose_count": 8}]
                 }),
                 passability: Default::default(),
                 switch_usage_scan: Default::default(),
@@ -2634,6 +2647,25 @@ mod tests {
         assert_eq!(
             project.database_record_read("classes", 1).unwrap()["data"]["record"]["name"],
             "Explorador"
+        );
+        assert_eq!(
+            project
+                .database_catalog_list("battler_animations", 0, Some(10))
+                .unwrap()["data"]["items"][0]["name"],
+            "Hero classic"
+        );
+        assert_eq!(
+            project
+                .database_record_read("battler_animations", 2)
+                .unwrap()["data"]["record"]["pose_count"],
+            8
+        );
+        assert!(
+            project
+                .proposal_context_index()
+                .unwrap()
+                .database_record_ids["battler_animations"]
+                .contains(&2)
         );
         assert_eq!(
             project

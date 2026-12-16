@@ -230,7 +230,7 @@
                   "type": "object",
                   "required": ["category", "id", "purpose"],
                   "properties": {
-                    "category": { "enum": ["classes", "skills", "equipment", "items", "enemies", "troops", "states", "animations"] },
+                    "category": { "enum": ["classes", "skills", "equipment", "items", "enemies", "troops", "states", "animations", "battler_animations"] },
                     "id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
                     "purpose": { "type": "string", "minLength": 1, "maxLength": 200 }
                   },

@@ -32,6 +32,7 @@ struct InspectReport {
     troops: Vec<TroopInfo>,
     states: Vec<StateInfo>,
     animations: Vec<AnimationInfo>,
+    battler_animations: Vec<BattlerAnimationInfo>,
     switches: Vec<SwitchInfo>,
     variables: Vec<VariableInfo>,
     events: Vec<EventInfo>,
@@ -130,6 +131,9 @@ struct ActorInfo {
     final_level: Option<i32>,
     parameters: Option<ActorParametersInfo>,
     initial_equipment: Option<ActorEquipmentInfo>,
+    battle_x: Option<i32>,
+    battle_y: Option<i32>,
+    battler_animation_id: Option<u32>,
     skills: Vec<ActorSkillInfo>,
 }
 
@@ -246,6 +250,15 @@ struct AnimationInfo {
     position: Option<i32>,
     frame_count: usize,
     timing_count: usize,
+}
+
+#[derive(Serialize)]
+struct BattlerAnimationInfo {
+    id: u32,
+    name: String,
+    speed: Option<i32>,
+    pose_count: usize,
+    weapon_count: usize,
 }
 
 #[derive(Serialize)]
@@ -1065,6 +1078,10 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             final_level: child_i32(node, "final_level"),
             parameters,
             initial_equipment,
+            battle_x: child_i32(node, "battle_x"),
+            battle_y: child_i32(node, "battle_y"),
+            battler_animation_id: child_i32(node, "battler_animation")
+                .and_then(|value| u32::try_from(value).ok()),
             skills: node
                 .descendants()
                 .filter(|child| child.has_tag_name("Learning"))
@@ -1222,6 +1239,28 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             timing_count: node
                 .descendants()
                 .filter(|child| child.has_tag_name("AnimationTiming"))
+                .count(),
+        });
+    }
+
+    for node in document
+        .descendants()
+        .filter(|node| node.has_tag_name("BattlerAnimation"))
+    {
+        let Some(id) = database_record_id(node, "battler animation", report) else {
+            continue;
+        };
+        report.battler_animations.push(BattlerAnimationInfo {
+            id,
+            name: child_text(node, "name").unwrap_or_default(),
+            speed: child_i32(node, "speed"),
+            pose_count: node
+                .descendants()
+                .filter(|child| child.has_tag_name("BattlerAnimationPose"))
+                .count(),
+            weapon_count: node
+                .descendants()
+                .filter(|child| child.has_tag_name("BattlerAnimationWeapon"))
                 .count(),
         });
     }
@@ -2866,7 +2905,7 @@ mod tests {
         let xml = r#"<LDB><Database><actors>
             <Actor id="0003">
                 <name>João</name><title>Guardião</title><character_name>Hero1</character_name><character_index>2</character_index>
-                <face_name>Actor2</face_name><face_index>1</face_index><class_id>4</class_id><initial_level>3</initial_level><final_level>45</final_level>
+                <face_name>Actor2</face_name><face_index>1</face_index><class_id>4</class_id><initial_level>3</initial_level><final_level>45</final_level><battle_x>264</battle_x><battle_y>120</battle_y><battler_animation>2</battler_animation>
                 <parameters><Parameters><maxhp>100 200 300</maxhp><maxsp>10 20</maxsp><attack>5 6</attack><defense>7</defense><spirit>8</spirit><agility>9</agility></Parameters></parameters>
                 <initial_equipment><Equipment><weapon_id>9</weapon_id><shield_id>8</shield_id><armor_id>7</armor_id><helmet_id>6</helmet_id><accessory_id>5</accessory_id></Equipment></initial_equipment>
                 <skills><Learning id="0002"><level>5</level><skill_id>12</skill_id></Learning></skills>
@@ -2886,6 +2925,9 @@ mod tests {
         assert_eq!(report.actors[0].class_id, Some(4));
         assert_eq!(report.actors[0].initial_level, Some(3));
         assert_eq!(report.actors[0].final_level, Some(45));
+        assert_eq!(report.actors[0].battle_x, Some(264));
+        assert_eq!(report.actors[0].battle_y, Some(120));
+        assert_eq!(report.actors[0].battler_animation_id, Some(2));
         assert_eq!(
             report.actors[0].parameters.as_ref().unwrap().max_hp,
             Some(vec![100, 200, 300])
@@ -2927,6 +2969,7 @@ mod tests {
             <troops><Troop id="0004"><name>Encontro</name><members><TroopMember id="0001"/><TroopMember id="0002"/></members><pages><TroopPage id="0001"/></pages></Troop></troops>
             <states><State id="0005"><name>Atordoado</name><type>1</type><priority>80</priority><restriction>1</restriction><persistence>0</persistence></State></states>
             <animations><Animation id="0006"><name>Cura</name><animation_name>Magic1</animation_name><large>F</large><scope>0</scope><position>2</position><frames><AnimationFrame/><AnimationFrame/></frames><timings><AnimationTiming/></timings></Animation></animations>
+            <battleranimations><BattlerAnimation id="0007"><name>Hero classic</name><speed>6</speed><poses><BattlerAnimationPose id="0001"><name>Idle</name><battler_name>Hero1</battler_name></BattlerAnimationPose><BattlerAnimationPose id="0002"><name>Attack</name></BattlerAnimationPose></poses><weapons><BattlerAnimationWeapon id="0001"/></weapons></BattlerAnimation></battleranimations>
         </Database></LDB>"#;
         let document = roxmltree::Document::parse(xml).unwrap();
         let mut report = InspectReport::default();
@@ -2945,6 +2988,11 @@ mod tests {
         assert_eq!(report.states[0].restriction, Some(1));
         assert_eq!(report.animations[0].frame_count, 2);
         assert_eq!(report.animations[0].timing_count, 1);
+        assert_eq!(report.battler_animations[0].id, 7);
+        assert_eq!(report.battler_animations[0].name, "Hero classic");
+        assert_eq!(report.battler_animations[0].speed, Some(6));
+        assert_eq!(report.battler_animations[0].pose_count, 2);
+        assert_eq!(report.battler_animations[0].weapon_count, 1);
     }
 
     #[test]

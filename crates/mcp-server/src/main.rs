@@ -1337,13 +1337,13 @@ fn tool_catalog_for_mode(
         ),
         tool(
             "actor_list",
-            "Lista identidade, classe, níveis e referências visuais/equipamento com paginação.",
+            "Lista identidade, classe, níveis, coordenadas de batalha e referências visuais/equipamento com paginação.",
             page_schema(),
         ),
         tool("actor_read", "Lê um personagem pelo ID.", id_schema()),
         tool(
             "database_catalog_list",
-            "Lista registros tipados de classe, habilidade, equipamento, item, inimigo, tropa, estado ou animação do LDB, com paginação e campos resumidos permitidos.",
+            "Lista registros tipados de classe, habilidade, equipamento, item, inimigo, tropa, estado, animação comum ou pose de batalha RM2K3, com paginação e campos resumidos permitidos.",
             database_catalog_schema(),
         ),
         tool(
@@ -1992,8 +1992,8 @@ fn id_schema() -> Arc<JsonObject> {
 fn database_category_schema() -> Value {
     json!({
         "type": "string",
-        "enum": ["classes", "skills", "equipment", "items", "enemies", "troops", "states", "animations"],
-        "description": "Categoria tipada do LDB. equipment seleciona Items de tipo arma, escudo, armadura, elmo ou acessório."
+        "enum": ["classes", "skills", "equipment", "items", "enemies", "troops", "states", "animations", "battler_animations"],
+        "description": "Categoria tipada do LDB. equipment seleciona Items de tipo arma, escudo, armadura, elmo ou acessório. battler_animations são as poses de batalha de RM2K3, separadas das animações comuns."
     })
 }
 
@@ -4597,6 +4597,13 @@ mod tests {
                 "variable_list",
                 "variable_usage",
             ]
+        );
+        assert!(
+            database_category_schema()["enum"]
+                .as_array()
+                .is_some_and(|categories| categories
+                    .iter()
+                    .any(|category| category == "battler_animations"))
         );
         assert_eq!(tools.len(), 20);
         assert_eq!(tool_catalog(true, false).len(), 21);
@@ -7409,6 +7416,7 @@ mod tests {
                     BTreeSet::from([17, 44, 55, 67, 76]),
                 ),
                 ("skills".to_string(), BTreeSet::from([7, 36])),
+                ("battler_animations".to_string(), BTreeSet::from([9])),
             ]),
             equipment_types: BTreeMap::from([(17, 1), (44, 2), (55, 3), (67, 4), (76, 5)]),
             events: Vec::new(),
@@ -7427,6 +7435,22 @@ mod tests {
             }
         });
         assert!(validate_proposal_project_context(&context, &draft).is_empty());
+
+        let mut battler_animation_reference = draft.clone();
+        battler_animation_reference["proposal"]["action"] = json!("compare");
+        battler_animation_reference["proposal"]["database_references"] = json!([{"category": "battler_animations", "id": 9, "purpose": "pose de batalha existente"}]);
+        let battler_reference_errors =
+            validate_proposal_project_context(&context, &battler_animation_reference);
+        assert!(
+            battler_reference_errors.is_empty(),
+            "{battler_reference_errors:#?}"
+        );
+        battler_animation_reference["proposal"]["database_references"][0]["id"] = json!(10);
+        assert!(
+            validate_proposal_project_context(&context, &battler_animation_reference)
+                .iter()
+                .any(|error| error["code"] == "database_record_not_found")
+        );
 
         let mut learned_actor = draft.clone();
         learned_actor["proposal"]["creation"]["skill_learnings"] =
