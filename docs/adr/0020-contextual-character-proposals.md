@@ -219,3 +219,21 @@ dos bytes originais e ciclo apply/undo com restauração exata. A chamada ao
 registro de aprovação dentro desse teste não é aprovação humana real. R10.06
 continua parcial; o próximo gate é homologar o buffer no editor/runtime em clone
 descartável e somente então considerar abrir a allowlist MCP.
+
+### R10.06 — referências gráficas opcionais no preview
+
+O preview de criação aceita opcionalmente `character_graphic` e `face_graphic`,
+cujos nomes e índices são ligados exatamente entre Proposal, ChangeSet e buffer
+gerado. `resource_references` precisa conter uma lista textual correspondente
+exatamente aos nomes selecionados; os gráficos precisam constar no inventário
+do snapshot. Charset aceita índices 0–7 e FaceSet 0–8. A amostra QA observada
+usava `Actor4/0` e `Actor2/8`; isso só comprova os valores estruturais da
+amostra e sua presença no inventário consultado, não a disponibilidade no RTP
+nem a exibição do novo ator no editor/runtime.
+
+Esta extensão altera somente o preview em memória e o backend tipado exercitado
+em `TempDir`. `database.actor.create` continua fora da allowlist MCP de staging;
+apply, Undo e Test Play reais não foram executados para o ator criado. A
+abertura no RPG Maker original de um clone derivado do buffer, com conferência
+dos gráficos e preservação dos registros existentes, é pré-requisito para
+considerar uma fronteira transacional QA específica.

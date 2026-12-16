@@ -26,7 +26,7 @@ const MAX_ACTOR_NAME_WINDOWS_1252_BYTES: usize = 12;
 const MAX_NEW_ACTOR_TITLE_ASCII_BYTES: usize = 12;
 const EVENT_COMMAND_TERMINATOR: [u8; 4] = [0; 4];
 
-/// A new database actor with only the editor-tested name and title fields.
+/// A new database actor with editor-tested blank defaults and optional visuals.
 ///
 /// The builder supplies the blank actor defaults observed from RPG Maker
 /// 2003 Steam 1.1.2.1. It is buffer-only; it does not modify an LDB on disk or
@@ -36,6 +36,15 @@ pub struct NewDatabaseActor<'a> {
     pub id: u32,
     pub name: &'a str,
     pub title: &'a str,
+    pub character_graphic: Option<DatabaseActorGraphic<'a>>,
+    pub face_graphic: Option<DatabaseActorGraphic<'a>>,
+}
+
+/// A project-local RPG Maker database graphic reference and its native index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DatabaseActorGraphic<'a> {
+    pub name: &'a str,
+    pub index: u8,
 }
 
 /// A new, minimal action-button NPC represented entirely in an LMU buffer.
@@ -545,6 +554,8 @@ pub fn append_database_actor(
             "actor_title_invalid",
         )?;
     }
+    validate_database_actor_graphic(actor.character_graphic, "character")?;
+    validate_database_actor_graphic(actor.face_graphic, "face")?;
     if actor.id == 0 {
         return Err(error(
             "actor_id_invalid",
@@ -687,7 +698,101 @@ pub fn append_database_actor(
             "An LDB chunk outside the actor array changed during actor creation.",
         ));
     }
+    for (graphic, name_field, index_field) in [
+        (actor.character_graphic, "character_name", "character_index"),
+        (actor.face_graphic, "face_name", "face_index"),
+    ] {
+        if let Some(graphic) = graphic {
+            verify_actor_graphic(
+                &rewritten,
+                &after,
+                actor.id,
+                graphic,
+                name_field,
+                index_field,
+            )?;
+        }
+    }
     Ok(rewritten)
+}
+
+fn validate_database_actor_graphic(
+    graphic: Option<DatabaseActorGraphic<'_>>,
+    kind: &'static str,
+) -> Result<(), LosslessEditError> {
+    let Some(graphic) = graphic else {
+        return Ok(());
+    };
+    if graphic.name.is_empty()
+        || graphic.name.len() > MAX_GRAPHIC_FILENAME_BYTES
+        || !graphic.name.is_ascii()
+        || graphic
+            .name
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || matches!(byte, b'/' | b'\\'))
+    {
+        return Err(error(
+            "actor_graphic_reference_invalid",
+            "An actor graphic reference must be a printable ASCII filename from the authorized project snapshot.",
+        ));
+    }
+    let max_index = if kind == "character" { 7 } else { 8 };
+    if graphic.index > max_index {
+        return Err(error(
+            "actor_graphic_index_invalid",
+            "The actor graphic index exceeds the range observed for this RPG Maker 2003 field.",
+        ));
+    }
+    Ok(())
+}
+
+fn verify_actor_graphic(
+    bytes: &[u8],
+    report: &AuditReport,
+    actor_id: u32,
+    graphic: DatabaseActorGraphic<'_>,
+    name_field: &str,
+    index_field: &str,
+) -> Result<(), LosslessEditError> {
+    let prefix = format!("Database.actors[id={actor_id}].Actor");
+    let name_chunk = unique_chunk(report, &format!("{prefix}.{name_field}"))?;
+    let name_end = name_chunk
+        .payload_offset
+        .checked_add(name_chunk.size)
+        .filter(|end| *end <= bytes.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The actor graphic name range is invalid.",
+            )
+        })?;
+    if bytes.get(name_chunk.payload_offset..name_end) != Some(graphic.name.as_bytes()) {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The created actor graphic filename does not match the authorized reference.",
+        ));
+    }
+    let index_chunk = unique_chunk(report, &format!("{prefix}.{index_field}"))?;
+    let index_end = index_chunk
+        .payload_offset
+        .checked_add(index_chunk.size)
+        .filter(|end| *end <= bytes.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The actor graphic index range is invalid.",
+            )
+        })?;
+    let mut cursor = index_chunk.payload_offset;
+    let index = read_varint(bytes, &mut cursor, index_end)
+        .map_err(|_| error("lcf_range_invalid", "The actor graphic index is malformed."))?;
+    if cursor != index_end || index != u32::from(graphic.index) {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The created actor graphic index does not match the authorized reference.",
+        ));
+    }
+    Ok(())
 }
 
 /// Returns the sequential actor-record count from a structurally valid LDB.
@@ -817,6 +922,14 @@ fn encode_default_database_actor(
     push_chunk(&mut record, 0x01, actor.name.as_bytes());
     if !actor.title.is_empty() {
         push_chunk(&mut record, 0x02, actor.title.as_bytes());
+    }
+    if let Some(graphic) = actor.character_graphic {
+        push_chunk(&mut record, 0x03, graphic.name.as_bytes());
+        push_chunk(&mut record, 0x04, &encode_varint(u32::from(graphic.index)));
+    }
+    if let Some(graphic) = actor.face_graphic {
+        push_chunk(&mut record, 0x0f, graphic.name.as_bytes());
+        push_chunk(&mut record, 0x10, &encode_varint(u32::from(graphic.index)));
     }
     push_chunk(&mut record, 0x1f, &parameters);
     push_chunk(&mut record, 0x33, &equipment);
@@ -2384,6 +2497,8 @@ pub(crate) mod tests {
                 id: 2,
                 name: "Exploradora",
                 title: "Ruinas",
+                character_graphic: None,
+                face_graphic: None,
             },
         )
         .unwrap();
@@ -2448,10 +2563,98 @@ pub(crate) mod tests {
                 id: 2,
                 name: "ActorName123",
                 title: "TitleField12",
+                character_graphic: None,
+                face_graphic: None,
             },
         )
         .unwrap();
         assert_eq!(lcf_audit::audit_bytes(&boundary).status, "ok");
+    }
+
+    #[test]
+    fn database_actor_creation_applies_only_explicit_graphic_references() {
+        let original = ldb_fixture(1, b"Brian");
+        let before = lcf_audit::audit_bytes(&original);
+        let rewritten = append_database_actor(
+            &original,
+            &NewDatabaseActor {
+                id: 2,
+                name: "Exploradora",
+                title: "Ruinas",
+                character_graphic: Some(DatabaseActorGraphic {
+                    name: "Actor4",
+                    index: 0,
+                }),
+                face_graphic: Some(DatabaseActorGraphic {
+                    name: "Actor2",
+                    index: 8,
+                }),
+            },
+        )
+        .unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+
+        assert!(existing_chunks_preserved_around_new_actor(
+            &before, &after, 2
+        ));
+        for (field, expected) in [
+            ("character_name", b"Actor4".as_slice()),
+            ("face_name", b"Actor2"),
+        ] {
+            let chunk =
+                unique_chunk(&after, &format!("Database.actors[id=2].Actor.{field}")).unwrap();
+            assert_eq!(
+                rewritten.get(chunk.payload_offset..chunk.payload_offset + chunk.size),
+                Some(expected)
+            );
+        }
+        for (field, expected) in [("character_index", 0_u32), ("face_index", 8_u32)] {
+            let chunk =
+                unique_chunk(&after, &format!("Database.actors[id=2].Actor.{field}")).unwrap();
+            let mut cursor = chunk.payload_offset;
+            assert_eq!(
+                read_varint(&rewritten, &mut cursor, chunk.payload_offset + chunk.size).unwrap(),
+                expected
+            );
+            assert_eq!(cursor, chunk.payload_offset + chunk.size);
+        }
+
+        assert_eq!(
+            append_database_actor(
+                &original,
+                &NewDatabaseActor {
+                    id: 2,
+                    name: "Exploradora",
+                    title: "Ruinas",
+                    character_graphic: Some(DatabaseActorGraphic {
+                        name: "../Actor4",
+                        index: 0,
+                    }),
+                    face_graphic: None,
+                },
+            )
+            .unwrap_err()
+            .code,
+            "actor_graphic_reference_invalid"
+        );
+        assert_eq!(
+            append_database_actor(
+                &original,
+                &NewDatabaseActor {
+                    id: 2,
+                    name: "Exploradora",
+                    title: "Ruinas",
+                    character_graphic: None,
+                    face_graphic: Some(DatabaseActorGraphic {
+                        name: "Actor2",
+                        index: 9,
+                    }),
+                },
+            )
+            .unwrap_err()
+            .code,
+            "actor_graphic_index_invalid"
+        );
     }
 
     #[test]
@@ -2463,6 +2666,8 @@ pub(crate) mod tests {
                     id: 1,
                     name: "New",
                     title: "",
+                    character_graphic: None,
+                    face_graphic: None,
                 },
                 "actor_id_not_next",
             ),
@@ -2471,6 +2676,8 @@ pub(crate) mod tests {
                     id: 3,
                     name: "New",
                     title: "",
+                    character_graphic: None,
+                    face_graphic: None,
                 },
                 "actor_id_not_next",
             ),
@@ -2479,6 +2686,8 @@ pub(crate) mod tests {
                     id: 2,
                     name: "ActorName1234",
                     title: "",
+                    character_graphic: None,
+                    face_graphic: None,
                 },
                 "actor_name_invalid",
             ),
@@ -2487,6 +2696,8 @@ pub(crate) mod tests {
                     id: 2,
                     name: "Guardiã",
                     title: "",
+                    character_graphic: None,
+                    face_graphic: None,
                 },
                 "actor_name_invalid",
             ),
@@ -2495,6 +2706,8 @@ pub(crate) mod tests {
                     id: 2,
                     name: "New",
                     title: "Title is too long",
+                    character_graphic: None,
+                    face_graphic: None,
                 },
                 "actor_title_invalid",
             ),
@@ -2503,6 +2716,8 @@ pub(crate) mod tests {
                     id: 2,
                     name: "New",
                     title: "TitleField123",
+                    character_graphic: None,
+                    face_graphic: None,
                 },
                 "actor_title_invalid",
             ),
@@ -2511,6 +2726,8 @@ pub(crate) mod tests {
                     id: 2,
                     name: "New",
                     title: "   ",
+                    character_graphic: None,
+                    face_graphic: None,
                 },
                 "actor_title_invalid",
             ),
@@ -2527,6 +2744,8 @@ pub(crate) mod tests {
                     id: 2,
                     name: "",
                     title: "",
+                    character_graphic: None,
+                    face_graphic: None,
                 }
             )
             .unwrap_err()

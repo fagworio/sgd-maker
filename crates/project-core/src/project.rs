@@ -127,21 +127,60 @@ fn bind_proposal_to_change_set(
             new_actor_id,
             name,
             title,
+            character_graphic,
+            face_graphic,
             ..
         } => {
+            let creation = payload.get("creation");
+            let graphic_value = |graphic: Option<&change_set::ActorGraphicReference>| {
+                graphic.map(|graphic| json!({"name": graphic.name, "index": graphic.index}))
+            };
+            let mut expected_resources = [
+                character_graphic
+                    .as_ref()
+                    .map(|graphic| graphic.name.as_str()),
+                face_graphic.as_ref().map(|graphic| graphic.name.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+            expected_resources.sort_unstable();
+            expected_resources.dedup();
+            let proposal_resources = payload
+                .get("resource_references")
+                .and_then(Value::as_array)
+                .and_then(|resources| {
+                    resources
+                        .iter()
+                        .map(Value::as_str)
+                        .collect::<Option<Vec<_>>>()
+                });
+            let mut proposal_resources = proposal_resources;
+            if let Some(resources) = &mut proposal_resources {
+                resources.sort_unstable();
+            }
             proposal.get("kind").and_then(Value::as_str) == Some("character")
                 && payload.get("action").and_then(Value::as_str) == Some("create")
-                && payload
-                    .pointer("/creation/new_actor_id")
+                && creation
+                    .and_then(|value| value.get("new_actor_id"))
                     .and_then(Value::as_u64)
                     == Some(u64::from(*new_actor_id))
-                && payload.pointer("/creation/name").and_then(Value::as_str) == Some(name.as_str())
-                && payload.pointer("/creation/title").and_then(Value::as_str)
+                && creation
+                    .and_then(|value| value.get("name"))
+                    .and_then(Value::as_str)
+                    == Some(name.as_str())
+                && creation
+                    .and_then(|value| value.get("title"))
+                    .and_then(Value::as_str)
                     == Some(title.as_str())
-                && payload
-                    .pointer("/creation/default_profile")
+                && creation
+                    .and_then(|value| value.get("default_profile"))
                     .and_then(Value::as_str)
                     == Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
+                && creation.and_then(|value| value.get("character_graphic"))
+                    == graphic_value(character_graphic.as_ref()).as_ref()
+                && creation.and_then(|value| value.get("face_graphic"))
+                    == graphic_value(face_graphic.as_ref()).as_ref()
                 && payload
                     .get("attributes")
                     .and_then(Value::as_object)
@@ -150,10 +189,8 @@ fn bind_proposal_to_change_set(
                     .get("database_references")
                     .and_then(Value::as_array)
                     .is_none_or(Vec::is_empty)
-                && payload
-                    .get("resource_references")
-                    .and_then(Value::as_array)
-                    .is_none_or(Vec::is_empty)
+                && (expected_resources.is_empty() && payload.get("resource_references").is_none()
+                    || proposal_resources.as_ref() == Some(&expected_resources))
         }
         ExecutableOperation::CreateNpcFromTemplate {
             map_id,
@@ -2888,11 +2925,13 @@ mod tests {
                 "action": "create",
                 "attributes": {},
                 "database_references": [],
-                "resource_references": [],
+                "resource_references": ["Actor2", "Actor4"],
                 "creation": {
                     "new_actor_id": 2,
                     "name": "Exploradora",
                     "title": "Ruinas",
+                    "character_graphic": {"name": "Actor4", "index": 0},
+                    "face_graphic": {"name": "Actor2", "index": 8},
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1"
                 }
             }
@@ -2908,6 +2947,8 @@ mod tests {
                 "new_actor_id": 2,
                 "name": "Exploradora",
                 "title": "Ruinas",
+                "character_graphic": {"name": "Actor4", "index": 0},
+                "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii"
             }]
         }))
@@ -2918,6 +2959,10 @@ mod tests {
         assert_eq!(preview.operation["operation"], "database.actor.create");
         assert_eq!(preview.operation["new_actor_id"], 2);
         assert_eq!(preview.operation["created_from_blank_defaults"], true);
+        assert_eq!(preview.operation["character_graphic"]["name"], "Actor4");
+        assert_eq!(preview.operation["character_graphic"]["index"], 0);
+        assert_eq!(preview.operation["face_graphic"]["name"], "Actor2");
+        assert_eq!(preview.operation["face_graphic"]["index"], 8);
         assert_eq!(preview.operation["existing_actor_count"], 1);
         assert_eq!(preview.operation["preservation_verified"], true);
         assert_eq!(preview.readback_status, "structural_pass");
@@ -2953,10 +2998,10 @@ mod tests {
             assert!(xml.contains("<Actor id=\"0002\">"));
             assert!(xml.contains("<name>Exploradora</name>"));
             assert!(xml.contains("<title>Ruinas</title>"));
-            assert!(xml.contains("<character_name></character_name>"));
+            assert!(xml.contains("<character_name>Actor4</character_name>"));
             assert!(xml.contains("<character_index>0</character_index>"));
-            assert!(xml.contains("<face_name></face_name>"));
-            assert!(xml.contains("<face_index>0</face_index>"));
+            assert!(xml.contains("<face_name>Actor2</face_name>"));
+            assert!(xml.contains("<face_index>8</face_index>"));
             assert!(xml.contains("<class_id>0</class_id>"));
             assert!(xml.contains("<initial_level>1</initial_level>"));
             assert!(xml.contains("<final_level>50</final_level>"));
@@ -2964,10 +3009,36 @@ mod tests {
 
         assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
 
-        let mut mismatched = proposal;
+        let mut mismatched = proposal.clone();
         mismatched["proposal"]["creation"]["title"] = json!("Other");
         let err = session
             .change_set_plan(&mismatched, &change_set)
+            .unwrap_err();
+        assert_eq!(err.code, "proposal_operation_mismatch");
+        assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
+
+        let mut malformed_resources = proposal.clone();
+        malformed_resources["proposal"]["resource_references"] = json!(["Actor2", 4]);
+        let err = session
+            .change_set_plan(&malformed_resources, &change_set)
+            .unwrap_err();
+        assert_eq!(err.code, "proposal_operation_mismatch");
+        assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
+
+        let mut duplicate_resources = proposal.clone();
+        duplicate_resources["proposal"]["resource_references"] =
+            json!(["Actor2", "Actor4", "Actor4"]);
+        let err = session
+            .change_set_plan(&duplicate_resources, &change_set)
+            .unwrap_err();
+        assert_eq!(err.code, "proposal_operation_mismatch");
+        assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
+
+        let mut mismatched_graphic = serde_json::from_slice::<Value>(&change_set).unwrap();
+        mismatched_graphic["operations"][0]["face_graphic"]["index"] = json!(7);
+        let mismatched_graphic = serde_json::to_vec(&mismatched_graphic).unwrap();
+        let err = session
+            .change_set_plan(&proposal, &mismatched_graphic)
             .unwrap_err();
         assert_eq!(err.code, "proposal_operation_mismatch");
         assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);

@@ -2272,6 +2272,8 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                             | "encoding"
                             | "default_profile"
                             | "created_from_blank_defaults"
+                            | "character_graphic"
+                            | "face_graphic"
                             | "existing_actor_count"
                             | "preservation_verified"
                     )
@@ -2294,6 +2296,8 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                     .get("preservation_verified")
                     .and_then(serde_json::Value::as_bool)
                     != Some(true)
+                || !valid_actor_graphic_operation(operation.get("character_graphic"), 7)
+                || !valid_actor_graphic_operation(operation.get("face_graphic"), 8)
                 || !keys_valid
             {
                 return Err(error(
@@ -2360,6 +2364,32 @@ fn valid_actor_creation_text(value: &str, allow_empty: bool) -> bool {
         && value.len() <= 12
         && value.is_ascii()
         && value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+}
+
+fn valid_actor_graphic_operation(graphic: Option<&serde_json::Value>, maximum_index: u64) -> bool {
+    let Some(graphic) = graphic else {
+        return true;
+    };
+    let valid_keys = graphic.as_object().is_some_and(|fields| {
+        fields
+            .keys()
+            .all(|key| matches!(key.as_str(), "name" | "index"))
+            && fields.len() == 2
+    });
+    let name = graphic.get("name").and_then(serde_json::Value::as_str);
+    let index = graphic.get("index").and_then(serde_json::Value::as_u64);
+    valid_keys
+        && name.is_some_and(valid_actor_graphic_name)
+        && index.is_some_and(|value| value <= maximum_index)
+}
+
+fn valid_actor_graphic_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 255
+        && value.is_ascii()
+        && value
+            .bytes()
+            .all(|byte| !byte.is_ascii_control() && !matches!(byte, b'/' | b'\\'))
 }
 
 fn validate_operation_source_binding(
@@ -2447,12 +2477,44 @@ fn validate_planned_operation_bytes(
         let title = operation["title"]
             .as_str()
             .ok_or_else(|| error("operation_invalid", "The new actor title is invalid."))?;
+        let parse_graphic = |field: &str, maximum_index: u64| {
+            operation
+                .get(field)
+                .map(|graphic| {
+                    let name = graphic
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or_else(|| {
+                            error("operation_invalid", "The actor graphic name is invalid.")
+                        })?;
+                    let index = graphic
+                        .get("index")
+                        .and_then(serde_json::Value::as_u64)
+                        .filter(|index| *index <= maximum_index && *index <= u64::from(u8::MAX))
+                        .ok_or_else(|| {
+                            error("operation_invalid", "The actor graphic index is invalid.")
+                        })?;
+                    Ok::<_, StagingError>(
+                        sgd_maker_project_core::lcf_lossless::DatabaseActorGraphic {
+                            name,
+                            index: u8::try_from(index).map_err(|_| {
+                                error("operation_invalid", "The actor graphic index is invalid.")
+                            })?,
+                        },
+                    )
+                })
+                .transpose()
+        };
+        let character_graphic = parse_graphic("character_graphic", 7)?;
+        let face_graphic = parse_graphic("face_graphic", 8)?;
         let recomputed = sgd_maker_project_core::lcf_lossless::append_database_actor(
             before_bytes,
             &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
                 id: actor_id,
                 name,
                 title,
+                character_graphic,
+                face_graphic,
             },
         )
         .map_err(|_| {
@@ -3996,12 +4058,22 @@ mod tests {
         let existing_actor_count =
             sgd_maker_project_core::lcf_lossless::database_actor_record_count(&source).unwrap();
         let new_actor_id = existing_actor_count + 1;
+        let character_graphic = sgd_maker_project_core::lcf_lossless::DatabaseActorGraphic {
+            name: "Actor4",
+            index: 0,
+        };
+        let face_graphic = sgd_maker_project_core::lcf_lossless::DatabaseActorGraphic {
+            name: "Actor2",
+            index: 8,
+        };
         let planned = sgd_maker_project_core::lcf_lossless::append_database_actor(
             &source,
             &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
                 id: new_actor_id,
                 name: "Exploradora",
                 title: "Ruinas",
+                character_graphic: Some(character_graphic),
+                face_graphic: Some(face_graphic),
             },
         )
         .unwrap();
@@ -4016,6 +4088,8 @@ mod tests {
                 "new_actor_id": new_actor_id,
                 "name": "Exploradora",
                 "title": "Ruinas",
+                "character_graphic": {"name": "Actor4", "index": 0},
+                "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii",
                 "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
                 "created_from_blank_defaults": true,
@@ -6012,6 +6086,8 @@ mod tests {
         assert_eq!(receipt.operation["operation"], "database.actor.create");
         assert_eq!(receipt.operation["existing_actor_count"], 1);
         assert_eq!(receipt.operation["preservation_verified"], true);
+        assert_eq!(receipt.operation["character_graphic"]["name"], "Actor4");
+        assert_eq!(receipt.operation["face_graphic"]["name"], "Actor2");
         assert_eq!(receipt.before_sha256, sha256(&original));
         assert_eq!(receipt.after_sha256, sha256(&preview.planned_bytes));
         assert_eq!(fs::read(project.0.join("RPG_RT.ldb")).unwrap(), original);
@@ -6056,6 +6132,34 @@ mod tests {
                 &invalid_proof_project.0,
                 &invalid_proof_staging.0,
                 &invalid_proof
+            )
+            .unwrap_err()
+            .code,
+            "operation_invalid"
+        );
+
+        let (invalid_graphic_project, invalid_graphic_staging, mut invalid_graphic) =
+            ldb_create_project();
+        invalid_graphic.operation["character_graphic"]["name"] = serde_json::json!("../Actor4");
+        assert_eq!(
+            stage_preview(
+                &invalid_graphic_project.0,
+                &invalid_graphic_staging.0,
+                &invalid_graphic
+            )
+            .unwrap_err()
+            .code,
+            "operation_invalid"
+        );
+
+        let (invalid_index_project, invalid_index_staging, mut invalid_index) =
+            ldb_create_project();
+        invalid_index.operation["face_graphic"]["index"] = serde_json::json!(9);
+        assert_eq!(
+            stage_preview(
+                &invalid_index_project.0,
+                &invalid_index_staging.0,
+                &invalid_index
             )
             .unwrap_err()
             .code,

@@ -3239,18 +3239,57 @@ fn validate_actor_creation_candidate(
         .and_then(|value| value.get("attributes"))
         .and_then(Value::as_object)
         .is_some_and(|attributes| !attributes.is_empty());
-    let unsupported_references = payload
+    let unsupported_database_references = payload
         .and_then(|value| value.get("database_references"))
         .and_then(Value::as_array)
-        .is_some_and(|references| !references.is_empty())
-        || payload
-            .and_then(|value| value.get("resource_references"))
-            .and_then(Value::as_array)
-            .is_some_and(|references| !references.is_empty());
-    if unsupported_attributes || unsupported_references {
+        .is_some_and(|references| !references.is_empty());
+    if unsupported_attributes || unsupported_database_references {
         errors.push(json!({
             "code": "actor_creation_fields_unsupported",
-            "message": "O preview inicial persiste somente nome e título sobre defaults em branco; atributos, classe, habilidades, equipamentos e gráficos ainda não podem ser aplicados.",
+            "message": "O preview inicial persiste nome, título e referências visuais de recursos existentes; atributos, classe, habilidades e equipamentos ainda não podem ser aplicados.",
+        }));
+    }
+    let creation = proposal
+        .pointer("/proposal/creation")
+        .and_then(Value::as_object);
+    let mut expected_resources = ["character_graphic", "face_graphic"]
+        .into_iter()
+        .filter_map(|field| {
+            creation
+                .and_then(|creation| creation.get(field))
+                .and_then(|graphic| graphic.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .collect::<Vec<_>>();
+    expected_resources.sort();
+    expected_resources.dedup();
+    let proposed_resources = match payload.and_then(|value| value.get("resource_references")) {
+        None => Vec::new(),
+        Some(value) => match value.as_array().and_then(|references| {
+            references
+                .iter()
+                .map(Value::as_str)
+                .collect::<Option<Vec<_>>>()
+        }) {
+            Some(references) => references.into_iter().map(str::to_owned).collect(),
+            None => {
+                errors.push(json!({
+                    "code": "actor_creation_resource_mismatch",
+                    "field": "resource_references",
+                    "message": "resource_references precisa ser uma lista de nomes de recursos textuais.",
+                }));
+                Vec::new()
+            }
+        },
+    };
+    let mut proposed_resources = proposed_resources;
+    proposed_resources.sort();
+    if proposed_resources != expected_resources {
+        errors.push(json!({
+            "code": "actor_creation_resource_mismatch",
+            "field": "resource_references",
+            "message": "Liste em resource_references exatamente os Charset e FaceSet selecionados na criação; não inclua recursos sem uso.",
         }));
     }
     errors
@@ -7227,6 +7266,68 @@ mod tests {
             errors
                 .iter()
                 .any(|error| error["code"] == "actor_creation_fields_unsupported")
+        );
+    }
+
+    #[test]
+    fn actor_creation_graphics_must_be_snapshot_resources_and_bound_exactly() {
+        let context = ProposalContextIndex {
+            status: "ok".to_string(),
+            diagnostics: Vec::new(),
+            maps: BTreeMap::new(),
+            actor_ids: BTreeSet::from([1, 2]),
+            switch_ids: BTreeSet::new(),
+            variable_ids: BTreeSet::new(),
+            database_record_ids: BTreeMap::new(),
+            events: Vec::new(),
+            asset_values: BTreeSet::from(["Actor2".to_string(), "Actor4".to_string()]),
+            lcf_files: BTreeSet::new(),
+        };
+        let mut proposal = json!({
+            "kind": "character",
+            "proposal": {
+                "action": "create",
+                "base_actor_id": 1,
+                "attributes": {},
+                "database_references": [],
+                "resource_references": ["Actor2", "Actor4"],
+                "creation": {
+                    "new_actor_id": 3,
+                    "character_graphic": {"name": "Actor4", "index": 0},
+                    "face_graphic": {"name": "Actor2", "index": 8}
+                }
+            }
+        });
+        assert!(validate_proposal_project_context(&context, &proposal).is_empty());
+
+        proposal["proposal"]["resource_references"] = json!(["Actor4"]);
+        assert!(
+            validate_proposal_project_context(&context, &proposal)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_resource_mismatch")
+        );
+
+        proposal["proposal"]["resource_references"] = json!(["Actor2", "Actor4", "Actor4"]);
+        assert!(
+            validate_proposal_project_context(&context, &proposal)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_resource_mismatch")
+        );
+
+        proposal["proposal"]["resource_references"] = json!(["Actor2", 4]);
+        assert!(
+            validate_proposal_project_context(&context, &proposal)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_resource_mismatch")
+        );
+
+        proposal["proposal"]["resource_references"] = json!(["Actor2", "Actor4"]);
+        proposal["proposal"]["creation"]["character_graphic"]["name"] = json!("Missing");
+        proposal["proposal"]["resource_references"] = json!(["Actor2", "Missing"]);
+        assert!(
+            validate_proposal_project_context(&context, &proposal)
+                .iter()
+                .any(|error| error["code"] == "asset_reference_not_found")
         );
     }
 

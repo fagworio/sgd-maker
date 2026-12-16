@@ -4,10 +4,10 @@
 //! This module has no filesystem, MCP, CLI, staging, approval, or apply operation.
 
 use crate::lcf_lossless::{
-    LosslessEditError, NewDatabaseActor, NewNpcEvent, NpcCommand, NpcMovement, NpcMovementRoute,
-    NpcPageCondition, NpcPageSpec, append_database_actor, append_npc_event,
-    append_npc_event_with_pages, database_actor_record_count, replace_actor_name_windows_1252,
-    replace_event_message_line,
+    DatabaseActorGraphic, LosslessEditError, NewDatabaseActor, NewNpcEvent, NpcCommand,
+    NpcMovement, NpcMovementRoute, NpcPageCondition, NpcPageSpec, append_database_actor,
+    append_npc_event, append_npc_event_with_pages, database_actor_record_count,
+    replace_actor_name_windows_1252, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -32,6 +32,13 @@ pub struct ChangeSet {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActorGraphicReference {
+    pub name: String,
+    pub index: u8,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(tag = "operation", deny_unknown_fields)]
 pub enum ExecutableOperation {
     #[serde(rename = "database.actor_name.replace")]
@@ -47,6 +54,10 @@ pub enum ExecutableOperation {
         name: String,
         title: String,
         encoding: String,
+        #[serde(default)]
+        character_graphic: Option<ActorGraphicReference>,
+        #[serde(default)]
+        face_graphic: Option<ActorGraphicReference>,
     },
     #[serde(rename = "event.message_line.replace")]
     ReplaceEventMessageLine {
@@ -311,6 +322,8 @@ pub fn plan_change_set(
             name,
             title,
             encoding,
+            character_graphic,
+            face_graphic,
         } => {
             if encoding != "ascii" {
                 return Err(error(
@@ -318,6 +331,14 @@ pub fn plan_change_set(
                     "The experimental actor creation preview currently accepts ASCII only.",
                 ));
             }
+            validate_actor_creation_linkage(
+                context.proposal,
+                new_actor_id,
+                &name,
+                &title,
+                character_graphic.as_ref(),
+                face_graphic.as_ref(),
+            )?;
             let existing_actor_count = database_actor_record_count(context.source_lmu)?;
             let planned = append_database_actor(
                 context.source_lmu,
@@ -325,22 +346,37 @@ pub fn plan_change_set(
                     id: new_actor_id,
                     name: &name,
                     title: &title,
+                    character_graphic: character_graphic.as_ref().map(|graphic| {
+                        DatabaseActorGraphic {
+                            name: &graphic.name,
+                            index: graphic.index,
+                        }
+                    }),
+                    face_graphic: face_graphic.as_ref().map(|graphic| DatabaseActorGraphic {
+                        name: &graphic.name,
+                        index: graphic.index,
+                    }),
                 },
             )?;
-            (
-                planned,
-                json!({
-                    "operation": "database.actor.create",
-                    "new_actor_id": new_actor_id,
-                    "name": name,
-                    "title": title,
-                    "encoding": "ascii",
-                    "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
-                    "created_from_blank_defaults": true,
-                    "existing_actor_count": existing_actor_count,
-                    "preservation_verified": true,
-                }),
-            )
+            let mut summary = json!({
+                "operation": "database.actor.create",
+                "new_actor_id": new_actor_id,
+                "name": name,
+                "title": title,
+                "encoding": "ascii",
+                "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
+                "created_from_blank_defaults": true,
+                "existing_actor_count": existing_actor_count,
+                "preservation_verified": true,
+            });
+            if let Some(graphic) = character_graphic {
+                summary["character_graphic"] =
+                    json!({"name": graphic.name, "index": graphic.index});
+            }
+            if let Some(graphic) = face_graphic {
+                summary["face_graphic"] = json!({"name": graphic.name, "index": graphic.index});
+            }
+            (planned, summary)
         }
         ExecutableOperation::ReplaceEventMessageLine {
             map_id,
@@ -725,6 +761,84 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
             "The experimental planner accepts exactly one operation.",
         )),
     }
+}
+
+fn validate_actor_creation_linkage(
+    proposal: &Value,
+    actor_id: u32,
+    name: &str,
+    title: &str,
+    character_graphic: Option<&ActorGraphicReference>,
+    face_graphic: Option<&ActorGraphicReference>,
+) -> Result<(), ChangeSetError> {
+    let payload = proposal
+        .get("proposal")
+        .ok_or_else(|| error("proposal_invalid", "The proposal has no character payload."))?;
+    let creation = payload.get("creation").ok_or_else(|| {
+        error(
+            "proposal_invalid",
+            "The proposal has no actor creation block.",
+        )
+    })?;
+    let graphic_value = |graphic: Option<&ActorGraphicReference>| {
+        graphic.map(|graphic| json!({"name": graphic.name, "index": graphic.index}))
+    };
+    if proposal.get("kind").and_then(Value::as_str) != Some("character")
+        || payload.get("action").and_then(Value::as_str) != Some("create")
+        || creation.get("new_actor_id").and_then(Value::as_u64) != Some(u64::from(actor_id))
+        || creation.get("name").and_then(Value::as_str) != Some(name)
+        || creation.get("title").and_then(Value::as_str) != Some(title)
+        || creation.get("default_profile").and_then(Value::as_str)
+            != Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
+        || creation.get("character_graphic") != graphic_value(character_graphic).as_ref()
+        || creation.get("face_graphic") != graphic_value(face_graphic).as_ref()
+        || payload
+            .get("attributes")
+            .and_then(Value::as_object)
+            .is_some_and(|attributes| !attributes.is_empty())
+        || payload
+            .get("database_references")
+            .and_then(Value::as_array)
+            .is_some_and(|references| !references.is_empty())
+    {
+        return Err(error(
+            "actor_creation_proposal_mismatch",
+            "Actor creation fields must exactly match the revision-bound Proposal; attributes and database references are not supported.",
+        ));
+    }
+    let mut expected_resources = character_graphic
+        .map(|graphic| graphic.name.clone())
+        .into_iter()
+        .chain(face_graphic.map(|graphic| graphic.name.clone()))
+        .collect::<Vec<_>>();
+    expected_resources.sort();
+    expected_resources.dedup();
+    let mut proposal_resources = match payload.get("resource_references") {
+        None => Vec::new(),
+        Some(value) => value
+            .as_array()
+            .and_then(|resources| {
+                resources
+                    .iter()
+                    .map(Value::as_str)
+                    .collect::<Option<Vec<_>>>()
+            })
+            .map(|resources| resources.into_iter().map(str::to_owned).collect())
+            .ok_or_else(|| {
+                error(
+                    "actor_creation_resource_mismatch",
+                    "Actor resource references must be a string array matching the selected graphics.",
+                )
+            })?,
+    };
+    proposal_resources.sort();
+    if proposal_resources != expected_resources {
+        return Err(error(
+            "actor_creation_resource_mismatch",
+            "Actor graphic references must be explicitly listed and match the typed creation operation exactly.",
+        ));
+    }
+    Ok(())
 }
 
 fn validate_actor_name_replacement_linkage(
