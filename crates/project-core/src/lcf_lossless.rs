@@ -2740,10 +2740,10 @@ pub(crate) mod tests {
         };
         let equipment = ActorInitialEquipment {
             weapon_id: Some(17),
-            shield_id: None,
+            shield_id: Some(44),
             armor_id: Some(55),
-            helmet_id: None,
-            accessory_id: None,
+            helmet_id: Some(67),
+            accessory_id: Some(76),
         };
         let rewritten = append_database_actor(
             &original,
@@ -2792,7 +2792,7 @@ pub(crate) mod tests {
                 .iter()
                 .map(|value| i16::from_le_bytes(*value))
                 .collect::<Vec<_>>(),
-            [17, 0, 55, 0, 0]
+            [17, 44, 55, 67, 76]
         );
 
         let mut short_curve = curves.clone();

@@ -3038,7 +3038,13 @@ mod tests {
             "spirit": vec![505; 99],
             "agility": vec![606; 99]
         });
-        let initial_equipment = json!({"weapon_id": 17, "armor_id": 55});
+        let initial_equipment = json!({
+            "weapon_id": 17,
+            "shield_id": 44,
+            "armor_id": 55,
+            "helmet_id": 67,
+            "accessory_id": 76
+        });
         let proposal = json!({
             "contract_version": "1.0",
             "project_id": session.project_id(),
@@ -3054,7 +3060,10 @@ mod tests {
                 "database_references": [
                     {"category": "classes", "id": 1, "purpose": "classe verificada"},
                     {"category": "equipment", "id": 17, "purpose": "arma inicial"},
-                    {"category": "equipment", "id": 55, "purpose": "armadura inicial"}
+                    {"category": "equipment", "id": 44, "purpose": "escudo inicial"},
+                    {"category": "equipment", "id": 55, "purpose": "armadura inicial"},
+                    {"category": "equipment", "id": 67, "purpose": "elmo inicial"},
+                    {"category": "equipment", "id": 76, "purpose": "acessorio inicial"}
                 ],
                 "resource_references": ["Actor2", "Actor4"],
                 "creation": {
@@ -3110,7 +3119,10 @@ mod tests {
         assert_eq!(preview.operation["parameter_curves"]["max_hp"][0], 101);
         assert_eq!(preview.operation["parameter_curves"]["agility"][98], 606);
         assert_eq!(preview.operation["initial_equipment"]["weapon_id"], 17);
+        assert_eq!(preview.operation["initial_equipment"]["shield_id"], 44);
         assert_eq!(preview.operation["initial_equipment"]["armor_id"], 55);
+        assert_eq!(preview.operation["initial_equipment"]["helmet_id"], 67);
+        assert_eq!(preview.operation["initial_equipment"]["accessory_id"], 76);
         assert_eq!(preview.operation["existing_actor_count"], 1);
         assert_eq!(preview.operation["preservation_verified"], true);
         assert_eq!(preview.readback_status, "structural_pass");
@@ -3164,7 +3176,10 @@ mod tests {
             assert!(xml.contains("<spirit>505 505"));
             assert!(xml.contains("<agility>606 606"));
             assert!(xml.contains("<weapon_id>17</weapon_id>"));
+            assert!(xml.contains("<shield_id>44</shield_id>"));
             assert!(xml.contains("<armor_id>55</armor_id>"));
+            assert!(xml.contains("<helmet_id>67</helmet_id>"));
+            assert!(xml.contains("<accessory_id>76</accessory_id>"));
             assert!(xml.contains("<class_id>0</class_id>"));
             assert!(xml.contains("<initial_level>1</initial_level>"));
             assert!(xml.contains("<final_level>50</final_level>"));
@@ -3229,7 +3244,10 @@ mod tests {
             .remove("class_id");
         unclassed_proposal["proposal"]["database_references"] = json!([
             {"category": "equipment", "id": 17, "purpose": "arma inicial"},
-            {"category": "equipment", "id": 55, "purpose": "armadura inicial"}
+            {"category": "equipment", "id": 44, "purpose": "escudo inicial"},
+            {"category": "equipment", "id": 55, "purpose": "armadura inicial"},
+            {"category": "equipment", "id": 67, "purpose": "elmo inicial"},
+            {"category": "equipment", "id": 76, "purpose": "acessorio inicial"}
         ]);
         let mut unclassed_change_set: Value = serde_json::from_slice(&change_set).unwrap();
         unclassed_change_set["operations"][0]

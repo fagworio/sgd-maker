@@ -4216,10 +4216,10 @@ mod tests {
         };
         let initial_equipment = sgd_maker_project_core::lcf_lossless::ActorInitialEquipment {
             weapon_id: Some(17),
-            shield_id: None,
+            shield_id: Some(44),
             armor_id: Some(55),
-            helmet_id: None,
-            accessory_id: None,
+            helmet_id: Some(67),
+            accessory_id: Some(76),
         };
         let planned = sgd_maker_project_core::lcf_lossless::append_database_actor(
             &source,

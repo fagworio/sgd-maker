@@ -7306,9 +7306,9 @@ mod tests {
             database_record_ids: BTreeMap::from([
                 ("classes".to_owned(), BTreeSet::from([1])),
                 ("skills".to_owned(), BTreeSet::from([36])),
-                ("equipment".to_owned(), BTreeSet::from([17, 55])),
+                ("equipment".to_owned(), BTreeSet::from([17, 44, 55, 67, 76])),
             ]),
-            equipment_types: BTreeMap::from([(17, 1), (55, 3)]),
+            equipment_types: BTreeMap::from([(17, 1), (44, 2), (55, 3), (67, 4), (76, 5)]),
             events: Vec::new(),
             asset_values: BTreeSet::from(["Actor2".to_string()]),
             lcf_files: BTreeSet::new(),
@@ -7361,9 +7361,9 @@ mod tests {
             variable_ids: BTreeSet::new(),
             database_record_ids: BTreeMap::from([(
                 "equipment".to_string(),
-                BTreeSet::from([17, 55]),
+                BTreeSet::from([17, 44, 55, 67, 76]),
             )]),
-            equipment_types: BTreeMap::from([(17, 1), (55, 3)]),
+            equipment_types: BTreeMap::from([(17, 1), (44, 2), (55, 3), (67, 4), (76, 5)]),
             events: Vec::new(),
             asset_values: BTreeSet::new(),
             lcf_files: BTreeSet::new(),
@@ -7423,16 +7423,21 @@ mod tests {
         );
 
         let mut equipped_actor = draft.clone();
-        equipped_actor["proposal"]["creation"]["initial_equipment"] =
-            json!({"weapon_id": 17, "armor_id": 55});
+        equipped_actor["proposal"]["creation"]["initial_equipment"] = json!({"weapon_id": 17, "shield_id": 44, "armor_id": 55, "helmet_id": 67, "accessory_id": 76});
         equipped_actor["proposal"]["database_references"] = json!([
             {"category": "equipment", "id": 17, "purpose": "arma inicial"},
-            {"category": "equipment", "id": 55, "purpose": "armadura inicial"}
+            {"category": "equipment", "id": 44, "purpose": "escudo inicial"},
+            {"category": "equipment", "id": 55, "purpose": "armadura inicial"},
+            {"category": "equipment", "id": 67, "purpose": "elmo inicial"},
+            {"category": "equipment", "id": 76, "purpose": "acessorio inicial"}
         ]);
         assert!(validate_proposal_project_context(&context, &equipped_actor).is_empty());
         let mut missing_equipment_reference = equipped_actor.clone();
         missing_equipment_reference["proposal"]["database_references"] = json!([
-            {"category": "equipment", "id": 17, "purpose": "arma inicial"}
+            {"category": "equipment", "id": 17, "purpose": "arma inicial"},
+            {"category": "equipment", "id": 44, "purpose": "escudo inicial"},
+            {"category": "equipment", "id": 55, "purpose": "armadura inicial"},
+            {"category": "equipment", "id": 67, "purpose": "elmo inicial"}
         ]);
         assert!(
             validate_proposal_project_context(&context, &missing_equipment_reference)
@@ -8011,7 +8016,10 @@ mod tests {
 
         changeset["operations"][0]["initial_equipment"] = json!({
             "weapon_id": 17,
-            "armor_id": 55
+            "shield_id": 44,
+            "armor_id": 55,
+            "helmet_id": 67,
+            "accessory_id": 76
         });
         assert!(
             change_set_validator()
@@ -8028,7 +8036,10 @@ mod tests {
         );
         changeset["operations"][0]["initial_equipment"] = json!({
             "weapon_id": 17,
-            "armor_id": 55
+            "shield_id": 44,
+            "armor_id": 55,
+            "helmet_id": 67,
+            "accessory_id": 76
         });
 
         changeset["operations"][0]["parameter_curves"] = json!({
@@ -8086,7 +8097,7 @@ mod tests {
                     "name": "Explorer",
                     "title": "Ruins",
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
-                    "initial_equipment": {"weapon_id": 17, "armor_id": 55},
+                    "initial_equipment": {"weapon_id": 17, "shield_id": 44, "armor_id": 55, "helmet_id": 67, "accessory_id": 76},
                     "parameter_curves": {
                         "max_hp": vec![101; 99],
                         "max_sp": vec![202; 99],
@@ -8105,11 +8116,9 @@ mod tests {
         assert!(proposal_validator().iter_errors(&proposal).next().is_none());
         proposal["proposal"]["creation"]["initial_equipment"]["weapon_id"] = json!(0);
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
-        proposal["proposal"]["creation"]["initial_equipment"] =
-            json!({"weapon_id": 17, "armor_id": 55, "ring_id": 8});
+        proposal["proposal"]["creation"]["initial_equipment"] = json!({"weapon_id": 17, "shield_id": 44, "armor_id": 55, "helmet_id": 67, "accessory_id": 76, "ring_id": 8});
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
-        proposal["proposal"]["creation"]["initial_equipment"] =
-            json!({"weapon_id": 17, "armor_id": 55});
+        proposal["proposal"]["creation"]["initial_equipment"] = json!({"weapon_id": 17, "shield_id": 44, "armor_id": 55, "helmet_id": 67, "accessory_id": 76});
         proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(32768);
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
     }

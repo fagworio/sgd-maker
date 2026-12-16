@@ -296,8 +296,9 @@ arma, escudo, armadura, elmo e acessório. Cada ID precisa aparecer exatamente
 uma vez em `database_references` como `equipment`, e o tipo do registro no
 snapshot precisa corresponder ao slot nativo. O encoder preenche os cinco
 inteiros little-endian do chunk `Actor.initial_equipment`; slots omitidos
-permanecem zero. O teste do buffer leu os campos de arma e armadura por
-liblcf 0.8.1.
+permanecem zero. Na revisão QA consistente, `actor_read(1)` retornou equipamento
+17/44/55/67/0; liblcf identificou os IDs 17/44/55/67/76 como tipos nativos
+1–5, e o teste do buffer leu os cinco slots 17/44/55/67/76 por liblcf 0.8.1.
 
 O readback é sintético e não demonstra compatibilidade com editor/runtime. A
 criação continua preview-only e fora da allowlist MCP de staging; não houve
