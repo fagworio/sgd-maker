@@ -1,8 +1,8 @@
 # ADR 0018 — Modelo e armazenamento local de memória narrativa
 
-- **Status:** aceito; ferramentas MCP opcionais e ciclo de revisão local parciais; homologação entre agentes pendente
+- **Status:** aceito e homologado para o ciclo de memória local do R09; política de confirmação do host e Hermes Desktop não verificados
 - **Data:** 2026-12-16
-- **Escopo:** R09.01–R09.08 (R09.07/R09.08 parciais)
+- **Escopo:** R09.01–R09.08
 - **Relacionada:** [ADR 0003](0003-project-core-and-read-only-agents.md)
 
 ## Contexto
@@ -137,3 +137,37 @@ O export read-only real do projeto principal percorreu os 15 fatos em duas
 páginas, limitadas por orçamento; outra sessão release, escopada à fixture QA
 e ao mesmo SQLite, exportou zero registros sob um `project_id` diferente.
 Essas chamadas não alteraram a memória nem os projetos.
+
+### Atualização final R09 — 2026-12-16
+
+João confirmou diretamente um fato `world_history` sobre ruínas de origem
+desconhecida. O MCP o registrou como ID 16 `user_approved`, hash final
+`sha256:8ee3813ba26e10f1d5852f217f417586e661f71557f7852037060db82d54b380`,
+com decisão no journal. Codex Desktop/MCP consultou o registro; uma sessão
+Hermes CLI independente recuperou o mesmo conteúdo sem recebê-lo no prompt.
+O retorno bruto do MCP Hermes tinha revisão correta, embora a resposta textual
+final tenha duplicado o project_id no campo project_revision.
+
+A Proposal contextual `Pesquisadora das Ruínas` foi validada com
+`write_applied=false`. O projeto real só contém `MAP0001`, início `(17,15)` e
+nenhum evento; a posição `(18,15)` foi verificada por chamada de passabilidade
+separada com origem explícita, mas o mapa e gráfico das ruínas seguem
+indefinidos. A localização não foi inventada.
+
+A reconciliação foi exercitada através do MCP em uma cópia QA marcada. Uma
+alteração ASCII transacional no evento 2 gerou uma revisão nova; a sync
+invalidou 40 fatos da revisão anterior. Undo oficial restaurou o hash inicial
+do `Map0002.lmu` (`b24ea023…6ac810e4f`) e a sync reconciliou para a revisão
+anterior. O texto temporário ficou obsoleto e o original ficou atual. Sob o
+project_id QA distinto, a busca pelo registro canônico ID 16 retornou zero;
+no projeto real o registro continuou aprovado. Nenhum LCF do projeto real foi
+escrito. A conexão QA ativa não tem memory store, então os ciclos de sync foram
+executados por processos MCP release independentes, read-only para LCF.
+
+O gate local R09 está concluído para memória aprovada, recuperação Codex/Hermes
+CLI, Proposal contextual somente leitura, reconciliação em edição/Undo e
+isolamento por projeto. A confirmação direta vale para esta decisão; ela não
+prova a política efetiva global do Codex Desktop (`HOST_APPROVAL_UNVERIFIED`).
+Hermes Desktop, indexação de quests/documentos e exclusão de um fato aprovado
+não foram declarados homologados. Os testes CAS de export/delete permanecem a
+evidência de remoção; o fato autorizado não foi apagado.
