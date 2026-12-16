@@ -1,5 +1,34 @@
 # Diário de desenvolvimento
 
+## 2026-12-16 — R08.02: conexão QA atualizada após reinício
+
+- **Ação observada:** João confirmou o reinício da conexão. O `doctor mcp-qa`
+  agora encontra dois processos QA usando o executável release configurado,
+  ambos com o mesmo SHA-256 e sem inode removido. O estado deixou de ser
+  `MCP_STALE_BINARY`; o doctor reporta `HOST_APPROVAL_UNVERIFIED` porque não
+  lê a política efetiva do Codex.
+- **Catálogo:** o host desta sessão expõe 23 ferramentas QA, incluindo
+  `switch_usage` e `variable_usage`; o catálogo normal continua separado.
+- **Encoding QA ativo:** `project_inspect` retornou
+  `SGD Maker QA Fixture`, identidade
+  `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab`,
+  revisão consistente
+  `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`,
+  Windows-1252, fonte `editor_runtime_evidence` e hash de evidência
+  `sha256:4dc3118f7d96f9c11c3e77050c1089d38db5ab8c2722f153325257b8bb2bd64a`.
+- **Separação normal:** a conexão `sgd-maker` continua somente leitura e
+  identifica `SegaMegaDriveMaker`, revisão
+  `sha256:6c7a1305874810e979cfa9d32c58af46013d8b2b4648e6917242b9dbc896244e`;
+  seu encoding permanece `effective=null`, `source=unverified`. Nenhuma
+  escrita ou ferramenta transacional foi chamada nesta verificação.
+- **Plugin e política:** o CLI confirma o plugin 0.3.17 instalado/habilitado.
+  A versão ativa e a política efetiva de aprovação continuam `UNVERIFIED` no
+  doctor; não inferi essas propriedades a partir da configuração em disco.
+- **Próximo gate:** R08.02 passou quanto ao processo MCP, catálogo, identidade,
+  revisão e encoding QA. Permanecem pendentes a confirmação de versão/política
+  do host e a autoria natural integrada de R08.08. O mapa principal segue vazio,
+  sem landmark de entrada de cidade para a proposta do roadmap.
+
 ## 2026-12-16 — R08.02: preflight após atualização do plugin
 
 - **Plugin:** `codex plugin list --marketplace sgd-maker-local --json`

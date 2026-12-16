@@ -6,7 +6,9 @@
 
 **Inventário R08.01:** concluído em 2026-12-16, com limites registrados
 
-**R08.02/R08.08 Desktop:** `BLOCKED`; plugin 0.3.17 está instalado pelo CLI, mas `doctor mcp-qa` confirma `MCP_STALE_BINARY` (3 processos com inodes removidos) e o processo ativo ainda omite `text_encoding`
+**R08.02:** `PARTIAL`; após reinício, a conexão QA expõe 23 ferramentas e Windows-1252 ligado à revisão-base. Versão ativa do plugin e política efetiva de aprovação seguem `UNVERIFIED`.
+
+**R08.08:** `PENDING`; falta autoria natural no Desktop e uma localização de jogo confirmada para o cenário de mercador.
 
 ## Objetivo e limites
 
@@ -44,7 +46,7 @@ Os schemas versionados disponíveis são `proposal-v1`, `changeset-v1`,
 | NPC B04A/B04C | Condições de páginas, switch e contador/comparação nos perfis documentados. | Não generaliza para outros comandos, combinações ou estado de runtime desconhecido. |
 | NPC B04D | Rota cardinal determinística em um perfil de fixture; Test Play e Undo. | Não é simulação geral de obstáculos ou de interpreter. Evolução D05 fica futura. |
 | R07-ENC | Windows-1252 comprovado para a identidade, revisão, versão/editor e operações descritos em `ROADMAP_R07_ENCODING.md`. | Evidência local vinculada à revisão exata; não é suporte global a Windows-1252/Unicode nem prova de carga no Desktop. |
-| R08.05 — continuidade do encoding | Duas aplicações QA consecutivas foram inspecionadas por processo novo; a segunda usou `editor_runtime_evidence_continuity`, e os Undos oficiais em ordem inversa restauraram a revisão/hash-base. | A segunda saída teve readback liblcf, sem Test Play próprio; a conexão Desktop ainda não expõe a evidência. |
+| R08.05 — continuidade do encoding | Duas aplicações QA consecutivas foram inspecionadas por processo novo; a segunda usou `editor_runtime_evidence_continuity`, e os Undos oficiais em ordem inversa restauraram a revisão/hash-base. | A segunda saída teve readback liblcf, sem Test Play próprio. |
 
 ### Estado observado nesta sessão
 
@@ -52,35 +54,24 @@ As conexões read-only responderam com snapshot consistente:
 
 | Conexão | Projeto | ID | Revisão | Snapshot | `text_encoding` |
 | --- | --- | --- | --- | --- | --- |
-| `sgd-maker` | `SegaMegaDriveMaker` | `sha256:8421dddcc9817a7f69faacb5a81cab548ef33273e5fcc00bd292f0b3259828f8` | `sha256:6c7a1305874810e979cfa9d32c58af46013d8b2b4648e6917242b9dbc896244e` | consistente | sessão ativa: ausente; release independente: `effective=null`, `source=unverified` |
-| `sgd-maker-r03-qa` | `SGD Maker QA Fixture` | `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab` | `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5` | consistente | Desktop ativo: ausente; processo release configurado: Windows-1252 via perfil; continuidade de um elo verificada após apply e removida pelo Undo |
+| `sgd-maker` | `SegaMegaDriveMaker` | `sha256:8421dddcc9817a7f69faacb5a81cab548ef33273e5fcc00bd292f0b3259828f8` | `sha256:6c7a1305874810e979cfa9d32c58af46013d8b2b4648e6917242b9dbc896244e` | consistente | ativo: `effective=null`, `source=unverified` |
+| `sgd-maker-r03-qa` | `SGD Maker QA Fixture` | `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab` | `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5` | consistente | ativo: Windows-1252, `editor_runtime_evidence`; continuidade de dois elos foi verificada e desfeita em ordem inversa |
 
-O catálogo da sessão oferece 16 ferramentas na conexão normal e 23 na QA;
-`switch_usage` e `variable_usage` estão presentes na QA. A chamada atual de
-`project_inspect` pela QA confirmou a identidade/revisão acima, mas omitiu
-`text_encoding`, que o release atual expõe. O preflight atual encontrou três
-processos com inodes removidos (`MCP_STALE_BINARY`). Uma inicialização
-independente, somente de leitura, do binário atual anunciou as 18 ferramentas
-normais e confirmou os mesmos IDs/revisões consistentes para ambos os projetos.
-O binário atual tem SHA-256
-`e0c61e25de00ec156710c77b80cea2a42e352407a743f807d224a759c3912c6a`. Isso
-confirma que a conexão QA atualizou parcialmente seu catálogo, mas não comprova
-que carregou o executável/perfil atuais; nenhum processo foi encerrado nesta
-checagem.
+Após o reinício confirmado, o host desta sessão oferece 16 ferramentas na
+conexão normal e 23 na QA; `switch_usage` e `variable_usage` estão presentes na
+QA. A conexão QA responde com o executável configurado, sem inodes removidos,
+e `project_inspect` confirma identidade/revisão consistentes e
+`text_encoding.effective=windows-1252`. A conexão normal também retorna o
+objeto `text_encoding`, porém com `effective=null` e `source=unverified`, como
+esperado sem evidência configurada para o projeto real. O `doctor` continua sem
+acesso ao catálogo ou à política efetiva de aprovação do host.
 
-O plugin local foi atualizado e habilitado pelo CLI para `0.3.17`, igual ao
-manifesto do repositório. A conexão Desktop ativa ainda omite `text_encoding`;
-o build atual retorna o objeto, mas sem perfil retorna `effective=null`,
-`source=unverified` e `evidence_sha256=null`. A configuração local de
-`sgd-maker-r03-qa` foi atualizada com `--encoding-evidence` para o perfil QA
-version-bound. Um processo release QA independente confirmou 23 ferramentas e
-encoding `windows-1252` com fonte `editor_runtime_evidence` para a
-identidade/revisão exatas; nenhuma ferramenta transacional foi chamada. Isso
-não comprova que o processo Desktop já recarregou a configuração. A interface
-desta sessão não fornece uma leitura suportada
-da versão de plugin efetivamente carregada no Desktop nem da política de
-aprovação aplicada pelo host. A configuração em disco e a versão do CLI, por si
-sós, não fecham esses gates.
+O CLI instalou e habilitou o plugin local `0.3.17`. `project_inspect` da
+conexão QA ativa confirma Windows-1252 e hash de evidência para a revisão-base;
+a conexão normal não recebe essa autorização e continua `unverified`. A
+versão carregada do plugin e a política de aprovação efetiva ainda não são
+expostas por um mecanismo de leitura suportado nesta sessão. Portanto, a
+configuração em disco e a versão do CLI não fecham esses gates.
 
 ### Matriz de prontidão
 
@@ -89,10 +80,10 @@ sós, não fecham esses gates.
 | Contratos e capacidades de código | `PASS` | Catálogo-fonte e testes do MCP; perfis acima. |
 | Identidade/revisão do projeto normal | `PASS` nesta consulta | `project_inspect`; revisão expira quando os arquivos de entrada mudam. |
 | Identidade/revisão da fixture QA | `PASS` nesta consulta | `project_inspect`; não autoriza nova operação. |
-| Catálogo MCP conectado | `PARTIAL` | A sessão anuncia 23 ferramentas QA, mas o `doctor` vê três processos antigos e a conexão ativa omite `text_encoding`; reiniciar a conexão QA e validar a resposta nela. |
-| Plugin Desktop atualizado | `PARTIAL` | CLI confirma 0.3.17 instalado/habilitado; `active_version=UNVERIFIED` no doctor e a carga no Desktop não foi observada. |
+| Catálogo MCP conectado | `PASS` nesta consulta | Após reinício, o host desta sessão anuncia 23 ferramentas QA, incluindo `switch_usage` e `variable_usage`; os processos observados usam o binário configurado. |
+| Plugin Desktop atualizado | `PARTIAL` | CLI confirma 0.3.17 instalado/habilitado; `active_version=UNVERIFIED` no doctor e a versão carregada pela interface não está exposta. |
 | Encoding R07 no processo release independente QA | `PASS` nesta revisão | Perfil carregado e validado; nenhuma chamada transacional. |
-| Encoding R07 na conexão QA do Desktop | `BLOCKED` | A checagem ativa ainda omite `text_encoding`; reiniciar a conexão QA e confirmar o campo na própria sessão Desktop. |
+| Encoding R07 na conexão QA ativa | `PASS` nesta revisão | `project_inspect` retornou Windows-1252, evidência `editor_runtime_evidence` e revisão-base exata. |
 | Política de aprovação efetiva do host | `UNVERIFIED` | Exige confirmação suportada na conversa/host; TOML e annotations não bastam. |
 | R08.06 — guards de revisão | `PARTIAL` | MCP QA read-only rejeitou draft de schema válido com revisão obsoleta (`project_revision_mismatch`, `write_applied=false`); stage após alteração externa e Undo recusado após edição externa ainda precisam de exercício end-to-end numa cópia descartável. |
 | Escrita no projeto real | `NOT_ALLOWED` | MCP normal permanece read-only. |
@@ -100,8 +91,9 @@ sós, não fecham esses gates.
 
 ## R08.02 — Prontidão Desktop
 
-Não declarar Desktop atualizado só porque a configuração em disco aponta para
-`target/release/sgd-maker-mcp`. O processo precisa anunciar os 18 nomes do
+Não declarar Desktop totalmente homologado só porque a configuração em disco aponta para
+`target/release/sgd-maker-mcp`. O processo QA atualizado nesta sessão anuncia
+23 ferramentas e retornou a evidência de encoding da revisão-base. O processo precisa anunciar os 18 nomes do
 catálogo normal (ou o catálogo menor esperado quando explicitamente
 configurado), incluir `switch_usage` e `variable_usage`, identificar o projeto
 selecionado e responder com snapshot consistente. A versão do plugin precisa
@@ -112,12 +104,12 @@ precisa retornar encoding efetivo e hash não nulo, com origem
 da cadeia verificada.
 
 O argumento de evidência foi adicionado somente à conexão QA dedicada e
-validado em processo release independente. O plugin 0.3.17 está instalado e
-habilitado pelo CLI, mas sua carga no Desktop ainda não foi observada. Reinicie
-somente `sgd-maker-r03-qa` pelos controles suportados do Codex Desktop; depois
-confirme catálogo, versão do plugin, identidade/revisão e encoding numa
-conversa nova. Não é necessário repetir investigações históricas sobre App
-Server/reload.
+validado em processo release independente. Após reinício confirmado por João,
+a sessão passou a expor 23 ferramentas e `project_inspect` retornou
+`text_encoding.effective=windows-1252` na revisão-base QA. O CLI confirma o
+plugin 0.3.17 instalado, mas a versão ativa e a política de aprovação efetiva
+permanecem não verificadas pelo doctor. Não é necessário repetir investigações
+históricas sobre App Server/reload.
 
 ## R08.03 — Contexto seletivo
 
@@ -136,9 +128,9 @@ mapa, ocupação e passabilidade com origem explícita.
 
 ## R08.04–R08.08 — Próximos gates
 
-1. Resolver R08.02 pela atualização suportada da conexão e do plugin; repetir
-   somente identidade, revisão, consistência, catálogo e carregamento da
-   evidência de encoding.
+1. Completar R08.02 confirmando a versão do plugin carregada e a política
+   efetiva de aprovação; identidade, revisão, consistência, catálogo e encoding
+   QA foram revalidados após reiniciar a conexão.
 2. Executar uma proposta livre de NPC em contexto QA sem IDs ou coordenadas
    previamente preparados. Selecionar localização apenas com evidência; caso
    falte landmark, apresentar pergunta aberta. Validar draft e preview sem
