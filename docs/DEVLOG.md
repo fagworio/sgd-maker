@@ -1,5 +1,32 @@
 # Diário de desenvolvimento
 
+## 2026-12-16 — R08.02: preflight após atualização do plugin
+
+- **Plugin:** `codex plugin list --marketplace sgd-maker-local --json`
+  confirmou `sgd-maker-ai-studio` 0.3.17 instalado e habilitado a partir do
+  checkout atual. Isso não confirma a versão carregada pelo Desktop.
+- **Preflight:** `target/release/sgd-maker doctor mcp-qa` retornou
+  `overall_status=MCP_STALE_BINARY`. O executável configurado
+  `/home/joaofagner/workfolder/sgd-maker/target/release/sgd-maker-mcp` tem
+  SHA-256 `18b6db3163b8ec363d05b111145378966d94436d2d43575d450d0e8fe998e8ad`;
+  três processos ainda mapeiam inodes removidos e nenhum hash carregado
+  coincide. O doctor não pode confirmar catálogo, transporte, configuração
+  recarregada ou política efetiva do host; nenhum processo foi encerrado.
+- **Projeto QA:** raiz canônica marcada e consistente; identidade
+  `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab`,
+  revisão-base `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`.
+  A chamada MCP ativa confirmou os mesmos valores, mas ainda omitiu
+  `text_encoding`.
+- **Staging preservado:** inventário read-only mostra 13 transações, nenhuma
+  incompleta, com 11 journals `undone`, uma `approved` (`tx-e90305e0000e6c1ffb3fde6d`)
+  e uma sem journal (`tx-2fe7763f59d0acafa7f96c43`). Bundles não foram
+  verificados pelo doctor; nenhuma dessas transações foi aberta, recuperada,
+  reaplicada ou desfeita nesta checagem.
+- **Resultado:** R08.02 continua bloqueado até uma reinicialização suportada
+  da conexão QA e verificação no Desktop. O binário local, o plugin instalado
+  e o projeto QA estão identificados; nenhum deles prova que o host ativo os
+  carregou.
+
 ## 2026-12-16 — R08.07.01: apresentação legível de drafts e previews
 
 - **Problema:** a skill exigia retornar o objeto JSON da proposta ao usuário,

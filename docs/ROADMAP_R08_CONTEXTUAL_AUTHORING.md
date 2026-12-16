@@ -6,7 +6,7 @@
 
 **Inventário R08.01:** concluído em 2026-12-16, com limites registrados
 
-**R08.02/R08.08 Desktop:** `BLOCKED` até validar a conexão após atualização suportada; plugin 0.3.17 está instalado pelo CLI, mas ainda não foi confirmado no processo Desktop ativo
+**R08.02/R08.08 Desktop:** `BLOCKED`; plugin 0.3.17 está instalado pelo CLI, mas `doctor mcp-qa` confirma `MCP_STALE_BINARY` (3 processos com inodes removidos) e o processo ativo ainda omite `text_encoding`
 
 ## Objetivo e limites
 
@@ -55,11 +55,11 @@ As conexões read-only responderam com snapshot consistente:
 | `sgd-maker` | `SegaMegaDriveMaker` | `sha256:8421dddcc9817a7f69faacb5a81cab548ef33273e5fcc00bd292f0b3259828f8` | `sha256:6c7a1305874810e979cfa9d32c58af46013d8b2b4648e6917242b9dbc896244e` | consistente | sessão ativa: ausente; release independente: `effective=null`, `source=unverified` |
 | `sgd-maker-r03-qa` | `SGD Maker QA Fixture` | `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab` | `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5` | consistente | Desktop ativo: ausente; processo release configurado: Windows-1252 via perfil; continuidade de um elo verificada após apply e removida pelo Undo |
 
-O catálogo desta sessão anuncia 16 ferramentas na conexão normal e 23 na QA;
+O catálogo da sessão oferece 16 ferramentas na conexão normal e 23 na QA;
 `switch_usage` e `variable_usage` estão presentes na QA. A chamada atual de
 `project_inspect` pela QA confirmou a identidade/revisão acima, mas omitiu
-`text_encoding`, que o release atual expõe. Os processos MCP visíveis em
-`/proc` ainda usam inodes removidos (`(deleted)`). Uma inicialização
+`text_encoding`, que o release atual expõe. O preflight atual encontrou três
+processos com inodes removidos (`MCP_STALE_BINARY`). Uma inicialização
 independente, somente de leitura, do binário atual anunciou as 18 ferramentas
 normais e confirmou os mesmos IDs/revisões consistentes para ambos os projetos.
 O binário atual tem SHA-256
@@ -89,8 +89,8 @@ sós, não fecham esses gates.
 | Contratos e capacidades de código | `PASS` | Catálogo-fonte e testes do MCP; perfis acima. |
 | Identidade/revisão do projeto normal | `PASS` nesta consulta | `project_inspect`; revisão expira quando os arquivos de entrada mudam. |
 | Identidade/revisão da fixture QA | `PASS` nesta consulta | `project_inspect`; não autoriza nova operação. |
-| Catálogo MCP conectado | `PARTIAL` | O processo QA independente atual anuncia 23 ferramentas e inclui os scanners; a conexão ativa do Desktop ainda omite `text_encoding`. Reiniciar a conexão QA e validar a resposta nela. |
-| Plugin Desktop atualizado | `PARTIAL` | CLI instalou 0.3.17 pelo marketplace local; falta confirmar a versão carregada na sessão Desktop. |
+| Catálogo MCP conectado | `PARTIAL` | A sessão anuncia 23 ferramentas QA, mas o `doctor` vê três processos antigos e a conexão ativa omite `text_encoding`; reiniciar a conexão QA e validar a resposta nela. |
+| Plugin Desktop atualizado | `PARTIAL` | CLI confirma 0.3.17 instalado/habilitado; `active_version=UNVERIFIED` no doctor e a carga no Desktop não foi observada. |
 | Encoding R07 no processo release independente QA | `PASS` nesta revisão | Perfil carregado e validado; nenhuma chamada transacional. |
 | Encoding R07 na conexão QA do Desktop | `BLOCKED` | A checagem ativa ainda omite `text_encoding`; reiniciar a conexão QA e confirmar o campo na própria sessão Desktop. |
 | Política de aprovação efetiva do host | `UNVERIFIED` | Exige confirmação suportada na conversa/host; TOML e annotations não bastam. |
