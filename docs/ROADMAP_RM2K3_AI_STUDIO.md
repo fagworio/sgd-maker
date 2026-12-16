@@ -287,6 +287,9 @@ O LDB de referência passou de `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b
 ### R10 — Personagens e banco de dados | P1 | iniciado em 2026-12-16; escrita segue condicionada a R08
 - Propor atores, classes, atributos, equipamentos, itens, habilidades, inimigos e grupos. Preservar IDs e referências cruzadas, limites reais da versão, fórmulas, animações e recursos existentes.
 - UI com comparação de atributos e seleção de recursos; aplicar em LDB pelo adaptador validado; sem exigir formatos novos no RPG Maker.
+- **R10.05 — PASS limitado:** somente renomeação ASCII do ator 1 em QA passou no ciclo Proposal/ChangeSet/preview/staging, QA_AUTOMATIC, apply, editor, Test Play e Undo. Não libera outras operações LDB.
+- **R10.06 — parcial, buffer-only:** o Project Core acrescenta o próximo ID de ator usando somente campos ASCII de nome/título e defaults do ator em branco criado pelo editor. Para `Exploradora`/`Ruinas`, o array gerado corresponde byte a byte ao array gravado pelo RPG Maker Steam 1.1.2.1 em cópia descartável; liblcf 0.8.1 leu o buffer com dois atores. Sem Proposal/ChangeSet/MCP/Transaction Store, sem persistência e sem Test Play do buffer gerado. Classes, progressão editável, equipamento/habilidades personalizados, gráficos e encoding não ASCII não estão liberados.
+- O próximo gate de R10.06 é definir uma proposta/ChangeSet tipados e a validação de referências para criação de ator, ampliar a preservação binária para a operação específica, testar IDs/referências e só então pedir inclusão explícita na allowlist transacional QA. Manter o protótipo atual isolado em memória até esse gate.
 
 **Gate:** criar um ator e habilidade no editor com referências válidas e comprovar uso em Test Play; alterações múltiplas recuperáveis; negativas para referências quebradas e IDs concorrentes.
 

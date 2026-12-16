@@ -1,4 +1,4 @@
-//! Experimental in-memory LMU edits for RPG Maker 2003.
+//! Experimental in-memory LCF edits for RPG Maker 2003.
 //!
 //! This module never writes files and is not exposed through the CLI, MCP, or bridge.
 //! The caller must provide the project's text encoding explicitly and keep the output
@@ -23,7 +23,20 @@ const MAX_GRAPHIC_FILENAME_BYTES: usize = 255;
 const MAX_EVENT_COMMAND_BYTES: usize = 8_192;
 const MAX_ACTOR_NAME_ASCII_BYTES: usize = 12;
 const MAX_ACTOR_NAME_WINDOWS_1252_BYTES: usize = 12;
+const MAX_NEW_ACTOR_TITLE_ASCII_BYTES: usize = 12;
 const EVENT_COMMAND_TERMINATOR: [u8; 4] = [0; 4];
+
+/// A new database actor with only the editor-tested name and title fields.
+///
+/// The builder supplies the blank actor defaults observed from RPG Maker
+/// 2003 Steam 1.1.2.1. It is buffer-only; it does not modify an LDB on disk or
+/// authorize a transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewDatabaseActor<'a> {
+    pub id: u32,
+    pub name: &'a str,
+    pub title: &'a str,
+}
 
 /// A new, minimal action-button NPC represented entirely in an LMU buffer.
 ///
@@ -512,6 +525,228 @@ fn replace_actor_name_bytes(
         ));
     }
     Ok(rewritten)
+}
+
+/// Appends a fresh database actor using only the editor-tested blank defaults.
+///
+/// The operation requires the next sequential actor ID and preserves all
+/// existing actor records byte-for-byte. It supports printable ASCII names
+/// and titles only, bounded to 12 bytes. The output is an in-memory LDB
+/// buffer; it is not connected to ChangeSet or any filesystem writer.
+pub fn append_database_actor(
+    input: &[u8],
+    actor: &NewDatabaseActor<'_>,
+) -> Result<Vec<u8>, LosslessEditError> {
+    validate_new_actor_text(actor.name, MAX_ACTOR_NAME_ASCII_BYTES, "actor_name_invalid")?;
+    if !actor.title.is_empty() {
+        validate_new_actor_text(
+            actor.title,
+            MAX_NEW_ACTOR_TITLE_ASCII_BYTES,
+            "actor_title_invalid",
+        )?;
+    }
+    if actor.id == 0 {
+        return Err(error(
+            "actor_id_invalid",
+            "An RPG Maker actor ID must be greater than zero.",
+        ));
+    }
+
+    let before = lcf_audit::audit_bytes(input);
+    if before.status != "ok" || before.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "lcf_structure_unverified",
+            "The input is not a structurally valid LDB supported by the current schema.",
+        ));
+    }
+    let actors_chunk = unique_chunk(&before, "Database.actors")?;
+    let payload_end = actors_chunk
+        .payload_offset
+        .checked_add(actors_chunk.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| error("lcf_range_invalid", "The actor array range is invalid."))?;
+    let array = input
+        .get(actors_chunk.payload_offset..payload_end)
+        .ok_or_else(|| error("lcf_range_invalid", "The actor array range is invalid."))?;
+    let (count, next_id, records_start, records_end) = scan_database_actor_array(array)?;
+    if actor.id != next_id {
+        return Err(error(
+            "actor_id_not_next",
+            "A new actor must use the next sequential ID reported by the database.",
+        ));
+    }
+    let new_count = count
+        .checked_add(1)
+        .ok_or_else(|| error("actor_array_overflow", "The actor count exceeds u32."))?;
+
+    let actor_record = encode_default_database_actor(actor)?;
+    let mut new_array = encode_varint(new_count);
+    new_array.extend_from_slice(&array[records_start..records_end]);
+    new_array.extend(encode_varint(actor.id));
+    new_array.extend_from_slice(&actor_record);
+
+    let array_patch = Replacement {
+        start: actors_chunk.offset,
+        end: payload_end,
+        bytes: rebuild_chunk(input, actors_chunk, &new_array)?,
+    };
+    let rewritten = apply_replacements(input, 0, input.len(), &[array_patch])?;
+    let after = lcf_audit::audit_bytes(&rewritten);
+    if after.status != "ok" || after.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The rewritten LDB failed structural readback.",
+        ));
+    }
+    let name_path = format!("Database.actors[id={}].Actor.name", actor.id);
+    let name_chunk = unique_chunk(&after, &name_path)?;
+    let name_end = name_chunk
+        .payload_offset
+        .checked_add(name_chunk.size)
+        .ok_or_else(|| error("lcf_range_invalid", "The actor name range overflowed."))?;
+    if rewritten.get(name_chunk.payload_offset..name_end) != Some(actor.name.as_bytes()) {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The new actor name did not match the requested ASCII value.",
+        ));
+    }
+    if !actor.title.is_empty() {
+        let title_path = format!("Database.actors[id={}].Actor.title", actor.id);
+        let title_chunk = unique_chunk(&after, &title_path)?;
+        let title_end = title_chunk
+            .payload_offset
+            .checked_add(title_chunk.size)
+            .ok_or_else(|| error("lcf_range_invalid", "The actor title range overflowed."))?;
+        if rewritten.get(title_chunk.payload_offset..title_end) != Some(actor.title.as_bytes()) {
+            return Err(error(
+                "rewrite_readback_failed",
+                "The new actor title did not match the requested ASCII value.",
+            ));
+        }
+    }
+    if !existing_chunks_preserved_around_new_actor(&before, &after, actor.id) {
+        return Err(error(
+            "unmodified_chunk_changed",
+            "An LDB chunk outside the actor array changed during actor creation.",
+        ));
+    }
+    Ok(rewritten)
+}
+
+fn existing_chunks_preserved_around_new_actor(
+    before: &AuditReport,
+    after: &AuditReport,
+    actor_id: u32,
+) -> bool {
+    let new_actor_prefix = format!("Database.actors[id={actor_id}].Actor.");
+    let fingerprints = |report: &AuditReport| {
+        let mut result = BTreeMap::new();
+        for chunk in &report.chunks {
+            if chunk.logical_path == "Database.actors"
+                || chunk.logical_path.starts_with(&new_actor_prefix)
+            {
+                continue;
+            }
+            *result
+                .entry((
+                    chunk.logical_path.clone(),
+                    chunk.id,
+                    chunk.size,
+                    chunk.payload_sha256.clone(),
+                ))
+                .or_insert(0_usize) += 1;
+        }
+        result
+    };
+    fingerprints(before) == fingerprints(after)
+}
+
+fn validate_new_actor_text(
+    text: &str,
+    maximum_bytes: usize,
+    code: &'static str,
+) -> Result<(), LosslessEditError> {
+    if text.trim().is_empty()
+        || !text.is_ascii()
+        || text.bytes().any(|byte| byte.is_ascii_control())
+        || text.len() > maximum_bytes
+    {
+        return Err(error(
+            code,
+            "The experimental actor text must be printable ASCII within the conservative 12-byte limit.",
+        ));
+    }
+    Ok(())
+}
+
+fn scan_database_actor_array(array: &[u8]) -> Result<(u32, u32, usize, usize), LosslessEditError> {
+    let mut cursor = 0;
+    let count = read_varint(array, &mut cursor, array.len())
+        .map_err(|_| error("actor_array_invalid", "The actor count is malformed."))?;
+    if count >= 65_535 {
+        return Err(error(
+            "actor_array_invalid",
+            "The actor array has reached the conservative 65,535-record limit.",
+        ));
+    }
+    let records_start = cursor;
+    let mut maximum_id = 0;
+    for _ in 0..count {
+        let id = read_varint(array, &mut cursor, array.len())
+            .map_err(|_| error("actor_array_invalid", "An actor ID is malformed."))?;
+        if id == 0 || id <= maximum_id {
+            return Err(error(
+                "actor_array_invalid",
+                "Actor IDs must be positive, unique and strictly increasing.",
+            ));
+        }
+        maximum_id = id;
+        cursor = scan_object_end(array, cursor)
+            .map_err(|_| error("actor_array_invalid", "An actor record is malformed."))?;
+    }
+    if cursor != array.len() {
+        return Err(error(
+            "actor_array_invalid",
+            "The actor array has trailing or malformed bytes.",
+        ));
+    }
+    let next_id = maximum_id
+        .checked_add(1)
+        .ok_or_else(|| error("actor_array_overflow", "The next actor ID exceeds u32."))?;
+    Ok((count, next_id, records_start, cursor))
+}
+
+fn encode_default_database_actor(
+    actor: &NewDatabaseActor<'_>,
+) -> Result<Vec<u8>, LosslessEditError> {
+    let mut parameters = Vec::with_capacity(99 * 6 * 2);
+    for default_value in [1_i16, 0, 1, 1, 1, 1] {
+        for _ in 0..99 {
+            parameters.extend_from_slice(&default_value.to_le_bytes());
+        }
+    }
+    let mut equipment = Vec::with_capacity(10);
+    for _ in 0..5 {
+        equipment.extend_from_slice(&0_i16.to_le_bytes());
+    }
+    let mut commands = Vec::with_capacity(7 * 4);
+    for _ in 0..7 {
+        commands.extend_from_slice(&(-1_i32).to_le_bytes());
+    }
+
+    let mut record = Vec::new();
+    push_chunk(&mut record, 0x01, actor.name.as_bytes());
+    if !actor.title.is_empty() {
+        push_chunk(&mut record, 0x02, actor.title.as_bytes());
+    }
+    push_chunk(&mut record, 0x1f, &parameters);
+    push_chunk(&mut record, 0x33, &equipment);
+    push_chunk(&mut record, 0x3f, &[0]);
+    push_chunk(&mut record, 0x48, &[]);
+    push_chunk(&mut record, 0x4a, &[]);
+    push_chunk(&mut record, 0x50, &commands);
+    record.extend(encode_varint(0));
+    Ok(record)
 }
 
 fn validate_actor_name_ascii(name: &str) -> Result<(), LosslessEditError> {
@@ -2057,6 +2292,167 @@ pub(crate) mod tests {
                 .unwrap_err()
                 .code,
             "lcf_structure_unverified"
+        );
+    }
+
+    #[test]
+    fn database_actor_creation_appends_fresh_defaults_and_preserves_old_records() {
+        let original = ldb_fixture(1, b"Brian");
+        let before = lcf_audit::audit_bytes(&original);
+        let rewritten = append_database_actor(
+            &original,
+            &NewDatabaseActor {
+                id: 2,
+                name: "Exploradora",
+                title: "Ruinas",
+            },
+        )
+        .unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+
+        assert_eq!(after.status, "ok");
+        assert_eq!(after.format.as_deref(), Some("ldb"));
+        assert!(existing_chunks_preserved_around_new_actor(
+            &before, &after, 2
+        ));
+        assert!(after.chunks.iter().any(|chunk| {
+            chunk.logical_path == "Database.actors[id=1].Actor.unknown_0x7e" && !chunk.recognized
+        }));
+
+        let name = unique_chunk(&after, "Database.actors[id=2].Actor.name").unwrap();
+        assert_eq!(
+            &rewritten[name.payload_offset..name.payload_offset + name.size],
+            b"Exploradora"
+        );
+        let title = unique_chunk(&after, "Database.actors[id=2].Actor.title").unwrap();
+        assert_eq!(
+            &rewritten[title.payload_offset..title.payload_offset + title.size],
+            b"Ruinas"
+        );
+
+        let parameters = unique_chunk(&after, "Database.actors[id=2].Actor.parameters").unwrap();
+        assert_eq!(parameters.size, 99 * 6 * 2);
+        let parameter_bytes =
+            &rewritten[parameters.payload_offset..parameters.payload_offset + parameters.size];
+        for (index, expected) in [1_i16, 0, 1, 1, 1, 1].into_iter().enumerate() {
+            let start = index * 99 * 2;
+            let end = start + 99 * 2;
+            let (values, remainder) = parameter_bytes[start..end].as_chunks::<2>();
+            assert!(remainder.is_empty());
+            assert!(
+                values
+                    .iter()
+                    .all(|value| i16::from_le_bytes(*value) == expected)
+            );
+        }
+        let equipment =
+            unique_chunk(&after, "Database.actors[id=2].Actor.initial_equipment").unwrap();
+        assert_eq!(
+            &rewritten[equipment.payload_offset..equipment.payload_offset + equipment.size],
+            &[0; 10]
+        );
+        let commands = unique_chunk(&after, "Database.actors[id=2].Actor.battle_commands").unwrap();
+        assert_eq!(commands.size, 7 * 4);
+        let (commands, remainder) = rewritten
+            [commands.payload_offset..commands.payload_offset + commands.size]
+            .as_chunks::<4>();
+        assert!(remainder.is_empty());
+        assert!(
+            commands
+                .iter()
+                .all(|value| i32::from_le_bytes(*value) == -1)
+        );
+
+        let boundary = append_database_actor(
+            &original,
+            &NewDatabaseActor {
+                id: 2,
+                name: "ActorName123",
+                title: "TitleField12",
+            },
+        )
+        .unwrap();
+        assert_eq!(lcf_audit::audit_bytes(&boundary).status, "ok");
+    }
+
+    #[test]
+    fn database_actor_creation_rejects_unsafe_text_and_unavailable_ids() {
+        let original = ldb_fixture(1, b"Brian");
+        for (actor, expected_code) in [
+            (
+                NewDatabaseActor {
+                    id: 1,
+                    name: "New",
+                    title: "",
+                },
+                "actor_id_not_next",
+            ),
+            (
+                NewDatabaseActor {
+                    id: 3,
+                    name: "New",
+                    title: "",
+                },
+                "actor_id_not_next",
+            ),
+            (
+                NewDatabaseActor {
+                    id: 2,
+                    name: "ActorName1234",
+                    title: "",
+                },
+                "actor_name_invalid",
+            ),
+            (
+                NewDatabaseActor {
+                    id: 2,
+                    name: "Guardiã",
+                    title: "",
+                },
+                "actor_name_invalid",
+            ),
+            (
+                NewDatabaseActor {
+                    id: 2,
+                    name: "New",
+                    title: "Title is too long",
+                },
+                "actor_title_invalid",
+            ),
+            (
+                NewDatabaseActor {
+                    id: 2,
+                    name: "New",
+                    title: "TitleField123",
+                },
+                "actor_title_invalid",
+            ),
+            (
+                NewDatabaseActor {
+                    id: 2,
+                    name: "New",
+                    title: "   ",
+                },
+                "actor_title_invalid",
+            ),
+        ] {
+            assert_eq!(
+                append_database_actor(&original, &actor).unwrap_err().code,
+                expected_code
+            );
+        }
+        assert_eq!(
+            append_database_actor(
+                &original,
+                &NewDatabaseActor {
+                    id: 2,
+                    name: "",
+                    title: "",
+                }
+            )
+            .unwrap_err()
+            .code,
+            "actor_name_invalid"
         );
     }
 

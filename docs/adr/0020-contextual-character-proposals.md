@@ -174,3 +174,20 @@ do ator 1 (`Brian` → `Explorador Q`, ASCII, 12 caracteres) em cópia QA. Isso
 comprova o ciclo transacional e a exibição textual dessa alteração no RPG Maker
 original. Não comprova escrita geral em LDB, criação de atores, recovery após
 reinício nem limite para nomes acentuados; esses gates permanecem separados.
+
+### Complemento R10.06 — criação em memória do ator em branco
+
+O RPG Maker 2003 Steam 1.1.2.1 criou o ator 2 em branco numa cópia QA e salvou
+`Exploradora`/`Ruinas`. O protótipo `append_database_actor` gera somente o
+registro de defaults observado e acrescenta o próximo ID sequencial ao buffer
+LDB. Para os mesmos bytes de base e os mesmos textos, o chunk completo
+`Database.actors` coincidiu byte a byte com o salvo pelo editor; lcf2xml/liblcf
+0.8.1 leu o buffer com dois atores. Os registros preexistentes e seus chunks
+desconhecidos são copiados literalmente.
+
+O protótipo não é parte de ChangeSet, MCP ou Transaction Store e não grava
+arquivos. O limite ASCII de 12 bytes para o título é conservador, não um limite
+editorial medido. Essa evidência valida apenas o formato do registro criado em
+memória; não homologa abertura/Test Play do buffer, campos adicionais ou
+qualquer escrita transacional de criação. A allowlist de LDB continua limitada
+à operação `database.actor_name.replace` homologada em R10.05.
