@@ -1400,7 +1400,7 @@ fn tool_catalog_for_mode(
         ),
         tool(
             "change_set_preview",
-            "Valida uma proposta conceitual antes de planejar em memória uma substituição de diálogo, a criação de um evento NPC do zero ou a renomeação tipada de um ator existente. Para NPC, exige candidato atual com passabilidade PASSABLE, origem, estado de runtime e charset existente. Para ator, exige nome atual exato e prova Windows-1252 vinculada à revisão. Retorna hashes e diff limitado; não grava, não aprova e não aplica alterações.",
+            "Valida uma proposta conceitual antes de planejar em memória uma substituição de diálogo, a criação de um evento NPC do zero, a renomeação tipada de um ator existente ou database.actor.create. A criação de ator é preview-only: change_set_stage ainda a rejeita. Para NPC, exige candidato atual com passabilidade PASSABLE, origem, estado de runtime e charset existente. Para renomeação de ator, exige nome atual exato e prova Windows-1252 vinculada à revisão. Retorna hashes e diff limitado; não grava, não aprova e não aplica alterações.",
             change_set_preview_args_schema(),
         ),
     ];
@@ -4592,6 +4592,13 @@ mod tests {
             .iter()
             .map(|tool| tool.name.as_ref())
             .collect::<Vec<_>>();
+        let actor_preview = tools
+            .iter()
+            .find(|tool| tool.name.as_ref() == "change_set_preview")
+            .unwrap();
+        let actor_preview_description = actor_preview.description.as_deref().unwrap();
+        assert!(actor_preview_description.contains("database.actor.create"));
+        assert!(actor_preview_description.contains("change_set_stage ainda a rejeita"));
         assert_eq!(
             names,
             [
