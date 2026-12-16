@@ -1,5 +1,32 @@
 # Diário de desenvolvimento
 
+## 2026-12-16 — R08.07.01: apresentação legível de drafts e previews
+
+- **Problema:** a skill exigia retornar o objeto JSON da proposta ao usuário,
+  embora R08 peça manter JSON/LCF como contratos internos e apresentar
+  conteúdo, localização, diálogo, validações e preview em termos compreensíveis.
+- **Mudança:** a skill `rm2k3-authoring` agora constrói o JSON somente para
+  `proposal_validate`, por padrão não o repete no texto final, distingue draft,
+  validação de acesso, preview, staging, readback e Test Play, e orienta pedir
+  o landmark ausente em vez de inventar localização. A versão do plugin foi
+  elevada a 0.3.17.
+- **Instalação local:** `codex plugin add sgd-maker-ai-studio
+  --marketplace sgd-maker-local --json` instalou a versão 0.3.17 em
+  `~/.codex/plugins/cache/sgd-maker-local/sgd-maker-ai-studio/0.3.17`. Isso
+  confirma instalação via CLI, não carregamento no processo Desktop ativo.
+- **Contexto revalidado por MCP read-only:** `sgd-maker` continua identificando
+  `SegaMegaDriveMaker`, ID
+  `sha256:8421dddcc9817a7f69faacb5a81cab548ef33273e5fcc00bd292f0b3259828f8`,
+  revisão `sha256:6c7a1305874810e979cfa9d32c58af46013d8b2b4648e6917242b9dbc896244e`,
+  snapshot consistente, um mapa `MAP0001` 100×100 e zero eventos. `sgd-maker-r03-qa`
+  confirma a fixture e revisão base consistentes; os mapas são Basement,
+  Brian's House e World Map com eventos genéricos. Nenhum dos dados observados
+  fornece uma entrada de cidade; nenhuma proposta ou escrita foi feita.
+- **Gate pendente:** conexão QA ativa ainda omite `text_encoding`; a carga da
+  nova skill no Desktop e o comportamento de autoria contextual não foram
+  observados. A solicitação de atualização pelo controle suportado permanece
+  necessária para R08.02/R08.08.
+
 ## 2026-12-16 — R08.04: validação dos guards de revisão e estado MCP
 
 - **MCP QA read-only:** a sessão respondeu com 23 ferramentas, incluindo

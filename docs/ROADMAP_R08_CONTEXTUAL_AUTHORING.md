@@ -6,7 +6,7 @@
 
 **Inventário R08.01:** concluído em 2026-12-16, com limites registrados
 
-**R08.02/R08.08 Desktop:** `BLOCKED` até validar a conexão após atualização suportada; plugin 0.3.16 já está instalado pelo CLI, mas ainda não foi confirmado no processo Desktop ativo
+**R08.02/R08.08 Desktop:** `BLOCKED` até validar a conexão após atualização suportada; plugin 0.3.17 está instalado pelo CLI, mas ainda não foi confirmado no processo Desktop ativo
 
 ## Objetivo e limites
 
@@ -30,7 +30,7 @@ passabilidade, planejamento de NPC em memória, validação de propostas e previ
 O modo QA acrescenta staging, recovery, approval, apply e undo sob suas
 restrições próprias.
 
-O Agent Plugin do repositório está em `0.3.16`. A skill
+O Agent Plugin do repositório está em `0.3.17`. A skill
 `rm2k3-authoring` descreve consulta seletiva vinculada a `project_id` e
 `project_revision`, citações por registro, tratamento de valores desconhecidos,
 validação de drafts e limites distintos entre preview e operação transacional.
@@ -68,7 +68,7 @@ confirma que a conexão QA atualizou parcialmente seu catálogo, mas não compro
 que carregou o executável/perfil atuais; nenhum processo foi encerrado nesta
 checagem.
 
-O plugin local foi atualizado e habilitado pelo CLI para `0.3.16`, igual ao
+O plugin local foi atualizado e habilitado pelo CLI para `0.3.17`, igual ao
 manifesto do repositório. A conexão Desktop ativa ainda omite `text_encoding`;
 o build atual retorna o objeto, mas sem perfil retorna `effective=null`,
 `source=unverified` e `evidence_sha256=null`. A configuração local de
@@ -90,11 +90,12 @@ sós, não fecham esses gates.
 | Identidade/revisão do projeto normal | `PASS` nesta consulta | `project_inspect`; revisão expira quando os arquivos de entrada mudam. |
 | Identidade/revisão da fixture QA | `PASS` nesta consulta | `project_inspect`; não autoriza nova operação. |
 | Catálogo MCP conectado | `PARTIAL` | O processo QA independente atual anuncia 23 ferramentas e inclui os scanners; a conexão ativa do Desktop ainda omite `text_encoding`. Reiniciar a conexão QA e validar a resposta nela. |
-| Plugin Desktop atualizado | `PARTIAL` | CLI confirma 0.3.16 instalado e habilitado no marketplace local; falta confirmar a versão carregada no Desktop. |
+| Plugin Desktop atualizado | `PARTIAL` | CLI instalou 0.3.17 pelo marketplace local; falta confirmar a versão carregada na sessão Desktop. |
 | Encoding R07 no processo release independente QA | `PASS` nesta revisão | Perfil carregado e validado; nenhuma chamada transacional. |
-| Encoding R07 na conexão QA do Desktop | `BLOCKED` | Configuração local atualizada, mas processo Desktop ainda antigo; reiniciar a conexão QA e confirmar `text_encoding` na própria sessão Desktop. |
+| Encoding R07 na conexão QA do Desktop | `BLOCKED` | A checagem ativa ainda omite `text_encoding`; reiniciar a conexão QA e confirmar o campo na própria sessão Desktop. |
 | Política de aprovação efetiva do host | `UNVERIFIED` | Exige confirmação suportada na conversa/host; TOML e annotations não bastam. |
 | Escrita no projeto real | `NOT_ALLOWED` | MCP normal permanece read-only. |
+| R08.07 — apresentação de autoria | `PARTIAL` | Skill 0.3.17 mantém JSON dentro das ferramentas e especifica resumo legível dos drafts/preview/resultados; falta observar o comportamento numa solicitação real no Desktop. |
 
 ## R08.02 — Prontidão Desktop
 
@@ -110,7 +111,7 @@ precisa retornar encoding efetivo e hash não nulo, com origem
 da cadeia verificada.
 
 O argumento de evidência foi adicionado somente à conexão QA dedicada e
-validado em processo release independente. O plugin 0.3.16 está instalado e
+validado em processo release independente. O plugin 0.3.17 está instalado e
 habilitado pelo CLI, mas sua carga no Desktop ainda não foi observada. Reinicie
 somente `sgd-maker-r03-qa` pelos controles suportados do Codex Desktop; depois
 confirme catálogo, versão do plugin, identidade/revisão e encoding numa
@@ -160,9 +161,11 @@ mapa, ocupação e passabilidade com origem explícita.
    obsoleta, stage com arquivo fonte alterado e Undo recusado após edição
    externa. Confirmar também o mesmo comportamento em uma execução QA
    descartável, sem aplicar sobre projeto real.
-5. Implementar apenas a apresentação de autoria necessária para mostrar
-   localização, gráfico, comportamento, validações e preview em termos
-   compreensíveis, mantendo JSON/LCF internos.
+5. **R08.07 — primeira versão da apresentação implementada na skill 0.3.17.**
+   O draft JSON fica interno e o agente deve resumir solicitação, localização
+   evidenciada, gráfico, comportamento, validações e preview, distinguindo
+   proposta/readback/Test Play. Falta observar a resposta numa conversa Desktop
+   com a nova versão carregada.
 6. Reservar apply, Test Play e Undo integrados para um pedido explicitamente
    autorizado na cópia QA; essa homologação não equivale a Desktop funcional
    se tiver sido executada por MCP independente.
