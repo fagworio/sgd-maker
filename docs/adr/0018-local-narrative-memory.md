@@ -110,8 +110,9 @@ decisões não LCF.
 Um ensaio read-only na fixture QA existente derivou e persistiu 40 registros
 temporários de uma revisão, sem diagnósticos; segunda importação não inseriu
 duplicatas. O smoke MCP R09.07 repetiu a importação pelo worker, consultou
-`Brian's House` e confirmou que a revisão do projeto não mudou. O teste local
-R09.08 exercitou o ciclo de sugestão, decisão hash-bound, journal, recuperação
-em request subsequente, referência cruzada, isolamento entre projetos e
-exportação/exclusão com CAS. Nenhum teste demonstra aprovação humana real,
-duas conversas Codex/Hermes, nem proposta contextual de jogo baseada no fato.
+`Brian's House` e confirmou que a revisão do projeto não mudou. Os testes locais
+R09.08 exercitaram decisão hash-bound, journal, recuperação em request posterior,
+referência cruzada, isolamento entre projetos, exportação/exclusão com CAS e
+persistência entre quatro processos MCP independentes compartilhando um SQLite
+temporário. Nenhum teste demonstra aprovação humana real, duas conversas
+Codex/Hermes, nem proposta contextual de jogo baseada no fato.

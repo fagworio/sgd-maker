@@ -4722,6 +4722,176 @@ mod tests {
         fs::remove_dir_all(other_root).unwrap();
     }
 
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn narrative_memory_decision_is_visible_across_independent_mcp_processes() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (project_root, project) = temporary_project_on_disk();
+        let root = std::env::temp_dir().join(format!(
+            "sgd-maker-mcp-memory-processes-{}-{}",
+            std::process::id(),
+            NEXT_TEMPORARY_PROJECT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let memory_path = root.join("memory.sqlite3");
+        let request = |tool: &str, arguments: Value| WorkerRequest {
+            project_root: project_root.clone(),
+            staging_root: None,
+            write_root: None,
+            expected_project_id: project.project_id().to_owned(),
+            expected_revision: project.project_revision().to_owned(),
+            connection_name: None,
+            qa_automatic: false,
+            encoding_evidence: None,
+            memory_store_path: Some(memory_path.clone()),
+            tool: tool.to_owned(),
+            arguments,
+        };
+
+        let proposed = run_memory_request_in_child(
+            request(
+                "narrative_memory_propose",
+                json!({
+                    "contract_version":"1.0",
+                    "entity_kind":"user_decision",
+                    "title":"Keep the north gate open",
+                    "content":"Keep the north gate available after chapter two."
+                }),
+            ),
+            &root,
+            "session-one-propose",
+        )
+        .await;
+        assert_eq!(proposed["is_error"], false, "{proposed}");
+        let proposal = &proposed["structured_content"];
+        let record_id = proposal["record"]["id"].as_i64().unwrap();
+        let proposed_digest = proposal["record_sha256"].as_str().unwrap();
+
+        let decided = run_memory_request_in_child(
+            request(
+                "narrative_memory_decide",
+                json!({
+                    "contract_version":"1.0",
+                    "memory_record_id":record_id,
+                    "expected_record_sha256":proposed_digest,
+                    "decision":"approve"
+                }),
+            ),
+            &root,
+            "session-one-decision",
+        )
+        .await;
+        assert_eq!(decided["is_error"], false, "{decided}");
+        assert_eq!(
+            decided["structured_content"]["record"]["state"],
+            "user_approved"
+        );
+
+        let restored = run_memory_request_in_child(
+            request(
+                "narrative_memory_search",
+                json!({
+                    "contract_version":"1.0",
+                    "memory_record_id":record_id,
+                    "state":"user_approved"
+                }),
+            ),
+            &root,
+            "session-two-search",
+        )
+        .await;
+        assert_eq!(restored["is_error"], false, "{restored}");
+        assert_eq!(
+            restored["structured_content"]["data"]["hits"][0]["record"]["state"],
+            "user_approved"
+        );
+        assert_eq!(
+            restored["structured_content"]["data"]["hits"][0]["freshness"],
+            "current_project_revision"
+        );
+
+        let follow_up = run_memory_request_in_child(
+            request(
+                "narrative_memory_propose",
+                json!({
+                    "contract_version":"1.0",
+                    "entity_kind":"narrative_rule",
+                    "title":"Preserve gate continuity",
+                    "content":"Keep the north gate available after chapter two.",
+                    "references":[{"kind":"memory_record","target_id":record_id.to_string()}]
+                }),
+            ),
+            &root,
+            "session-two-proposal",
+        )
+        .await;
+        assert_eq!(follow_up["is_error"], false, "{follow_up}");
+        assert_eq!(
+            follow_up["structured_content"]["record"]["references"][0]["target_id"],
+            record_id.to_string()
+        );
+        assert_eq!(
+            ProjectSession::open(&project_root)
+                .unwrap()
+                .project_revision(),
+            project.project_revision()
+        );
+
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(project_root).unwrap();
+    }
+
+    async fn run_memory_request_in_child(
+        request: WorkerRequest,
+        scratch_root: &Path,
+        label: &str,
+    ) -> Value {
+        let result_marker = scratch_root.join(format!("{label}.json"));
+        let mut child = TokioCommand::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::narrative_memory_worker_process_fixture",
+                "--nocapture",
+            ])
+            .env("SGD_MCP_NARRATIVE_MEMORY_WORKER_RESULT", &result_marker)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&serde_json::to_vec(&request).unwrap())
+            .await
+            .unwrap();
+        let result_written = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if result_marker.exists() {
+                    return;
+                }
+                if let Some(status) = child.try_wait().unwrap() {
+                    panic!("MCP memory worker exited without a result: {status}");
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        if result_written.is_err() {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            panic!("MCP memory worker timed out for {label}");
+        }
+        let status = child.wait().await.unwrap();
+        assert!(status.success(), "MCP memory worker failed: {status}");
+        serde_json::from_slice(&fs::read(result_marker).unwrap()).unwrap()
+    }
+
     #[test]
     #[ignore = "fixture QA local; define SGD_MAKER_R09_QA_PROJECT to exercise MCP memory sync"]
     fn narrative_memory_mcp_sync_search_and_revision_scope_on_qa_fixture() {
@@ -6198,6 +6368,22 @@ mod tests {
     #[test]
     fn mcp_recovery_worker_process_fixture() {
         let Ok(result_marker) = std::env::var("SGD_MCP_RECOVERY_WORKER_RESULT") else {
+            return;
+        };
+        let mut input = Vec::new();
+        std::io::stdin().read_to_end(&mut input).unwrap();
+        let request: WorkerRequest = serde_json::from_slice(&input).unwrap();
+        let result = execute_worker_request(request);
+        let output = json!({
+            "is_error": result.is_error.unwrap_or(false),
+            "structured_content": result.structured_content.unwrap_or_else(|| json!({})),
+        });
+        fs::write(result_marker, serde_json::to_vec(&output).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn narrative_memory_worker_process_fixture() {
+        let Ok(result_marker) = std::env::var("SGD_MCP_NARRATIVE_MEMORY_WORKER_RESULT") else {
             return;
         };
         let mut input = Vec::new();
