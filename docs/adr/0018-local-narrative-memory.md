@@ -1,8 +1,8 @@
 # ADR 0018 — Modelo e armazenamento local de memória narrativa
 
-- **Status:** aceito; indexação Project Core parcial, integração com agentes pendente
+- **Status:** aceito; indexação e busca local parciais, integração com agentes pendente
 - **Data:** 2026-12-16
-- **Escopo:** R09.01/R09.02 e fatia parcial R09.03
+- **Escopo:** R09.01/R09.02 e fatias parciais R09.03/R09.04
 - **Relacionada:** [ADR 0003](0003-project-core-and-read-only-agents.md)
 
 ## Contexto
@@ -40,6 +40,14 @@ importação serializa escritores e recusa fontes LCF ambíguas sem apagar regis
 Uma revisão diferente é recusada enquanto a reconciliação
 R09.06 não existir; dados antigos são mantidos e nenhum arquivo LCF é alterado.
 
+`ProjectMemory::search` oferece busca textual por substring, filtros de tipo e
+estado, ID de entidade/referência exato e ID interno de registro. O caller precisa
+fornecer a revisão atual observada; cada resultado recebe uma classificação de
+freshness computada sem mutar o banco. Resultados são ordenados e paginados por
+ID crescente. O orçamento é medido nos bytes JSON dos hits, limitado a 32 KiB;
+um primeiro resultado maior que o orçamento gera erro explícito em vez de ser
+truncado. Consultas exigem filtro de texto, tipo ou ID.
+
 ## Consequências
 
 - A primeira implementação não requer pacote SQLite do sistema nem modifica
@@ -50,14 +58,16 @@ R09.06 não existir; dados antigos são mantidos e nenhum arquivo LCF é alterad
   reconciliação entre revisões, indexação de quests/documentos narrativos ou API
   MCP nesta fatia. A derivação atual cobre mapas, eventos, atores, textos de
   comandos e referências de condições de página; não deriva usos de switch/
-  variável nos comandos.
+  variável nos comandos. A busca é SQLite substring/cursor local, não full-text
+  search, ranking semântico ou integração com contexto de agente.
 - Esta decisão não altera o modo read-only do MCP nem resolve o gate R08 de
   aprovação efetiva do Codex Desktop.
 
 ## Evidência e limites
 
 Os testes do crate verificam reabertura, isolamento, validação, referências,
-paginação, rollback, permissões, migração, derivação e importação idempotente.
+paginação, rollback, permissões, migração, derivação, importação idempotente,
+busca seletiva e classificação de revisão.
 Um ensaio read-only na fixture QA existente derivou e persistiu 40 registros
 temporários de uma revisão, sem diagnósticos; segunda importação não inseriu
 duplicatas. Essa evidência valida a fatia local de R09.03, mas não satisfaz o

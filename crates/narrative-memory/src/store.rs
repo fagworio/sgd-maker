@@ -4,6 +4,7 @@ use crate::model::{
 };
 use crate::project_index::DerivedProjectFacts;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -11,6 +12,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const APPLICATION_ID: i64 = 0x5347_444d;
 const SCHEMA_VERSION: i64 = 2;
 pub const MAX_PAGE_SIZE: usize = 100;
+pub const MAX_SEARCH_TEXT_BYTES: usize = 512;
+pub const MAX_SEARCH_CONTEXT_BYTES: usize = 32 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemoryError {
@@ -39,6 +42,47 @@ pub struct ProjectFactImportSummary {
     pub project_revision: String,
     pub inserted: usize,
     pub unchanged: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemorySearchQuery<'a> {
+    pub text: Option<&'a str>,
+    /// Exact project entity ID, memory source reference, or reference target.
+    pub exact_id: Option<&'a str>,
+    /// Local memory row ID, distinct from an RPG Maker entity ID.
+    pub memory_record_id: Option<i64>,
+    pub entity_kind: Option<MemoryEntityKind>,
+    pub state: Option<MemoryState>,
+    pub current_project_revision: &'a str,
+    pub after_id: Option<i64>,
+    pub limit: usize,
+    pub max_context_bytes: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryFreshness {
+    CurrentProjectRevision,
+    OlderProjectRevision,
+    ContextRevisionChanged,
+    ExplicitlyStale,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemorySearchHit {
+    pub record: MemoryRecord,
+    pub freshness: MemoryFreshness,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemorySearchPage {
+    pub hits: Vec<MemorySearchHit>,
+    pub next_after_id: Option<i64>,
+    pub has_more: bool,
+    /// Exact JSON byte length of `hits`, excluding page envelope fields.
+    pub context_bytes: usize,
 }
 
 impl Default for MemoryFilter {
@@ -462,6 +506,180 @@ impl ProjectMemory<'_> {
             .map(|row| materialize_record(self.connection, &self.project_id, row))
             .collect()
     }
+
+    /// Searches only this project's records. Revision freshness is derived for
+    /// this response and never mutates stored user decisions or facts.
+    pub fn search(
+        &mut self,
+        query: MemorySearchQuery<'_>,
+    ) -> Result<MemorySearchPage, MemoryError> {
+        validate_search_query(&query)?;
+        let pattern = query.text.map(like_pattern);
+        let mut statement = self
+            .connection
+            .prepare(
+                r#"SELECT r.id, r.entity_kind, r.title, r.content, r.state, r.origin_kind,
+                          r.origin_reference, r.project_revision, r.evidence_sha256,
+                          r.created_at_unix_ms, r.updated_at_unix_ms
+                     FROM memory_records r
+                    WHERE r.project_id = ?1
+                      AND (?2 IS NULL OR r.entity_kind = ?2)
+                      AND (?3 IS NULL OR r.state = ?3)
+                      AND (?4 IS NULL OR r.id > ?4)
+                      AND (?5 IS NULL OR r.title LIKE ?5 ESCAPE '\'
+                           OR r.content LIKE ?5 ESCAPE '\'
+                           OR r.origin_reference LIKE ?5 ESCAPE '\')
+                      AND (?6 IS NULL OR r.origin_reference = ?6 OR EXISTS (
+                            SELECT 1 FROM memory_references ref
+                             WHERE ref.project_id = r.project_id AND ref.record_id = r.id
+                               AND ref.target_id = ?6
+                      ))
+                      AND (?7 IS NULL OR r.id = ?7)
+                    ORDER BY r.id ASC LIMIT ?8"#,
+            )
+            .map_err(sql_error)?;
+        let rows = statement
+            .query_map(
+                params![
+                    self.project_id.as_str(),
+                    query.entity_kind.map(MemoryEntityKind::as_db),
+                    query.state.map(MemoryState::as_db),
+                    query.after_id,
+                    pattern,
+                    query.exact_id,
+                    query.memory_record_id,
+                    query.limit as i64 + 1,
+                ],
+                |row| {
+                    Ok(RecordRow {
+                        id: row.get(0)?,
+                        entity_kind: row.get(1)?,
+                        title: row.get(2)?,
+                        content: row.get(3)?,
+                        state: row.get(4)?,
+                        origin: row.get(5)?,
+                        origin_reference: row.get(6)?,
+                        project_revision: row.get(7)?,
+                        evidence_sha256: row.get(8)?,
+                        created_at: row.get(9)?,
+                        updated_at: row.get(10)?,
+                    })
+                },
+            )
+            .map_err(sql_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(sql_error)?;
+        drop(statement);
+
+        let mut hits = Vec::new();
+        let mut context_bytes = 0usize;
+        for row in rows.iter().take(query.limit) {
+            let record = materialize_record(self.connection, &self.project_id, row.clone())?;
+            let freshness = freshness(&record, query.current_project_revision);
+            let hit = MemorySearchHit { record, freshness };
+            let hit_bytes = serde_json::to_vec(&hit)
+                .map_err(|_| {
+                    error(
+                        "memory_search_serialize_failed",
+                        "O resultado da busca não pôde ser serializado.",
+                    )
+                })?
+                .len();
+            if context_bytes.saturating_add(hit_bytes) > query.max_context_bytes {
+                if hits.is_empty() {
+                    return Err(error(
+                        "memory_search_record_exceeds_context",
+                        "O primeiro resultado excede o limite de contexto; aumente o orçamento ou filtre mais.",
+                    ));
+                }
+                break;
+            }
+            context_bytes += hit_bytes;
+            hits.push(hit);
+        }
+        let has_more = rows.len() > hits.len();
+        let next_after_id = if has_more {
+            hits.last().map(|hit| hit.record.id)
+        } else {
+            None
+        };
+        Ok(MemorySearchPage {
+            hits,
+            next_after_id,
+            has_more,
+            context_bytes,
+        })
+    }
+}
+
+fn validate_search_query(query: &MemorySearchQuery<'_>) -> Result<(), MemoryError> {
+    if query.text.is_none()
+        && query.exact_id.is_none()
+        && query.memory_record_id.is_none()
+        && query.entity_kind.is_none()
+    {
+        return Err(error(
+            "memory_search_filter_required",
+            "Informe texto, ID exato ou tipo de entidade para limitar a busca.",
+        ));
+    }
+    if query.text.is_some_and(|text| {
+        text.trim().is_empty() || text.len() > MAX_SEARCH_TEXT_BYTES || text.contains('\0')
+    }) || query
+        .exact_id
+        .is_some_and(|id| id.trim().is_empty() || id.len() > 1024 || id.contains('\0'))
+    {
+        return Err(error(
+            "invalid_memory_search_query",
+            "O texto ou ID da busca está vazio ou excede o limite permitido.",
+        ));
+    }
+    if !crate::model::is_sha256_identifier(query.current_project_revision) {
+        return Err(error(
+            "project_revision_invalid",
+            "A busca precisa da revisão SHA-256 observada atualmente no projeto.",
+        ));
+    }
+    if query.limit == 0
+        || query.limit > MAX_PAGE_SIZE
+        || query.after_id.is_some_and(|id| id < 0)
+        || query.max_context_bytes == 0
+        || query.max_context_bytes > MAX_SEARCH_CONTEXT_BYTES
+    {
+        return Err(error(
+            "invalid_memory_search_page",
+            "Limite, cursor ou orçamento de contexto fora dos valores permitidos.",
+        ));
+    }
+    Ok(())
+}
+
+fn like_pattern(text: &str) -> String {
+    let mut pattern = String::with_capacity(text.len() + 2);
+    pattern.push('%');
+    for ch in text.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern.push('%');
+    pattern
+}
+
+fn freshness(record: &MemoryRecord, current_project_revision: &str) -> MemoryFreshness {
+    if record.state == MemoryState::Stale {
+        MemoryFreshness::ExplicitlyStale
+    } else if record.project_revision == current_project_revision {
+        MemoryFreshness::CurrentProjectRevision
+    } else if matches!(
+        record.origin,
+        MemoryOrigin::ProjectLcf | MemoryOrigin::AuthorizedDocument
+    ) {
+        MemoryFreshness::OlderProjectRevision
+    } else {
+        MemoryFreshness::ContextRevisionChanged
+    }
 }
 
 fn load_record_row(
@@ -553,6 +771,7 @@ fn materialize_record(
     })
 }
 
+#[derive(Clone)]
 struct RecordRow {
     id: i64,
     entity_kind: String,
@@ -1077,6 +1296,208 @@ mod tests {
             [second.id]
         );
         assert_eq!(items[0].entity_kind, MemoryEntityKind::Place);
+    }
+
+    #[test]
+    fn search_matches_text_or_exact_reference_and_marks_revision_freshness() {
+        let (_directory, mut store) = TestDatabase::open();
+        let mut project = store.for_project(PROJECT_A).unwrap();
+        let mut current = draft(MemoryState::InGameFact, MemoryOrigin::ProjectLcf);
+        current.title = "Mercador da cidade".into();
+        current.content = "Oferece conhecer a cidade.".into();
+        current.references = vec![MemoryReference {
+            kind: MemoryReferenceKind::ProjectMap,
+            target_id: "2".into(),
+        }];
+        let first = project.insert(&current).unwrap();
+
+        let mut older = current.clone();
+        older.title = "Mercador antigo".into();
+        older.origin_reference = "map:2/event:12".into();
+        older.references = vec![MemoryReference {
+            kind: MemoryReferenceKind::ProjectMap,
+            target_id: "3".into(),
+        }];
+        older.project_revision =
+            "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd".into();
+        let second = project.insert(&older).unwrap();
+
+        let first_page = project
+            .search(MemorySearchQuery {
+                text: Some("Mercador"),
+                exact_id: None,
+                memory_record_id: None,
+                entity_kind: Some(MemoryEntityKind::Character),
+                state: None,
+                current_project_revision: REVISION,
+                after_id: None,
+                limit: 1,
+                max_context_bytes: MAX_SEARCH_CONTEXT_BYTES,
+            })
+            .unwrap();
+        assert_eq!(first_page.hits[0].record.id, first.id);
+        assert_eq!(
+            first_page.hits[0].freshness,
+            MemoryFreshness::CurrentProjectRevision
+        );
+        assert_eq!(first_page.next_after_id, Some(first.id));
+        assert!(first_page.has_more);
+
+        let second_page = project
+            .search(MemorySearchQuery {
+                text: Some("Mercador"),
+                exact_id: None,
+                memory_record_id: None,
+                entity_kind: Some(MemoryEntityKind::Character),
+                state: None,
+                current_project_revision: REVISION,
+                after_id: first_page.next_after_id,
+                limit: 1,
+                max_context_bytes: MAX_SEARCH_CONTEXT_BYTES,
+            })
+            .unwrap();
+        assert_eq!(second_page.hits[0].record.id, second.id);
+        assert_eq!(
+            second_page.hits[0].freshness,
+            MemoryFreshness::OlderProjectRevision
+        );
+        assert!(!second_page.has_more);
+
+        let by_id = project
+            .search(MemorySearchQuery {
+                text: None,
+                exact_id: Some("2"),
+                memory_record_id: None,
+                entity_kind: None,
+                state: None,
+                current_project_revision: REVISION,
+                after_id: None,
+                limit: 10,
+                max_context_bytes: MAX_SEARCH_CONTEXT_BYTES,
+            })
+            .unwrap();
+        assert_eq!(by_id.hits.len(), 1);
+        assert_eq!(by_id.hits[0].record.id, first.id);
+
+        let by_memory_id = project
+            .search(MemorySearchQuery {
+                text: None,
+                exact_id: None,
+                memory_record_id: Some(second.id),
+                entity_kind: None,
+                state: None,
+                current_project_revision: REVISION,
+                after_id: None,
+                limit: 10,
+                max_context_bytes: MAX_SEARCH_CONTEXT_BYTES,
+            })
+            .unwrap();
+        assert_eq!(by_memory_id.hits.len(), 1);
+        assert_eq!(by_memory_id.hits[0].record.id, second.id);
+    }
+
+    #[test]
+    fn search_escapes_like_wildcards_and_enforces_context_budget() {
+        let (_directory, mut store) = TestDatabase::open();
+        let mut project = store.for_project(PROJECT_A).unwrap();
+        project
+            .insert(&draft(MemoryState::InGameFact, MemoryOrigin::ProjectLcf))
+            .unwrap();
+
+        let wildcard = project
+            .search(MemorySearchQuery {
+                text: Some("%"),
+                exact_id: None,
+                memory_record_id: None,
+                entity_kind: None,
+                state: None,
+                current_project_revision: REVISION,
+                after_id: None,
+                limit: 10,
+                max_context_bytes: MAX_SEARCH_CONTEXT_BYTES,
+            })
+            .unwrap();
+        assert!(wildcard.hits.is_empty());
+
+        let error = project
+            .search(MemorySearchQuery {
+                text: Some("Mara"),
+                exact_id: None,
+                memory_record_id: None,
+                entity_kind: None,
+                state: None,
+                current_project_revision: REVISION,
+                after_id: None,
+                limit: 10,
+                max_context_bytes: 1,
+            })
+            .unwrap_err();
+        assert_eq!(error.code, "memory_search_record_exceeds_context");
+    }
+
+    #[test]
+    fn search_rejects_unbounded_or_unanchored_queries() {
+        let (_directory, mut store) = TestDatabase::open();
+        let mut project = store.for_project(PROJECT_A).unwrap();
+        let base = MemorySearchQuery {
+            text: None,
+            exact_id: None,
+            memory_record_id: None,
+            entity_kind: None,
+            state: None,
+            current_project_revision: REVISION,
+            after_id: None,
+            limit: 10,
+            max_context_bytes: MAX_SEARCH_CONTEXT_BYTES,
+        };
+        assert_eq!(
+            project.search(base).unwrap_err().code,
+            "memory_search_filter_required"
+        );
+        assert_eq!(
+            project
+                .search(MemorySearchQuery {
+                    current_project_revision: "unknown",
+                    entity_kind: Some(MemoryEntityKind::Place),
+                    ..base
+                })
+                .unwrap_err()
+                .code,
+            "project_revision_invalid"
+        );
+    }
+
+    #[test]
+    fn search_does_not_cross_project_boundaries() {
+        let (_directory, mut store) = TestDatabase::open();
+        let mut project_a = store.for_project(PROJECT_A).unwrap();
+        project_a
+            .insert(&draft(MemoryState::InGameFact, MemoryOrigin::ProjectLcf))
+            .unwrap();
+        drop(project_a);
+        let mut project_b = store.for_project(PROJECT_B).unwrap();
+        project_b
+            .insert(&draft(MemoryState::InGameFact, MemoryOrigin::ProjectLcf))
+            .unwrap();
+        drop(project_b);
+
+        let result = store
+            .for_project(PROJECT_A)
+            .unwrap()
+            .search(MemorySearchQuery {
+                text: Some("Mara"),
+                exact_id: None,
+                memory_record_id: None,
+                entity_kind: None,
+                state: None,
+                current_project_revision: REVISION,
+                after_id: None,
+                limit: 10,
+                max_context_bytes: MAX_SEARCH_CONTEXT_BYTES,
+            })
+            .unwrap();
+        assert_eq!(result.hits.len(), 1);
+        assert_eq!(result.hits[0].record.project_id.as_str(), PROJECT_A);
     }
 
     #[test]

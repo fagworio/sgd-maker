@@ -15,5 +15,7 @@ pub use project_index::{
     DerivationDiagnostic, DerivedProjectFacts, ProjectFactCoverage, derive_project_facts,
 };
 pub use store::{
-    MAX_PAGE_SIZE, MemoryError, MemoryFilter, MemoryStore, ProjectFactImportSummary, ProjectMemory,
+    MAX_PAGE_SIZE, MAX_SEARCH_CONTEXT_BYTES, MAX_SEARCH_TEXT_BYTES, MemoryError, MemoryFilter,
+    MemoryFreshness, MemorySearchHit, MemorySearchPage, MemorySearchQuery, MemoryStore,
+    ProjectFactImportSummary, ProjectMemory,
 };
