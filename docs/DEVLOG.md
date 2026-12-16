@@ -65,6 +65,18 @@
   substituem o ensaio ponta a ponta via MCP QA descrito no roadmap. Nenhuma
   transação QA foi aberta ou alterada nesta verificação.
 
+## 2026-12-16 — R08.02: skill 0.3.17 exposta no contexto atual
+
+- **Runtime da conversa:** a lista de skills disponível neste contexto expõe
+  `sgd-maker-ai-studio:rm2k3-authoring` a partir do cache local
+  `sgd-maker-ai-studio/0.3.17/skills/rm2k3-authoring/SKILL.md`.
+- **Instalação:** `codex plugin list --marketplace sgd-maker-local --json`
+  confirma `sgd-maker-ai-studio` 0.3.17 instalado e habilitado a partir do
+  checkout local do projeto.
+- **Limite:** isso confirma a skill fornecida ao contexto atual e o estado do
+  CLI, mas não comprova a política efetiva de aprovação do host. Esta última
+  permanece `UNVERIFIED`.
+
 ## 2026-12-16 — R08.02: preflight após atualização do plugin
 
 - **Plugin:** `codex plugin list --marketplace sgd-maker-local --json`

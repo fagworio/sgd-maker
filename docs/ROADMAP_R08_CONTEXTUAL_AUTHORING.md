@@ -66,12 +66,13 @@ objeto `text_encoding`, porém com `effective=null` e `source=unverified`, como
 esperado sem evidência configurada para o projeto real. O `doctor` continua sem
 acesso ao catálogo ou à política efetiva de aprovação do host.
 
-O CLI instalou e habilitou o plugin local `0.3.17`. `project_inspect` da
+O CLI instalou e habilitou o plugin local `0.3.17`; a lista de skills deste
+contexto também expõe `rm2k3-authoring` a partir do cache `0.3.17`. Isso
+confirma a versão da skill disponível nesta conversa. `project_inspect` da
 conexão QA ativa confirma Windows-1252 e hash de evidência para a revisão-base;
 a conexão normal não recebe essa autorização e continua `unverified`. A
-versão carregada do plugin e a política de aprovação efetiva ainda não são
-expostas por um mecanismo de leitura suportado nesta sessão. Portanto, a
-configuração em disco e a versão do CLI não fecham esses gates.
+política efetiva de aprovação do host ainda não é exposta por um mecanismo de
+leitura suportado nesta sessão.
 
 ### Matriz de prontidão
 
@@ -81,7 +82,7 @@ configuração em disco e a versão do CLI não fecham esses gates.
 | Identidade/revisão do projeto normal | `PASS` nesta consulta | `project_inspect`; revisão expira quando os arquivos de entrada mudam. |
 | Identidade/revisão da fixture QA | `PASS` nesta consulta | `project_inspect`; não autoriza nova operação. |
 | Catálogo MCP conectado | `PASS` nesta consulta | Após reinício, o host desta sessão anuncia 23 ferramentas QA, incluindo `switch_usage` e `variable_usage`; os processos observados usam o binário configurado. |
-| Plugin Desktop atualizado | `PARTIAL` | CLI confirma 0.3.17 instalado/habilitado; `active_version=UNVERIFIED` no doctor e a versão carregada pela interface não está exposta. |
+| Plugin/skill Desktop atualizado | `PARTIAL` | O contexto atual expõe `rm2k3-authoring` do cache 0.3.17 e o CLI confirma o plugin instalado/habilitado nessa versão. Falta observar o fluxo de autoria na interface e confirmar a política efetiva de aprovação do host. |
 | Encoding R07 no processo release independente QA | `PASS` nesta revisão | Perfil carregado e validado; nenhuma chamada transacional. |
 | Encoding R07 na conexão QA ativa | `PASS` nesta revisão | `project_inspect` retornou Windows-1252, evidência `editor_runtime_evidence` e revisão-base exata. |
 | Política de aprovação efetiva do host | `UNVERIFIED` | Exige confirmação suportada na conversa/host; TOML e annotations não bastam. |
