@@ -51,21 +51,25 @@ As conexões read-only responderam com snapshot consistente:
 
 | Conexão | Projeto | ID | Revisão | Snapshot | `text_encoding` |
 | --- | --- | --- | --- | --- | --- |
-| `sgd-maker` | `SegaMegaDriveMaker` | `sha256:8421dddcc9817a7f69faacb5a81cab548ef33273e5fcc00bd292f0b3259828f8` | `sha256:6c7a1305874810e979cfa9d32c58af46013d8b2b4648e6917242b9dbc896244e` | consistente | ausente |
-| `sgd-maker-r03-qa` | `SGD Maker QA Fixture` | `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab` | `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5` | consistente | ausente |
+| `sgd-maker` | `SegaMegaDriveMaker` | `sha256:8421dddcc9817a7f69faacb5a81cab548ef33273e5fcc00bd292f0b3259828f8` | `sha256:6c7a1305874810e979cfa9d32c58af46013d8b2b4648e6917242b9dbc896244e` | consistente | sessão ativa: ausente; release independente: `effective=null`, `source=unverified` |
+| `sgd-maker-r03-qa` | `SGD Maker QA Fixture` | `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab` | `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5` | consistente | sessão ativa: ausente; release sem perfil: `effective=null`, `source=unverified` |
 
-O inventário de ferramentas exposto nesta sessão contém 16 nomes no perfil
-normal e 21 no QA. Faltam `switch_usage` e `variable_usage` em ambos, que estão
-no catálogo-fonte atual. `codex mcp get` aponta ambos os perfis para o binário
-release do checkout; porém, os processos MCP vivos examinados em `/proc` usam
-inodes removidos (`(deleted)`). O binário atual tem SHA-256
+O inventário de ferramentas exposto pelas conexões ativas contém 16 nomes no
+perfil normal e 21 no QA. Faltam `switch_usage` e `variable_usage` em ambos,
+que estão no catálogo-fonte atual. `codex mcp get` aponta ambos os perfis para
+o binário release do checkout; porém, os processos MCP vivos examinados em
+`/proc` usam inodes removidos (`(deleted)`). Uma inicialização independente,
+somente de leitura, do binário atual anunciou as 18 ferramentas normais e
+confirmou os mesmos IDs/revisões consistentes para ambos os projetos. O binário atual tem SHA-256
 `e0c61e25de00ec156710c77b80cea2a42e352407a743f807d224a759c3912c6a`. Isso
 explica o catálogo antigo; nenhum processo foi encerrado nesta checagem.
 
 O cache local do marketplace tem apenas `0.3.13`, enquanto o manifesto do
-repositório é `0.3.14`. A configuração ativa de `sgd-maker-r03-qa` não inclui
-`--encoding-evidence`; seu `project_inspect` não pode, portanto, comprovar a
-evidência R07-ENC. A interface desta sessão não fornece uma leitura suportada
+repositório é `0.3.14`. A conexão antiga omite `text_encoding`; o build atual
+retorna o objeto, mas com `effective=null`, `source=unverified` e
+`evidence_sha256=null`. A configuração ativa de `sgd-maker-r03-qa` não inclui
+`--encoding-evidence`, portanto não comprova a evidência R07-ENC. A interface
+desta sessão não fornece uma leitura suportada
 da versão de plugin efetivamente carregada no Desktop nem da política de
 aprovação aplicada pelo host. A configuração em disco e a versão do CLI, por si
 sós, não fecham esses gates.
