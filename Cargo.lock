@@ -1231,6 +1231,8 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sgd-maker-project-core",
+ "sha2 0.10.9",
 ]
 
 [[package]]

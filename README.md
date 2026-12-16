@@ -10,7 +10,7 @@ Base para desenvolver ferramentas que trabalhem com projetos do RPG Maker 2003 e
 
 Ferramentas como SGDK, Docker, rpgsync, EasyRPG Player e ferramentas de arte não são dependências de execução do SGD Maker. A avaliação do rpgsync está registrada em [ADR 0005](docs/adr/0005-rpgsync-reuse.md); sua POC opcional não é usada pelo CLI, MCP ou bridge.
 
-O crate `sgd-maker-narrative-memory` inicia R09 com um modelo tipado e persistência SQLite local, isolada por ID do projeto. Ainda não indexa o Project Core, não expõe ferramentas MCP e não aprova sugestões; esses gates permanecem no roadmap.
+O crate `sgd-maker-narrative-memory` implementa o modelo tipado, armazenamento SQLite local isolado por projeto e derivação read-only de fatos do Project Core para uma revisão específica. A importação é idempotente na mesma revisão e falha de forma fechada quando encontra revisão antiga ou lote incompleto. A cobertura atual indexa mapas, eventos, textos de comandos, condições de página e atores; quests, documentos narrativos, atualização/invalidação entre revisões e ferramentas MCP ainda estão pendentes. Essa memória não concede capacidade de escrita no projeto.
 
 ## Dependências locais
 

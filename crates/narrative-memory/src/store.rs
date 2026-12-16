@@ -2,12 +2,14 @@ use crate::model::{
     MemoryDraft, MemoryEntityKind, MemoryOrigin, MemoryRecord, MemoryReference,
     MemoryReferenceKind, MemoryState, ModelError, ProjectId,
 };
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use crate::project_index::DerivedProjectFacts;
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const APPLICATION_ID: i64 = 0x5347_444d;
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 pub const MAX_PAGE_SIZE: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +32,13 @@ pub struct MemoryFilter {
     pub state: Option<MemoryState>,
     pub after_id: Option<i64>,
     pub limit: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectFactImportSummary {
+    pub project_revision: String,
+    pub inserted: usize,
+    pub unchanged: usize,
 }
 
 impl Default for MemoryFilter {
@@ -185,6 +194,207 @@ impl ProjectMemory<'_> {
         let record = materialize_record(&transaction, &self.project_id, row)?;
         transaction.commit().map_err(sql_error)?;
         Ok(record)
+    }
+
+    /// Persists one complete Project Core derivation for this exact project revision.
+    /// Repeating an identical import is idempotent. Old derived facts are retained;
+    /// a different revision is refused until a dedicated reconciliation workflow exists.
+    pub fn import_project_facts(
+        &mut self,
+        batch: &DerivedProjectFacts,
+    ) -> Result<ProjectFactImportSummary, MemoryError> {
+        let (batch_project_id, revision, records, diagnostics) = batch.project_records();
+        if batch_project_id != &self.project_id {
+            return Err(error(
+                "memory_project_mismatch",
+                "Os fatos derivados pertencem a outro projeto.",
+            ));
+        }
+        if !crate::model::is_sha256_identifier(revision)
+            || records.is_empty()
+            || records.len() > 10_000
+        {
+            return Err(error(
+                "project_fact_batch_invalid",
+                "O lote de fatos precisa ter revisão válida e entre 1 e 10.000 registros.",
+            ));
+        }
+        if !diagnostics.is_empty() {
+            return Err(error(
+                "project_fact_batch_incomplete",
+                "Não é seguro persistir um lote com diagnósticos de extração.",
+            ));
+        }
+        let mut source_references = BTreeSet::new();
+        for record in records {
+            record.validate().map_err(model_error)?;
+            if record.project_revision != revision
+                || record.origin != MemoryOrigin::ProjectLcf
+                || record.state != MemoryState::InGameFact
+            {
+                return Err(error(
+                    "project_fact_batch_invalid",
+                    "Todos os fatos precisam ser fatos LCF da mesma revisão derivada.",
+                ));
+            }
+            if !source_references.insert(record.origin_reference.as_str()) {
+                return Err(error(
+                    "project_fact_batch_invalid",
+                    "O lote contém mais de um fato para a mesma fonte LCF.",
+                ));
+            }
+        }
+
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(sql_error)?;
+        let has_other_revision: bool = transaction
+            .query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM memory_records
+                    WHERE project_id = ?1 AND origin_kind = 'project_lcf'
+                      AND state = 'in_game_fact' AND project_revision <> ?2
+                )",
+                params![self.project_id.as_str(), revision],
+                |row| row.get(0),
+            )
+            .map_err(sql_error)?;
+        if has_other_revision {
+            return Err(error(
+                "project_fact_revision_conflict",
+                "Há fatos derivados de outra revisão; a reconciliação R09.06 é necessária antes de indexar esta revisão.",
+            ));
+        }
+
+        let mut inserted = 0;
+        let mut unchanged = 0;
+        for record in records {
+            validate_memory_references(&transaction, &self.project_id, &record.references)?;
+            let existing = {
+                let mut statement = transaction
+                    .prepare(
+                        "SELECT id, entity_kind, title, content, state, origin_kind,
+                            origin_reference, project_revision, evidence_sha256
+                       FROM memory_records
+                      WHERE project_id = ?1 AND origin_kind = 'project_lcf'
+                        AND origin_reference = ?2 ORDER BY id",
+                    )
+                    .map_err(sql_error)?;
+                let rows = statement
+                    .query_map(
+                        params![self.project_id.as_str(), record.origin_reference],
+                        |row| {
+                            Ok((
+                                row.get::<_, i64>(0)?,
+                                row.get::<_, String>(1)?,
+                                row.get::<_, String>(2)?,
+                                row.get::<_, String>(3)?,
+                                row.get::<_, String>(4)?,
+                                row.get::<_, String>(5)?,
+                                row.get::<_, String>(6)?,
+                                row.get::<_, String>(7)?,
+                                row.get::<_, Option<String>>(8)?,
+                            ))
+                        },
+                    )
+                    .map_err(sql_error)?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(sql_error)?;
+                if rows.len() > 1 {
+                    return Err(error(
+                        "project_fact_source_ambiguous",
+                        "A fonte LCF possui vários registros históricos; a importação foi recusada sem alterar dados.",
+                    ));
+                }
+                rows.into_iter().next()
+            };
+            if let Some(existing) = existing {
+                let existing_references = {
+                    let mut statement = transaction
+                        .prepare(
+                            "SELECT reference_kind, target_id FROM memory_references
+                              WHERE project_id = ?1 AND record_id = ?2 ORDER BY ordinal ASC",
+                        )
+                        .map_err(sql_error)?;
+                    statement
+                        .query_map(params![self.project_id.as_str(), existing.0], |row| {
+                            let kind = MemoryReferenceKind::from_db(&row.get::<_, String>(0)?)
+                                .ok_or(rusqlite::Error::InvalidQuery)?;
+                            Ok(MemoryReference {
+                                kind,
+                                target_id: row.get(1)?,
+                            })
+                        })
+                        .map_err(sql_error)?
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(sql_error)?
+                };
+                let matches = existing.1 == record.entity_kind.as_db()
+                    && existing.2 == record.title
+                    && existing.3 == record.content
+                    && existing.4 == record.state.as_db()
+                    && existing.5 == record.origin.as_db()
+                    && existing.6 == record.origin_reference
+                    && existing.7 == record.project_revision
+                    && existing.8 == record.evidence_sha256
+                    && existing_references == record.references;
+                if !matches {
+                    return Err(error(
+                        "project_fact_source_conflict",
+                        "A fonte já possui um fato diferente nesta mesma revisão.",
+                    ));
+                }
+                unchanged += 1;
+                continue;
+            }
+            let now = now_unix_ms()?;
+            transaction
+                .execute(
+                    "INSERT INTO memory_records (
+                        project_id, entity_kind, title, content, state, origin_kind,
+                        origin_reference, project_revision, evidence_sha256,
+                        created_at_unix_ms, updated_at_unix_ms
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                    params![
+                        self.project_id.as_str(),
+                        record.entity_kind.as_db(),
+                        record.title,
+                        record.content,
+                        record.state.as_db(),
+                        record.origin.as_db(),
+                        record.origin_reference,
+                        record.project_revision,
+                        record.evidence_sha256,
+                        now,
+                    ],
+                )
+                .map_err(sql_error)?;
+            let record_id = transaction.last_insert_rowid();
+            for (ordinal, reference) in record.references.iter().enumerate() {
+                transaction
+                    .execute(
+                        "INSERT INTO memory_references (
+                            project_id, record_id, ordinal, reference_kind, target_id
+                        ) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![
+                            self.project_id.as_str(),
+                            record_id,
+                            ordinal as i64,
+                            reference.kind.as_db(),
+                            reference.target_id,
+                        ],
+                    )
+                    .map_err(sql_error)?;
+            }
+            inserted += 1;
+        }
+        transaction.commit().map_err(sql_error)?;
+        Ok(ProjectFactImportSummary {
+            project_revision: revision.to_owned(),
+            inserted,
+            unchanged,
+        })
     }
 
     pub fn get(&mut self, id: i64) -> Result<Option<MemoryRecord>, MemoryError> {
@@ -385,6 +595,16 @@ fn initialize_schema(connection: &mut Connection) -> Result<(), MemoryError> {
         }
         return Ok(());
     }
+    if user_version == 1 {
+        if application_id != APPLICATION_ID {
+            return Err(error(
+                "store_application_mismatch",
+                "O banco não contém a identidade esperada da memória narrativa.",
+            ));
+        }
+        migrate_v1_to_v2(connection)?;
+        return Ok(());
+    }
     let transaction = connection.transaction().map_err(sql_error)?;
     transaction
         .execute_batch(
@@ -419,7 +639,8 @@ fn initialize_schema(connection: &mut Connection) -> Result<(), MemoryError> {
                 record_id INTEGER NOT NULL,
                 ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
                 reference_kind TEXT NOT NULL CHECK(reference_kind IN (
-                    'memory_record', 'project_map', 'project_event', 'actor', 'quest'
+                    'memory_record', 'project_map', 'project_event', 'project_switch',
+                    'project_variable', 'actor', 'quest'
                 )),
                 target_id TEXT NOT NULL CHECK(length(target_id) BETWEEN 1 AND 256),
                 PRIMARY KEY(project_id, record_id, ordinal),
@@ -431,6 +652,38 @@ fn initialize_schema(connection: &mut Connection) -> Result<(), MemoryError> {
         .map_err(sql_error)?;
     transaction
         .pragma_update(None, "application_id", APPLICATION_ID)
+        .map_err(sql_error)?;
+    transaction
+        .pragma_update(None, "user_version", SCHEMA_VERSION)
+        .map_err(sql_error)?;
+    transaction.commit().map_err(sql_error)
+}
+
+fn migrate_v1_to_v2(connection: &mut Connection) -> Result<(), MemoryError> {
+    let transaction = connection.transaction().map_err(sql_error)?;
+    transaction
+        .execute_batch(
+            "ALTER TABLE memory_references RENAME TO memory_references_v1;
+            DROP INDEX IF EXISTS memory_references_target_idx;
+            CREATE TABLE memory_references (
+                project_id TEXT NOT NULL,
+                record_id INTEGER NOT NULL,
+                ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+                reference_kind TEXT NOT NULL CHECK(reference_kind IN (
+                    'memory_record', 'project_map', 'project_event', 'project_switch',
+                    'project_variable', 'actor', 'quest'
+                )),
+                target_id TEXT NOT NULL CHECK(length(target_id) BETWEEN 1 AND 256),
+                PRIMARY KEY(project_id, record_id, ordinal),
+                FOREIGN KEY(project_id, record_id) REFERENCES memory_records(project_id, id) ON DELETE CASCADE
+            );
+            INSERT INTO memory_references(project_id, record_id, ordinal, reference_kind, target_id)
+                SELECT project_id, record_id, ordinal, reference_kind, target_id
+                FROM memory_references_v1;
+            DROP TABLE memory_references_v1;
+            CREATE INDEX memory_references_target_idx
+                ON memory_references(project_id, reference_kind, target_id);",
+        )
         .map_err(sql_error)?;
     transaction
         .pragma_update(None, "user_version", SCHEMA_VERSION)
@@ -703,6 +956,56 @@ mod tests {
         assert_eq!(actual, expected);
         assert_eq!(actual.project_revision, REVISION);
         assert_eq!(actual.references[0].target_id, "2:11");
+    }
+
+    #[test]
+    fn migrates_v1_references_and_preserves_rows() {
+        let (directory, mut store) = TestDatabase::open();
+        let original = store
+            .for_project(PROJECT_A)
+            .unwrap()
+            .insert(&draft(MemoryState::InGameFact, MemoryOrigin::ProjectLcf))
+            .unwrap();
+        drop(store);
+
+        let connection = Connection::open(directory.0.join("memory.sqlite3")).unwrap();
+        connection
+            .execute_batch(
+                "DROP TABLE memory_references;
+                CREATE TABLE memory_references (
+                    project_id TEXT NOT NULL,
+                    record_id INTEGER NOT NULL,
+                    ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+                    reference_kind TEXT NOT NULL CHECK(reference_kind IN (
+                        'memory_record', 'project_map', 'project_event', 'actor', 'quest'
+                    )),
+                    target_id TEXT NOT NULL CHECK(length(target_id) BETWEEN 1 AND 256),
+                    PRIMARY KEY(project_id, record_id, ordinal),
+                    FOREIGN KEY(project_id, record_id) REFERENCES memory_records(project_id, id) ON DELETE CASCADE
+                );
+                INSERT INTO memory_references(project_id, record_id, ordinal, reference_kind, target_id)
+                    VALUES ('sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 1, 0, 'project_event', '2:11');
+                CREATE INDEX memory_references_target_idx
+                    ON memory_references(project_id, reference_kind, target_id);
+                PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        drop(connection);
+
+        let mut store = MemoryStore::open(directory.0.join("memory.sqlite3")).unwrap();
+        let mut project = store.for_project(PROJECT_A).unwrap();
+        let restored = project.get(original.id).unwrap().unwrap();
+        assert_eq!(restored.references[0].target_id, "2:11");
+        let mut new_draft = draft(MemoryState::AiSuggestion, MemoryOrigin::Agent);
+        new_draft.references = vec![MemoryReference {
+            kind: MemoryReferenceKind::ProjectSwitch,
+            target_id: "7".into(),
+        }];
+        let inserted = project.insert(&new_draft).unwrap();
+        assert_eq!(
+            inserted.references[0].kind,
+            MemoryReferenceKind::ProjectSwitch
+        );
     }
 
     #[test]

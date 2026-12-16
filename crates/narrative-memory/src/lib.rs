@@ -4,10 +4,16 @@
 //! approve AI suggestions, expose an MCP tool, or write to RPG Maker projects.
 
 mod model;
+mod project_index;
 mod store;
 
 pub use model::{
     MemoryDraft, MemoryEntityKind, MemoryOrigin, MemoryRecord, MemoryReference,
     MemoryReferenceKind, MemoryState, ProjectId, ProjectIdError,
 };
-pub use store::{MAX_PAGE_SIZE, MemoryError, MemoryFilter, MemoryStore, ProjectMemory};
+pub use project_index::{
+    DerivationDiagnostic, DerivedProjectFacts, ProjectFactCoverage, derive_project_facts,
+};
+pub use store::{
+    MAX_PAGE_SIZE, MemoryError, MemoryFilter, MemoryStore, ProjectFactImportSummary, ProjectMemory,
+};

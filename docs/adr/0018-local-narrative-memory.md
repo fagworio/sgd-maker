@@ -1,8 +1,8 @@
 # ADR 0018 — Modelo e armazenamento local de memória narrativa
 
-- **Status:** aceito para a primeira fatia R09; integração com agentes pendente
+- **Status:** aceito; indexação Project Core parcial, integração com agentes pendente
 - **Data:** 2026-12-16
-- **Escopo:** R09.01/R09.02
+- **Escopo:** R09.01/R09.02 e fatia parcial R09.03
 - **Relacionada:** [ADR 0003](0003-project-core-and-read-only-agents.md)
 
 ## Contexto
@@ -17,8 +17,9 @@ projeto.
 ## Decisão
 
 Adicionar `sgd-maker-narrative-memory` como crate independente e usar SQLite com
-`rusqlite` e a biblioteca SQLite embarcada. O crate não depende do Project Core,
-MCP, CLI ou bridge. `ProjectId` é um SHA-256 canônico; todo acesso é obtido por
+`rusqlite` e a biblioteca SQLite embarcada. O crate pode consumir o Project Core
+para derivação semântica somente leitura, mas não depende do MCP, CLI ou bridge.
+`ProjectId` é um SHA-256 canônico; todo acesso é obtido por
 um handle de projeto e todas as consultas/referências internas incluem esse ID.
 Registros guardam origem, referência de origem, revisão, estado, referências e
 hash opcional da evidência.
@@ -30,6 +31,15 @@ esses estados aguardam operações explícitas de aprovação, rejeição e
 sincronização. No Unix, exige diretório sem acesso de grupo/outros e limita o
 banco a `0600`. A localização padrão do banco ainda não foi definida.
 
+`derive_project_facts` lê um snapshot do Project Core, verifica identidade,
+revisão, consistência e contagens, e produz um lote imutável vinculado à revisão.
+`import_project_facts` persiste apenas lotes completos e sem diagnósticos, em
+transação SQLite; uma repetição idêntica na mesma revisão é idempotente. A
+migração de schema v1 para v2 adiciona referências a switches/variáveis. A
+importação serializa escritores e recusa fontes LCF ambíguas sem apagar registros.
+Uma revisão diferente é recusada enquanto a reconciliação
+R09.06 não existir; dados antigos são mantidos e nenhum arquivo LCF é alterado.
+
 ## Consequências
 
 - A primeira implementação não requer pacote SQLite do sistema nem modifica
@@ -37,13 +47,18 @@ banco a `0600`. A localização padrão do banco ainda não foi definida.
 - A persistência é durável entre aberturas e os registros permanecem separados
   por projeto mesmo quando compartilham o arquivo de banco.
 - Não há criptografia em repouso, backup gerenciado, exportação, exclusão,
-  indexação Project Core, controle de obsolescência ou API MCP nesta fatia.
+  reconciliação entre revisões, indexação de quests/documentos narrativos ou API
+  MCP nesta fatia. A derivação atual cobre mapas, eventos, atores, textos de
+  comandos e referências de condições de página; não deriva usos de switch/
+  variável nos comandos.
 - Esta decisão não altera o modo read-only do MCP nem resolve o gate R08 de
   aprovação efetiva do Codex Desktop.
 
 ## Evidência e limites
 
 Os testes do crate verificam reabertura, isolamento, validação, referências,
-paginação, rollback e permissões locais. Essa evidência valida somente o modelo e
-o armazenamento local; não satisfaz o Gate R09 de continuidade entre sessões e
-uso contextual.
+paginação, rollback, permissões, migração, derivação e importação idempotente.
+Um ensaio read-only na fixture QA existente derivou e persistiu 40 registros
+temporários de uma revisão, sem diagnósticos; segunda importação não inseriu
+duplicatas. Essa evidência valida a fatia local de R09.03, mas não satisfaz o
+Gate R09 de continuidade entre sessões, uso contextual e reconciliação.

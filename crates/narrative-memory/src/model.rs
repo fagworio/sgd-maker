@@ -185,6 +185,8 @@ pub enum MemoryReferenceKind {
     MemoryRecord,
     ProjectMap,
     ProjectEvent,
+    ProjectSwitch,
+    ProjectVariable,
     Actor,
     Quest,
 }
@@ -195,6 +197,8 @@ impl MemoryReferenceKind {
             Self::MemoryRecord => "memory_record",
             Self::ProjectMap => "project_map",
             Self::ProjectEvent => "project_event",
+            Self::ProjectSwitch => "project_switch",
+            Self::ProjectVariable => "project_variable",
             Self::Actor => "actor",
             Self::Quest => "quest",
         }
@@ -205,6 +209,8 @@ impl MemoryReferenceKind {
             "memory_record" => Self::MemoryRecord,
             "project_map" => Self::ProjectMap,
             "project_event" => Self::ProjectEvent,
+            "project_switch" => Self::ProjectSwitch,
+            "project_variable" => Self::ProjectVariable,
             "actor" => Self::Actor,
             "quest" => Self::Quest,
             _ => return None,
