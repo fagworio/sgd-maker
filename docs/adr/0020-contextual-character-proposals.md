@@ -63,6 +63,11 @@ independente read-only, no mesmo snapshot autorizado.
   Actor como payload opaco. O Transaction Store só aceita `MapNNNN.lmu` na
   raiz, logo uma alteração de `RPG_RT.ldb` exigirá contrato próprio de arquivo,
   proteção de concorrência/revisão, bundle, rollback, recovery e readback.
+- Na revisão liblcf 0.8.1, `lcf2xml` usa encoding do sistema por padrão e aceita
+  substituição via `--encoding` ([release notes](https://github.com/EasyRPG/liblcf/releases/tag/0.8.1)).
+  `inspect::run_lcf2xml` passa esse argumento somente quando Project Core
+  conhece encoding efetivo. Neste projeto a codificação não está verificada,
+  portanto a leitura textual de nome não comprova a sequência de bytes LCF.
 - Nenhuma escrita em LDB será habilitada antes de demonstração versionada de
   preservação binária de campos/chunks não afetados, codificação efetiva do
   nome, leitura independente e abertura/Test Play no RPG Maker original.
