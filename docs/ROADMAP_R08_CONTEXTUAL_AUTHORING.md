@@ -86,7 +86,7 @@ leitura suportado nesta sessão.
 | Encoding R07 no processo release independente QA | `PASS` nesta revisão | Perfil carregado e validado; nenhuma chamada transacional. |
 | Encoding R07 na conexão QA ativa | `PASS` nesta revisão | `project_inspect` retornou Windows-1252, evidência `editor_runtime_evidence` e revisão-base exata. |
 | Política de aprovação efetiva do host | `UNVERIFIED` | Exige confirmação suportada na conversa/host; TOML e annotations não bastam. |
-| R08.06 — guards de revisão | `PARTIAL` | Além dos probes QA que rejeitaram contratos obsoletos sem criar bundle, três regressões focadas da Transaction Store passaram: fonte/arquivo alterado após preview e Undo recusado após edição externa. Stage após edição externa e Undo ainda precisam de exercício ponta a ponta numa cópia descartável via fluxo QA. |
+| R08.06 — guards de revisão | `PARTIAL` | Probes QA rejeitaram contratos obsoletos sem criar bundle. Cinco regressões da Transaction Store cobrem mudanças após preview e recusa de Undo; duas regressões novas da fronteira worker/MCP cobrem snapshot externo obsoleto antes de stage e Undo sem tocar no LMU aplicado nem na edição externa. Falta homologação ponta a ponta desses cenários na conexão QA ativa. |
 | Escrita no projeto real | `NOT_ALLOWED` | MCP normal permanece read-only. |
 | R08.07 — apresentação de autoria | `PARTIAL` | Skill 0.3.17 mantém JSON dentro das ferramentas e especifica resumo legível dos drafts/preview/resultados; falta observar o comportamento numa solicitação real no Desktop. |
 
@@ -158,9 +158,12 @@ mapa, ocupação e passabilidade com origem explícita.
    `refuses_project_overlap_stale_source_and_tampered_artifacts`,
    `rejects_changes_to_other_project_files_since_preview` e
    `undo_refuses_external_project_changes_without_overwriting_them` passaram
-   localmente (3/3). Falta reproduzir stage após edição externa e Undo recusado
-   após edição externa ponta a ponta via MCP numa cópia descartável; nenhum
-   desses casos autoriza escrita num projeto real.
+   localmente (3/3). Duas regressões novas em `crates/mcp-server/src/main.rs`
+   também passaram: `stage_worker_rejects_external_project_edit_after_snapshot_without_staging`
+   e `undo_worker_rejects_external_project_edit_without_touching_applied_transaction`.
+   A suíte completa passou (271 aprovados, 3 ignorados), além de rustfmt e
+   Clippy. Ainda falta a homologação ponta a ponta desses cenários via MCP QA
+   numa cópia descartável; nenhum deles autoriza escrita num projeto real.
 5. **R08.07 — primeira versão da apresentação implementada na skill 0.3.17.**
    O draft JSON fica interno e o agente deve resumir solicitação, localização
    evidenciada, gráfico, comportamento, validações e preview, distinguindo

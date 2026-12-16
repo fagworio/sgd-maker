@@ -4349,6 +4349,102 @@ mod tests {
     }
 
     #[test]
+    fn stage_worker_rejects_external_project_edit_after_snapshot_without_staging() {
+        let (project_root, project) = temporary_project_on_disk();
+        let project_id = project.project_id().to_owned();
+        let expected_revision = project.project_revision().to_owned();
+        let staging_root = project_root.with_extension("staging");
+        let external_database = b"externally edited database";
+        fs::write(project_root.join("RPG_RT.ldb"), external_database).unwrap();
+
+        let result = execute_worker_request(WorkerRequest {
+            project_root: project_root.clone(),
+            staging_root: Some(staging_root.clone()),
+            write_root: None,
+            expected_project_id: project_id,
+            expected_revision,
+            connection_name: Some("sgd-maker-r03-qa".to_owned()),
+            qa_automatic: false,
+            encoding_evidence: None,
+            tool: "change_set_stage".to_owned(),
+            arguments: json!({}),
+        });
+
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(
+            result.structured_content.unwrap()["error"]["code"],
+            "snapshot_inconsistent"
+        );
+        assert_eq!(
+            fs::read(project_root.join("RPG_RT.ldb")).unwrap(),
+            external_database
+        );
+        assert!(!staging_root.exists());
+
+        fs::remove_dir_all(project_root).unwrap();
+    }
+
+    #[test]
+    fn undo_worker_rejects_external_project_edit_without_touching_applied_transaction() {
+        let (project_root, _) = temporary_project_on_disk();
+        let staging_root = project_root.with_extension("staging");
+        fs::create_dir_all(&staging_root).unwrap();
+        let (project, receipt, _before, after, review) =
+            prepare_test_staged_transaction(&project_root, &staging_root);
+        let approval = sgd_maker_transaction_store::record_human_approval(
+            &project_root,
+            &staging_root,
+            &receipt,
+            &review,
+        )
+        .unwrap();
+        let application = sgd_maker_transaction_store::apply_staged_preview(
+            &project_root,
+            &staging_root,
+            &project_root,
+            &receipt,
+            &review,
+            &approval.approval_sha256,
+        )
+        .unwrap();
+        let external_database = b"externally edited database";
+        fs::write(project_root.join("RPG_RT.ldb"), external_database).unwrap();
+
+        let result = execute_worker_request(WorkerRequest {
+            project_root: project_root.clone(),
+            staging_root: Some(staging_root.clone()),
+            write_root: Some(project_root.clone()),
+            expected_project_id: project.project_id().to_owned(),
+            expected_revision: application.applied_revision,
+            connection_name: Some("sgd-maker-r03-qa".to_owned()),
+            qa_automatic: false,
+            encoding_evidence: None,
+            tool: "change_set_undo".to_owned(),
+            arguments: json!({}),
+        });
+
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(
+            result.structured_content.unwrap()["error"]["code"],
+            "snapshot_inconsistent"
+        );
+        assert_eq!(fs::read(project_root.join("Map0001.lmu")).unwrap(), after);
+        assert_eq!(
+            fs::read(project_root.join("RPG_RT.ldb")).unwrap(),
+            external_database
+        );
+        let journal: Value = serde_json::from_slice(
+            &fs::read(transaction_bundle_for_test(&staging_root, &receipt).join("journal.json"))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(journal["state"], "applied");
+
+        fs::remove_dir_all(staging_root).unwrap();
+        fs::remove_dir_all(project_root).unwrap();
+    }
+
+    #[test]
     fn recovery_reconciles_interrupted_apply_after_snapshot_revision_changed_without_replay() {
         use std::os::unix::fs::MetadataExt;
 

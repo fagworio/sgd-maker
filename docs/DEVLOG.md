@@ -77,6 +77,23 @@
   CLI, mas não comprova a política efetiva de aprovação do host. Esta última
   permanece `UNVERIFIED`.
 
+## 2026-12-16 — R08.06: guards externos na fronteira MCP
+
+- **Regressões novas:** `stage_worker_rejects_external_project_edit_after_snapshot_without_staging`
+  confirma que o worker rejeita `change_set_stage` com `snapshot_inconsistent`
+  após mudança externa da revisão e não cria a raiz de staging;
+  `undo_worker_rejects_external_project_edit_without_touching_applied_transaction`
+  aplica uma transação sintética em diretório temporário, altera outro arquivo
+  externamente e confirma que o worker recusa Undo, preservando o LMU aplicado,
+  a edição externa e o journal em `applied`.
+- **Validação:** ambos os testes focados passaram. Também passaram
+  `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --
+  -D warnings` e `cargo test --workspace --quiet` (271 aprovados, 3 ignorados,
+  0 falhas).
+- **Limite:** são regressões automatizadas do worker/MCP em diretórios
+  temporários, não ensaios na conexão QA ativa. O stage após edição externa e
+  a recusa de Undo ainda exigem homologação ponta a ponta no fluxo QA.
+
 ## 2026-12-16 — R08.02: preflight após atualização do plugin
 
 - **Plugin:** `codex plugin list --marketplace sgd-maker-local --json`
