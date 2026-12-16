@@ -288,3 +288,17 @@ Não se calcula automaticamente uma curva a partir de uma estatística de um
 curvas ainda não passaram por abertura no RPG Maker original e Test Play.
 `database.actor.create` continua fora da allowlist MCP de staging e não há
 escrita em projeto. Esta extensão não inicia R10.07.
+
+### R10.06 — equipamento inicial no preview
+
+Proposal e ChangeSet podem vincular `initial_equipment` aos IDs existentes de
+arma, escudo, armadura, elmo e acessório. Cada ID precisa aparecer exatamente
+uma vez em `database_references` como `equipment`, e o tipo do registro no
+snapshot precisa corresponder ao slot nativo. O encoder preenche os cinco
+inteiros little-endian do chunk `Actor.initial_equipment`; slots omitidos
+permanecem zero. O teste do buffer leu os campos de arma e armadura por
+liblcf 0.8.1.
+
+O readback é sintético e não demonstra compatibilidade com editor/runtime. A
+criação continua preview-only e fora da allowlist MCP de staging; não houve
+escrita em projeto QA, apply, Undo ou Test Play para equipamento inicial.

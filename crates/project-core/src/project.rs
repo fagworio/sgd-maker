@@ -51,6 +51,7 @@ pub struct ProposalContextIndex {
     pub switch_ids: BTreeSet<u32>,
     pub variable_ids: BTreeSet<u32>,
     pub database_record_ids: BTreeMap<String, BTreeSet<u32>>,
+    pub equipment_types: BTreeMap<u32, u32>,
     pub events: Vec<ProposalEventContext>,
     pub asset_values: BTreeSet<String>,
     pub lcf_files: BTreeSet<String>,
@@ -131,6 +132,7 @@ fn bind_proposal_to_change_set(
             initial_level,
             final_level,
             parameter_curves,
+            initial_equipment,
             character_graphic,
             face_graphic,
             ..
@@ -163,26 +165,53 @@ fn bind_proposal_to_change_set(
             if let Some(resources) = &mut proposal_resources {
                 resources.sort_unstable();
             }
-            let database_references_match = match class_id {
-                Some(class_id) => payload
-                    .get("database_references")
-                    .and_then(Value::as_array)
-                    .is_some_and(|references| {
-                        references.len() == 1
-                            && references[0].get("category").and_then(Value::as_str)
-                                == Some("classes")
-                            && references[0].get("id").and_then(Value::as_u64)
-                                == Some(u64::from(*class_id))
-                    }),
-                None => {
-                    creation.is_some_and(|value| {
-                        !value
-                            .as_object()
-                            .is_some_and(|fields| fields.contains_key("class_id"))
-                    }) && payload
+            let expected_database_references = class_id
+                .map(|id| ("classes", id))
+                .into_iter()
+                .chain(initial_equipment.iter().flat_map(|equipment| {
+                    [
+                        ("equipment", equipment.weapon_id),
+                        ("equipment", equipment.shield_id),
+                        ("equipment", equipment.armor_id),
+                        ("equipment", equipment.helmet_id),
+                        ("equipment", equipment.accessory_id),
+                    ]
+                    .into_iter()
+                    .filter_map(|(category, id)| id.map(|id| (category, id)))
+                }))
+                .collect::<BTreeSet<_>>();
+            let observed_database_references = payload
+                .get("database_references")
+                .and_then(Value::as_array)
+                .map(|references| {
+                    references
+                        .iter()
+                        .filter_map(|reference| {
+                            let category = reference.get("category")?.as_str()?;
+                            let id = reference
+                                .get("id")?
+                                .as_u64()
+                                .and_then(|id| u32::try_from(id).ok())?;
+                            Some((category.to_owned(), id))
+                        })
+                        .collect::<BTreeSet<_>>()
+                });
+            let expected_database_references = expected_database_references
+                .into_iter()
+                .map(|(category, id)| (category.to_owned(), id))
+                .collect::<BTreeSet<_>>();
+            let database_references_match = if expected_database_references.is_empty() {
+                observed_database_references
+                    .as_ref()
+                    .is_none_or(|references| references.is_empty())
+            } else {
+                observed_database_references.as_ref() == Some(&expected_database_references)
+                    && payload
                         .get("database_references")
-                        .is_none_or(|value| value.as_array().is_some_and(Vec::is_empty))
-                }
+                        .and_then(Value::as_array)
+                        .is_some_and(|references| {
+                            references.len() == expected_database_references.len()
+                        })
             };
             let levels_match = match (initial_level, final_level) {
                 (Some(initial), Some(final_level)) => {
@@ -212,6 +241,17 @@ fn bind_proposal_to_change_set(
                         .is_some_and(|fields| fields.contains_key("parameter_curves"))
                 }),
             };
+            let initial_equipment_match = match initial_equipment {
+                Some(equipment) => {
+                    creation.and_then(|value| value.get("initial_equipment"))
+                        == Some(&json!(equipment))
+                }
+                None => creation.is_some_and(|value| {
+                    !value
+                        .as_object()
+                        .is_some_and(|fields| fields.contains_key("initial_equipment"))
+                }),
+            };
             proposal.get("kind").and_then(Value::as_str) == Some("character")
                 && payload.get("action").and_then(Value::as_str) == Some("create")
                 && creation
@@ -232,6 +272,7 @@ fn bind_proposal_to_change_set(
                     == class_id.map(u64::from)
                 && levels_match
                 && parameter_curves_match
+                && initial_equipment_match
                 && creation
                     .and_then(|value| value.get("default_profile"))
                     .and_then(Value::as_str)
@@ -1789,6 +1830,7 @@ impl ProjectSession {
             switch_ids: record_ids("switches"),
             variable_ids: record_ids("variables"),
             database_record_ids: database_record_ids(report),
+            equipment_types: equipment_types(report),
             events,
             asset_values,
             lcf_files,
@@ -1995,6 +2037,26 @@ fn database_record_ids(report: &Value) -> BTreeMap<String, BTreeSet<u32>> {
         .collect();
     ids.insert("equipment".to_owned(), equipment);
     ids
+}
+
+fn equipment_types(report: &Value) -> BTreeMap<u32, u32> {
+    report
+        .get("items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let id = item
+                .get("id")?
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok())?;
+            let item_type = item
+                .get("item_type")?
+                .as_u64()
+                .and_then(|item_type| u32::try_from(item_type).ok())?;
+            (1..=5).contains(&item_type).then_some((id, item_type))
+        })
+        .collect()
 }
 
 fn state_reference_status(mention_count: usize, scan_complete: bool) -> &'static str {
@@ -2976,6 +3038,7 @@ mod tests {
             "spirit": vec![505; 99],
             "agility": vec![606; 99]
         });
+        let initial_equipment = json!({"weapon_id": 17, "armor_id": 55});
         let proposal = json!({
             "contract_version": "1.0",
             "project_id": session.project_id(),
@@ -2988,7 +3051,11 @@ mod tests {
                 "base_actor_id": 1,
                 "action": "create",
                 "attributes": {},
-                "database_references": [{"category": "classes", "id": 1, "purpose": "classe verificada"}],
+                "database_references": [
+                    {"category": "classes", "id": 1, "purpose": "classe verificada"},
+                    {"category": "equipment", "id": 17, "purpose": "arma inicial"},
+                    {"category": "equipment", "id": 55, "purpose": "armadura inicial"}
+                ],
                 "resource_references": ["Actor2", "Actor4"],
                 "creation": {
                     "new_actor_id": 2,
@@ -2998,6 +3065,7 @@ mod tests {
                     "initial_level": 3,
                     "final_level": 45,
                     "parameter_curves": parameter_curves,
+                    "initial_equipment": initial_equipment,
                     "character_graphic": {"name": "Actor4", "index": 0},
                     "face_graphic": {"name": "Actor2", "index": 8},
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1"
@@ -3019,6 +3087,7 @@ mod tests {
                 "initial_level": 3,
                 "final_level": 45,
                 "parameter_curves": parameter_curves,
+                "initial_equipment": initial_equipment,
                 "character_graphic": {"name": "Actor4", "index": 0},
                 "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii"
@@ -3040,6 +3109,8 @@ mod tests {
         assert_eq!(preview.operation["final_level"], 45);
         assert_eq!(preview.operation["parameter_curves"]["max_hp"][0], 101);
         assert_eq!(preview.operation["parameter_curves"]["agility"][98], 606);
+        assert_eq!(preview.operation["initial_equipment"]["weapon_id"], 17);
+        assert_eq!(preview.operation["initial_equipment"]["armor_id"], 55);
         assert_eq!(preview.operation["existing_actor_count"], 1);
         assert_eq!(preview.operation["preservation_verified"], true);
         assert_eq!(preview.readback_status, "structural_pass");
@@ -3092,6 +3163,8 @@ mod tests {
             assert!(xml.contains("<defense>404 404"));
             assert!(xml.contains("<spirit>505 505"));
             assert!(xml.contains("<agility>606 606"));
+            assert!(xml.contains("<weapon_id>17</weapon_id>"));
+            assert!(xml.contains("<armor_id>55</armor_id>"));
             assert!(xml.contains("<class_id>0</class_id>"));
             assert!(xml.contains("<initial_level>1</initial_level>"));
             assert!(xml.contains("<final_level>50</final_level>"));
@@ -3109,6 +3182,26 @@ mod tests {
         assert_eq!(
             session
                 .change_set_plan(&mismatched_curve_proposal, &mismatched_curve_change_set)
+                .unwrap_err()
+                .code,
+            "proposal_operation_mismatch"
+        );
+
+        let mut mismatched_equipment_proposal = proposal.clone();
+        mismatched_equipment_proposal["proposal"]["creation"]["initial_equipment"]["weapon_id"] =
+            json!(18);
+        let mut mismatched_equipment_change_set: Value =
+            serde_json::from_slice(&change_set).unwrap();
+        mismatched_equipment_change_set["proposal_sha256"] =
+            json!(change_set::proposal_sha256(&mismatched_equipment_proposal).unwrap());
+        let mismatched_equipment_change_set =
+            serde_json::to_vec(&mismatched_equipment_change_set).unwrap();
+        assert_eq!(
+            session
+                .change_set_plan(
+                    &mismatched_equipment_proposal,
+                    &mismatched_equipment_change_set
+                )
                 .unwrap_err()
                 .code,
             "proposal_operation_mismatch"
@@ -3134,7 +3227,10 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("class_id");
-        unclassed_proposal["proposal"]["database_references"] = json!([]);
+        unclassed_proposal["proposal"]["database_references"] = json!([
+            {"category": "equipment", "id": 17, "purpose": "arma inicial"},
+            {"category": "equipment", "id": 55, "purpose": "armadura inicial"}
+        ]);
         let mut unclassed_change_set: Value = serde_json::from_slice(&change_set).unwrap();
         unclassed_change_set["operations"][0]
             .as_object_mut()
@@ -3160,7 +3256,7 @@ mod tests {
                 .change_set_plan(&malformed_proposal, &malformed_change_set)
                 .unwrap_err()
                 .code,
-            "proposal_operation_mismatch"
+            "actor_creation_proposal_mismatch"
         );
         assert_eq!(fs::read(temp.0.join("RPG_RT.ldb")).unwrap(), original_ldb);
 

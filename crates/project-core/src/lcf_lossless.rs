@@ -40,8 +40,57 @@ pub struct NewDatabaseActor<'a> {
     pub initial_level: Option<u8>,
     pub final_level: Option<u8>,
     pub parameter_curves: Option<&'a ActorParameterCurves>,
+    pub initial_equipment: Option<&'a ActorInitialEquipment>,
     pub character_graphic: Option<DatabaseActorGraphic<'a>>,
     pub face_graphic: Option<DatabaseActorGraphic<'a>>,
+}
+
+/// Existing project equipment assigned to the actor's five native equipment slots.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ActorInitialEquipment {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_id: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shield_id: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub armor_id: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helmet_id: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accessory_id: Option<u32>,
+}
+
+impl ActorInitialEquipment {
+    fn ids(self) -> [Option<u32>; 5] {
+        [
+            self.weapon_id,
+            self.shield_id,
+            self.armor_id,
+            self.helmet_id,
+            self.accessory_id,
+        ]
+    }
+
+    fn validate(self) -> Result<(), LosslessEditError> {
+        let ids = self.ids().into_iter().flatten().collect::<Vec<_>>();
+        if ids.is_empty() || ids.iter().any(|id| *id == 0 || *id > i16::MAX as u32) {
+            return Err(error(
+                "actor_initial_equipment_invalid",
+                "Initial equipment must select at least one positive ID representable as int16.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn encode_lcf_payload(self) -> [u8; 10] {
+        let mut bytes = [0_u8; 10];
+        for (index, id) in self.ids().into_iter().enumerate() {
+            let value = id.unwrap_or(0) as i16;
+            bytes[index * 2..index * 2 + 2].copy_from_slice(&value.to_le_bytes());
+        }
+        bytes
+    }
 }
 
 /// Explicit RM2K3 actor parameter values, one entry per level 1 through 99.
@@ -618,6 +667,9 @@ pub fn append_database_actor(
     if let Some(curves) = actor.parameter_curves {
         curves.validate()?;
     }
+    if let Some(equipment) = actor.initial_equipment {
+        equipment.validate()?;
+    }
     if actor.class_id == Some(0) {
         return Err(error(
             "actor_class_id_invalid",
@@ -996,10 +1048,10 @@ fn encode_default_database_actor(
             }
             parameters
         });
-    let mut equipment = Vec::with_capacity(10);
-    for _ in 0..5 {
-        equipment.extend_from_slice(&0_i16.to_le_bytes());
-    }
+    let equipment = actor
+        .initial_equipment
+        .map(|equipment| equipment.encode_lcf_payload())
+        .unwrap_or([0; 10]);
     let mut commands = Vec::with_capacity(7 * 4);
     for _ in 0..7 {
         commands.extend_from_slice(&(-1_i32).to_le_bytes());
@@ -2595,6 +2647,7 @@ pub(crate) mod tests {
                 initial_level: None,
                 final_level: None,
                 parameter_curves: None,
+                initial_equipment: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2665,6 +2718,7 @@ pub(crate) mod tests {
                 initial_level: None,
                 final_level: None,
                 parameter_curves: None,
+                initial_equipment: None,
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2684,6 +2738,13 @@ pub(crate) mod tests {
             spirit: vec![505; 99],
             agility: vec![606; 99],
         };
+        let equipment = ActorInitialEquipment {
+            weapon_id: Some(17),
+            shield_id: None,
+            armor_id: Some(55),
+            helmet_id: None,
+            accessory_id: None,
+        };
         let rewritten = append_database_actor(
             &original,
             &NewDatabaseActor {
@@ -2694,6 +2755,7 @@ pub(crate) mod tests {
                 initial_level: None,
                 final_level: None,
                 parameter_curves: Some(&curves),
+                initial_equipment: Some(&equipment),
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2719,6 +2781,19 @@ pub(crate) mod tests {
             &audit,
             2
         ));
+        let equipment_chunk =
+            unique_chunk(&audit, "Database.actors[id=2].Actor.initial_equipment").unwrap();
+        let equipment_bytes = &rewritten
+            [equipment_chunk.payload_offset..equipment_chunk.payload_offset + equipment_chunk.size];
+        let (equipment_values, remainder) = equipment_bytes.as_chunks::<2>();
+        assert!(remainder.is_empty());
+        assert_eq!(
+            equipment_values
+                .iter()
+                .map(|value| i16::from_le_bytes(*value))
+                .collect::<Vec<_>>(),
+            [17, 0, 55, 0, 0]
+        );
 
         let mut short_curve = curves.clone();
         short_curve.max_hp.pop();
@@ -2732,12 +2807,60 @@ pub(crate) mod tests {
                 initial_level: None,
                 final_level: None,
                 parameter_curves: Some(&short_curve),
+                initial_equipment: None,
                 character_graphic: None,
                 face_graphic: None,
             },
         )
         .unwrap_err();
         assert_eq!(invalid.code, "actor_parameter_curve_invalid");
+
+        let invalid_equipment = ActorInitialEquipment {
+            weapon_id: Some(i16::MAX as u32 + 1),
+            ..equipment
+        };
+        let invalid = append_database_actor(
+            &original,
+            &NewDatabaseActor {
+                id: 2,
+                name: "Explorer",
+                title: "Ruins",
+                class_id: None,
+                initial_level: None,
+                final_level: None,
+                parameter_curves: Some(&curves),
+                initial_equipment: Some(&invalid_equipment),
+                character_graphic: None,
+                face_graphic: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(invalid.code, "actor_initial_equipment_invalid");
+
+        let empty_equipment = ActorInitialEquipment {
+            weapon_id: None,
+            shield_id: None,
+            armor_id: None,
+            helmet_id: None,
+            accessory_id: None,
+        };
+        let invalid = append_database_actor(
+            &original,
+            &NewDatabaseActor {
+                id: 2,
+                name: "Explorer",
+                title: "Ruins",
+                class_id: None,
+                initial_level: None,
+                final_level: None,
+                parameter_curves: None,
+                initial_equipment: Some(&empty_equipment),
+                character_graphic: None,
+                face_graphic: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(invalid.code, "actor_initial_equipment_invalid");
 
         let mut negative_curve = curves;
         negative_curve.attack[0] = -1;
@@ -2751,6 +2874,7 @@ pub(crate) mod tests {
                 initial_level: None,
                 final_level: None,
                 parameter_curves: Some(&negative_curve),
+                initial_equipment: Some(&equipment),
                 character_graphic: None,
                 face_graphic: None,
             },
@@ -2773,6 +2897,7 @@ pub(crate) mod tests {
                 initial_level: Some(3),
                 final_level: Some(45),
                 parameter_curves: None,
+                initial_equipment: None,
                 character_graphic: Some(DatabaseActorGraphic {
                     name: "Actor4",
                     index: 0,
@@ -2835,6 +2960,7 @@ pub(crate) mod tests {
                     initial_level: None,
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: Some(DatabaseActorGraphic {
                         name: "../Actor4",
                         index: 0,
@@ -2857,6 +2983,7 @@ pub(crate) mod tests {
                     initial_level: None,
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: Some(DatabaseActorGraphic {
                         name: "Actor2",
@@ -2883,6 +3010,7 @@ pub(crate) mod tests {
                     initial_level: None,
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2897,6 +3025,7 @@ pub(crate) mod tests {
                     initial_level: Some(1),
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2911,6 +3040,7 @@ pub(crate) mod tests {
                     initial_level: Some(50),
                     final_level: Some(49),
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2925,6 +3055,7 @@ pub(crate) mod tests {
                     initial_level: None,
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2939,6 +3070,7 @@ pub(crate) mod tests {
                     initial_level: None,
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2953,6 +3085,7 @@ pub(crate) mod tests {
                     initial_level: None,
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2967,6 +3100,7 @@ pub(crate) mod tests {
                     initial_level: None,
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2981,6 +3115,7 @@ pub(crate) mod tests {
                     initial_level: None,
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -2995,6 +3130,7 @@ pub(crate) mod tests {
                     initial_level: None,
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3009,6 +3145,7 @@ pub(crate) mod tests {
                     initial_level: None,
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: None,
                 },
@@ -3031,6 +3168,7 @@ pub(crate) mod tests {
                     initial_level: None,
                     final_level: None,
                     parameter_curves: None,
+                    initial_equipment: None,
                     character_graphic: None,
                     face_graphic: None,
                 }

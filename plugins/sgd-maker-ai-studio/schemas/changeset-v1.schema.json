@@ -50,6 +50,16 @@
               "initial_level": { "type": "integer", "minimum": 1, "maximum": 99 },
               "final_level": { "type": "integer", "minimum": 1, "maximum": 99 },
               "parameter_curves": { "$ref": "#/$defs/actor_parameter_curves" },
+              "initial_equipment": {
+                "type": "object", "minProperties": 1, "maxProperties": 5, "additionalProperties": false,
+                "properties": {
+                  "weapon_id": { "type": "integer", "minimum": 1, "maximum": 32767 },
+                  "shield_id": { "type": "integer", "minimum": 1, "maximum": 32767 },
+                  "armor_id": { "type": "integer", "minimum": 1, "maximum": 32767 },
+                  "helmet_id": { "type": "integer", "minimum": 1, "maximum": 32767 },
+                  "accessory_id": { "type": "integer", "minimum": 1, "maximum": 32767 }
+                }
+              },
               "character_graphic": {
                 "type": "object", "additionalProperties": false, "required": ["name", "index"],
                 "properties": {

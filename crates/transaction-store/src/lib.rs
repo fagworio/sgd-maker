@@ -2298,6 +2298,7 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                             | "initial_level"
                             | "final_level"
                             | "parameter_curves"
+                            | "initial_equipment"
                             | "encoding"
                             | "default_profile"
                             | "created_from_blank_defaults"
@@ -2319,11 +2320,15 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
                 || operation
                     .get("created_from_blank_defaults")
                     .and_then(serde_json::Value::as_bool)
-                    != Some(operation.get("parameter_curves").is_none())
+                    != Some(
+                        operation.get("parameter_curves").is_none()
+                            && operation.get("initial_equipment").is_none(),
+                    )
                 || existing_actor_count.is_none()
                 || !class_id_valid
                 || !level_bounds_valid
                 || !valid_actor_parameter_curves_operation(operation.get("parameter_curves"))
+                || !valid_actor_initial_equipment_operation(operation.get("initial_equipment"))
                 || operation
                     .get("preservation_verified")
                     .and_then(serde_json::Value::as_bool)
@@ -2437,6 +2442,28 @@ fn valid_actor_parameter_curves_operation(value: Option<&serde_json::Value>) -> 
         values.len() == sgd_maker_project_core::lcf_lossless::ActorParameterCurves::LEVEL_COUNT
             && values.iter().all(|value| *value >= 0)
     })
+}
+
+fn valid_actor_initial_equipment_operation(value: Option<&serde_json::Value>) -> bool {
+    let Some(value) = value else {
+        return true;
+    };
+    let Ok(equipment) = serde_json::from_value::<
+        sgd_maker_project_core::lcf_lossless::ActorInitialEquipment,
+    >(value.clone()) else {
+        return false;
+    };
+    let ids = [
+        equipment.weapon_id,
+        equipment.shield_id,
+        equipment.armor_id,
+        equipment.helmet_id,
+        equipment.accessory_id,
+    ];
+    ids.into_iter()
+        .flatten()
+        .all(|id| id > 0 && id <= i16::MAX as u32)
+        && ids.into_iter().flatten().count() > 0
 }
 
 fn valid_actor_graphic_name(value: &str) -> bool {
@@ -2604,6 +2631,17 @@ fn validate_planned_operation_bytes(
                 .map_err(|_| error("operation_invalid", "The actor parameter curves are invalid."))
             })
             .transpose()?;
+        let initial_equipment = operation
+            .get("initial_equipment")
+            .map(|value| {
+                serde_json::from_value::<
+                    sgd_maker_project_core::lcf_lossless::ActorInitialEquipment,
+                >(value.clone())
+                .map_err(|_| {
+                    error("operation_invalid", "The actor initial equipment is invalid.")
+                })
+            })
+            .transpose()?;
         let recomputed = sgd_maker_project_core::lcf_lossless::append_database_actor(
             before_bytes,
             &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
@@ -2614,6 +2652,7 @@ fn validate_planned_operation_bytes(
                 initial_level,
                 final_level,
                 parameter_curves: parameter_curves.as_ref(),
+                initial_equipment: initial_equipment.as_ref(),
                 character_graphic,
                 face_graphic,
             },
@@ -4175,6 +4214,13 @@ mod tests {
             spirit: vec![505; 99],
             agility: vec![606; 99],
         };
+        let initial_equipment = sgd_maker_project_core::lcf_lossless::ActorInitialEquipment {
+            weapon_id: Some(17),
+            shield_id: None,
+            armor_id: Some(55),
+            helmet_id: None,
+            accessory_id: None,
+        };
         let planned = sgd_maker_project_core::lcf_lossless::append_database_actor(
             &source,
             &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
@@ -4185,6 +4231,7 @@ mod tests {
                 initial_level: Some(3),
                 final_level: Some(45),
                 parameter_curves: Some(&parameter_curves),
+                initial_equipment: Some(&initial_equipment),
                 character_graphic: Some(character_graphic),
                 face_graphic: Some(face_graphic),
             },
@@ -4204,6 +4251,7 @@ mod tests {
                 "initial_level": 3,
                 "final_level": 45,
                 "parameter_curves": parameter_curves,
+                "initial_equipment": initial_equipment,
                 "character_graphic": {"name": "Actor4", "index": 0},
                 "face_graphic": {"name": "Actor2", "index": 8},
                 "encoding": "ascii",

@@ -3285,32 +3285,85 @@ fn validate_actor_creation_candidate(
                     })
             })
     });
+    let equipment_fields = [
+        ("weapon_id", 1_u32),
+        ("shield_id", 2),
+        ("armor_id", 3),
+        ("helmet_id", 4),
+        ("accessory_id", 5),
+    ];
+    let initial_equipment = creation.and_then(|value| value.get("initial_equipment"));
+    let initial_equipment_valid = initial_equipment.is_none_or(|equipment| {
+        let Some(equipment) = equipment.as_object() else {
+            return false;
+        };
+        !equipment.is_empty()
+            && equipment.len() <= equipment_fields.len()
+            && equipment.iter().all(|(slot, value)| {
+                let Some((_, expected_type)) =
+                    equipment_fields.iter().find(|(name, _)| name == slot)
+                else {
+                    return false;
+                };
+                value
+                    .as_u64()
+                    .filter(|id| (1..=i16::MAX as u64).contains(id))
+                    .and_then(|id| u32::try_from(id).ok())
+                    .is_some_and(|id| context.equipment_types.get(&id) == Some(expected_type))
+            })
+    });
     let database_references = payload.and_then(|value| value.get("database_references"));
-    let database_reference_matches = match class_id {
-        Some(class_id) => database_references
+    let mut expected_database_references = class_id
+        .map(|id| ("classes".to_owned(), id))
+        .into_iter()
+        .collect::<Vec<_>>();
+    if let Some(equipment) = initial_equipment.and_then(Value::as_object) {
+        expected_database_references.extend(equipment.values().filter_map(|value| {
+            value
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok())
+                .map(|id| ("equipment".to_owned(), id))
+        }));
+    }
+    expected_database_references.sort();
+    let mut observed_database_references =
+        database_references
             .and_then(Value::as_array)
-            .is_some_and(|references| {
-                references.len() == 1
-                    && references[0].get("category").and_then(Value::as_str) == Some("classes")
-                    && references[0].get("id").and_then(Value::as_u64) == Some(u64::from(class_id))
-            }),
-        None => {
-            creation.is_some_and(|value| !value.contains_key("class_id"))
-                && database_references
-                    .is_none_or(|value| value.as_array().is_some_and(Vec::is_empty))
-        }
+            .map(|references| {
+                references
+                    .iter()
+                    .filter_map(|reference| {
+                        Some((
+                            reference.get("category")?.as_str()?.to_owned(),
+                            u32::try_from(reference.get("id")?.as_u64()?).ok()?,
+                        ))
+                    })
+                    .collect::<Vec<_>>()
+            });
+    if let Some(references) = &mut observed_database_references {
+        references.sort();
+    }
+    let database_reference_matches = if expected_database_references.is_empty() {
+        observed_database_references
+            .as_ref()
+            .is_none_or(Vec::is_empty)
+    } else {
+        observed_database_references.as_ref() == Some(&expected_database_references)
+            && database_references
+                .and_then(Value::as_array)
+                .is_some_and(|references| references.len() == expected_database_references.len())
     };
     if unsupported_attributes {
         errors.push(json!({
             "code": "actor_creation_fields_unsupported",
-            "message": "A criação não aceita atributos conceituais nessa forma, habilidades ou equipamentos; curvas explícitas ficam em creation.parameter_curves.",
+            "message": "A criação não aceita atributos conceituais nessa forma, habilidades ou campos de equipamento fora de creation.initial_equipment.",
         }));
     }
     if !database_reference_matches {
         errors.push(json!({
             "code": "actor_creation_database_reference_mismatch",
             "field": "database_references",
-            "message": "A criação aceita somente uma referência classes cujo ID coincida com creation.class_id.",
+            "message": "database_references precisa corresponder exatamente à classe e aos equipamentos selecionados na criação.",
         }));
     }
     if !level_bounds_match {
@@ -3325,6 +3378,13 @@ fn validate_actor_creation_candidate(
             "code": "actor_creation_parameter_curves_invalid",
             "field": "creation.parameter_curves",
             "message": "Each optional actor parameter curve must contain exactly 99 non-negative values representable as signed 16-bit LCF values.",
+        }));
+    }
+    if !initial_equipment_valid {
+        errors.push(json!({
+            "code": "actor_creation_initial_equipment_invalid",
+            "field": "creation.initial_equipment",
+            "message": "Cada slot aceita apenas um ID existente de equipment no intervalo int16 e compatível com o tipo nativo do slot.",
         }));
     }
     let mut expected_resources = ["character_graphic", "face_graphic"]
@@ -7248,6 +7308,7 @@ mod tests {
                 ("skills".to_owned(), BTreeSet::from([36])),
                 ("equipment".to_owned(), BTreeSet::from([17, 55])),
             ]),
+            equipment_types: BTreeMap::from([(17, 1), (55, 3)]),
             events: Vec::new(),
             asset_values: BTreeSet::from(["Actor2".to_string()]),
             lcf_files: BTreeSet::new(),
@@ -7298,7 +7359,11 @@ mod tests {
             actor_ids: BTreeSet::from([1, 4]),
             switch_ids: BTreeSet::new(),
             variable_ids: BTreeSet::new(),
-            database_record_ids: BTreeMap::new(),
+            database_record_ids: BTreeMap::from([(
+                "equipment".to_string(),
+                BTreeSet::from([17, 55]),
+            )]),
+            equipment_types: BTreeMap::from([(17, 1), (55, 3)]),
             events: Vec::new(),
             asset_values: BTreeSet::new(),
             lcf_files: BTreeSet::new(),
@@ -7357,6 +7422,33 @@ mod tests {
                 .any(|error| error["code"] == "actor_creation_parameter_curves_invalid")
         );
 
+        let mut equipped_actor = draft.clone();
+        equipped_actor["proposal"]["creation"]["initial_equipment"] =
+            json!({"weapon_id": 17, "armor_id": 55});
+        equipped_actor["proposal"]["database_references"] = json!([
+            {"category": "equipment", "id": 17, "purpose": "arma inicial"},
+            {"category": "equipment", "id": 55, "purpose": "armadura inicial"}
+        ]);
+        assert!(validate_proposal_project_context(&context, &equipped_actor).is_empty());
+        let mut missing_equipment_reference = equipped_actor.clone();
+        missing_equipment_reference["proposal"]["database_references"] = json!([
+            {"category": "equipment", "id": 17, "purpose": "arma inicial"}
+        ]);
+        assert!(
+            validate_proposal_project_context(&context, &missing_equipment_reference)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_database_reference_mismatch")
+        );
+        equipped_actor["proposal"]["creation"]["initial_equipment"]["weapon_id"] = json!(55);
+        equipped_actor["proposal"]["database_references"] = json!([
+            {"category": "equipment", "id": 55, "purpose": "arma inicial"}
+        ]);
+        assert!(
+            validate_proposal_project_context(&context, &equipped_actor)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_initial_equipment_invalid")
+        );
+
         let mut occupied = draft.clone();
         occupied["proposal"]["creation"]["new_actor_id"] = json!(4);
         let errors = validate_proposal_project_context(&context, &occupied);
@@ -7395,6 +7487,7 @@ mod tests {
             switch_ids: BTreeSet::new(),
             variable_ids: BTreeSet::new(),
             database_record_ids: BTreeMap::from([("classes".to_string(), BTreeSet::from([1]))]),
+            equipment_types: BTreeMap::new(),
             events: Vec::new(),
             asset_values: BTreeSet::from(["Actor2".to_string(), "Actor4".to_string()]),
             lcf_files: BTreeSet::new(),
@@ -7916,6 +8009,28 @@ mod tests {
             &changeset["operations"][0]
         ));
 
+        changeset["operations"][0]["initial_equipment"] = json!({
+            "weapon_id": 17,
+            "armor_id": 55
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        changeset["operations"][0]["initial_equipment"]["ring_id"] = json!(9);
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_some()
+        );
+        changeset["operations"][0]["initial_equipment"] = json!({
+            "weapon_id": 17,
+            "armor_id": 55
+        });
+
         changeset["operations"][0]["parameter_curves"] = json!({
             "max_hp": vec![101; 99],
             "max_sp": vec![202; 99],
@@ -7971,6 +8086,7 @@ mod tests {
                     "name": "Explorer",
                     "title": "Ruins",
                     "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
+                    "initial_equipment": {"weapon_id": 17, "armor_id": 55},
                     "parameter_curves": {
                         "max_hp": vec![101; 99],
                         "max_sp": vec![202; 99],
@@ -7987,6 +8103,13 @@ mod tests {
             "human_review_required": true
         });
         assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        proposal["proposal"]["creation"]["initial_equipment"]["weapon_id"] = json!(0);
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["creation"]["initial_equipment"] =
+            json!({"weapon_id": 17, "armor_id": 55, "ring_id": 8});
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["creation"]["initial_equipment"] =
+            json!({"weapon_id": 17, "armor_id": 55});
         proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(32768);
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
     }
@@ -8167,6 +8290,7 @@ mod tests {
                 ("classes".to_owned(), BTreeSet::from([6])),
                 ("equipment".to_owned(), BTreeSet::from([8])),
             ]),
+            equipment_types: BTreeMap::new(),
             events: vec![sgd_maker_project_core::ProposalEventContext {
                 map_id: 1,
                 id: 5,

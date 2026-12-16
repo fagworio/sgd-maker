@@ -4,9 +4,9 @@
 //! This module has no filesystem, MCP, CLI, staging, approval, or apply operation.
 
 use crate::lcf_lossless::{
-    ActorParameterCurves, DatabaseActorGraphic, LosslessEditError, NewDatabaseActor, NewNpcEvent,
-    NpcCommand, NpcMovement, NpcMovementRoute, NpcPageCondition, NpcPageSpec,
-    append_database_actor, append_npc_event, append_npc_event_with_pages,
+    ActorInitialEquipment, ActorParameterCurves, DatabaseActorGraphic, LosslessEditError,
+    NewDatabaseActor, NewNpcEvent, NpcCommand, NpcMovement, NpcMovementRoute, NpcPageCondition,
+    NpcPageSpec, append_database_actor, append_npc_event, append_npc_event_with_pages,
     database_actor_record_count, replace_actor_name_windows_1252, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
@@ -62,6 +62,8 @@ pub enum ExecutableOperation {
         final_level: Option<u8>,
         #[serde(default)]
         parameter_curves: Option<ActorParameterCurves>,
+        #[serde(default)]
+        initial_equipment: Option<ActorInitialEquipment>,
         #[serde(default)]
         character_graphic: Option<ActorGraphicReference>,
         #[serde(default)]
@@ -334,6 +336,7 @@ pub fn plan_change_set(
             initial_level,
             final_level,
             parameter_curves,
+            initial_equipment,
             character_graphic,
             face_graphic,
         } => {
@@ -353,6 +356,7 @@ pub fn plan_change_set(
                     initial_level,
                     final_level,
                     parameter_curves: parameter_curves.as_ref(),
+                    initial_equipment,
                     character_graphic: character_graphic.as_ref(),
                     face_graphic: face_graphic.as_ref(),
                 },
@@ -368,6 +372,7 @@ pub fn plan_change_set(
                     initial_level,
                     final_level,
                     parameter_curves: parameter_curves.as_ref(),
+                    initial_equipment: initial_equipment.as_ref(),
                     character_graphic: character_graphic.as_ref().map(|graphic| {
                         DatabaseActorGraphic {
                             name: &graphic.name,
@@ -387,7 +392,7 @@ pub fn plan_change_set(
                 "title": title,
                 "encoding": "ascii",
                 "default_profile": "rpgmaker2003-steam-1.1.2.1-blank-actor-v1",
-                "created_from_blank_defaults": parameter_curves.is_none(),
+                "created_from_blank_defaults": parameter_curves.is_none() && initial_equipment.is_none(),
                 "existing_actor_count": existing_actor_count,
                 "preservation_verified": true,
             });
@@ -400,6 +405,9 @@ pub fn plan_change_set(
             }
             if let Some(curves) = parameter_curves {
                 summary["parameter_curves"] = json!(curves);
+            }
+            if let Some(equipment) = initial_equipment {
+                summary["initial_equipment"] = json!(equipment);
             }
             if let Some(graphic) = character_graphic {
                 summary["character_graphic"] =
@@ -802,6 +810,7 @@ struct ActorCreationLinkage<'a> {
     initial_level: Option<u8>,
     final_level: Option<u8>,
     parameter_curves: Option<&'a ActorParameterCurves>,
+    initial_equipment: Option<ActorInitialEquipment>,
     character_graphic: Option<&'a ActorGraphicReference>,
     face_graphic: Option<&'a ActorGraphicReference>,
 }
@@ -818,6 +827,7 @@ fn validate_actor_creation_linkage(
         initial_level,
         final_level,
         parameter_curves,
+        initial_equipment,
         character_graphic,
         face_graphic,
     } = linkage;
@@ -858,6 +868,12 @@ fn validate_actor_creation_linkage(
             .as_object()
             .is_some_and(|fields| !fields.contains_key("parameter_curves")),
     };
+    let initial_equipment_match = match initial_equipment {
+        Some(equipment) => creation.get("initial_equipment") == Some(&json!(equipment)),
+        None => creation
+            .as_object()
+            .is_some_and(|fields| !fields.contains_key("initial_equipment")),
+    };
     if proposal.get("kind").and_then(Value::as_str) != Some("character")
         || payload.get("action").and_then(Value::as_str) != Some("create")
         || creation.get("new_actor_id").and_then(Value::as_u64) != Some(u64::from(actor_id))
@@ -866,6 +882,7 @@ fn validate_actor_creation_linkage(
         || !class_id_matches
         || !levels_match
         || !parameter_curves_match
+        || !initial_equipment_match
         || creation.get("default_profile").and_then(Value::as_str)
             != Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
         || creation.get("character_graphic") != graphic_value(character_graphic).as_ref()
@@ -884,18 +901,46 @@ fn validate_actor_creation_linkage(
         None => Some(&[][..]),
         Some(value) => value.as_array().map(Vec::as_slice),
     };
-    let class_reference_matches = match class_id {
-        Some(class_id) => database_references.is_some_and(|references| {
-            references.len() == 1
-                && references[0].get("category").and_then(Value::as_str) == Some("classes")
-                && references[0].get("id").and_then(Value::as_u64) == Some(u64::from(class_id))
-        }),
-        None => database_references.is_some_and(<[Value]>::is_empty),
+    let expected_references = class_id
+        .map(|id| ("classes".to_owned(), id))
+        .into_iter()
+        .chain(initial_equipment.iter().flat_map(|equipment| {
+            [
+                equipment.weapon_id,
+                equipment.shield_id,
+                equipment.armor_id,
+                equipment.helmet_id,
+                equipment.accessory_id,
+            ]
+            .into_iter()
+            .flatten()
+            .map(|id| ("equipment".to_owned(), id))
+        }))
+        .collect::<std::collections::BTreeSet<_>>();
+    let observed_references = database_references.map(|references| {
+        references
+            .iter()
+            .filter_map(|reference| {
+                Some((
+                    reference.get("category")?.as_str()?.to_owned(),
+                    u32::try_from(reference.get("id")?.as_u64()?).ok()?,
+                ))
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    });
+    let references_match = if expected_references.is_empty() {
+        observed_references
+            .as_ref()
+            .is_none_or(std::collections::BTreeSet::is_empty)
+    } else {
+        observed_references.as_ref() == Some(&expected_references)
+            && database_references
+                .is_some_and(|references| references.len() == expected_references.len())
     };
-    if !class_reference_matches {
+    if !references_match {
         return Err(error(
             "actor_creation_database_reference_mismatch",
-            "Actor creation may reference only the selected existing class, matching its typed class_id exactly.",
+            "Actor creation database references must match the selected class and initial equipment exactly.",
         ));
     }
     let mut expected_resources = character_graphic
