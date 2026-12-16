@@ -354,7 +354,7 @@ pub fn derive_project_facts(
     })
 }
 
-fn verify_snapshot_envelope(
+pub(super) fn verify_snapshot_envelope(
     response: &Value,
     project: &ProjectSession,
 ) -> Result<(), DerivationError> {

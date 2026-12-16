@@ -1,8 +1,8 @@
 # ADR 0018 — Modelo e armazenamento local de memória narrativa
 
-- **Status:** aceito; indexação e busca local parciais, integração com agentes pendente
+- **Status:** aceito; indexação, busca e consistência local parciais, integração com agentes pendente
 - **Data:** 2026-12-16
-- **Escopo:** R09.01/R09.02 e fatias parciais R09.03/R09.04
+- **Escopo:** R09.01/R09.02 e fatias parciais R09.03/R09.04/R09.05
 - **Relacionada:** [ADR 0003](0003-project-core-and-read-only-agents.md)
 
 ## Contexto
@@ -48,6 +48,12 @@ ID crescente. O orçamento é medido nos bytes JSON dos hits, limitado a 32 KiB;
 um primeiro resultado maior que o orçamento gera erro explícito em vez de ser
 truncado. Consultas exigem filtro de texto, tipo ou ID.
 
+`check_memory_consistency` compara referências estruturadas e fontes LCF com
+um índice semântico atual do Project Core, informa fatos derivados de revisão
+anterior e sinaliza conflitos explícitos de conteúdo por fonte/revisão ou
+potenciais conflitos em histórico/relacionamentos. Trata-se de diagnóstico
+somente leitura: não altera estado nem declara contradição a partir de prosa.
+
 ## Consequências
 
 - A primeira implementação não requer pacote SQLite do sistema nem modifica
@@ -59,7 +65,9 @@ truncado. Consultas exigem filtro de texto, tipo ou ID.
   MCP nesta fatia. A derivação atual cobre mapas, eventos, atores, textos de
   comandos e referências de condições de página; não deriva usos de switch/
   variável nos comandos. A busca é SQLite substring/cursor local, não full-text
-  search, ranking semântico ou integração com contexto de agente.
+  search, ranking semântico ou integração com contexto de agente. Diagnósticos
+  narrativos são estruturais e conservadores; não substituem análise semântica
+  humana de toda a história.
 - Esta decisão não altera o modo read-only do MCP nem resolve o gate R08 de
   aprovação efetiva do Codex Desktop.
 

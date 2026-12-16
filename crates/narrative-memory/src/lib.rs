@@ -1,18 +1,24 @@
 //! Local, project-scoped narrative memory primitives.
 //!
-//! This crate stores typed records only. It does not infer facts from game data,
-//! approve AI suggestions, expose an MCP tool, or write to RPG Maker projects.
+//! This crate stores typed records and can derive deterministic facts through
+//! Project Core. It does not infer narrative meaning, approve AI suggestions,
+//! expose an MCP tool, or write to RPG Maker projects.
 
+mod consistency;
 mod model;
 mod project_index;
 mod store;
 
+pub use consistency::{
+    ConsistencyDiagnostic, ConsistencySeverity, MemoryConsistencyReport, check_memory_consistency,
+};
 pub use model::{
     MemoryDraft, MemoryEntityKind, MemoryOrigin, MemoryRecord, MemoryReference,
     MemoryReferenceKind, MemoryState, ProjectId, ProjectIdError,
 };
 pub use project_index::{
-    DerivationDiagnostic, DerivedProjectFacts, ProjectFactCoverage, derive_project_facts,
+    DerivationDiagnostic, DerivationError, DerivedProjectFacts, ProjectFactCoverage,
+    derive_project_facts,
 };
 pub use store::{
     MAX_PAGE_SIZE, MAX_SEARCH_CONTEXT_BYTES, MAX_SEARCH_TEXT_BYTES, MemoryError, MemoryFilter,
