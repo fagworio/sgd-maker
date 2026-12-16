@@ -22,6 +22,7 @@
   `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace` (283 aprovados, 3 ignorados, 0 falhas),
   `cargo build --workspace --release` e `git diff --check` passaram.
+- **CI:** workflow Rust CI #243 passou para o commit `4b2b075`.
 - **Limites:** R09.01 e R09.02 continuam parciais. Ainda não há indexação,
   atualização/aprovação explícita, invalidadores, exportação/exclusão, localização
   padrão do banco ou ferramentas MCP. R09 não atingiu seu gate de continuidade
