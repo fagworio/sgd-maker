@@ -77,3 +77,22 @@ capturas e manifesto de hashes, estão fora do Git em
 O QA descartável pode executar sem prompts repetitivos, mantendo recibos e
 recovery auditáveis. Projetos reais permanecem sem escrita habilitada; expansão
 do allowlist, mudança de raiz ou nova conexão exige outra decisão de produto.
+
+## Autorização persistente de trabalho QA (2026-12-17)
+
+O proprietário autorizou o `QA_AUTONOMOUS_MODE` como diretriz persistente de
+execução: dentro da meta e da cópia descartável expressamente identificadas,
+podemos preparar novas transações, validar, aplicar pelos mecanismos já
+permitidos, executar o editor/Test Play, recuperar e desfazer sem repetir a
+pergunta geral de autorização. Essa diretriz elimina pedidos conversacionais
+redundantes; ela **não** altera o allowlist implementado, não autentica a pessoa
+e não cria recibos humanos ou QA por conta própria.
+
+Cada operação continua limitada ao caminho QA canônico e ao marcador válido,
+com identidade, revisão, proposta, operação e hashes verificados pelo Project
+Core/Transaction Store. O modo `qa_automatic` só se aplica às operações que o
+servidor permite nesse perfil. Enquanto `database.actor.create` estiver fora
+desse allowlist, sua homologação continua pelo fluxo transacional humano e pela
+autorização explícita vinculada ao bundle atual. O MCP normal permanece
+somente leitura; projetos reais, fixture-base e memória narrativa canônica
+continuam fora do escopo.
