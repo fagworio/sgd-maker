@@ -24,7 +24,48 @@ const MAX_EVENT_COMMAND_BYTES: usize = 8_192;
 const MAX_ACTOR_NAME_ASCII_BYTES: usize = 12;
 const MAX_ACTOR_NAME_WINDOWS_1252_BYTES: usize = 12;
 const MAX_NEW_ACTOR_TITLE_ASCII_BYTES: usize = 12;
+const MAX_SKILL_NAME_ASCII_BYTES: usize = 20;
+const MAX_SKILL_DESCRIPTION_ASCII_BYTES: usize = 50;
+const MAX_SKILL_MESSAGE_ASCII_BYTES: usize = 50;
 const EVENT_COMMAND_TERMINATOR: [u8; 4] = [0; 4];
+
+/// A new database skill built from explicit typed fields in RPG Maker 2003.
+///
+/// The builder preserves all existing skill records byte-for-byte and writes
+/// only the new skill record to `Database.skills`. It is buffer-only; it does
+/// not modify an LDB on disk or authorize a transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewDatabaseSkill<'a> {
+    pub id: u32,
+    pub name: &'a str,
+    pub description: &'a str,
+    pub using_message1: &'a str,
+    pub using_message2: &'a str,
+    pub failure_message: u8,
+    pub skill_type: u32,
+    pub sp_type: u8,
+    pub sp_percent: u8,
+    pub sp_cost: u16,
+    pub scope: u8,
+    pub switch_id: u32,
+    pub animation_id: u32,
+    pub occasion_field: bool,
+    pub occasion_battle: bool,
+    pub physical_rate: u8,
+    pub magical_rate: u8,
+    pub variance: u8,
+    pub power: u16,
+    pub hit: u8,
+    pub affect_hp: bool,
+    pub affect_sp: bool,
+    pub affect_attack: bool,
+    pub affect_defense: bool,
+    pub affect_spirit: bool,
+    pub affect_agility: bool,
+    pub absorb_damage: bool,
+    pub ignore_defense: bool,
+    pub battler_animation_id: Option<u32>,
+}
 
 /// A new database actor with editor-tested blank defaults and optional visuals.
 ///
@@ -979,8 +1020,226 @@ fn verify_actor_graphic(
     Ok(())
 }
 
-/// Returns the sequential actor-record count from a structurally valid LDB.
-pub fn database_actor_record_count(input: &[u8]) -> Result<u32, LosslessEditError> {
+/// Returns the sequential skill-record count from a structurally valid LDB.
+pub fn database_skill_record_count(input: &[u8]) -> Result<u32, LosslessEditError> {
+    database_collection_record_count(input, "Database.skills")
+}
+
+/// Appends a fresh database skill using explicit typed RPG Maker 2003 fields.
+///
+/// The operation requires the next sequential skill ID and preserves all
+/// existing skill records byte-for-byte. It supports printable ASCII text
+/// bounded to conservative editor limits. The output is an in-memory LDB
+/// buffer; it is not connected to ChangeSet or any filesystem writer.
+pub fn append_database_skill(
+    input: &[u8],
+    skill: &NewDatabaseSkill<'_>,
+) -> Result<Vec<u8>, LosslessEditError> {
+    validate_new_skill_fields(skill)?;
+    let skill_record = encode_database_skill(skill);
+    let new_skill_prefix = format!("Database.skills[id={}].Skill.", skill.id);
+    let (rewritten, after) = append_database_record(
+        input,
+        "Database.skills",
+        &new_skill_prefix,
+        "skill",
+        skill.id,
+        &skill_record,
+    )?;
+    let name_path = format!("{new_skill_prefix}name");
+    let name_chunk = unique_chunk(&after, &name_path)?;
+    let name_end = name_chunk
+        .payload_offset
+        .checked_add(name_chunk.size)
+        .ok_or_else(|| error("lcf_range_invalid", "The skill name range overflowed."))?;
+    if rewritten.get(name_chunk.payload_offset..name_end) != Some(skill.name.as_bytes()) {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The new skill name did not match the requested ASCII value.",
+        ));
+    }
+    Ok(rewritten)
+}
+
+fn validate_skill_ascii(
+    text: &str,
+    maximum_bytes: usize,
+    allow_empty: bool,
+    code: &'static str,
+) -> Result<(), LosslessEditError> {
+    if (!allow_empty && text.trim().is_empty())
+        || !text.is_ascii()
+        || text.bytes().any(|byte| byte.is_ascii_control())
+        || text.len() > maximum_bytes
+    {
+        return Err(error(
+            code,
+            "Skill text fields must be printable ASCII within conservative RPG Maker 2003 limits.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_new_skill_fields(skill: &NewDatabaseSkill<'_>) -> Result<(), LosslessEditError> {
+    if skill.id == 0 {
+        return Err(error(
+            "skill_id_invalid",
+            "An RPG Maker skill ID must be greater than zero.",
+        ));
+    }
+    validate_skill_ascii(
+        skill.name,
+        MAX_SKILL_NAME_ASCII_BYTES,
+        false,
+        "skill_name_invalid",
+    )?;
+    validate_skill_ascii(
+        skill.description,
+        MAX_SKILL_DESCRIPTION_ASCII_BYTES,
+        true,
+        "skill_description_invalid",
+    )?;
+    validate_skill_ascii(
+        skill.using_message1,
+        MAX_SKILL_MESSAGE_ASCII_BYTES,
+        true,
+        "skill_message_invalid",
+    )?;
+    validate_skill_ascii(
+        skill.using_message2,
+        MAX_SKILL_MESSAGE_ASCII_BYTES,
+        true,
+        "skill_message_invalid",
+    )?;
+    if skill.failure_message > 3
+        || skill.skill_type > 32
+        || skill.sp_type > 1
+        || skill.sp_percent > 100
+        || skill.sp_cost > 9_999
+        || skill.scope > 4
+        || skill.switch_id == 0
+        || skill.animation_id == 0
+        || skill.animation_id > i32::MAX as u32
+        || skill.physical_rate > 10
+        || skill.magical_rate > 10
+        || skill.variance > 10
+        || skill.power > 9_999
+        || skill.hit > 100
+        || skill
+            .battler_animation_id
+            .is_some_and(|id| id == 0 || id > i32::MAX as u32)
+    {
+        return Err(error(
+            "skill_field_out_of_range",
+            "One or more skill fields exceed RPG Maker 2003 native limits.",
+        ));
+    }
+    if (skill.sp_type == 0 && skill.sp_percent != 0) || (skill.sp_type == 1 && skill.sp_cost != 0) {
+        return Err(error(
+            "skill_sp_cost_incompatible",
+            "Skill SP cost and percentage must match the selected sp_type.",
+        ));
+    }
+    if skill.absorb_damage && skill.scope > 1 {
+        return Err(error(
+            "skill_absorb_scope_incompatible",
+            "Damage absorption is only valid for enemy-targeted skills.",
+        ));
+    }
+    if !skill.affect_hp
+        && !skill.affect_sp
+        && !skill.affect_attack
+        && !skill.affect_defense
+        && !skill.affect_spirit
+        && !skill.affect_agility
+        && !matches!(skill.skill_type, 1..=3)
+    {
+        return Err(error(
+            "skill_effect_missing",
+            "A normal or subskill skill must affect at least one parameter.",
+        ));
+    }
+    Ok(())
+}
+
+fn encode_database_skill(skill: &NewDatabaseSkill<'_>) -> Vec<u8> {
+    let mut record = Vec::new();
+    push_chunk(&mut record, 0x01, skill.name.as_bytes());
+    if !skill.description.is_empty() {
+        push_chunk(&mut record, 0x02, skill.description.as_bytes());
+    }
+    if !skill.using_message1.is_empty() {
+        push_chunk(&mut record, 0x03, skill.using_message1.as_bytes());
+    }
+    if !skill.using_message2.is_empty() {
+        push_chunk(&mut record, 0x04, skill.using_message2.as_bytes());
+    }
+    if skill.failure_message != 0 {
+        push_chunk(
+            &mut record,
+            0x07,
+            &encode_varint(u32::from(skill.failure_message)),
+        );
+    }
+    push_chunk(&mut record, 0x08, &encode_varint(skill.skill_type));
+    if skill.sp_type != 0 {
+        push_chunk(&mut record, 0x09, &encode_varint(u32::from(skill.sp_type)));
+    }
+    if skill.sp_percent != 0 {
+        push_chunk(
+            &mut record,
+            0x0a,
+            &encode_varint(u32::from(skill.sp_percent)),
+        );
+    }
+    if skill.sp_cost != 0 {
+        push_chunk(&mut record, 0x0b, &encode_varint(u32::from(skill.sp_cost)));
+    }
+    push_chunk(&mut record, 0x0c, &encode_varint(u32::from(skill.scope)));
+    if skill.switch_id != 1 {
+        push_chunk(&mut record, 0x0d, &encode_varint(skill.switch_id));
+    }
+    push_chunk(&mut record, 0x0e, &encode_varint(skill.animation_id));
+    push_chunk(&mut record, 0x12, &[u8::from(skill.occasion_field)]);
+    push_chunk(&mut record, 0x13, &[u8::from(skill.occasion_battle)]);
+    push_chunk(
+        &mut record,
+        0x15,
+        &encode_varint(u32::from(skill.physical_rate)),
+    );
+    push_chunk(
+        &mut record,
+        0x16,
+        &encode_varint(u32::from(skill.magical_rate)),
+    );
+    push_chunk(&mut record, 0x17, &encode_varint(u32::from(skill.variance)));
+    push_chunk(&mut record, 0x18, &encode_varint(u32::from(skill.power)));
+    push_chunk(&mut record, 0x19, &encode_varint(u32::from(skill.hit)));
+    for (chunk_id, enabled) in [
+        (0x1f_u32, skill.affect_hp),
+        (0x20, skill.affect_sp),
+        (0x21, skill.affect_attack),
+        (0x22, skill.affect_defense),
+        (0x23, skill.affect_spirit),
+        (0x24, skill.affect_agility),
+        (0x25, skill.absorb_damage),
+        (0x26, skill.ignore_defense),
+    ] {
+        if enabled {
+            push_chunk(&mut record, chunk_id, &[1]);
+        }
+    }
+    if let Some(battler_animation_id) = skill.battler_animation_id {
+        push_chunk(&mut record, 0x31, &encode_varint(battler_animation_id));
+    }
+    record.extend(encode_varint(0));
+    record
+}
+
+fn database_collection_record_count(
+    input: &[u8],
+    collection_path: &str,
+) -> Result<u32, LosslessEditError> {
     let report = lcf_audit::audit_bytes(input);
     if report.status != "ok" || report.format.as_deref() != Some("ldb") {
         return Err(error(
@@ -988,17 +1247,231 @@ pub fn database_actor_record_count(input: &[u8]) -> Result<u32, LosslessEditErro
             "The input is not a structurally valid LDB supported by the current schema.",
         ));
     }
-    let actors_chunk = unique_chunk(&report, "Database.actors")?;
-    let end = actors_chunk
+    let collection_chunk = unique_chunk(&report, collection_path)?;
+    let end = collection_chunk
         .payload_offset
-        .checked_add(actors_chunk.size)
+        .checked_add(collection_chunk.size)
         .filter(|end| *end <= input.len())
-        .ok_or_else(|| error("lcf_range_invalid", "The actor array range is invalid."))?;
+        .ok_or_else(|| error("lcf_range_invalid", "The database array range is invalid."))?;
     let array = input
-        .get(actors_chunk.payload_offset..end)
-        .ok_or_else(|| error("lcf_range_invalid", "The actor array range is invalid."))?;
-    let (count, _, _, _) = scan_database_actor_array(array)?;
+        .get(collection_chunk.payload_offset..end)
+        .ok_or_else(|| error("lcf_range_invalid", "The database array range is invalid."))?;
+    let (count, _, _, _) = scan_database_sequential_array(array)?;
     Ok(count)
+}
+
+fn append_database_record(
+    input: &[u8],
+    collection_path: &str,
+    new_record_prefix: &str,
+    label: &str,
+    new_id: u32,
+    record_payload: &[u8],
+) -> Result<(Vec<u8>, AuditReport), LosslessEditError> {
+    let before = lcf_audit::audit_bytes(input);
+    if before.status != "ok" || before.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "lcf_structure_unverified",
+            "The input is not a structurally valid LDB supported by the current schema.",
+        ));
+    }
+    let collection_chunk = unique_chunk(&before, collection_path)?;
+    let payload_end = collection_chunk
+        .payload_offset
+        .checked_add(collection_chunk.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| error("lcf_range_invalid", "The database array range is invalid."))?;
+    let array = input
+        .get(collection_chunk.payload_offset..payload_end)
+        .ok_or_else(|| error("lcf_range_invalid", "The database array range is invalid."))?;
+    let (count, next_id, records_start, records_end) = scan_database_sequential_array(array)?;
+    if new_id != next_id {
+        return Err(error(
+            if label == "skill" {
+                "skill_id_not_next"
+            } else {
+                "actor_id_not_next"
+            },
+            "A new record must use the next sequential ID reported by the database.",
+        ));
+    }
+    let new_count = count
+        .checked_add(1)
+        .ok_or_else(|| error("database_array_overflow", "The record count exceeds u32."))?;
+
+    let mut new_array = encode_varint(new_count);
+    new_array.extend_from_slice(&array[records_start..records_end]);
+    new_array.extend(encode_varint(new_id));
+    new_array.extend_from_slice(record_payload);
+
+    let array_patch = Replacement {
+        start: collection_chunk.offset,
+        end: payload_end,
+        bytes: rebuild_chunk(input, collection_chunk, &new_array)?,
+    };
+    let rewritten = apply_replacements(input, 0, input.len(), &[array_patch])?;
+    let after = lcf_audit::audit_bytes(&rewritten);
+    if after.status != "ok" || after.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The rewritten LDB failed structural readback.",
+        ));
+    }
+    let rewritten_chunk = unique_chunk(&after, collection_path)?;
+    let rewritten_array_end = rewritten_chunk
+        .payload_offset
+        .checked_add(rewritten_chunk.size)
+        .filter(|end| *end <= rewritten.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The rewritten database array range is invalid.",
+            )
+        })?;
+    let rewritten_array = rewritten
+        .get(rewritten_chunk.payload_offset..rewritten_array_end)
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The rewritten database array range is invalid.",
+            )
+        })?;
+    let (rewritten_count, _, rewritten_records_start, _) =
+        scan_database_sequential_array(rewritten_array)?;
+    if rewritten_count != count + 1 {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The rewritten record count does not match the requested one-record append.",
+        ));
+    }
+    let mut preserved_records_end = rewritten_records_start;
+    for _ in 0..count {
+        read_varint(
+            rewritten_array,
+            &mut preserved_records_end,
+            rewritten_array.len(),
+        )
+        .map_err(|_| {
+            error(
+                "rewrite_readback_failed",
+                "An existing record ID could not be reread.",
+            )
+        })?;
+        preserved_records_end =
+            scan_object_end(rewritten_array, preserved_records_end).map_err(|_| {
+                error(
+                    "rewrite_readback_failed",
+                    "An existing database record could not be reread.",
+                )
+            })?;
+    }
+    if rewritten_array.get(rewritten_records_start..preserved_records_end)
+        != array.get(records_start..records_end)
+    {
+        return Err(error(
+            if label == "skill" {
+                "existing_skill_record_changed"
+            } else {
+                "existing_actor_record_changed"
+            },
+            "A record that existed before creation was not preserved byte-for-byte.",
+        ));
+    }
+    if !existing_chunks_preserved_around_new_record(
+        &before,
+        &after,
+        collection_path,
+        new_record_prefix,
+    ) {
+        return Err(error(
+            "unmodified_chunk_changed",
+            "An LDB chunk outside the target database array changed during creation.",
+        ));
+    }
+    Ok((rewritten, after))
+}
+
+fn scan_database_sequential_array(
+    array: &[u8],
+) -> Result<(u32, u32, usize, usize), LosslessEditError> {
+    let mut cursor = 0;
+    let count = read_varint(array, &mut cursor, array.len()).map_err(|_| {
+        error(
+            "database_array_invalid",
+            "The database record count is malformed.",
+        )
+    })?;
+    if count >= 65_535 {
+        return Err(error(
+            "database_array_invalid",
+            "The database array has reached the conservative 65,535-record limit.",
+        ));
+    }
+    let records_start = cursor;
+    let mut maximum_id = 0;
+    for _ in 0..count {
+        let id = read_varint(array, &mut cursor, array.len()).map_err(|_| {
+            error(
+                "database_array_invalid",
+                "A database record ID is malformed.",
+            )
+        })?;
+        if id == 0 || id <= maximum_id {
+            return Err(error(
+                "database_array_invalid",
+                "Database record IDs must be positive, unique and strictly increasing.",
+            ));
+        }
+        maximum_id = id;
+        cursor = scan_object_end(array, cursor)
+            .map_err(|_| error("database_array_invalid", "A database record is malformed."))?;
+    }
+    if cursor != array.len() {
+        return Err(error(
+            "database_array_invalid",
+            "The database array has trailing or malformed bytes.",
+        ));
+    }
+    let next_id = maximum_id.checked_add(1).ok_or_else(|| {
+        error(
+            "database_array_overflow",
+            "The next database record ID exceeds u32.",
+        )
+    })?;
+    Ok((count, next_id, records_start, cursor))
+}
+
+fn existing_chunks_preserved_around_new_record(
+    before: &AuditReport,
+    after: &AuditReport,
+    collection_path: &str,
+    new_record_prefix: &str,
+) -> bool {
+    let fingerprints = |report: &AuditReport| {
+        let mut result = BTreeMap::new();
+        for chunk in &report.chunks {
+            if chunk.logical_path == collection_path
+                || chunk.logical_path.starts_with(new_record_prefix)
+            {
+                continue;
+            }
+            *result
+                .entry((
+                    chunk.logical_path.clone(),
+                    chunk.id,
+                    chunk.size,
+                    chunk.payload_sha256.clone(),
+                ))
+                .or_insert(0_usize) += 1;
+        }
+        result
+    };
+    fingerprints(before) == fingerprints(after)
+}
+
+/// Returns the sequential actor-record count from a structurally valid LDB.
+pub fn database_actor_record_count(input: &[u8]) -> Result<u32, LosslessEditError> {
+    database_collection_record_count(input, "Database.actors")
 }
 
 fn existing_chunks_preserved_around_new_actor(
@@ -5243,5 +5716,191 @@ pub(crate) mod tests {
             assert!(xml.contains("Olá, viajante!"));
             fs::remove_dir_all(directory).unwrap();
         }
+    }
+
+    fn sample_ldb_with_one_skill_and_unknown_chunk() -> Vec<u8> {
+        let mut skill_record = Vec::new();
+        skill_record.extend(chunk(0x01, b"Slash"));
+        skill_record.extend(chunk(0x08, &encode_varint(0)));
+        skill_record.extend(chunk(0x0c, &encode_varint(0)));
+        skill_record.extend(chunk(0x0e, &encode_varint(1)));
+        skill_record.extend(chunk(0x1f, &[1]));
+        skill_record.extend(chunk(0x7e, b"skill-opaque"));
+        skill_record.push(0);
+
+        let mut skills = encode_varint(1);
+        skills.extend(encode_varint(1));
+        skills.extend(skill_record);
+
+        let mut actors = encode_varint(1);
+        actors.extend(encode_varint(1));
+        actors.extend(chunk(0x01, b"Brian"));
+        actors.push(0);
+
+        let mut ldb = encode_varint(b"LcfDataBase".len() as u32);
+        ldb.extend_from_slice(b"LcfDataBase");
+        ldb.extend(chunk(0x0b, &actors));
+        ldb.extend(chunk(0x0c, &skills));
+        ldb.extend(chunk(0x7e, b"root-opaque"));
+        ldb.push(0);
+        ldb
+    }
+
+    fn valid_offensive_skill(id: u32) -> NewDatabaseSkill<'static> {
+        NewDatabaseSkill {
+            id,
+            name: "Flame Strike",
+            description: "Deals fire damage to one enemy",
+            using_message1: "casts Flame Strike!",
+            using_message2: "",
+            failure_message: 0,
+            skill_type: 0,
+            sp_type: 0,
+            sp_percent: 0,
+            sp_cost: 4,
+            scope: 0,
+            switch_id: 1,
+            animation_id: 45,
+            occasion_field: false,
+            occasion_battle: true,
+            physical_rate: 0,
+            magical_rate: 4,
+            variance: 4,
+            power: 45,
+            hit: 100,
+            affect_hp: true,
+            affect_sp: false,
+            affect_attack: false,
+            affect_defense: false,
+            affect_spirit: false,
+            affect_agility: false,
+            absorb_damage: false,
+            ignore_defense: false,
+            battler_animation_id: Some(13),
+        }
+    }
+
+    #[test]
+    fn append_database_skill_creates_offensive_and_recovery_and_preserves_unknown_chunks() {
+        let input = sample_ldb_with_one_skill_and_unknown_chunk();
+        assert_eq!(database_skill_record_count(&input).unwrap(), 1);
+
+        let after_offensive = append_database_skill(&input, &valid_offensive_skill(2)).unwrap();
+        assert_eq!(database_skill_record_count(&after_offensive).unwrap(), 2);
+        let audit_off = lcf_audit::audit_bytes(&after_offensive);
+        assert_eq!(audit_off.status, "ok");
+        assert!(audit_off.chunks.iter().any(|c| c.logical_path
+            == "Database.skills[id=1].Skill.unknown_0x7e"
+            && !c.recognized));
+        assert!(
+            audit_off
+                .chunks
+                .iter()
+                .any(|c| c.logical_path == "Database.unknown_0x7e" && !c.recognized)
+        );
+        assert_eq!(
+            unique_chunk(&audit_off, "Database.skills[id=2].Skill.name")
+                .unwrap()
+                .size,
+            "Flame Strike".len()
+        );
+
+        let recovery = NewDatabaseSkill {
+            id: 3,
+            name: "Field Mend",
+            description: "Restores 40 HP to one ally",
+            using_message1: "casts Field Mend!",
+            using_message2: "",
+            failure_message: 0,
+            skill_type: 5,
+            sp_type: 0,
+            sp_percent: 0,
+            sp_cost: 3,
+            scope: 3,
+            switch_id: 1,
+            animation_id: 45,
+            occasion_field: true,
+            occasion_battle: false,
+            physical_rate: 0,
+            magical_rate: 2,
+            variance: 2,
+            power: 40,
+            hit: 100,
+            affect_hp: true,
+            affect_sp: false,
+            affect_attack: false,
+            affect_defense: false,
+            affect_spirit: false,
+            affect_agility: false,
+            absorb_damage: false,
+            ignore_defense: false,
+            battler_animation_id: Some(13),
+        };
+        let after_recovery = append_database_skill(&after_offensive, &recovery).unwrap();
+        assert_eq!(database_skill_record_count(&after_recovery).unwrap(), 3);
+    }
+
+    #[test]
+    fn append_database_skill_rejects_invalid_ids_bounds_encoding_and_incompatible_fields() {
+        let input = sample_ldb_with_one_skill_and_unknown_chunk();
+
+        assert_eq!(
+            append_database_skill(&input, &valid_offensive_skill(1))
+                .unwrap_err()
+                .code,
+            "skill_id_not_next"
+        );
+        assert_eq!(
+            append_database_skill(&input, &valid_offensive_skill(0))
+                .unwrap_err()
+                .code,
+            "skill_id_invalid"
+        );
+
+        let mut bad_name = valid_offensive_skill(2);
+        bad_name.name = "NameExceeding20Bytes!";
+        assert_eq!(
+            append_database_skill(&input, &bad_name).unwrap_err().code,
+            "skill_name_invalid"
+        );
+
+        let mut non_ascii = valid_offensive_skill(2);
+        non_ascii.name = "Fogo Ç";
+        assert_eq!(
+            append_database_skill(&input, &non_ascii).unwrap_err().code,
+            "skill_name_invalid"
+        );
+
+        let mut out_of_bounds = valid_offensive_skill(2);
+        out_of_bounds.power = 10_000;
+        assert_eq!(
+            append_database_skill(&input, &out_of_bounds)
+                .unwrap_err()
+                .code,
+            "skill_field_out_of_range"
+        );
+
+        let mut bad_sp = valid_offensive_skill(2);
+        bad_sp.sp_type = 0;
+        bad_sp.sp_percent = 10;
+        assert_eq!(
+            append_database_skill(&input, &bad_sp).unwrap_err().code,
+            "skill_sp_cost_incompatible"
+        );
+
+        let mut bad_absorb = valid_offensive_skill(2);
+        bad_absorb.scope = 3; // ally
+        bad_absorb.absorb_damage = true;
+        assert_eq!(
+            append_database_skill(&input, &bad_absorb).unwrap_err().code,
+            "skill_absorb_scope_incompatible"
+        );
+
+        let mut no_effect = valid_offensive_skill(2);
+        no_effect.affect_hp = false;
+        assert_eq!(
+            append_database_skill(&input, &no_effect).unwrap_err().code,
+            "skill_effect_missing"
+        );
     }
 }

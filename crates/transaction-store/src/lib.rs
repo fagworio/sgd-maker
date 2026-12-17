@@ -2350,6 +2350,84 @@ fn ensure_supported_operation(operation: &serde_json::Value) -> Result<(), Stagi
             }
             Ok(())
         }
+        Some("database.skill.create") => {
+            let skill_id = operation
+                .get("new_skill_id")
+                .and_then(serde_json::Value::as_u64);
+            let name = operation.get("name").and_then(serde_json::Value::as_str);
+            let encoding = operation
+                .get("encoding")
+                .and_then(serde_json::Value::as_str);
+            let existing_skill_count = operation
+                .get("existing_skill_count")
+                .and_then(serde_json::Value::as_u64);
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "new_skill_id"
+                            | "name"
+                            | "description"
+                            | "using_message1"
+                            | "using_message2"
+                            | "failure_message"
+                            | "skill_type"
+                            | "sp_type"
+                            | "sp_percent"
+                            | "sp_cost"
+                            | "scope"
+                            | "switch_id"
+                            | "animation_id"
+                            | "occasion_field"
+                            | "occasion_battle"
+                            | "physical_rate"
+                            | "magical_rate"
+                            | "variance"
+                            | "power"
+                            | "hit"
+                            | "affect_hp"
+                            | "affect_sp"
+                            | "affect_attack"
+                            | "affect_defense"
+                            | "affect_spirit"
+                            | "affect_agility"
+                            | "absorb_damage"
+                            | "ignore_defense"
+                            | "battler_animation_id"
+                            | "encoding"
+                            | "default_profile"
+                            | "existing_skill_count"
+                            | "preservation_verified"
+                    )
+                })
+            });
+            if skill_id.is_none_or(|id| id == 0 || id > u64::from(u32::MAX))
+                || name.is_none_or(|value| {
+                    value.trim().is_empty()
+                        || value.len() > 20
+                        || !value.is_ascii()
+                        || value.bytes().any(|byte| byte.is_ascii_control())
+                })
+                || encoding != Some("ascii")
+                || operation
+                    .get("default_profile")
+                    .and_then(serde_json::Value::as_str)
+                    != Some("rpgmaker2003-steam-1.1.2.1-skill-v1")
+                || existing_skill_count.is_none()
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || !keys_valid
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The skill creation operation is malformed or outside its typed ASCII skill-creation contract.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.actor_name.replace") => {
             let actor_id = operation
                 .get("actor_id")
@@ -2517,7 +2595,7 @@ fn validate_operation_source_binding(
             .get("map_id")
             .and_then(serde_json::Value::as_u64)
             .map(|map_id| format!("Map{map_id:04}.lmu")),
-        Some("database.actor_name.replace" | "database.actor.create") => {
+        Some("database.actor_name.replace" | "database.actor.create" | "database.skill.create") => {
             Some("RPG_RT.ldb".to_owned())
         }
         _ => None,
@@ -2731,7 +2809,138 @@ fn validate_planned_operation_bytes(
             ));
         }
     }
+    if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.skill.create")
+    {
+        let skill = parse_skill_create_operation(operation)?;
+        let recomputed =
+            sgd_maker_project_core::lcf_lossless::append_database_skill(before_bytes, &skill)
+                .map_err(|_| {
+                    error(
+                        "planned_operation_readback_failed",
+                        "The skill creation bytes could not be independently recomputed from the original LDB.",
+                    )
+                })?;
+        let skill_count = sgd_maker_project_core::lcf_lossless::database_skill_record_count(
+            before_bytes,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The existing skill count could not be independently read from the original LDB.",
+            )
+        })?;
+        if operation["existing_skill_count"].as_u64() != Some(u64::from(skill_count))
+            || recomputed != after_bytes
+        {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the skill creation operation recomputed from the original bytes or reports an incorrect preservation count.",
+            ));
+        }
+    }
     Ok(())
+}
+
+fn parse_skill_create_operation<'a>(
+    operation: &'a serde_json::Value,
+) -> Result<sgd_maker_project_core::lcf_lossless::NewDatabaseSkill<'a>, StagingError> {
+    let parse_u8 = |key: &str, default: u8| -> Result<u8, StagingError> {
+        match operation.get(key) {
+            None => Ok(default),
+            Some(value) => value
+                .as_u64()
+                .and_then(|v| u8::try_from(v).ok())
+                .ok_or_else(|| error("operation_invalid", "Skill numeric field is invalid.")),
+        }
+    };
+    let parse_u16 = |key: &str, default: u16| -> Result<u16, StagingError> {
+        match operation.get(key) {
+            None => Ok(default),
+            Some(value) => value
+                .as_u64()
+                .and_then(|v| u16::try_from(v).ok())
+                .ok_or_else(|| error("operation_invalid", "Skill numeric field is invalid.")),
+        }
+    };
+    let parse_u32 = |key: &str| -> Result<u32, StagingError> {
+        operation
+            .get(key)
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| error("operation_invalid", "Skill ID field is invalid."))
+    };
+    let parse_bool = |key: &str, default: bool| -> Result<bool, StagingError> {
+        match operation.get(key) {
+            None => Ok(default),
+            Some(value) => value
+                .as_bool()
+                .ok_or_else(|| error("operation_invalid", "Skill boolean field is invalid.")),
+        }
+    };
+    let parse_str = |key: &str, default: &'a str| -> Result<&'a str, StagingError> {
+        match operation.get(key) {
+            None => Ok(default),
+            Some(value) => value
+                .as_str()
+                .ok_or_else(|| error("operation_invalid", "Skill text field is invalid.")),
+        }
+    };
+    let battler_animation_id = operation
+        .get("battler_animation_id")
+        .filter(|value| !value.is_null())
+        .map(|value| {
+            value
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .ok_or_else(|| {
+                    error(
+                        "operation_invalid",
+                        "Skill battler animation ID is invalid.",
+                    )
+                })
+        })
+        .transpose()?;
+    let switch_id = match operation.get("switch_id") {
+        None => 1,
+        Some(_) => parse_u32("switch_id")?,
+    };
+    Ok(sgd_maker_project_core::lcf_lossless::NewDatabaseSkill {
+        id: parse_u32("new_skill_id")?,
+        name: operation
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| error("operation_invalid", "Skill name is invalid."))?,
+        description: parse_str("description", "")?,
+        using_message1: parse_str("using_message1", "")?,
+        using_message2: parse_str("using_message2", "")?,
+        failure_message: parse_u8("failure_message", 0)?,
+        skill_type: parse_u32("skill_type")?,
+        sp_type: parse_u8("sp_type", 0)?,
+        sp_percent: parse_u8("sp_percent", 0)?,
+        sp_cost: parse_u16("sp_cost", 0)?,
+        scope: parse_u8("scope", 0)?,
+        switch_id,
+        animation_id: parse_u32("animation_id")?,
+        occasion_field: parse_bool("occasion_field", true)?,
+        occasion_battle: parse_bool("occasion_battle", false)?,
+        physical_rate: parse_u8("physical_rate", 0)?,
+        magical_rate: parse_u8("magical_rate", 0)?,
+        variance: parse_u8("variance", 4)?,
+        power: parse_u16("power", 0)?,
+        hit: parse_u8("hit", 100)?,
+        affect_hp: parse_bool("affect_hp", false)?,
+        affect_sp: parse_bool("affect_sp", false)?,
+        affect_attack: parse_bool("affect_attack", false)?,
+        affect_defense: parse_bool("affect_defense", false)?,
+        affect_spirit: parse_bool("affect_spirit", false)?,
+        affect_agility: parse_bool("affect_agility", false)?,
+        absorb_damage: parse_bool("absorb_damage", false)?,
+        ignore_defense: parse_bool("ignore_defense", false)?,
+        battler_animation_id,
+    })
 }
 
 fn validate_encoding_serialization_proof(
@@ -6899,5 +7108,177 @@ mod tests {
         symlink(&parked_bucket, &bucket).unwrap();
         let symlinked_bucket = verify_staged_preview(&project.0, &staging.0, &receipt).unwrap_err();
         assert_eq!(symlinked_bucket.code, "staging_path_invalid");
+    }
+
+    fn skill_create_project() -> (TempDir, TempDir, ChangePreview) {
+        let project = TempDir::new("skill-create-project");
+        let staging = TempDir::new("skill-create-staging");
+        let mut ldb = ldb_fixture(1, b"Brian");
+        ldb.pop();
+        let mut skill_1 = Vec::new();
+        skill_1.extend([0x01, 0x05]);
+        skill_1.extend_from_slice(b"Slash");
+        skill_1.extend([0x08, 0x01, 0x00]);
+        skill_1.extend([0x0c, 0x01, 0x00]);
+        skill_1.extend([0x0e, 0x01, 0x01]);
+        skill_1.extend([0x1f, 0x01, 0x01]);
+        skill_1.push(0x00);
+        let mut skills = vec![0x01, 0x01];
+        skills.extend(skill_1);
+        ldb.push(0x0c);
+        ldb.push(skills.len() as u8);
+        ldb.extend(skills);
+        ldb.push(0x00);
+
+        fs::write(project.0.join("RPG_RT.ldb"), &ldb).unwrap();
+        fs::write(project.0.join("RPG_RT.lmt"), b"disposable map tree").unwrap();
+        fs::write(project.0.join("Map0001.lmu"), b"disposable map").unwrap();
+
+        let skill = sgd_maker_project_core::lcf_lossless::NewDatabaseSkill {
+            id: 2,
+            name: "Flame Strike",
+            description: "Fire damage",
+            using_message1: "casts Flame Strike!",
+            using_message2: "",
+            failure_message: 0,
+            skill_type: 0,
+            sp_type: 0,
+            sp_percent: 0,
+            sp_cost: 4,
+            scope: 0,
+            switch_id: 1,
+            animation_id: 1,
+            occasion_field: false,
+            occasion_battle: true,
+            physical_rate: 0,
+            magical_rate: 4,
+            variance: 4,
+            power: 40,
+            hit: 100,
+            affect_hp: true,
+            affect_sp: false,
+            affect_attack: false,
+            affect_defense: false,
+            affect_spirit: false,
+            affect_agility: false,
+            absorb_damage: false,
+            ignore_defense: false,
+            battler_animation_id: None,
+        };
+        let planned_bytes =
+            sgd_maker_project_core::lcf_lossless::append_database_skill(&ldb, &skill).unwrap();
+        let mut preview = actor_create_preview(&project);
+        preview.source_file = "RPG_RT.ldb".to_owned();
+        preview.before_sha256 = sha256(&ldb);
+        preview.after_sha256 = sha256(&planned_bytes);
+        preview.planned_bytes = planned_bytes;
+        preview.operation = serde_json::json!({
+            "operation": "database.skill.create",
+            "new_skill_id": 2,
+            "name": "Flame Strike",
+            "description": "Fire damage",
+            "using_message1": "casts Flame Strike!",
+            "using_message2": "",
+            "failure_message": 0,
+            "skill_type": 0,
+            "sp_type": 0,
+            "sp_percent": 0,
+            "sp_cost": 4,
+            "scope": 0,
+            "switch_id": 1,
+            "animation_id": 1,
+            "occasion_field": false,
+            "occasion_battle": true,
+            "physical_rate": 0,
+            "magical_rate": 4,
+            "variance": 4,
+            "power": 40,
+            "hit": 100,
+            "affect_hp": true,
+            "affect_sp": false,
+            "affect_attack": false,
+            "affect_defense": false,
+            "affect_spirit": false,
+            "affect_agility": false,
+            "absorb_damage": false,
+            "ignore_defense": false,
+            "encoding": "ascii",
+            "default_profile": "rpgmaker2003-steam-1.1.2.1-skill-v1",
+            "existing_skill_count": 1,
+            "preservation_verified": true,
+        });
+        (project, staging, preview)
+    }
+
+    #[test]
+    fn skill_create_qa_automatic_applies_recovers_and_undoes_and_rejects_tampering() {
+        let (project, staging, preview) = skill_create_project();
+        let original_ldb = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &staged).unwrap();
+
+        let (project2, staging2, mut tampered_preview) = skill_create_project();
+        tampered_preview.planned_bytes.push(0x99);
+        tampered_preview.after_sha256 = sha256(&tampered_preview.planned_bytes);
+        assert_eq!(
+            stage_preview(&project2.0, &staging2.0, &tampered_preview)
+                .unwrap_err()
+                .code,
+            "planned_operation_mismatch"
+        );
+
+        let mut review = approval_review(&project, &verified);
+        review.connection_name = "sgd-maker-r03-qa".to_owned();
+        let auth =
+            record_qa_automatic_authorization(&project.0, &staging.0, &verified, &review).unwrap();
+        assert_eq!(auth.authorization_mode, "qa_automatic");
+
+        let applied = apply_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &verified,
+            &review,
+            &auth.authorization_sha256,
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            preview.planned_bytes
+        );
+
+        let mut dirty = preview.planned_bytes.clone();
+        dirty.push(0x00);
+        fs::write(project.0.join("RPG_RT.ldb"), &dirty).unwrap();
+        assert!(
+            undo_qa_automatic_preview(
+                &project.0,
+                &staging.0,
+                &project.0,
+                &review,
+                &auth.authorization_sha256,
+                &applied.applied_revision,
+                &review.connection_name,
+            )
+            .is_err()
+        );
+        fs::write(project.0.join("RPG_RT.ldb"), &preview.planned_bytes).unwrap();
+
+        let undone = undo_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &review,
+            &auth.authorization_sha256,
+            &applied.applied_revision,
+            &review.connection_name,
+        )
+        .unwrap();
+        assert_eq!(undone.state, "undone");
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            original_ldb
+        );
     }
 }

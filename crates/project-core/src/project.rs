@@ -417,6 +417,48 @@ fn bind_proposal_to_change_set(
                     None => payload.get("pages").is_none(),
                 }
         }
+        ExecutableOperation::CreateSkill {
+            new_skill_id,
+            name,
+            skill_type,
+            scope,
+            sp_cost,
+            animation_id,
+            battler_animation_id,
+            ..
+        } => {
+            let creation = payload.get("creation");
+            proposal.get("kind").and_then(Value::as_str) == Some("skill")
+                && payload.get("action").and_then(Value::as_str) == Some("create")
+                && creation
+                    .and_then(|value| value.get("new_skill_id"))
+                    .and_then(Value::as_u64)
+                    == Some(u64::from(*new_skill_id))
+                && creation
+                    .and_then(|value| value.get("name"))
+                    .and_then(Value::as_str)
+                    == Some(name.as_str())
+                && creation
+                    .and_then(|value| value.get("skill_type"))
+                    .and_then(Value::as_u64)
+                    == Some(u64::from(*skill_type))
+                && creation
+                    .and_then(|value| value.get("scope"))
+                    .and_then(Value::as_u64)
+                    == Some(u64::from(*scope))
+                && creation
+                    .and_then(|value| value.get("sp_cost"))
+                    .and_then(Value::as_u64)
+                    == Some(u64::from(*sp_cost))
+                && creation
+                    .and_then(|value| value.get("animation_id"))
+                    .and_then(Value::as_u64)
+                    == Some(u64::from(*animation_id))
+                && creation
+                    .and_then(|value| value.get("battler_animation_id"))
+                    .and_then(Value::as_u64)
+                    == battler_animation_id.map(u64::from)
+        }
     };
 
     if !matches {
@@ -1542,7 +1584,8 @@ impl ProjectSession {
         if matches!(
             change_set.operations.as_slice(),
             [ExecutableOperation::ReplaceActorName { .. }
-                | ExecutableOperation::CreateActor { .. }]
+                | ExecutableOperation::CreateActor { .. }
+                | ExecutableOperation::CreateSkill { .. }]
         ) {
             const SOURCE_FILE: &str = "RPG_RT.ldb";
             let source = self
@@ -1581,6 +1624,26 @@ impl ProjectSession {
                     *new_actor_id,
                     *class_id,
                     *equipment,
+                    &self.proposal_context_index()?,
+                )?;
+            }
+            if let [
+                ExecutableOperation::CreateSkill {
+                    new_skill_id,
+                    skill_type,
+                    switch_id,
+                    animation_id,
+                    battler_animation_id,
+                    ..
+                },
+            ] = change_set.operations.as_slice()
+            {
+                validate_skill_creation_context(
+                    *new_skill_id,
+                    *skill_type,
+                    *switch_id,
+                    *animation_id,
+                    *battler_animation_id,
                     &self.proposal_context_index()?,
                 )?;
             }
@@ -2173,6 +2236,68 @@ fn equipment_permissions(report: &Value) -> BTreeMap<u32, EquipmentPermissions> 
             ))
         })
         .collect()
+}
+
+fn validate_skill_creation_context(
+    new_skill_id: u32,
+    skill_type: u32,
+    switch_id: u32,
+    animation_id: u32,
+    battler_animation_id: Option<u32>,
+    context: &ProposalContextIndex,
+) -> Result<(), CoreError> {
+    let next_skill_id = context
+        .database_record_ids
+        .get("skills")
+        .and_then(|ids| ids.iter().next_back().copied())
+        .unwrap_or(0)
+        .checked_add(1);
+    if context
+        .database_record_ids
+        .get("skills")
+        .is_some_and(|ids| ids.contains(&new_skill_id))
+    {
+        return Err(CoreError::new(
+            "skill_id_unavailable",
+            format!("O ID de habilidade {new_skill_id} já está ocupado no snapshot autorizado."),
+        ));
+    }
+    if next_skill_id != Some(new_skill_id) {
+        return Err(CoreError::new(
+            "skill_id_not_next",
+            "Uma nova habilidade deve usar o próximo ID sequencial disponível no snapshot.",
+        ));
+    }
+    if !context
+        .database_record_ids
+        .get("animations")
+        .is_some_and(|ids| ids.contains(&animation_id))
+    {
+        return Err(CoreError::new(
+            "skill_animation_not_found",
+            format!("A animação de batalha {animation_id} não existe no snapshot autorizado."),
+        ));
+    }
+    if let Some(battler_animation_id) = battler_animation_id
+        && !context
+            .database_record_ids
+            .get("battler_animations")
+            .is_some_and(|ids| ids.contains(&battler_animation_id))
+    {
+        return Err(CoreError::new(
+            "skill_battler_animation_not_found",
+            format!(
+                "A animação de battler {battler_animation_id} não existe no snapshot autorizado."
+            ),
+        ));
+    }
+    if skill_type == 3 && !context.switch_ids.contains(&switch_id) {
+        return Err(CoreError::new(
+            "skill_switch_not_found",
+            format!("O switch {switch_id} não existe no snapshot autorizado."),
+        ));
+    }
+    Ok(())
 }
 
 fn validate_actor_equipment_compatibility(

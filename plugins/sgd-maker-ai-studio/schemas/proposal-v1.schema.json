@@ -22,7 +22,7 @@
     "contract_version": { "const": "1.0" },
     "project_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
     "project_revision": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-    "kind": { "enum": ["npc", "character", "event"] },
+    "kind": { "enum": ["npc", "character", "event", "skill"] },
     "title": { "type": "string", "minLength": 1, "maxLength": 120 },
     "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
     "evidence": {
@@ -277,6 +277,83 @@
               },
               "switch_references": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 4294967295 } },
               "variable_references": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 4294967295 } }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": { "kind": { "const": "skill" } }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "type": "object",
+            "required": ["action", "creation", "database_references"],
+            "properties": {
+              "action": { "const": "create" },
+              "creation": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "new_skill_id",
+                  "name",
+                  "skill_type",
+                  "scope",
+                  "sp_cost",
+                  "animation_id",
+                  "default_profile"
+                ],
+                "properties": {
+                  "new_skill_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "^[\\x20-\\x7E]{1,20}$" },
+                  "description": { "type": "string", "maxLength": 50, "pattern": "^[\\x20-\\x7E]{0,50}$" },
+                  "using_message1": { "type": "string", "maxLength": 50, "pattern": "^[\\x20-\\x7E]{0,50}$" },
+                  "using_message2": { "type": "string", "maxLength": 50, "pattern": "^[\\x20-\\x7E]{0,50}$" },
+                  "failure_message": { "type": "integer", "minimum": 0, "maximum": 3 },
+                  "skill_type": { "type": "integer", "minimum": 0, "maximum": 32 },
+                  "sp_type": { "type": "integer", "minimum": 0, "maximum": 1 },
+                  "sp_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "sp_cost": { "type": "integer", "minimum": 0, "maximum": 9999 },
+                  "scope": { "type": "integer", "minimum": 0, "maximum": 4 },
+                  "switch_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+                  "animation_id": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+                  "occasion_field": { "type": "boolean" },
+                  "occasion_battle": { "type": "boolean" },
+                  "physical_rate": { "type": "integer", "minimum": 0, "maximum": 10 },
+                  "magical_rate": { "type": "integer", "minimum": 0, "maximum": 10 },
+                  "variance": { "type": "integer", "minimum": 0, "maximum": 10 },
+                  "power": { "type": "integer", "minimum": 0, "maximum": 9999 },
+                  "hit": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "affect_hp": { "type": "boolean" },
+                  "affect_sp": { "type": "boolean" },
+                  "affect_attack": { "type": "boolean" },
+                  "affect_defense": { "type": "boolean" },
+                  "affect_spirit": { "type": "boolean" },
+                  "affect_agility": { "type": "boolean" },
+                  "absorb_damage": { "type": "boolean" },
+                  "ignore_defense": { "type": "boolean" },
+                  "battler_animation_id": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+                  "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-skill-v1" }
+                }
+              },
+              "database_references": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["category", "id"],
+                  "properties": {
+                    "category": { "enum": ["animations", "battler_animations"] },
+                    "id": { "type": "integer", "minimum": 1, "maximum": 4294967295 }
+                  }
+                }
+              }
             },
             "additionalProperties": false
           }

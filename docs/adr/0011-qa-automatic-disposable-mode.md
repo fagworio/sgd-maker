@@ -94,7 +94,7 @@ cria recibos humanos.
 Cada operação continua limitada ao caminho QA canônico e ao marcador válido,
 com identidade, revisão, proposta, operação e hashes verificados pelo Project
 Core/Transaction Store. O allowlist `qa_automatic` inclui agora
-`database.actor.create` tipada além das operações já homologadas. Cada recibo
+`database.actor.create` e `database.skill.create` tipadas além das operações já homologadas. Cada recibo
 QA identifica expressamente `authorization_mode=qa_automatic` e
 `human_approval_recorded=false`; aprovação narrativa continua exclusivamente
 humana. A modalidade não remove os limites dos adaptadores, não ignora

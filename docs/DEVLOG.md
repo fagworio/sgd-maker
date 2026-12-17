@@ -1,5 +1,32 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.07: criação de habilidades nativas (`database.skill.create`) — PASS
+
+- **Baseline e escopo:** implementado a partir do commit `024358b`, habilitando `Proposal` (`kind: "skill"`), `ChangeSet` (`database.skill.create`), validação de referências/encoding/limites nativos, serialização binária lossless de `Skill` em `RPG_RT.ldb` (`crates/project-core/src/lcf_lossless.rs`), preview, recomputação transacional no `Transaction Store` (`crates/transaction-store/src/lib.rs`), exposição no `MCP Server` (`crates/mcp-server/src/main.rs`), schemas (`proposal-v1.schema.json`, `changeset-v1.schema.json`) e plugin `sgd-maker-ai-studio` (`0.3.41`).
+- **Ciclo 1 — Habilidade ofensiva (`Flame Strike`, ID `135`, cópia QA `r10-07-offensive-qa-20261217`):**
+  - Transação `tx-f24a87b6c6e98cf2a07b74e2` (`qa_automatic`, `sp_cost: 4`, `power: 45`, `animation_id: 56`, `scope: 0`).
+  - `after_sha256` = `sha256:a760a0100d8f374d34e853377e489864072645a6e13a2f17ac4c002d2012d5e4`, `applied_revision` = `sha256:814e5fa85fb58389d7e340fc7990e738ab38fbea399f79510e862af07a63cceb`.
+  - Readback via `liblcf 0.8.1` (`lcf2xml`) e MCP `database_record_read(skills, 135)` validado.
+  - Validação no RPG Maker 2003 Steam 1.1.2.1 e Battle Test em clone isolado (`r10-07-offensive-editor-20261217`):
+    - `01-skills-tab-135.png` (SHA-256 `a91cb2c30dc2c1aaeee7d6b360edbbe577a49f83799cb0bb3abc8638d7cdbc98`): aba Skills exibindo `0135:Flame Strike`.
+    - `02a-learning-dialog.png` (SHA-256 `51b2076725d0622a1fa2dda6c0befd8f7a3e455b7533799e3e66d9ef04638a7a`): aprendizado da skill atribuído a Brian.
+    - `02-battle-skill-menu.png` (SHA-256 `aba82b4271ae2503a78a908793a43a60e98564ab96225950dd19dc957f819fa3`): menu de batalha exibindo `Flame Strike - 4`.
+    - `03-battle-skill-anim.png` (SHA-256 `9960ffb94435d4501476e9c8f2b60be54e0463f49bb1ea7560018fbdf3fb2c22`): execução com dano `41` em Sylph e MP `43 -> 39`.
+    - `04-battle-after-mp.png` (SHA-256 `0cc443cc33217a28d61543eb41e6c6a0e0ca6954f5b7f7a7ef7b0c2089d1def4`): MP mantido em `39`.
+  - `change_set_recover` e `change_set_undo` restauraram `restored_sha256` = `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`.
+- **Ciclo 2 — Habilidade de recuperação (`Field Mend`, ID `135`, cópia QA `r10-07-recovery-qa-20261217`):**
+  - Após desfazer a tentativa inicial `tx-007471d10f449081f5bfea07` (que possuía `occasion_battle: false`), foi aplicada a transação `tx-67f1843c3d2fd948583e1e22` (`qa_automatic`, `occasion_field: true`, `occasion_battle: true`, `sp_cost: 3`, `power: 40`, `scope: 3`, `animation_id: 45`, `affect_hp: true`).
+  - `after_sha256` = `sha256:a3874b2bbe42092e62eed768823d91fa5e1d9bc043d4f1e8bcb340d436a4fa28`, `applied_revision` = `sha256:47033fae38e50d4ff3e64a6ac86c564021144807d8c34e6058349b6b47c8d1d0`.
+  - Readback via `liblcf 0.8.1` (`lcf2xml`): `135` skills, `0135 name: Field Mend sp_cost: 3 power: 40 occasion_battle: T occasion_field: T`.
+  - Validação no RPG Maker 2003 Steam 1.1.2.1 e Battle Test em clone isolado (`r10-07-recovery-editor-20261217`):
+    - `01-skills-tab-135-recovery.png` (SHA-256 `5152db69e1e8faebfe81ca2e0205c1522b4547ebcab8aa387543183a1af3ad64`): aba Skills exibindo `0135:Field Mend`.
+    - `02a-cmd-menu.png` (SHA-256 `3d2cab0a10b37ad1b46d4862f5863394d01ae218cc87ec014a04e8f867980256`): comando `Holy Magic` habilitado e selecionado.
+    - `02-recovery-skill-menu.png` (SHA-256 `018dc630d0f614affc82708c40f609aa81c0a27ce5a068681055ecbd37d096e8`): lista exibindo `Field Mend - 3` (`Restores 40 HP to one ally`).
+    - `03-recovery-anim.png` (SHA-256 `b430dfcd8b1b6f9dc9a61451cb686208c9be0306e00d91fce4e6d46f092bb90a`): conjuração em Brian exibindo número verde `90` e consumo de MP `43 -> 40`.
+    - `04-recovery-after.png` (SHA-256 `012ec796945078d1e8a9f2e4f26034c026e4070ffc97de18692e1c5720da711c`): MP mantido em `40` após a animação.
+  - `change_set_recover` (`recovery_status: "complete"`, `project_files_modified: false`, `retained_staged: ["tx-67f1843c3d2fd948583e1e22"]`) e `change_set_undo` (`state: "undone"`, `undo_verified: true`) restauraram `restored_sha256` = `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`, confirmado por `project_inspect` (`skills: 134`, revisão `sha256:66768e1fb80ec10a550d9f05949a60e3d911e7a2289a12c80a75b02ea41f00b6`).
+- **Observações e limites:** nenhum projeto real foi modificado e transações humanas legadas não foram alteradas. A próxima evolução recomendada da R10 é **R10.08 (`database.item.create`)** para criação de itens nativos do zero reutilizando a mesma infraestrutura transacional.
+
 ## 2026-12-17 — R10.06: equipamento em runtime e Battle Test da Exploradora
 
 - **Clone isolado (`r10-06-battle-test-20261217`):** derivado de
