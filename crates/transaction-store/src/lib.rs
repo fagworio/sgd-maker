@@ -7281,4 +7281,52 @@ mod tests {
             original_ldb
         );
     }
+
+    #[test]
+    fn r10_07_5a_backward_compatible_journal_5ec3792_recovers_and_undoes() {
+        let (project, staging, preview) = skill_create_project();
+        let original_ldb = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &staged).unwrap();
+        let mut review = approval_review(&project, &verified);
+        review.connection_name = "sgd-maker-r03-qa".to_owned();
+        let auth =
+            record_qa_automatic_authorization(&project.0, &staging.0, &verified, &review).unwrap();
+        let applied = apply_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &verified,
+            &review,
+            &auth.authorization_sha256,
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
+
+        let recovery = recover_qa_automatic_transaction_cancellable(
+            &project.0,
+            &staging.0,
+            &review,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(recovery.retained_staged.contains(&staged.transaction_id));
+        assert!(!recovery.project_files_modified);
+
+        let undone = undo_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &review,
+            &auth.authorization_sha256,
+            &applied.applied_revision,
+            &review.connection_name,
+        )
+        .unwrap();
+        assert_eq!(undone.state, "undone");
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            original_ldb
+        );
+    }
 }

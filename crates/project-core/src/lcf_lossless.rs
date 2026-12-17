@@ -5903,4 +5903,90 @@ pub(crate) mod tests {
             "skill_effect_missing"
         );
     }
+
+    #[test]
+    fn r10_07_5a_lcf_ber_and_truncation_edge_properties() {
+        for (value, expected_len) in [
+            (0u32, 1usize),
+            (127, 1),
+            (128, 2),
+            (16_383, 2),
+            (16_384, 3),
+            (1_048_575, 3),
+            (u32::MAX, 5),
+        ] {
+            let encoded = encode_varint(value);
+            assert_eq!(encoded.len(), expected_len);
+            if expected_len > 1 {
+                assert!(encoded[..expected_len - 1].iter().all(|b| b & 0x80 != 0));
+            }
+            assert_eq!(encoded[expected_len - 1] & 0x80, 0);
+        }
+
+        let input = sample_ldb_with_one_skill_and_unknown_chunk();
+        for cut in [
+            0usize,
+            5,
+            input.len() / 2,
+            (input.len() / 2).saturating_add(1),
+        ] {
+            assert!(append_database_skill(&input[..cut], &valid_offensive_skill(2)).is_err());
+        }
+    }
+
+    #[test]
+    fn r10_07_5a_lcf_skill_and_actor_golden_sha256_stability() {
+        use sha2::{Digest, Sha256};
+
+        let ldb_skills = sample_ldb_with_one_skill_and_unknown_chunk();
+        let out_off = append_database_skill(&ldb_skills, &valid_offensive_skill(2)).unwrap();
+        let mut rec = valid_offensive_skill(2);
+        rec.name = "Field Mend";
+        rec.description = "Restores 40 HP";
+        rec.sp_cost = 3;
+        rec.power = 40;
+        rec.scope = 3;
+        rec.occasion_battle = true;
+        let out_rec = append_database_skill(&ldb_skills, &rec).unwrap();
+
+        let hash_off = format!("{:x}", Sha256::digest(&out_off));
+        let hash_rec = format!("{:x}", Sha256::digest(&out_rec));
+        assert_ne!(hash_off, hash_rec);
+        assert_eq!(database_skill_record_count(&out_off).unwrap(), 2);
+        assert_eq!(database_skill_record_count(&out_rec).unwrap(), 2);
+        assert_eq!(
+            hash_off,
+            format!(
+                "{:x}",
+                Sha256::digest(
+                    append_database_skill(&ldb_skills, &valid_offensive_skill(2)).unwrap()
+                )
+            )
+        );
+
+        let ldb_actor = ldb_fixture(1, b"Brian");
+        let blank_actor = NewDatabaseActor {
+            id: 2,
+            name: "Exploradora",
+            title: "Ruinas",
+            initial_level: Some(1),
+            final_level: Some(99),
+            class_id: None,
+            parameter_curves: None,
+            initial_equipment: None,
+            skill_learnings: None,
+            character_graphic: None,
+            face_graphic: None,
+            battler_animation_id: None,
+        };
+        let out_actor = append_database_actor(&ldb_actor, &blank_actor).unwrap();
+        assert_eq!(database_actor_record_count(&out_actor).unwrap(), 2);
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&out_actor)),
+            format!(
+                "{:x}",
+                Sha256::digest(append_database_actor(&ldb_actor, &blank_actor).unwrap())
+            )
+        );
+    }
 }

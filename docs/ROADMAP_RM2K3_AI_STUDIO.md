@@ -624,3 +624,7 @@ Readback semântico read-only após abrir o clone confirmou os mesmos defaults: 
   1. **Ofensiva (`Flame Strike`, ID `135`, `tx-f24a87b6c6e98cf2a07b74e2`):** `sp_cost: 4`, `power: 45`, `animation_id: 56`, `after_sha256: sha256:a760a0100d8f374d34e853377e489864072645a6e13a2f17ac4c002d2012d5e4`. Confirmada no editor e Battle Test (dano `41` em Sylph, MP `43 -> 39`), com `recover`/`undo` restaurando `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`.
   2. **Recuperação (`Field Mend`, ID `135`, `tx-67f1843c3d2fd948583e1e22`):** `sp_cost: 3`, `power: 40`, `scope: 3`, `animation_id: 45`, `occasion_field: true`, `occasion_battle: true`, `after_sha256: sha256:a3874b2bbe42092e62eed768823d91fa5e1d9bc043d4f1e8bcb340d436a4fa28`. Confirmada via `liblcf 0.8.1` (`lcf2xml`), editor e Battle Test (`Holy Magic` → `Field Mend - 3`, número verde `90` em Brian, MP `43 -> 40`), com `recover`/`undo` restaurando `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde` e contagem `skills: 134`.
 - **Próxima evolução recomendada:** **R10.08 — `database.item.create`** (criação de itens nativos do zero reutilizando a mesma infraestrutura transacional).
+
+### R10.07.5 — Reestruturação Modular Segura (em andamento)
+
+- **R10.07.5-A (2026-12-17):** inventário nominal congelado (`350` ativos + `7` ignorados), duplicação de regras de `skill` mapeada entre `project-core`, `transaction-store` e `mcp-server`, e 4 testes de caracterização adicionados (`354 passed / 0 failed / 7 ignored`) com `plugins/sgd-maker-ai-studio/` intacto byte-a-byte.

@@ -9824,4 +9824,81 @@ mod tests {
         let project = ProjectSession::open(&path).unwrap();
         (path, project)
     }
+
+    #[test]
+    fn r10_07_5a_mcp_tool_catalog_and_plugin_schemas_match_baseline_snapshot() {
+        let ro_names: Vec<String> = tool_catalog(false, false)
+            .into_iter()
+            .map(|t| t.name.into_owned())
+            .collect();
+        assert_eq!(
+            ro_names,
+            vec![
+                "actor_list",
+                "actor_read",
+                "asset_list",
+                "change_set_preview",
+                "database_catalog_list",
+                "database_record_read",
+                "event_read",
+                "lcf_audit",
+                "map_list",
+                "map_passability",
+                "map_read",
+                "npc_candidate_plan",
+                "project_inspect",
+                "project_refresh",
+                "project_validate",
+                "proposal_validate",
+                "switch_list",
+                "switch_usage",
+                "variable_list",
+                "variable_usage",
+            ]
+        );
+        let qa_names: Vec<String> = tool_catalog_for_mode(true, true, true, true)
+            .into_iter()
+            .map(|t| t.name.into_owned())
+            .collect();
+        assert!(qa_names.contains(&"change_set_stage".to_owned()));
+        assert!(qa_names.contains(&"change_set_approve".to_owned()));
+        assert!(qa_names.contains(&"change_set_apply".to_owned()));
+        assert!(qa_names.contains(&"change_set_recover".to_owned()));
+        assert!(qa_names.contains(&"change_set_undo".to_owned()));
+        assert!(qa_names.contains(&"narrative_memory_sync".to_owned()));
+
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let plugin_json: Value = serde_json::from_str(
+            &fs::read_to_string(repo_root.join("plugins/sgd-maker-ai-studio/plugin.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(plugin_json["version"].as_str(), Some("0.3.41"));
+
+        let proposal_schema: Value = serde_json::from_str(
+            &fs::read_to_string(
+                repo_root.join("plugins/sgd-maker-ai-studio/schemas/proposal-v1.schema.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let kinds = proposal_schema["properties"]["kind"]["enum"]
+            .as_array()
+            .unwrap();
+        assert!(kinds.iter().any(|v| v.as_str() == Some("skill")));
+        assert!(kinds.iter().any(|v| v.as_str() == Some("character")));
+
+        let changeset_schema: Value = serde_json::from_str(
+            &fs::read_to_string(
+                repo_root.join("plugins/sgd-maker-ai-studio/schemas/changeset-v1.schema.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let ops = changeset_schema["properties"]["operations"]["items"]["oneOf"]
+            .as_array()
+            .unwrap();
+        assert!(ops.iter().any(|entry| {
+            entry["properties"]["operation"]["const"].as_str() == Some("database.skill.create")
+        }));
+    }
 }

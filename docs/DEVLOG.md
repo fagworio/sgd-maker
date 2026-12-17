@@ -1,5 +1,13 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.07.5-A: inventário baseline e testes de caracterização
+
+- **Baseline pós-`5ec3792`:** `350 passed / 0 failed / 7 ignored` (`357` testes nominais inventariados). Tamanhos antes da modularização: `crates/mcp-server/src/main.rs` (`9827` linhas), `crates/transaction-store/src/lib.rs` (`7284` linhas), `crates/project-core/src/lcf_lossless.rs` (`5906` linhas), `crates/project-core/src/project.rs` (`5076` linhas) e `crates/project-core/src/change_set.rs` (`2412` linhas).
+- **Duplicação de regras de `skill` mapeada:**
+  - `validate_skill_creation_candidate` (`mcp-server/src/main.rs`) e `validate_skill_creation_context` (`project-core/src/project.rs`) duplicam validação de ID sequencial (`next_skill_id`), disponibilidade de `skills`, `animations` e `battler_animations`, além da sobreposição de `database_references` com `validate_skill_creation_linkage` (`project-core/src/change_set.rs`).
+  - `parse_skill_create_operation` (`transaction-store/src/lib.rs`) duplica a desserialização e os defaults dos campos de `NewDatabaseSkill` em vez de delegar a `ExecutableOperation::CreateSkill` no `project-core`.
+- **Testes de caracterização adicionados:** `r10_07_5a_mcp_tool_catalog_and_plugin_schemas_match_baseline_snapshot`, `r10_07_5a_lcf_ber_and_truncation_edge_properties`, `r10_07_5a_lcf_skill_and_actor_golden_sha256_stability` e `r10_07_5a_backward_compatible_journal_5ec3792_recovers_and_undoes` (`354 passed / 0 failed / 7 ignored`).
+
 ## 2026-12-17 — R10.07: criação de habilidades nativas (`database.skill.create`) — PASS
 
 - **Baseline e escopo:** implementado a partir do commit `024358b`, habilitando `Proposal` (`kind: "skill"`), `ChangeSet` (`database.skill.create`), validação de referências/encoding/limites nativos, serialização binária lossless de `Skill` em `RPG_RT.ldb` (`crates/project-core/src/lcf_lossless.rs`), preview, recomputação transacional no `Transaction Store` (`crates/transaction-store/src/lib.rs`), exposição no `MCP Server` (`crates/mcp-server/src/main.rs`), schemas (`proposal-v1.schema.json`, `changeset-v1.schema.json`) e plugin `sgd-maker-ai-studio` (`0.3.41`).
