@@ -329,3 +329,30 @@ A função de aprovação automática mantém uma allowlist independente:
 específica e autorização QA revisada. Esta etapa não registrou aprovação, não
 aplicou o bundle e não abriu o ator no editor nem em Test Play. R10.06 segue
 parcial e o teste funcional gerado permanece pendente.
+
+### R10.06 — ciclo de ator em branco em QA (2026-12-17)
+
+A transação staged `tx-cd5090bf08ee1bf34ac171ed` foi conferida e aprovada pelo
+mecanismo MCP de aprovação humana para uso somente na cópia descartável marcada.
+O apply oficial gravou `RPG_RT.ldb` atomicamente após validar backup; o readback
+do Transaction Store, MCP e liblcf 0.8.1 confirmou o ator ID 2
+`Exploradora`/`Ruinas` e a preservação de Brian ID 1. A revisão depois do apply
+foi `sha256:74793ad6…a0083eb`; o LDB passou de
+`sha256:f5a4d9cc…30885cde` a `sha256:e00a8dd3…de7d37e`.
+
+O RPG Maker Steam 1.1.2.1 abriu uma cópia separada derivada dos bytes aplicados
+e mostrou o ator na lista Database. O registro estava sem classe, gráficos,
+habilidades/equipamento e não foi adicionado à party inicial. Test Play
+confirmou apenas que o projeto inicializa; não demonstrou que a Exploradora é
+selecionável ou utilizável. A abertura do editor alterou LMT e nome do projeto
+somente no clone, nunca na raiz transacional. A transação foi recuperada por
+um processo MCP novo sem replay e desfeita pela ferramenta oficial; o LDB
+retornou exatamente ao hash inicial, o ator 2 deixou de ser listado e o clone
+pós-Undo abriu no editor e no Test Play.
+
+Assim, a operação específica `database.actor.create` passou por apply e Undo
+em QA, com readback no editor. Isso não demonstra jogabilidade geral nem
+homologa classe, curvas, equipamento, skills, poses ou gráficos opcionais. O
+uso da Exploradora como personagem jogável requer um perfil completo e uma
+nova validação em clone independente. Nenhuma permissão de escrita em projeto
+real ou de aprovação automática foi concedida.
