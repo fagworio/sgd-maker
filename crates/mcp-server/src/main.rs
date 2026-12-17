@@ -1400,7 +1400,7 @@ fn tool_catalog_for_mode(
         ),
         tool(
             "change_set_preview",
-            "Valida uma proposta conceitual antes de planejar em memória uma substituição de diálogo, a criação de um evento NPC do zero, a renomeação tipada de um ator existente ou database.actor.create. A criação de ator é preview-only: change_set_stage ainda a rejeita. Para NPC, exige candidato atual com passabilidade PASSABLE, origem, estado de runtime e charset existente. Para renomeação de ator, exige nome atual exato e prova Windows-1252 vinculada à revisão. Retorna hashes e diff limitado; não grava, não aprova e não aplica alterações.",
+            "Valida uma proposta conceitual antes de planejar em memória uma substituição de diálogo, a criação de um evento NPC do zero, a renomeação tipada de um ator existente ou database.actor.create. A criação de ator pode ser staged somente numa cópia QA descartável marcada, usando conexão com --write-root; o staging não homologa o ator e não autoriza apply. database.actor.create é recusada por QA_AUTOMATIC até homologação específica. Para NPC, exige candidato atual com passabilidade PASSABLE, origem, estado de runtime e charset existente. Para renomeação de ator, exige nome atual exato e prova Windows-1252 vinculada à revisão. Retorna hashes e diff limitado; não grava nem aplica alterações.",
             change_set_preview_args_schema(),
         ),
     ];
@@ -1439,7 +1439,7 @@ fn tool_catalog_for_mode(
     if staging_enabled {
         tools.push(stateful_tool(
             "change_set_stage",
-            "Valida novamente a proposta e grava na pasta externa um bundle before/after para substituição de diálogo, criação tipada de NPC do zero ou renomeação tipada de ator. Criação de ator no LDB continua indisponível para staging até homologação própria. Operações de banco exigem --write-root e cópia descartável marcada. Verifica o readback e retorna confirmation_context. Não altera o projeto, não aprova, não aplica e não desfaz.",
+            "Valida novamente a proposta e grava na pasta externa um bundle before/after para substituição de diálogo, criação tipada de NPC do zero, renomeação tipada de ator ou criação tipada de um ator em branco. Operações LDB exigem --write-root apontando para a mesma cópia QA descartável marcada e sem symlinks. Verifica o readback e retorna confirmation_context. Não altera o projeto, não aprova, não aplica e não desfaz.",
             change_set_preview_args_schema(),
         ));
     }
@@ -1458,7 +1458,7 @@ fn tool_catalog_for_mode(
         tools.push(stateful_tool(
             "change_set_approve",
             if qa_automatic {
-                "Recalcula proposta e ChangeSet no Project Core e grava autorização QA_AUTOMATIC separada de qualquer recibo humano; só aceita identidade, revisão, operação e hashes do bundle atual."
+                "Recalcula proposta e ChangeSet no Project Core e grava autorização QA_AUTOMATIC separada de qualquer recibo humano; só aceita operações homologadas e hashes do bundle atual. database.actor.create exige aprovação humana até homologação própria."
             } else {
                 "Recalcula proposta e ChangeSet no Project Core e registra aprovação humana somente se connection_name, canonical_project_root, projeto, revisão, transação, operação e hashes do confirmation_context corresponderem ao startup e bundle. O cliente Codex deve exigir confirmação nova para cada chamada."
             },
@@ -2472,12 +2472,10 @@ fn stage_change_set(
     if !operation_supported_for_staging(&preview.operation) {
         return error_result(
             "operation_unsupported_for_staging",
-            "O staging aceita somente substituição de diálogo, criação tipada de NPC e alteração tipada do nome de ator em cópia QA descartável; outras operações permanecem indisponíveis.",
+            "O staging aceita substituição de diálogo, criação tipada de NPC, alteração tipada de nome de ator e criação tipada de ator em branco; operações LDB exigem --write-root na mesma cópia QA descartável marcada, e outras operações permanecem indisponíveis.",
         );
     }
-    if preview.operation.get("operation").and_then(Value::as_str)
-        == Some("database.actor_name.replace")
-    {
+    if operation_requires_disposable_write_root(&preview.operation) {
         let Some(write_root) = write_root else {
             return error_result(
                 "qa_disposable_write_root_required",
@@ -2553,6 +2551,25 @@ fn stage_change_set(
 }
 
 fn operation_supported_for_staging(operation: &Value) -> bool {
+    matches!(
+        operation.get("operation").and_then(Value::as_str),
+        Some(
+            "event.message_line.replace"
+                | "event.npc.create"
+                | "database.actor_name.replace"
+                | "database.actor.create"
+        )
+    )
+}
+
+fn operation_requires_disposable_write_root(operation: &Value) -> bool {
+    matches!(
+        operation.get("operation").and_then(Value::as_str),
+        Some("database.actor_name.replace" | "database.actor.create")
+    )
+}
+
+fn operation_allows_qa_automatic_approval(operation: &Value) -> bool {
     matches!(
         operation.get("operation").and_then(Value::as_str),
         Some("event.message_line.replace" | "event.npc.create" | "database.actor_name.replace")
@@ -2752,6 +2769,12 @@ fn approve_change_set(
         );
     }
     if qa_automatic {
+        if !operation_allows_qa_automatic_approval(&receipt.operation) {
+            return error_result(
+                "qa_automatic_operation_not_authorized",
+                "QA_AUTOMATIC não autoriza database.actor.create antes da homologação e autorização específicas; use somente aprovação humana após revisar o bundle QA.",
+            );
+        }
         return match sgd_maker_transaction_store::record_qa_automatic_authorization(
             project_root,
             staging_root,
@@ -4598,7 +4621,7 @@ mod tests {
             .unwrap();
         let actor_preview_description = actor_preview.description.as_deref().unwrap();
         assert!(actor_preview_description.contains("database.actor.create"));
-        assert!(actor_preview_description.contains("change_set_stage ainda a rejeita"));
+        assert!(actor_preview_description.contains("cópia QA descartável marcada"));
         let battler_record = tools
             .iter()
             .find(|tool| tool.name.as_ref() == "database_record_read")
@@ -8138,7 +8161,7 @@ mod tests {
     }
 
     #[test]
-    fn actor_create_change_set_schema_is_preview_contract_only() {
+    fn actor_create_change_set_schema_accepts_typed_operation() {
         let mut changeset = json!({
             "contract_version": "1.0",
             "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -8159,7 +8182,8 @@ mod tests {
                 .next()
                 .is_none()
         );
-        assert!(!operation_supported_for_staging(
+        assert!(operation_supported_for_staging(&changeset["operations"][0]));
+        assert!(operation_requires_disposable_write_root(
             &changeset["operations"][0]
         ));
 
@@ -8319,7 +8343,7 @@ mod tests {
     }
 
     #[test]
-    fn staging_allowlist_includes_fresh_npc_and_rejects_other_operations() {
+    fn staging_allowlist_includes_qa_actor_creation_and_rejects_other_operations() {
         assert!(operation_supported_for_staging(&json!({
             "operation": "event.message_line.replace"
         })));
@@ -8332,8 +8356,23 @@ mod tests {
         assert!(!operation_supported_for_staging(&json!({
             "operation": "project.delete"
         })));
-        assert!(!operation_supported_for_staging(&json!({
+        assert!(operation_supported_for_staging(&json!({
             "operation": "database.actor.create"
+        })));
+        assert!(operation_requires_disposable_write_root(&json!({
+            "operation": "database.actor.create"
+        })));
+        assert!(operation_requires_disposable_write_root(&json!({
+            "operation": "database.actor_name.replace"
+        })));
+        assert!(!operation_requires_disposable_write_root(&json!({
+            "operation": "event.message_line.replace"
+        })));
+        assert!(!operation_allows_qa_automatic_approval(&json!({
+            "operation": "database.actor.create"
+        })));
+        assert!(operation_allows_qa_automatic_approval(&json!({
+            "operation": "database.actor_name.replace"
         })));
     }
 

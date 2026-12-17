@@ -303,3 +303,29 @@ permanecem zero. Na revisão QA consistente, `actor_read(1)` retornou equipament
 O readback é sintético e não demonstra compatibilidade com editor/runtime. A
 criação continua preview-only e fora da allowlist MCP de staging; não houve
 escrita em projeto QA, apply, Undo ou Test Play para equipamento inicial.
+
+
+### R10.06 — staging QA para ator em branco (2026-12-16)
+
+O MCP passou a aceitar `database.actor.create` na allowlist de staging somente
+quando o processo QA tem `--write-root` apontando para a mesma cópia marcada,
+canônica e sem symlinks. O Transaction Store recomputa o LDB planejado e grava
+um bundle externo before/after. Isso não escreve o projeto nem constitui
+homologação do ator no editor/runtime.
+
+No processo release com 25 ferramentas, a fixture marcada manteve identidade
+`sha256:0b136ce9…fa3fdab`, revisão consistente
+`sha256:0a691095…17f48fa5` e LDB inicial
+`sha256:f5a4d9cc…30885cde`. A transação
+`tx-cd5090bf08ee1bf34ac171ed` planeja o ator ID 2 `Exploradora`/`Ruinas` a
+partir de defaults em branco. O hash planejado é
+`sha256:e00a8dd3…de7d37e`; `preservation_verified=true`, readback estrutural
+aprovado e liblcf 0.8.1 leu ambos os registros no `after.lmu`. O hash do LDB
+na raiz permaneceu inalterado.
+
+A função de aprovação automática mantém uma allowlist independente:
+`database.actor.create` é recusada com
+`qa_automatic_operation_not_authorized`, até que a operação tenha homologação
+específica e autorização QA revisada. Esta etapa não registrou aprovação, não
+aplicou o bundle e não abriu o ator no editor nem em Test Play. R10.06 segue
+parcial e o teste funcional gerado permanece pendente.
