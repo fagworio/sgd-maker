@@ -1,5 +1,33 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.06: equipamento em runtime e Battle Test da Exploradora
+
+- **Clone isolado (`r10-06-battle-test-20261217`):** derivado de
+  `r10-06-profile-compatible-editor-20261217` para validar os dois gates
+  restantes em runtime sem alterar os clones anteriores, a raiz transacional
+  ou a fixture-base.
+- **Equipamento da Exploradora em Test Play:** `RPG_RT.exe TestPlay Window`
+  abriu o menu (`02a-menu-equip-selected.png`) e exibiu a tela **Equipment**
+  da própria `Exploradora` (`02b-exploradora-equipment.png`, SHA-256
+  `cd491bc17ab4676cf3ae071d43b5eea485ba1a2fcdda5de558028e0384a6e38c`), com
+  `Weapon: Club`, `Bodygear: Leather Armor`, demais slots vazios e atributos
+  `ATK 66`, `DEF 56`, `INT 50`, `AGI 49`.
+- **Battle Test (`Grassland 1`, `Party Size: 2`):** no `rpg2003.exe`, a aba
+  **Troops** → **Battle Test** iniciou o combate lateral com `Brian` (HP 514,
+  MP 43) e `Exploradora` (HP 514, MP 52, battler animation ID 22 `Female 1`)
+  em `03d-battle-active.png` (SHA-256
+  `95296ad47bbe24ab194aa8eef6bf726376d895ae7ea9cb5b50577fd9d9e6b662`). A barra
+  ATB da `Exploradora` carregou primeiro (Agilidade 49 > 43), exibindo seu
+  menu de comando de combate ativo em `03e-battle-action.png` (SHA-256
+  `0bde5af563656cfdb56a55c2e39536f4eb9f36d604c1c15494055fd07b5ed79e`). O
+  processo `RPG_RT.exe` foi encerrado ao término do ensaio.
+- **Escopo R10.06:** com o ciclo `tx-d6b1d3953934422c9e2e9bf4` (`qa_automatic`,
+  apply/recover/undo/pós-Undo), leitura no editor, menu/skills, equipamento da
+  `Exploradora` em runtime e `Battle Test` validados, o gate funcional de
+  **R10.06** fica **PASS** para a criação tipada de ator no perfil compatível
+  em cópia QA descartável (mantendo os limites de `tx-9014176ff7f1709e3e067543`
+  na raiz `r03-dialogue` e de projetos reais bloqueados).
+
 ## 2026-12-17 — R10.06: ciclo QA compatível `tx-d6b1d3953934422c9e2e9bf4` (`qa_automatic`)
 
 - **Raiz QA limpa (`r10-06-profile-compatible-qa-20261217`):** a transação
