@@ -1,5 +1,41 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.06: ciclo QA compatível `tx-d6b1d3953934422c9e2e9bf4` (`qa_automatic`)
+
+- **Raiz QA limpa (`r10-06-profile-compatible-qa-20261217`):** a transação
+  `tx-d6b1d3953934422c9e2e9bf4` criou `Exploradora` ID 2 (`Ruinas`, classe 17
+  `Ninja A`, níveis 1–99, curvas explícitas, `Actor4` índice 0, `Actor2` índice 8,
+  animação de batalha 22, habilidades `Heal I` 36 e `Escape` 72 no nível 1, e
+  apenas equipamentos compatíveis `Club` 17 e `Leather Armor` 55).
+- **Fluxo `qa_automatic`:** `change_set_preview` → `change_set_stage` →
+  `liblcf 0.8.1` readback (`f5a4d9cc…30885cde` → `fdef4689…9da0a8ee`, demais
+  registros semanticamente iguais) → `change_set_approve` (`authorization_mode=qa_automatic`,
+  `authorization_sha256=sha256:cef539a4…ffd02f2`) → `change_set_apply`
+  (`atomic_replace=true`, `backup_verified=true`, revisão `35eb6bfe…179af33`) →
+  `project-core-readback` → `change_set_recover` → `change_set_undo`
+  (`undo_verified=true`, `restored_sha256=sha256:f5a4d9cc…30885cde`).
+  `actors-after-undo.json` confirmou apenas `Brian` ID 1 na revisão
+  `0a691095…17f48fa5`.
+- **Editor e Test Play (`r10-06-profile-compatible-editor-20261217`):** o RPG Maker
+  2003 exibiu `0002:Exploradora` (`exploradora-database.png`) com `Club`,
+  `Leather Armor`, `(None)` nos demais slots, `Heal I` e `Escape`. Em Test Play,
+  com o menu habilitado no clone, o menu abriu exibindo `Exploradora` / `Ruinas`
+  (L1, HP 514/514, MP 52/52) e `Heal I` com custo 3 MP (`test-play-skills.png`,
+  `test-play-equipment.png`). A captura `exploradora-equipment.png` ainda mostra
+  a tela de equipamento de `Brian`, e não houve `Battle Test` / combate para
+  `Exploradora` nesta bateria.
+- **Pós-Undo (`r10-06-post-undo-qa-20261217`):** o editor e o Test Play abriram no
+  clone pós-Undo (`editor-post-undo-open.png`, `test-play-post-undo.png`) com
+  50 arquivos no manifesto e `RPG_RT.ldb` restaurado em `f5a4d9cc…30885cde`.
+- **Verificações do workspace (commit `6657da1`):** `cargo fmt --all -- --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings`,
+  `LD_LIBRARY_PATH=/home/joaofagner/.local/lib SGD_MAKER_LCF2XML=/home/joaofagner/.local/bin/lcf2xml cargo test --workspace --quiet`
+  (347 aprovados, 7 ignorados, 0 falhas), `cargo build --workspace --release` e
+  `git diff --check` passaram. Plugin `0.3.40` instalado no cache do Codex;
+  `sgd-maker doctor mcp-qa` ainda acusa `MCP_STALE_BINARY` nos processos antigos
+  do Codex Desktop, e `tx-9014176ff7f1709e3e067543` permanece `applied` em modo
+  humano na raiz `r03-dialogue`.
+
 ## 2026-12-17 — R10.06: preflight release read-only após restart do MCP
 
 - **Desktop ativo:** após o restart reportado, a conexão `sgd-maker-r03-qa`
