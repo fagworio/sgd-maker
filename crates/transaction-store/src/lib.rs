@@ -2446,7 +2446,11 @@ fn valid_actor_parameter_curves_operation(value: Option<&serde_json::Value>) -> 
     .iter()
     .all(|values| {
         values.len() == sgd_maker_project_core::lcf_lossless::ActorParameterCurves::LEVEL_COUNT
-            && values.iter().all(|value| (1..=9999).contains(value))
+            && values.iter().all(|value| {
+                (sgd_maker_project_core::lcf_lossless::ActorParameterCurves::MIN_VALUE
+                    ..=sgd_maker_project_core::lcf_lossless::ActorParameterCurves::MAX_VALUE)
+                    .contains(value)
+            })
     })
 }
 
@@ -6442,6 +6446,34 @@ mod tests {
             .code,
             "operation_invalid"
         );
+
+        for invalid_curve_value in [0, 10_000] {
+            let (invalid_curve_project, invalid_curve_staging, mut invalid_curve) =
+                ldb_create_project();
+            let original = fs::read(invalid_curve_project.0.join("RPG_RT.ldb")).unwrap();
+            invalid_curve.operation["parameter_curves"]["max_hp"][0] =
+                serde_json::json!(invalid_curve_value);
+            assert_eq!(
+                stage_preview(
+                    &invalid_curve_project.0,
+                    &invalid_curve_staging.0,
+                    &invalid_curve
+                )
+                .unwrap_err()
+                .code,
+                "operation_invalid"
+            );
+            assert_eq!(
+                fs::read(invalid_curve_project.0.join("RPG_RT.ldb")).unwrap(),
+                original
+            );
+            assert!(
+                fs::read_dir(&invalid_curve_staging.0)
+                    .unwrap()
+                    .next()
+                    .is_none()
+            );
+        }
 
         let (invalid_graphic_project, invalid_graphic_staging, mut invalid_graphic) =
             ldb_create_project();

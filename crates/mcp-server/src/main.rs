@@ -14,6 +14,7 @@ use sgd_maker_narrative_memory::{
 use sgd_maker_project_core::{
     CoreError, ProjectEncodingContinuity, ProjectEncodingEvidence, ProjectSession,
     ProposalContextIndex, ProposalMapContext,
+    lcf_lossless::ActorParameterCurves,
     passability::{MapPassabilityQuery, Position, QueryMode, RuntimeState},
 };
 use std::ffi::OsString;
@@ -3303,9 +3304,11 @@ fn validate_actor_creation_candidate(
                     .is_some_and(|values| {
                         values.len() == 99
                             && values.iter().all(|value| {
-                                value
-                                    .as_u64()
-                                    .is_some_and(|value| (1..=9999).contains(&value))
+                                value.as_u64().is_some_and(|value| {
+                                    (ActorParameterCurves::MIN_VALUE as u64
+                                        ..=ActorParameterCurves::MAX_VALUE as u64)
+                                        .contains(&value)
+                                })
                             })
                     })
             })

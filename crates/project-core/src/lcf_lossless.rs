@@ -142,6 +142,8 @@ pub struct ActorParameterCurves {
 
 impl ActorParameterCurves {
     pub const LEVEL_COUNT: usize = 99;
+    pub const MIN_VALUE: i16 = 1;
+    pub const MAX_VALUE: i16 = 9999;
 
     fn validate(&self) -> Result<(), LosslessEditError> {
         let curves = [
@@ -154,7 +156,9 @@ impl ActorParameterCurves {
         ];
         for values in curves {
             if values.len() != Self::LEVEL_COUNT
-                || values.iter().any(|value| !(1..=9999).contains(value))
+                || values
+                    .iter()
+                    .any(|value| !(Self::MIN_VALUE..=Self::MAX_VALUE).contains(value))
             {
                 return Err(error(
                     "actor_parameter_curve_invalid",

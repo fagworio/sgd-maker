@@ -203,10 +203,12 @@ identidade/revisão e ao hash da Proposal; o planner aplica `append_database_act
 somente ao buffer LDB lido da sessão autorizada. O preview relata
 `staging_status=not_staged` e `write_applied=false`.
 
-O MCP mantém a allowlist fechada para criação de ator. O Transaction Store agora
-reconhece a operação tipada e a recalcula do LDB original, comparando a contagem
-de registros e o buffer final; essa capacidade é exercitada somente em testes
-com `TempDir`, sem expor a operação pelo MCP. Testes cobrem vínculo
+Na decisão inicial desta etapa, o MCP mantinha a allowlist fechada para criação
+de ator. Depois, uma evolução R10.06 passou a aceitar staging da operação
+tipada somente em raiz QA descartável marcada. O Transaction Store recalcula
+do LDB original, comparando a contagem
+de registros e o buffer final; nessa etapa inicial, a capacidade era exercitada
+somente em testes com `TempDir`, sem expor a operação pelo MCP. Testes cobrem vínculo
 Proposal/ChangeSet, plano em memória e ausência de escrita, schema
 incompleto/inválido, ID ocupado/saltado, campos não suportados e rejeição MCP
 antes de criar bundle de staging. Um teste opt-in exporta o buffer do
@@ -217,8 +219,8 @@ preservação real em clone nem homologação no editor. Outro teste sintético
 exercita o backend Transaction Store em temporários: stage recomposto a partir
 dos bytes originais e ciclo apply/undo com restauração exata. A chamada ao
 registro de aprovação dentro desse teste não é aprovação humana real. R10.06
-continua parcial; o próximo gate é homologar o buffer no editor/runtime em clone
-descartável e somente então considerar abrir a allowlist MCP.
+continua parcial; os gates agora pendentes são autoria pelo catálogo Codex
+Desktop atualizado e homologação dos perfis opcionais no editor/runtime.
 
 ### R10.06 — referências gráficas opcionais no preview
 
@@ -231,12 +233,12 @@ usava `Actor4/0` e `Actor2/8`; isso só comprova os valores estruturais da
 amostra e sua presença no inventário consultado, não a disponibilidade no RTP
 nem a exibição do novo ator no editor/runtime.
 
-Esta extensão altera somente o preview em memória e o backend tipado exercitado
-em `TempDir`. `database.actor.create` continua fora da allowlist MCP de staging;
-apply, Undo e Test Play reais não foram executados para o ator criado. A
-abertura no RPG Maker original de um clone derivado do buffer, com conferência
-dos gráficos e preservação dos registros existentes, é pré-requisito para
-considerar uma fronteira transacional QA específica.
+Esta extensão foi originalmente preview-only. O estado integrado passou a
+permitir `database.actor.create` somente pelo fluxo transacional numa raiz QA
+marcada. A transação específica `tx-cd5090bf08ee1bf34ac171ed` passou por apply,
+readback e Undo, mas o perfil gráfico daquela operação não foi testado: o clone
+de Test Play recebeu `Actor4` por edição separada. Essa evidência não libera
+outras referências nem projetos reais.
 
 ### R10.06 — classe opcional no preview de ator
 
@@ -287,8 +289,12 @@ editor, mas não comprova por si só a aceitação de curvas produzidas pelo SGD
 Maker nem seu comportamento em runtime. Não se calcula automaticamente uma
 curva a partir de uma estatística de um único nível. Curvas ainda não passaram
 por abertura no RPG Maker original e Test Play.
-`database.actor.create` continua fora da allowlist MCP de staging e não há
-escrita em projeto. Esta extensão não inicia R10.07.
+`database.actor.create` pode ser staged somente pelo fluxo transacional em uma
+raiz QA descartável marcada; isso não libera projetos reais. A transação
+`tx-cd5090bf08ee1bf34ac171ed` passou por approval/apply/readback e foi desfeita
+oficialmente com hash original restaurado. Essa evidência cobre aquele ator e
+perfil, não curvas customizadas, classes/equipamentos ou escrita genérica. A
+extensão não inicia R10.07.
 
 ### R10.06 — equipamento inicial no preview
 
@@ -302,8 +308,8 @@ permanecem zero. Na revisão QA consistente, `actor_read(1)` retornou equipament
 1–5, e o teste do buffer leu os cinco slots 17/44/55/67/76 por liblcf 0.8.1.
 
 O readback é sintético e não demonstra compatibilidade com editor/runtime. A
-criação continua preview-only e fora da allowlist MCP de staging; não houve
-escrita em projeto QA, apply, Undo ou Test Play para equipamento inicial.
+transação de criação executada depois usou defaults em branco, sem estes
+equipamentos opcionais; não houve Test Play dos slots customizados.
 
 
 ### R10.06 — staging QA para ator em branco (2026-12-16)
