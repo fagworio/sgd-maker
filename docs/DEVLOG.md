@@ -1,5 +1,11 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.07.5-C: modularização de `change_set` e `project` (`project-core`)
+
+- `crates/project-core/src/change_set.rs` (`2412` linhas no baseline) modularizado em `change_set/{mod.rs, preview.rs, database/{mod.rs, skill.rs}}`, expondo o helper canônico `parse_skill_create_operation`.
+- `crates/project-core/src/project.rs` (`5076` linhas no baseline) modularizado em `project/{mod.rs, encoding.rs, refs.rs, apply_database.rs}`, expondo `validate_skill_creation_context` como helper canônico público para os crates superiores.
+- Gates (`cargo fmt`, `cargo clippy -- -D warnings`, `cargo test --workspace` `354 passed / 0 failed / 7 ignored`, `cargo build --release`, `plugins/sgd-maker-ai-studio/` intacto) aprovados.
+
 ## 2026-12-17 — R10.07.5-B: modularização do codec `lcf_lossless` (`project-core`)
 
 - `crates/project-core/src/lcf_lossless.rs` (`5906` linhas no baseline) convertido para o módulo diretório `crates/project-core/src/lcf_lossless/{mod.rs, codec.rs, ldb.rs, lmu.rs, lmt.rs, database/{mod.rs, skill.rs}}` preservando todos os re-exports públicos em `lcf_lossless/mod.rs`.
