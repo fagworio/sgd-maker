@@ -2446,7 +2446,7 @@ fn valid_actor_parameter_curves_operation(value: Option<&serde_json::Value>) -> 
     .iter()
     .all(|values| {
         values.len() == sgd_maker_project_core::lcf_lossless::ActorParameterCurves::LEVEL_COUNT
-            && values.iter().all(|value| *value >= 0)
+            && values.iter().all(|value| (1..=9999).contains(value))
     })
 }
 
@@ -4129,6 +4129,28 @@ mod tests {
     use std::time::Duration;
 
     static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn actor_parameter_curve_operation_enforces_editor_documented_range() {
+        let curves = |value| {
+            serde_json::json!({
+                "max_hp": vec![value; 99],
+                "max_sp": vec![value; 99],
+                "attack": vec![value; 99],
+                "defense": vec![value; 99],
+                "spirit": vec![value; 99],
+                "agility": vec![value; 99]
+            })
+        };
+
+        assert!(valid_actor_parameter_curves_operation(None));
+        assert!(valid_actor_parameter_curves_operation(Some(&curves(1))));
+        assert!(valid_actor_parameter_curves_operation(Some(&curves(9999))));
+        assert!(!valid_actor_parameter_curves_operation(Some(&curves(0))));
+        assert!(!valid_actor_parameter_curves_operation(Some(&curves(
+            10000
+        ))));
+    }
 
     struct TempDir(PathBuf);
 

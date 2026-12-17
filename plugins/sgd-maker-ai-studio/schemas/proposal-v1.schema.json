@@ -149,7 +149,7 @@
                   "class_id": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Existing class ID selected from the current project snapshot; must match exactly one classes database reference." },
                   "initial_level": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Optional explicit actor starting level; must be paired with final_level." },
                   "final_level": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Optional explicit actor maximum level; must be paired with initial_level, which cannot exceed it." },
-                  "parameter_curves": { "$ref": "#/$defs/actor_parameter_curves", "description": "Optional explicit values for levels 1–99. Values are constrained to the signed 16-bit LCF representation; editor/runtime limits have not been homologated." },
+                  "parameter_curves": { "$ref": "#/$defs/actor_parameter_curves", "description": "Optional explicit values for levels 1–99. The installed RPG Maker 2003 help documents parameter values in the range 1–9999; runtime behavior of custom curves still requires Test Play." },
                   "skill_learnings": {
                     "type": "array", "minItems": 1, "maxItems": 256,
                     "items": {
@@ -289,7 +289,7 @@
       "type": "array",
       "minItems": 99,
       "maxItems": 99,
-      "items": { "type": "integer", "minimum": 0, "maximum": 32767 }
+      "items": { "type": "integer", "minimum": 1, "maximum": 9999 }
     },
     "actor_parameter_curves": {
       "type": "object",

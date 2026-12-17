@@ -127,8 +127,8 @@ impl ActorInitialEquipment {
 }
 
 /// Explicit RM2K3 actor parameter values, one entry per level 1 through 99.
-/// Values are limited to the signed 16-bit representation used by liblcf; this
-/// type does not assert that every representable value is accepted by the editor.
+/// Explicit curve values follow the installed RPG Maker 2003 editor's documented
+/// range. Blank/default actor records are serialized separately and are unaffected.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ActorParameterCurves {
@@ -153,10 +153,12 @@ impl ActorParameterCurves {
             &self.agility,
         ];
         for values in curves {
-            if values.len() != Self::LEVEL_COUNT || values.iter().any(|value| *value < 0) {
+            if values.len() != Self::LEVEL_COUNT
+                || values.iter().any(|value| !(1..=9999).contains(value))
+            {
                 return Err(error(
                     "actor_parameter_curve_invalid",
-                    "Each actor parameter curve must contain exactly 99 non-negative int16 values.",
+                    "Each explicit actor parameter curve must contain exactly 99 values in the editor-documented range 1..=9999.",
                 ));
             }
         }
@@ -2888,6 +2890,30 @@ pub(crate) mod tests {
         )
         .unwrap_err();
         assert_eq!(invalid.code, "actor_parameter_curve_invalid");
+
+        for invalid_value in [0, 10_000] {
+            let mut invalid_curve = curves.clone();
+            invalid_curve.max_hp[0] = invalid_value;
+            let invalid = append_database_actor(
+                &original,
+                &NewDatabaseActor {
+                    id: 2,
+                    name: "Explorer",
+                    title: "Ruins",
+                    class_id: None,
+                    initial_level: None,
+                    final_level: None,
+                    parameter_curves: Some(&invalid_curve),
+                    initial_equipment: None,
+                    skill_learnings: None,
+                    battler_animation_id: None,
+                    character_graphic: None,
+                    face_graphic: None,
+                },
+            )
+            .unwrap_err();
+            assert_eq!(invalid.code, "actor_parameter_curve_invalid");
+        }
 
         let invalid_equipment = ActorInitialEquipment {
             weapon_id: Some(i16::MAX as u32 + 1),

@@ -281,11 +281,12 @@ os mesmos valores. A camada MCP valida forma, contagem e representabilidade;
 Project Core e Transaction Store repetem as verificações ao planejar e
 recompor.
 
-O limite 0–32767 é somente o intervalo não negativo representável pelo campo
-`int16`; não implica que o editor/runtime original aceite todo esse intervalo.
-Não se calcula automaticamente uma curva a partir de uma estatística de um
-único nível. Mesmo com readback independente por liblcf no teste do buffer,
-curvas ainda não passaram por abertura no RPG Maker original e Test Play.
+O limite atual para curvas explícitas é 1–9999, conforme a ajuda do RPG Maker
+2003 instalada no ambiente QA. Isso documenta os valores de parâmetros no
+editor, mas não comprova por si só a aceitação de curvas produzidas pelo SGD
+Maker nem seu comportamento em runtime. Não se calcula automaticamente uma
+curva a partir de uma estatística de um único nível. Curvas ainda não passaram
+por abertura no RPG Maker original e Test Play.
 `database.actor.create` continua fora da allowlist MCP de staging e não há
 escrita em projeto. Esta extensão não inicia R10.07.
 

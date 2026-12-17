@@ -2534,3 +2534,11 @@ Referências R02: [site Maniacs](https://bingshan1024.github.io/steam2003_maniac
 
 - **Contrato:** o schema MCP aceita valor de curva `32767` e rejeita `32768` e `-1`. O limite é somente de representação `int16` do contrato/LCF; o valor máximo que o editor ou o runtime aceitam ainda não está homologado.
 - **Validação:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `LD_LIBRARY_PATH=/home/joaofagner/.local/lib SGD_MAKER_LCF2XML=/home/joaofagner/.local/bin/lcf2xml cargo test --workspace --quiet` (342 aprovados, 7 ignorados, 0 falhas), `cargo build --workspace --release` e `git diff --check` passaram.
+
+### R10.06 — limite documentado para curvas explícitas — 2026-12-17
+
+A revisão da ajuda oficial instalada (`rpg2003.chm`, SHA-256 `c5ba16a86c3b0a8729361ec0de464632503ea4e07b2a1d00137dd5e8ffa0aa43`) encontrou em `parametercurve.htm` a faixa 1–9999 para valores de parâmetros em Manual Setting e Generate Curve. A ajuda diz que outros atributos podem ser definidos de forma semelhante. O executável instalado é RPG Maker 2003 Steam 1.1.2.1, SHA-256 `29d5b064e8d7453a092cba7c724348bc5a3e3f1b4218f3c53e9a32b3246e8d5c`.
+
+Com base nessa evidência, Proposal MCP, Project Core e Transaction Store agora aceitam curvas explícitas de 99 níveis somente em 1–9999; testes verificam os limites 1/9999 e rejeitam 0/10000. Os defaults em branco seguem intactos. Schemas e skill foram alinhados e a versão-fonte do plugin avançou para `0.3.39`. Isso substitui a fronteira anterior de representação `int16` como regra de aceitação de entrada; não comprova que curvas serializadas pelo SGD Maker sejam interpretadas e executadas corretamente. A homologação da curva no editor e em Test Play segue pendente. Nenhum projeto foi modificado.
+
+**Validação:** os três testes direcionados de Project Core, MCP e Transaction Store passaram. A primeira execução da suíte completa falhou em testes transacionais porque `rpg2003.exe` ainda estava aberto no Xephyr `:100`; fechei o editor normalmente nesse display QA e repeti sem alterar projetos. Resultado repetido: 343 aprovados, 7 ignorados, 0 falhas. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo build --workspace --release`, validação JSON dos dois schemas e `plugin.json`, e `git diff --check` passaram.

@@ -139,7 +139,7 @@
       "type": "array",
       "minItems": 99,
       "maxItems": 99,
-      "items": { "type": "integer", "minimum": 0, "maximum": 32767 }
+      "items": { "type": "integer", "minimum": 1, "maximum": 9999 }
     },
     "actor_parameter_curves": {
       "type": "object",

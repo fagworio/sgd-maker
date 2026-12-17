@@ -3303,7 +3303,9 @@ fn validate_actor_creation_candidate(
                     .is_some_and(|values| {
                         values.len() == 99
                             && values.iter().all(|value| {
-                                value.as_u64().is_some_and(|value| value <= i16::MAX as u64)
+                                value
+                                    .as_u64()
+                                    .is_some_and(|value| (1..=9999).contains(&value))
                             })
                     })
             })
@@ -8294,7 +8296,7 @@ mod tests {
     }
 
     #[test]
-    fn actor_creation_proposal_schema_accepts_only_complete_int16_parameter_curves() {
+    fn actor_creation_proposal_schema_accepts_only_editor_range_parameter_curves() {
         let mut proposal = json!({
             "contract_version": "1.0",
             "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -8363,11 +8365,15 @@ mod tests {
         proposal["proposal"]["creation"]["initial_equipment"] = json!({"weapon_id": 17, "shield_id": 44, "armor_id": 55, "helmet_id": 67, "accessory_id": 76, "ring_id": 8});
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
         proposal["proposal"]["creation"]["initial_equipment"] = json!({"weapon_id": 17, "shield_id": 44, "armor_id": 55, "helmet_id": 67, "accessory_id": 76});
-        proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(32767);
+        proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(9999);
         assert!(proposal_validator().iter_errors(&proposal).next().is_none());
-        proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(-1);
+        proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(1);
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(0);
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
-        proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(32768);
+        proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(10000);
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(-1);
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
     }
 

@@ -193,7 +193,7 @@ Na inspeção QA do Database, `LIBGL_ALWAYS_SOFTWARE=1` aplicado só ao processo
 
 Os testes R10.06 também fixam os limites ASCII de 12 caracteres para nome/título, rejeitam os campos acentuados e detectam referências a classes inexistentes no catálogo da revisão. A leitura independente do `after.lmu` staged por liblcf confirmou o ator ID 2 e a preservação semântica de todos os demais registros LDB. Após o restart informado, o MCP Desktop ainda anuncia 23 ferramentas e não inclui `database_catalog_list` nem `database_record_read`; autoria pelo Desktop segue pendente. Consulte [DEVLOG](docs/DEVLOG.md) para hashes e resultados completos.
 
-Para curvas de atributos, o teste MCP aceita `32767` e rejeita `32768` e `-1`, cobrindo apenas a representação `int16`; os limites que o RPG Maker 2003 editor/runtime aceitam ainda precisam de homologação própria.
+Para curvas explícitas de atributos, Proposal, Project Core e Transaction Store aceitam somente 99 valores por atributo no intervalo documentado de `1..=9999`. A ajuda instalada do RPG Maker 2003 informa essa faixa para valores de parâmetros; a serialização de curvas próprias e o comportamento em runtime ainda exigem homologação no editor e Test Play.
 
 O Transaction Store agora também exercita a recuperação do ChangeSet de ator antes e depois da troca do `RPG_RT.ldb`: descarta o temporário parcial antes da troca e reconcilia o journal depois sem reaplicar nem reescrever os bytes planejados. Isso é um ensaio sintético do caminho de recuperação, separado da homologação editor/Test Play.
 
