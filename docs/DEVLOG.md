@@ -1,5 +1,10 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.07.5-E: modularização de `mcp-server` (`tools` e `handlers`)
+
+- `crates/mcp-server/src/main.rs` (`9827` linhas no baseline) modularizado em `crates/mcp-server/src/{main.rs, tools/{mod.rs, inspect.rs, proposal.rs, changeset.rs, narrative.rs}, handlers/{mod.rs, database/{mod.rs, skill.rs}}}`.
+- Catálogo MCP (`20` ferramentas read-only, `21` staging, `25` write/QA) e snapshot de schemas preservados sem alteração; gates (`cargo fmt`, `cargo clippy -- -D warnings`, `cargo test --workspace` `354 passed / 0 failed / 7 ignored`, `cargo build --release`, `plugins/sgd-maker-ai-studio/` intacto) aprovados.
+
 ## 2026-12-17 — R10.07.5-D: modularização do `transaction-store`
 
 - `crates/transaction-store/src/lib.rs` (`7284` linhas no baseline) modularizado em `crates/transaction-store/src/{lib.rs, journal.rs, recompute.rs, recovery.rs}`, mantendo `lib.rs` como fachada pública.
