@@ -6,7 +6,7 @@
   independente `r10-06-playability-20261217`, com Xephyr `:100`, prefixo Wine
   isolado e `LIBGL_ALWAYS_SOFTWARE=1`. A janela identificou a fixture QA e
   exibiu o mapa e a party configurados anteriormente no editor.
-- **Resultado:** `Escape` e `X` não abriram o menu. A captura final
+- **Resultado:** `Escape`, `X` e clique direito não abriram o menu. A captura final
   `r10-runtime-menu-noop-20261217.png` tem SHA-256
   `f1cd846b9518c3d6dd99d70e50312144fb0f004aed18f29e4bb1063f78aea869`; o
   relatório `r10-menu-probe-report-20261217.json` registra os limites. Não
@@ -17,6 +17,19 @@
   `e7c5fe03…750caf04` e `Map0002.lmu` `b24ea023…ac810e4f`. A raiz transacional
   permanece `undone`, LDB `f5a4d9cc…30885cde`; projeto Steam e fixture-base não
   foram usados pelo runtime.
+- **Leitura MCP pelo Desktop:** a conexão QA respondeu no mesmo projeto e
+  revisão da fixture-base, `snapshot_consistent=true`, sem diagnósticos;
+  `actor_list` retornou somente Brian ID 1. A própria conexão informa que
+  narrative-memory tools não foram habilitadas ao iniciar o processo. Portanto,
+  essa chamada read-only confirma acesso contextual a dados QA, mas não o fluxo
+  de memória narrativa aprovado da meta.
+- **Verificações locais (2026-12-17):** `cargo fmt --all -- --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings`,
+  `LD_LIBRARY_PATH=/home/joaofagner/.local/lib SGD_MAKER_LCF2XML=/home/joaofagner/.local/bin/lcf2xml cargo test --workspace --quiet`,
+  `cargo build --workspace --release` e `git diff --check` passaram. Resultado
+  da suíte: 346 testes passaram, 7 foram ignorados, nenhum falhou. A CI desta
+  atualização documental ainda não foi executada porque o push está bloqueado
+  pela ausência de credenciais GitHub no ambiente de trabalho.
 - **Estado:** gate de menu/status não verificado; movimento em campo permanece
   comprovado apenas para o clone configurado manualmente. R10.06 segue parcial.
 
