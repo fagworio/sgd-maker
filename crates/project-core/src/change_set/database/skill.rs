@@ -172,3 +172,103 @@ pub fn parse_skill_create_operation<'a>(
         )),
     }
 }
+
+/// Parses a `database.skill.create` summary JSON object into a lossless [`NewDatabaseSkill`].
+pub fn parse_skill_create_operation_value<'a>(
+    operation: &'a Value,
+) -> Result<NewDatabaseSkill<'a>, ChangeSetError> {
+    let parse_u8 = |key: &str, default: u8| -> Result<u8, ChangeSetError> {
+        match operation.get(key) {
+            None => Ok(default),
+            Some(value) => value
+                .as_u64()
+                .and_then(|v| u8::try_from(v).ok())
+                .ok_or_else(|| error("operation_invalid", "Skill numeric field is invalid.")),
+        }
+    };
+    let parse_u16 = |key: &str, default: u16| -> Result<u16, ChangeSetError> {
+        match operation.get(key) {
+            None => Ok(default),
+            Some(value) => value
+                .as_u64()
+                .and_then(|v| u16::try_from(v).ok())
+                .ok_or_else(|| error("operation_invalid", "Skill numeric field is invalid.")),
+        }
+    };
+    let parse_u32 = |key: &str| -> Result<u32, ChangeSetError> {
+        operation
+            .get(key)
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| error("operation_invalid", "Skill ID field is invalid."))
+    };
+    let parse_bool = |key: &str, default: bool| -> Result<bool, ChangeSetError> {
+        match operation.get(key) {
+            None => Ok(default),
+            Some(value) => value
+                .as_bool()
+                .ok_or_else(|| error("operation_invalid", "Skill boolean field is invalid.")),
+        }
+    };
+    let parse_str = |key: &str, default: &'a str| -> Result<&'a str, ChangeSetError> {
+        match operation.get(key) {
+            None => Ok(default),
+            Some(value) => value
+                .as_str()
+                .ok_or_else(|| error("operation_invalid", "Skill text field is invalid.")),
+        }
+    };
+    let battler_animation_id = operation
+        .get("battler_animation_id")
+        .filter(|value| !value.is_null())
+        .map(|value| {
+            value
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .ok_or_else(|| {
+                    error(
+                        "operation_invalid",
+                        "Skill battler animation ID is invalid.",
+                    )
+                })
+        })
+        .transpose()?;
+    let switch_id = match operation.get("switch_id") {
+        None => 1,
+        Some(_) => parse_u32("switch_id")?,
+    };
+    Ok(NewDatabaseSkill {
+        id: parse_u32("new_skill_id")?,
+        name: operation
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| error("operation_invalid", "Skill name is invalid."))?,
+        description: parse_str("description", "")?,
+        using_message1: parse_str("using_message1", "")?,
+        using_message2: parse_str("using_message2", "")?,
+        failure_message: parse_u8("failure_message", 0)?,
+        skill_type: parse_u32("skill_type")?,
+        sp_type: parse_u8("sp_type", 0)?,
+        sp_percent: parse_u8("sp_percent", 0)?,
+        sp_cost: parse_u16("sp_cost", 0)?,
+        scope: parse_u8("scope", 0)?,
+        switch_id,
+        animation_id: parse_u32("animation_id")?,
+        occasion_field: parse_bool("occasion_field", true)?,
+        occasion_battle: parse_bool("occasion_battle", false)?,
+        physical_rate: parse_u8("physical_rate", 0)?,
+        magical_rate: parse_u8("magical_rate", 0)?,
+        variance: parse_u8("variance", 4)?,
+        power: parse_u16("power", 0)?,
+        hit: parse_u8("hit", 100)?,
+        affect_hp: parse_bool("affect_hp", false)?,
+        affect_sp: parse_bool("affect_sp", false)?,
+        affect_attack: parse_bool("affect_attack", false)?,
+        affect_defense: parse_bool("affect_defense", false)?,
+        affect_spirit: parse_bool("affect_spirit", false)?,
+        affect_agility: parse_bool("affect_agility", false)?,
+        absorb_damage: parse_bool("absorb_damage", false)?,
+        ignore_defense: parse_bool("ignore_defense", false)?,
+        battler_animation_id,
+    })
+}

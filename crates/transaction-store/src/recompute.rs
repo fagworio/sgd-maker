@@ -1,0 +1,842 @@
+use super::journal::*;
+use super::{StagingError, StagingReceipt, TransactionAuthorization};
+use std::path::Path;
+
+pub(super) struct VerifiedAppliedEncodingTransaction {
+    pub(super) receipt: StagingReceipt,
+    pub(super) before_bytes: Vec<u8>,
+}
+
+pub(super) fn verify_applied_encoding_transaction(
+    project_root: &Path,
+    project_id: &str,
+    directory: &Path,
+    transaction_id: &str,
+    journal: &TransactionJournal,
+    evidence_sha256: &str,
+    encoding: &str,
+) -> Result<VerifiedAppliedEncodingTransaction, StagingError> {
+    let manifest = read_manifest(&directory.join(MANIFEST_FILE), "staging_manifest_invalid")?;
+    validate_manifest_identity(&manifest, project_id, transaction_id, "staged")?;
+    let receipt = receipt(&manifest);
+    validate_receipt(&receipt)?;
+    ensure_supported_operation(&receipt.operation)?;
+    let proof = receipt
+        .operation
+        .get("encoding_serialization")
+        .filter(|_| {
+            receipt
+                .operation
+                .get("operation")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|operation| {
+                    matches!(
+                        operation,
+                        "event.message_line.replace"
+                            | "event.npc.create"
+                            | "database.actor_name.replace"
+                    )
+                })
+        })
+        .ok_or_else(|| {
+            error(
+                "encoding_lineage_gap",
+                "An applied transaction in the revision chain has no encoding serialization proof.",
+            )
+        })?;
+    let source = proof.get("source").and_then(serde_json::Value::as_str);
+    let validation = proof.get("validation").and_then(serde_json::Value::as_str);
+    let source_and_validation_match = matches!(
+        (source, validation),
+        (
+            Some("editor_runtime_evidence"),
+            Some("editor_runtime_evidence_matched")
+        ) | (
+            Some("editor_runtime_evidence_continuity"),
+            Some("editor_runtime_evidence_continuity_verified")
+        )
+    );
+    if !source_and_validation_match
+        || proof
+            .get("evidence_sha256")
+            .and_then(serde_json::Value::as_str)
+            != Some(evidence_sha256)
+        || proof
+            .get("effective_encoding")
+            .and_then(serde_json::Value::as_str)
+            != Some(encoding)
+        || proof
+            .get("requested_encoding")
+            .and_then(serde_json::Value::as_str)
+            != Some(encoding)
+    {
+        return Err(error(
+            "encoding_lineage_proof_mismatch",
+            "An applied transaction does not carry the exact editor/runtime encoding evidence being resolved.",
+        ));
+    }
+    let before_bytes = read_regular_file(&directory.join(BEFORE_FILE), "staging_file_invalid")?;
+    let after_bytes = read_regular_file(&directory.join(AFTER_FILE), "staging_file_invalid")?;
+    if sha256(&before_bytes) != receipt.before_sha256
+        || sha256(&after_bytes) != receipt.after_sha256
+    {
+        return Err(error(
+            "staging_hash_mismatch",
+            "A transaction bundle no longer matches its recorded before/after hashes.",
+        ));
+    }
+    let contents = transaction_contents(directory)?;
+    let mode = authorization_mode_from_contents(&contents)?.ok_or_else(|| {
+        error(
+            "transaction_authorization_missing",
+            "An applied transaction has no valid approval or QA authorization record.",
+        )
+    })?;
+    let authorization = read_transaction_authorization(directory, mode)?;
+    let connection_name = match &authorization {
+        TransactionAuthorization::Human(receipt) => receipt.connection_name.as_str(),
+        TransactionAuthorization::QaAutomatic(receipt) => receipt.connection_name.as_str(),
+    };
+    verify_transaction_authorization(
+        &receipt,
+        &authorization,
+        authorization.digest(),
+        project_root,
+        connection_name,
+    )?;
+    validate_journal(journal, &receipt, &authorization)?;
+    let last_event = journal.events.last().ok_or_else(|| {
+        error(
+            "transaction_journal_mismatch",
+            "An applied transaction journal has no committed applied event.",
+        )
+    })?;
+    if journal.state != "applied"
+        || journal.applied_revision != journal.planned_applied_revision
+        || last_event.state != "applied"
+        || last_event.project_revision.as_deref() != journal.applied_revision.as_deref()
+        || last_event.source_sha256 != receipt.after_sha256
+    {
+        return Err(error(
+            "transaction_journal_mismatch",
+            "The applied journal event does not match the authorized transaction and output hash.",
+        ));
+    }
+    Ok(VerifiedAppliedEncodingTransaction {
+        receipt,
+        before_bytes,
+    })
+}
+
+/// Restricts the opt-in write process to the exact disposable project passed at
+/// startup. This prevents any MCP argument from widening its write boundary.
+///
+pub(super) fn ensure_supported_operation(
+    operation: &serde_json::Value,
+) -> Result<(), StagingError> {
+    match operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+    {
+        Some("event.message_line.replace" | "event.npc.create") => Ok(()),
+        Some("database.actor.create") => {
+            let actor_id = operation
+                .get("new_actor_id")
+                .and_then(serde_json::Value::as_u64);
+            let name = operation.get("name").and_then(serde_json::Value::as_str);
+            let title = operation.get("title").and_then(serde_json::Value::as_str);
+            let encoding = operation
+                .get("encoding")
+                .and_then(serde_json::Value::as_str);
+            let existing_actor_count = operation
+                .get("existing_actor_count")
+                .and_then(serde_json::Value::as_u64);
+            let class_id_valid = operation.get("class_id").is_none_or(|value| {
+                value
+                    .as_u64()
+                    .is_some_and(|id| id > 0 && id <= u64::from(u32::MAX))
+            });
+            let initial_level = operation
+                .get("initial_level")
+                .and_then(serde_json::Value::as_u64);
+            let final_level = operation
+                .get("final_level")
+                .and_then(serde_json::Value::as_u64);
+            let level_bounds_valid =
+                match (operation.get("initial_level"), operation.get("final_level")) {
+                    (None, None) => true,
+                    (Some(_), Some(_)) => {
+                        initial_level
+                            .zip(final_level)
+                            .is_some_and(|(initial, final_level)| {
+                                (1..=99).contains(&initial)
+                                    && (1..=99).contains(&final_level)
+                                    && initial <= final_level
+                            })
+                    }
+                    _ => false,
+                };
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "new_actor_id"
+                            | "name"
+                            | "title"
+                            | "class_id"
+                            | "initial_level"
+                            | "final_level"
+                            | "parameter_curves"
+                            | "initial_equipment"
+                            | "skill_learnings"
+                            | "battler_animation_id"
+                            | "encoding"
+                            | "default_profile"
+                            | "created_from_blank_defaults"
+                            | "character_graphic"
+                            | "face_graphic"
+                            | "existing_actor_count"
+                            | "preservation_verified"
+                    )
+                })
+            });
+            if actor_id.is_none_or(|id| id == 0 || id > u64::from(u32::MAX))
+                || name.is_none_or(|value| !valid_actor_creation_text(value, false))
+                || title.is_none_or(|value| !valid_actor_creation_text(value, true))
+                || encoding != Some("ascii")
+                || operation
+                    .get("default_profile")
+                    .and_then(serde_json::Value::as_str)
+                    != Some("rpgmaker2003-steam-1.1.2.1-blank-actor-v1")
+                || operation
+                    .get("created_from_blank_defaults")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(
+                        operation.get("parameter_curves").is_none()
+                            && operation.get("initial_equipment").is_none()
+                            && operation.get("skill_learnings").is_none()
+                            && operation.get("battler_animation_id").is_none(),
+                    )
+                || existing_actor_count.is_none()
+                || !class_id_valid
+                || !level_bounds_valid
+                || !valid_actor_parameter_curves_operation(operation.get("parameter_curves"))
+                || !valid_actor_initial_equipment_operation(operation.get("initial_equipment"))
+                || !valid_actor_skill_learnings_operation(operation.get("skill_learnings"))
+                || !valid_actor_battler_animation_operation(operation.get("battler_animation_id"))
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || !valid_actor_graphic_operation(operation.get("character_graphic"), 7)
+                || !valid_actor_graphic_operation(operation.get("face_graphic"), 8)
+                || !keys_valid
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The actor creation operation is malformed or outside its typed ASCII actor-creation contract.",
+                ));
+            }
+            Ok(())
+        }
+        Some("database.skill.create") => {
+            let skill_id = operation
+                .get("new_skill_id")
+                .and_then(serde_json::Value::as_u64);
+            let name = operation.get("name").and_then(serde_json::Value::as_str);
+            let encoding = operation
+                .get("encoding")
+                .and_then(serde_json::Value::as_str);
+            let existing_skill_count = operation
+                .get("existing_skill_count")
+                .and_then(serde_json::Value::as_u64);
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "new_skill_id"
+                            | "name"
+                            | "description"
+                            | "using_message1"
+                            | "using_message2"
+                            | "failure_message"
+                            | "skill_type"
+                            | "sp_type"
+                            | "sp_percent"
+                            | "sp_cost"
+                            | "scope"
+                            | "switch_id"
+                            | "animation_id"
+                            | "occasion_field"
+                            | "occasion_battle"
+                            | "physical_rate"
+                            | "magical_rate"
+                            | "variance"
+                            | "power"
+                            | "hit"
+                            | "affect_hp"
+                            | "affect_sp"
+                            | "affect_attack"
+                            | "affect_defense"
+                            | "affect_spirit"
+                            | "affect_agility"
+                            | "absorb_damage"
+                            | "ignore_defense"
+                            | "battler_animation_id"
+                            | "encoding"
+                            | "default_profile"
+                            | "existing_skill_count"
+                            | "preservation_verified"
+                    )
+                })
+            });
+            if skill_id.is_none_or(|id| id == 0 || id > u64::from(u32::MAX))
+                || name.is_none_or(|value| {
+                    value.trim().is_empty()
+                        || value.len() > 20
+                        || !value.is_ascii()
+                        || value.bytes().any(|byte| byte.is_ascii_control())
+                })
+                || encoding != Some("ascii")
+                || operation
+                    .get("default_profile")
+                    .and_then(serde_json::Value::as_str)
+                    != Some("rpgmaker2003-steam-1.1.2.1-skill-v1")
+                || existing_skill_count.is_none()
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || !keys_valid
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The skill creation operation is malformed or outside its typed ASCII skill-creation contract.",
+                ));
+            }
+            Ok(())
+        }
+        Some("database.actor_name.replace") => {
+            let actor_id = operation
+                .get("actor_id")
+                .and_then(serde_json::Value::as_u64);
+            let expected_name = operation
+                .get("expected_name")
+                .and_then(serde_json::Value::as_str);
+            let name = operation.get("name").and_then(serde_json::Value::as_str);
+            let encoding = operation
+                .get("encoding")
+                .and_then(serde_json::Value::as_str);
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "actor_id"
+                            | "expected_name"
+                            | "name"
+                            | "encoding"
+                            | "encoding_validation"
+                            | "encoding_serialization"
+                    )
+                })
+            });
+            if actor_id.is_none_or(|id| id == 0)
+                || expected_name.is_none_or(|value| !valid_actor_name(value))
+                || name.is_none_or(|value| !valid_actor_name(value))
+                || encoding != Some("windows-1252")
+                || !keys_valid
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The actor name operation is malformed or outside its bounded Windows-1252 contract.",
+                ));
+            }
+            Ok(())
+        }
+        _ => Err(error(
+            "operation_unsupported_for_apply",
+            "Only reviewed dialogue replacement, fresh NPC creation, actor name replacement, or blank-default actor creation can be transacted.",
+        )),
+    }
+}
+
+fn valid_actor_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.chars().count() <= 12
+        && value.len() <= 12
+        && !value.chars().any(char::is_control)
+}
+
+fn valid_actor_creation_text(value: &str, allow_empty: bool) -> bool {
+    (allow_empty || !value.is_empty())
+        && value.len() <= 12
+        && value.is_ascii()
+        && value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+}
+
+fn valid_actor_graphic_operation(graphic: Option<&serde_json::Value>, maximum_index: u64) -> bool {
+    let Some(graphic) = graphic else {
+        return true;
+    };
+    let valid_keys = graphic.as_object().is_some_and(|fields| {
+        fields
+            .keys()
+            .all(|key| matches!(key.as_str(), "name" | "index"))
+            && fields.len() == 2
+    });
+    let name = graphic.get("name").and_then(serde_json::Value::as_str);
+    let index = graphic.get("index").and_then(serde_json::Value::as_u64);
+    valid_keys
+        && name.is_some_and(valid_actor_graphic_name)
+        && index.is_some_and(|value| value <= maximum_index)
+}
+
+pub(super) fn valid_actor_parameter_curves_operation(value: Option<&serde_json::Value>) -> bool {
+    let Some(value) = value else {
+        return true;
+    };
+    let Ok(curves) = serde_json::from_value::<
+        sgd_maker_project_core::lcf_lossless::ActorParameterCurves,
+    >(value.clone()) else {
+        return false;
+    };
+    [
+        curves.max_hp,
+        curves.max_sp,
+        curves.attack,
+        curves.defense,
+        curves.spirit,
+        curves.agility,
+    ]
+    .iter()
+    .all(|values| {
+        values.len() == sgd_maker_project_core::lcf_lossless::ActorParameterCurves::LEVEL_COUNT
+            && values.iter().all(|value| {
+                (sgd_maker_project_core::lcf_lossless::ActorParameterCurves::MIN_VALUE
+                    ..=sgd_maker_project_core::lcf_lossless::ActorParameterCurves::MAX_VALUE)
+                    .contains(value)
+            })
+    })
+}
+
+fn valid_actor_initial_equipment_operation(value: Option<&serde_json::Value>) -> bool {
+    let Some(value) = value else {
+        return true;
+    };
+    let Ok(equipment) = serde_json::from_value::<
+        sgd_maker_project_core::lcf_lossless::ActorInitialEquipment,
+    >(value.clone()) else {
+        return false;
+    };
+    let ids = [
+        equipment.weapon_id,
+        equipment.shield_id,
+        equipment.armor_id,
+        equipment.helmet_id,
+        equipment.accessory_id,
+    ];
+    ids.into_iter()
+        .flatten()
+        .all(|id| id > 0 && id <= i16::MAX as u32)
+        && ids.into_iter().flatten().count() > 0
+}
+
+fn valid_actor_skill_learnings_operation(value: Option<&serde_json::Value>) -> bool {
+    let Some(value) = value else {
+        return true;
+    };
+    serde_json::from_value::<Vec<sgd_maker_project_core::lcf_lossless::ActorSkillLearning>>(
+        value.clone(),
+    )
+    .is_ok_and(|learnings| {
+        sgd_maker_project_core::lcf_lossless::ActorSkillLearning::validate_all(&learnings).is_ok()
+    })
+}
+
+fn valid_actor_battler_animation_operation(value: Option<&serde_json::Value>) -> bool {
+    value.is_none_or(|value| {
+        value
+            .as_u64()
+            .is_some_and(|id| (1..=i32::MAX as u64).contains(&id))
+    })
+}
+
+fn valid_actor_graphic_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 255
+        && value.is_ascii()
+        && value
+            .bytes()
+            .all(|byte| !byte.is_ascii_control() && !matches!(byte, b'/' | b'\\'))
+}
+
+pub(super) fn validate_operation_source_binding(
+    source_file: &str,
+    operation: &serde_json::Value,
+) -> Result<(), StagingError> {
+    let expected = match operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+    {
+        Some("event.message_line.replace" | "event.npc.create") => operation
+            .get("map_id")
+            .and_then(serde_json::Value::as_u64)
+            .map(|map_id| format!("Map{map_id:04}.lmu")),
+        Some("database.actor_name.replace" | "database.actor.create" | "database.skill.create") => {
+            Some("RPG_RT.ldb".to_owned())
+        }
+        _ => None,
+    };
+    if expected.as_deref() != Some(source_file) {
+        return Err(error(
+            "source_operation_mismatch",
+            "The transaction operation does not target its explicitly permitted source file.",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_planned_operation_bytes(
+    source_file: &str,
+    operation: &serde_json::Value,
+    before_bytes: &[u8],
+    after_bytes: &[u8],
+) -> Result<(), StagingError> {
+    validate_operation_source_binding(source_file, operation)?;
+    if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.actor_name.replace")
+    {
+        let actor_id = operation["actor_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .ok_or_else(|| error("operation_invalid", "The actor ID is invalid."))?;
+        let expected_name = operation["expected_name"]
+            .as_str()
+            .ok_or_else(|| error("operation_invalid", "The expected actor name is invalid."))?;
+        let name = operation["name"].as_str().ok_or_else(|| {
+            error(
+                "operation_invalid",
+                "The replacement actor name is invalid.",
+            )
+        })?;
+        let recomputed = sgd_maker_project_core::lcf_lossless::replace_actor_name_windows_1252(
+            before_bytes,
+            actor_id,
+            expected_name,
+            name,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The staged actor name bytes could not be independently recomputed from the original LDB.",
+            )
+        })?;
+        if recomputed != after_bytes {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the typed actor name operation recomputed from the original bytes.",
+            ));
+        }
+    }
+    if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.actor.create")
+    {
+        let actor_id = operation["new_actor_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .ok_or_else(|| error("operation_invalid", "The new actor ID is invalid."))?;
+        let name = operation["name"]
+            .as_str()
+            .ok_or_else(|| error("operation_invalid", "The new actor name is invalid."))?;
+        let title = operation["title"]
+            .as_str()
+            .ok_or_else(|| error("operation_invalid", "The new actor title is invalid."))?;
+        let parse_graphic = |field: &str, maximum_index: u64| {
+            operation
+                .get(field)
+                .map(|graphic| {
+                    let name = graphic
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or_else(|| {
+                            error("operation_invalid", "The actor graphic name is invalid.")
+                        })?;
+                    let index = graphic
+                        .get("index")
+                        .and_then(serde_json::Value::as_u64)
+                        .filter(|index| *index <= maximum_index && *index <= u64::from(u8::MAX))
+                        .ok_or_else(|| {
+                            error("operation_invalid", "The actor graphic index is invalid.")
+                        })?;
+                    Ok::<_, StagingError>(
+                        sgd_maker_project_core::lcf_lossless::DatabaseActorGraphic {
+                            name,
+                            index: u8::try_from(index).map_err(|_| {
+                                error("operation_invalid", "The actor graphic index is invalid.")
+                            })?,
+                        },
+                    )
+                })
+                .transpose()
+        };
+        let character_graphic = parse_graphic("character_graphic", 7)?;
+        let face_graphic = parse_graphic("face_graphic", 8)?;
+        let class_id = operation
+            .get("class_id")
+            .map(|value| {
+                value
+                    .as_u64()
+                    .filter(|id| *id > 0 && *id <= u64::from(u32::MAX))
+                    .and_then(|id| u32::try_from(id).ok())
+                    .ok_or_else(|| error("operation_invalid", "The actor class ID is invalid."))
+            })
+            .transpose()?;
+        let initial_level = operation
+            .get("initial_level")
+            .map(|value| {
+                value
+                    .as_u64()
+                    .filter(|level| (1..=99).contains(level))
+                    .and_then(|level| u8::try_from(level).ok())
+                    .ok_or_else(|| {
+                        error("operation_invalid", "The actor initial level is invalid.")
+                    })
+            })
+            .transpose()?;
+        let final_level = operation
+            .get("final_level")
+            .map(|value| {
+                value
+                    .as_u64()
+                    .filter(|level| (1..=99).contains(level))
+                    .and_then(|level| u8::try_from(level).ok())
+                    .ok_or_else(|| error("operation_invalid", "The actor final level is invalid."))
+            })
+            .transpose()?;
+        let parameter_curves = operation
+            .get("parameter_curves")
+            .map(|value| {
+                serde_json::from_value::<
+                    sgd_maker_project_core::lcf_lossless::ActorParameterCurves,
+                >(value.clone())
+                .map_err(|_| error("operation_invalid", "The actor parameter curves are invalid."))
+            })
+            .transpose()?;
+        let initial_equipment = operation
+            .get("initial_equipment")
+            .map(|value| {
+                serde_json::from_value::<
+                    sgd_maker_project_core::lcf_lossless::ActorInitialEquipment,
+                >(value.clone())
+                .map_err(|_| {
+                    error("operation_invalid", "The actor initial equipment is invalid.")
+                })
+            })
+            .transpose()?;
+        let skill_learnings = operation
+            .get("skill_learnings")
+            .map(|value| {
+                serde_json::from_value::<
+                    Vec<sgd_maker_project_core::lcf_lossless::ActorSkillLearning>,
+                >(value.clone())
+                .map_err(|_| {
+                    error(
+                        "operation_invalid",
+                        "The actor skill learnings are invalid.",
+                    )
+                })
+            })
+            .transpose()?;
+        let battler_animation_id = operation
+            .get("battler_animation_id")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|id| u32::try_from(id).ok());
+        let recomputed = sgd_maker_project_core::lcf_lossless::append_database_actor(
+            before_bytes,
+            &sgd_maker_project_core::lcf_lossless::NewDatabaseActor {
+                id: actor_id,
+                name,
+                title,
+                class_id,
+                initial_level,
+                final_level,
+                parameter_curves: parameter_curves.as_ref(),
+                initial_equipment: initial_equipment.as_ref(),
+                skill_learnings: skill_learnings.as_deref(),
+                battler_animation_id,
+                character_graphic,
+                face_graphic,
+            },
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The actor creation bytes could not be independently recomputed from the original LDB.",
+            )
+        })?;
+        let actor_count = sgd_maker_project_core::lcf_lossless::database_actor_record_count(
+            before_bytes,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The existing actor count could not be independently read from the original LDB.",
+            )
+        })?;
+        if operation["existing_actor_count"].as_u64() != Some(u64::from(actor_count))
+            || recomputed != after_bytes
+        {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the blank actor operation recomputed from the original bytes or reports an incorrect preservation count.",
+            ));
+        }
+    }
+    if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.skill.create")
+    {
+        let skill =
+            sgd_maker_project_core::change_set::database::skill::parse_skill_create_operation_value(
+                operation,
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+        let recomputed =
+            sgd_maker_project_core::lcf_lossless::append_database_skill(before_bytes, &skill)
+                .map_err(|_| {
+                    error(
+                        "planned_operation_readback_failed",
+                        "The skill creation bytes could not be independently recomputed from the original LDB.",
+                    )
+                })?;
+        let skill_count = sgd_maker_project_core::lcf_lossless::database_skill_record_count(
+            before_bytes,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The existing skill count could not be independently read from the original LDB.",
+            )
+        })?;
+        if operation["existing_skill_count"].as_u64() != Some(u64::from(skill_count))
+            || recomputed != after_bytes
+        {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the skill creation operation recomputed from the original bytes or reports an incorrect preservation count.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_encoding_serialization_proof(
+    operation: &serde_json::Value,
+) -> Result<(), StagingError> {
+    let is_actor_name_operation = operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.actor_name.replace");
+    let validation = operation
+        .get("encoding_validation")
+        .and_then(serde_json::Value::as_str);
+    let Some(proof) = operation.get("encoding_serialization") else {
+        if is_actor_name_operation {
+            return Err(error(
+                "encoding_serialization_proof_missing",
+                "An actor name transaction requires revision-bound editor/runtime encoding evidence.",
+            ));
+        }
+        if matches!(
+            validation,
+            Some("editor_runtime_evidence_matched" | "editor_runtime_evidence_continuity_verified")
+        ) {
+            return Err(error(
+                "encoding_serialization_proof_missing",
+                "An editor/runtime encoding validation must be bound to the staged serialization.",
+            ));
+        }
+        return Ok(());
+    };
+    let requested = proof
+        .get("requested_encoding")
+        .and_then(serde_json::Value::as_str);
+    let contract_version = proof
+        .get("contract_version")
+        .and_then(serde_json::Value::as_str);
+    let effective = proof
+        .get("effective_encoding")
+        .and_then(serde_json::Value::as_str);
+    let source = proof.get("source").and_then(serde_json::Value::as_str);
+    let proof_validation = proof.get("validation").and_then(serde_json::Value::as_str);
+    let evidence_sha256 = proof
+        .get("evidence_sha256")
+        .and_then(serde_json::Value::as_str);
+    let operation_encoding = operation
+        .get("encoding")
+        .and_then(serde_json::Value::as_str);
+    if contract_version != Some("1.0")
+        || requested.is_none()
+        || requested != operation_encoding
+        || proof_validation != validation
+        || source.is_none()
+        || (is_actor_name_operation && requested != Some("windows-1252"))
+    {
+        return Err(error(
+            "encoding_serialization_proof_invalid",
+            "The encoding proof does not match the reviewed operation and validation result.",
+        ));
+    }
+    let valid = match source {
+        Some("editor_runtime_evidence") => {
+            evidence_sha256.is_some_and(|value| {
+                value.strip_prefix("sha256:").is_some_and(|digest| {
+                    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+            }) && effective == requested
+                && validation == Some("editor_runtime_evidence_matched")
+        }
+        Some("editor_runtime_evidence_continuity") => {
+            evidence_sha256.is_some_and(|value| {
+                value.strip_prefix("sha256:").is_some_and(|digest| {
+                    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+            }) && effective == requested
+                && validation == Some("editor_runtime_evidence_continuity_verified")
+        }
+        Some("rpg_rt_ini") => {
+            evidence_sha256.is_none()
+                && effective == requested
+                && validation == Some("rpg_rt_ini_declared_and_matched")
+        }
+        Some("unverified") => {
+            evidence_sha256.is_none()
+                && effective.is_none()
+                && validation == Some("ascii_safe_encoding_unverified")
+        }
+        _ => false,
+    };
+    let actor_evidence_source_valid = !is_actor_name_operation
+        || matches!(
+            source,
+            Some("editor_runtime_evidence" | "editor_runtime_evidence_continuity")
+        );
+    if !valid || !actor_evidence_source_valid {
+        return Err(error(
+            "encoding_serialization_proof_invalid",
+            "The encoding source, profile hash, effective encoding and validation marker are inconsistent.",
+        ));
+    }
+    Ok(())
+}

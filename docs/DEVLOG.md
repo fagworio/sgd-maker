@@ -1,5 +1,11 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.07.5-D: modularização do `transaction-store`
+
+- `crates/transaction-store/src/lib.rs` (`7284` linhas no baseline) modularizado em `crates/transaction-store/src/{lib.rs, journal.rs, recompute.rs, recovery.rs}`, mantendo `lib.rs` como fachada pública.
+- `recompute.rs` passou a delegar o parsing canônico de `database.skill.create` para `sgd_maker_project_core::change_set::database::skill::parse_skill_create_operation_value`, eliminando a duplicação local em `transaction-store`.
+- Gates (`cargo fmt`, `cargo clippy -- -D warnings`, `cargo test --workspace` `354 passed / 0 failed / 7 ignored` incluindo `r10_07_5a_backward_compatible_journal_5ec3792_recovers_and_undoes`, `cargo build --release`, `plugins/sgd-maker-ai-studio/` intacto) aprovados.
+
 ## 2026-12-17 — R10.07.5-C: modularização de `change_set` e `project` (`project-core`)
 
 - `crates/project-core/src/change_set.rs` (`2412` linhas no baseline) modularizado em `change_set/{mod.rs, preview.rs, database/{mod.rs, skill.rs}}`, expondo o helper canônico `parse_skill_create_operation`.
