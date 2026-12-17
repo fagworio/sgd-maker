@@ -356,3 +356,9 @@ homologa classe, curvas, equipamento, skills, poses ou gráficos opcionais. O
 uso da Exploradora como personagem jogável requer um perfil completo e uma
 nova validação em clone independente. Nenhuma permissão de escrita em projeto
 real ou de aprovação automática foi concedida.
+
+Testes sintéticos adicionais no Transaction Store confirmam que um backup
+adulterado bloqueia Undo sem alterar o LDB aplicado/journal, e que dois bundles
+aprovados contra a mesma revisão não conseguem aplicar duplicadamente o mesmo
+próximo ID quando concorrem: uma operação aplica, a outra é recusada por
+revisão obsoleta.

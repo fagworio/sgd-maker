@@ -6514,6 +6514,130 @@ mod tests {
     }
 
     #[test]
+    fn blank_actor_undo_rejects_tampered_backup_without_mutating_applied_project() {
+        let (project, staging, preview) = ldb_create_project();
+        let original_ldb = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &staged).unwrap();
+        let review = approval_review(&project, &verified);
+        let approval = record_human_approval(&project.0, &staging.0, &verified, &review).unwrap();
+        let applied = apply_staged_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &staged.transaction_id,
+            &approval.approval_sha256,
+            "unit-test",
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
+
+        let bundle = bundle_directory(&staging, &staged);
+        fs::write(bundle.join(BEFORE_FILE), b"tampered backup").unwrap();
+
+        let error = undo_applied_preview_with_editor_check(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &staged.transaction_id,
+            &approval.approval_sha256,
+            "unit-test",
+            || Ok(()),
+        )
+        .unwrap_err();
+
+        assert_eq!(error.code, "staging_hash_mismatch");
+        assert_eq!(
+            sha256(&fs::read(project.0.join("RPG_RT.ldb")).unwrap()),
+            staged.after_sha256
+        );
+        assert_ne!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            original_ldb
+        );
+        assert_eq!(read_journal(&bundle).unwrap().state, "applied");
+    }
+
+    #[test]
+    fn concurrent_blank_actor_transactions_cannot_apply_the_same_next_actor_id() {
+        let (project, staging, preview) = ldb_create_project();
+        let competing_preview = actor_create_preview(&project);
+        let first_stage = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let competing_stage = stage_preview(&project.0, &staging.0, &competing_preview).unwrap();
+        assert_ne!(first_stage.transaction_id, competing_stage.transaction_id);
+
+        let first_verified = verify_staged_preview(&project.0, &staging.0, &first_stage).unwrap();
+        let first_review = approval_review(&project, &first_verified);
+        let first_approval =
+            record_human_approval(&project.0, &staging.0, &first_verified, &first_review).unwrap();
+        let competing_verified =
+            verify_staged_preview(&project.0, &staging.0, &competing_stage).unwrap();
+        let competing_review = approval_review(&project, &competing_verified);
+        let competing_approval = record_human_approval(
+            &project.0,
+            &staging.0,
+            &competing_verified,
+            &competing_review,
+        )
+        .unwrap();
+
+        let project_root = project.0.clone();
+        let staging_root = staging.0.clone();
+        let first_transaction_id = first_stage.transaction_id.clone();
+        let first_approval_sha256 = first_approval.approval_sha256.clone();
+        let first = std::thread::spawn(move || {
+            apply_staged_preview_with_editor_check(
+                &project_root,
+                &staging_root,
+                &project_root,
+                &first_transaction_id,
+                &first_approval_sha256,
+                "unit-test",
+                || Ok(()),
+            )
+        });
+
+        let project_root = project.0.clone();
+        let staging_root = staging.0.clone();
+        let competing_transaction_id = competing_stage.transaction_id.clone();
+        let competing_approval_sha256 = competing_approval.approval_sha256.clone();
+        let competing = std::thread::spawn(move || {
+            apply_staged_preview_with_editor_check(
+                &project_root,
+                &staging_root,
+                &project_root,
+                &competing_transaction_id,
+                &competing_approval_sha256,
+                "unit-test",
+                || Ok(()),
+            )
+        });
+
+        let results = [first.join().unwrap(), competing.join().unwrap()];
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        let rejected = results
+            .iter()
+            .find_map(|result| result.as_ref().err())
+            .expect("one competing transaction must be rejected");
+        assert_eq!(rejected.code, "source_revision_changed");
+
+        let current_ldb = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+        assert_eq!(current_ldb, preview.planned_bytes);
+        let first_journal = read_journal(&bundle_directory(&staging, &first_stage)).unwrap();
+        let competing_journal =
+            read_journal(&bundle_directory(&staging, &competing_stage)).unwrap();
+        assert_ne!(first_journal.state, competing_journal.state);
+        assert!(matches!(
+            (
+                first_journal.state.as_str(),
+                competing_journal.state.as_str()
+            ),
+            ("applied", "approved") | ("approved", "applied")
+        ));
+    }
+
+    #[test]
     fn typed_actor_name_transaction_applies_and_undoes_with_exact_project_revision() {
         let (project, staging, preview) = ldb_project();
         let original_ldb = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
