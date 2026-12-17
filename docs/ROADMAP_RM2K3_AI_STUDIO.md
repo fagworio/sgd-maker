@@ -628,3 +628,4 @@ Readback semântico read-only após abrir o clone confirmou os mesmos defaults: 
 ### R10.07.5 — Reestruturação Modular Segura (em andamento)
 
 - **R10.07.5-A (2026-12-17):** inventário nominal congelado (`350` ativos + `7` ignorados), duplicação de regras de `skill` mapeada entre `project-core`, `transaction-store` e `mcp-server`, e 4 testes de caracterização adicionados (`354 passed / 0 failed / 7 ignored`) com `plugins/sgd-maker-ai-studio/` intacto byte-a-byte.
+- **R10.07.5-B (2026-12-17):** `lcf_lossless.rs` modularizado em `lcf_lossless/{mod.rs, codec.rs, ldb.rs, lmu.rs, lmt.rs, database/{mod.rs, skill.rs}}` preservando re-exports públicos e todos os `354 passed / 0 failed / 7 ignored` testes.

@@ -1,5 +1,10 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.07.5-B: modularização do codec `lcf_lossless` (`project-core`)
+
+- `crates/project-core/src/lcf_lossless.rs` (`5906` linhas no baseline) convertido para o módulo diretório `crates/project-core/src/lcf_lossless/{mod.rs, codec.rs, ldb.rs, lmu.rs, lmt.rs, database/{mod.rs, skill.rs}}` preservando todos os re-exports públicos em `lcf_lossless/mod.rs`.
+- Todos os `354 passed / 0 failed / 7 ignored` testes (incluindo golden SHA-256 e propriedades de borda BER/truncamento), `cargo fmt`, `cargo clippy -- -D warnings` e `cargo build --release` passaram sem alteração de schemas ou plugin.
+
 ## 2026-12-17 — R10.07.5-A: inventário baseline e testes de caracterização
 
 - **Baseline pós-`5ec3792`:** `350 passed / 0 failed / 7 ignored` (`357` testes nominais inventariados). Tamanhos antes da modularização: `crates/mcp-server/src/main.rs` (`9827` linhas), `crates/transaction-store/src/lib.rs` (`7284` linhas), `crates/project-core/src/lcf_lossless.rs` (`5906` linhas), `crates/project-core/src/project.rs` (`5076` linhas) e `crates/project-core/src/change_set.rs` (`2412` linhas).
