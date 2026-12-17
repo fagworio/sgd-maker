@@ -99,14 +99,22 @@ def xml_page(node: ET.Element) -> dict:
     parsed_condition = None
     if condition is not None:
         parsed_condition = {
+            "flags_present": flags is not None,
+            "switch_a": active("switch_a"),
             "switch_a_id": child_int(condition, "switch_a_id") if active("switch_a") else None,
+            "switch_b": active("switch_b"),
             "switch_b_id": child_int(condition, "switch_b_id") if active("switch_b") else None,
+            "variable": active("variable"),
             "variable_id": child_int(condition, "variable_id") if active("variable") else None,
             "variable_value": child_int(condition, "variable_value") if active("variable") else None,
             "variable_comparison": child_int(condition, "compare_operator") if active("variable") else None,
+            "item": active("item"),
             "item_id": child_int(condition, "item_id") if active("item") else None,
+            "actor": active("actor"),
             "actor_id": child_int(condition, "actor_id") if active("actor") else None,
+            "timer": active("timer"),
             "timer_sec": child_int(condition, "timer_sec") if active("timer") else None,
+            "timer2": active("timer2"),
             "timer2_sec": child_int(condition, "timer2_sec") if active("timer2") else None,
         }
 
@@ -132,6 +140,7 @@ def xml_page(node: ET.Element) -> dict:
         "id": int(node.attrib["id"]) if node.attrib.get("id", "").isdigit() else None,
         "condition": parsed_condition,
         "graphic": {
+            "tile_id": child_int(node, "tile_id"),
             "character_name": child_text(node, "character_name"),
             "character_index": child_int(node, "character_index"),
             "character_direction": child_int(node, "character_direction"),
@@ -195,6 +204,95 @@ def approval_failures(report: dict, mismatches: dict, before: dict, after: dict)
     return failures
 
 
+def compare_report_semantics(
+    report: dict,
+    expected_maps: list[dict],
+    expected_actors: list[dict],
+    expected_switches: list[dict],
+    expected_variables: list[dict],
+    expected_events: dict[tuple[int, int], dict],
+) -> tuple[int, dict[str, int]]:
+    mismatches: dict[str, int] = {}
+    compared = 0
+
+    def check(category: str, expected, actual) -> None:
+        nonlocal compared
+        compared += 1
+        if expected != actual:
+            mismatches[category] = mismatches.get(category, 0) + 1
+
+    actual_maps = report.get("maps", [])
+    check("maps.count", len(expected_maps), len(actual_maps))
+    for expected, actual in zip(
+        sorted(expected_maps, key=lambda item: item["id"]),
+        sorted(actual_maps, key=lambda item: item["id"]),
+    ):
+        for field in ("id", "name", "parent_id", "source_type"):
+            check(f"maps.{field}", expected[field], actual.get(field))
+
+    actual_actors = report.get("actors", [])
+    check("actors.count", len(expected_actors), len(actual_actors))
+    actual_actor_by_id = {actor["id"]: actor for actor in actual_actors}
+    for expected in expected_actors:
+        actual = actual_actor_by_id.get(expected["id"], {})
+        for field in expected:
+            if field != "id":
+                check(f"actors.{field}", expected[field], actual.get(field))
+
+    for expected_items, report_key in (
+        (expected_switches, "switches"),
+        (expected_variables, "variables"),
+    ):
+        actual_items = report.get(report_key, [])
+        check(f"{report_key}.count", len(expected_items), len(actual_items))
+        actual_by_id = {item["id"]: item for item in actual_items}
+        for expected in expected_items:
+            actual = actual_by_id.get(expected["id"], {})
+            check(f"{report_key}.name", expected["name"], actual.get("name"))
+
+    actual_events = {(event["map_id"], event["id"]): event for event in report.get("events", [])}
+    check("events.count", len(expected_events), len(actual_events))
+    for key, expected in expected_events.items():
+        actual = actual_events.get(key, {})
+        check("events.name", expected["name"], actual.get("name"))
+        actual_pages = actual.get("page_details", [])
+        check("events.pages", len(expected["pages"]), len(actual_pages))
+        for expected_page, actual_page in zip(expected["pages"], actual_pages):
+            for field, value in expected_page.items():
+                if field != "commands":
+                    check(f"pages.{field}", value, canonical_page(actual_page).get(field))
+                    continue
+                actual_commands = actual_page.get("commands", [])
+                check("pages.commands.count", len(value), len(actual_commands))
+                for expected_command, actual_command in zip(value, actual_commands):
+                    for command_field, command_value in expected_command.items():
+                        actual_value = actual_command.get(command_field)
+                        if command_field == "text":
+                            command_value = (
+                                command_value if command_value and command_value.strip() else None
+                            )
+                            actual_value = (
+                                actual_value if actual_value and actual_value.strip() else None
+                            )
+                        elif command_field == "parameters":
+                            command_value = (
+                                tuple(command_value.split())
+                                if command_value and command_value.strip()
+                                else None
+                            )
+                            actual_value = (
+                                tuple(actual_value.split())
+                                if actual_value and actual_value.strip()
+                                else None
+                            )
+                        check(
+                            f"pages.commands.{command_field}",
+                            command_value,
+                            actual_value,
+                        )
+    return compared, mismatches
+
+
 def run(project: pathlib.Path) -> int:
     project = project.resolve(strict=True)
     if not project.is_dir():
@@ -235,15 +333,6 @@ def run(project: pathlib.Path) -> int:
         if convert.returncode != 0:
             raise SystemExit(f"lcf2xml failed with exit {convert.returncode}")
 
-        mismatches: dict[str, int] = {}
-        compared = 0
-
-        def check(category: str, expected, actual) -> None:
-            nonlocal compared
-            compared += 1
-            if expected != actual:
-                mismatches[category] = mismatches.get(category, 0) + 1
-
         lmt = ET.parse(temp / "RPG_RT.emt").getroot()
         expected_maps = []
         for node in lmt.iter("MapInfo"):
@@ -256,35 +345,19 @@ def run(project: pathlib.Path) -> int:
                         "source_type": child_int(node, "type"),
                     }
                 )
-        actual_maps = report.get("maps", [])
-        check("maps.count", len(expected_maps), len(actual_maps))
-        for expected, actual in zip(sorted(expected_maps, key=lambda item: item["id"]), sorted(actual_maps, key=lambda item: item["id"])):
-            for field in ("id", "name", "parent_id", "source_type"):
-                check(f"maps.{field}", expected[field], actual.get(field))
 
         database = ET.parse(temp / "RPG_RT.edb").getroot()
         expected_actors = [xml_actor(actor) for actor in database.iter("Actor") if actor.attrib.get("id", "").isdigit()]
-        actual_actors = report.get("actors", [])
-        check("actors.count", len(expected_actors), len(actual_actors))
-        actual_actor_by_id = {actor["id"]: actor for actor in actual_actors}
-        for expected in expected_actors:
-            actual = actual_actor_by_id.get(expected["id"], {})
-            for field in expected:
-                if field != "id":
-                    check(f"actors.{field}", expected[field], actual.get(field))
-
-        for tag, report_key in (("Switch", "switches"), ("Variable", "variables")):
-            expected_items = [
-                {"id": int(item.attrib["id"]), "name": child_text(item, "name")}
-                for item in database.iter(tag)
-                if item.attrib.get("id", "").isdigit()
-            ]
-            actual_items = report.get(report_key, [])
-            check(f"{report_key}.count", len(expected_items), len(actual_items))
-            actual_by_id = {item["id"]: item for item in actual_items}
-            for expected in expected_items:
-                actual = actual_by_id.get(expected["id"], {})
-                check(f"{report_key}.name", expected["name"], actual.get("name"))
+        expected_switches = [
+            {"id": int(item.attrib["id"]), "name": child_text(item, "name")}
+            for item in database.iter("Switch")
+            if item.attrib.get("id", "").isdigit()
+        ]
+        expected_variables = [
+            {"id": int(item.attrib["id"]), "name": child_text(item, "name")}
+            for item in database.iter("Variable")
+            if item.attrib.get("id", "").isdigit()
+        ]
 
         expected_events = {}
         for map_file in sorted(project.glob("Map*.lmu")):
@@ -296,34 +369,14 @@ def run(project: pathlib.Path) -> int:
                         "name": child_text(event, "name") or "",
                         "pages": [xml_page(page) for page in event.iter("EventPage")],
                     }
-        actual_events = {(event["map_id"], event["id"]): event for event in report.get("events", [])}
-        check("events.count", len(expected_events), len(actual_events))
-        for key, expected in expected_events.items():
-            actual = actual_events.get(key, {})
-            check("events.name", expected["name"], actual.get("name"))
-            actual_pages = actual.get("page_details", [])
-            check("events.pages", len(expected["pages"]), len(actual_pages))
-            for expected_page, actual_page in zip(expected["pages"], actual_pages):
-                for field, value in expected_page.items():
-                    if field != "commands":
-                        check(f"pages.{field}", value, canonical_page(actual_page).get(field))
-                        continue
-                    actual_commands = actual_page.get("commands", [])
-                    check("pages.commands.count", len(value), len(actual_commands))
-                    for expected_command, actual_command in zip(value, actual_commands):
-                        for command_field, command_value in expected_command.items():
-                            actual_value = actual_command.get(command_field)
-                            if command_field == "text":
-                                command_value = command_value if command_value and command_value.strip() else None
-                                actual_value = actual_value if actual_value and actual_value.strip() else None
-                            elif command_field == "parameters":
-                                command_value = tuple(command_value.split()) if command_value and command_value.strip() else None
-                                actual_value = tuple(actual_value.split()) if actual_value and actual_value.strip() else None
-                            check(
-                                f"pages.commands.{command_field}",
-                                command_value,
-                                actual_value,
-                            )
+        compared, mismatches = compare_report_semantics(
+            report,
+            expected_maps,
+            expected_actors,
+            expected_switches,
+            expected_variables,
+            expected_events,
+        )
 
     after = file_hashes(project)
     approval = approval_failures(report, mismatches, before, after)

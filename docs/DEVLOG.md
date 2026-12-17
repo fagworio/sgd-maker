@@ -1,5 +1,19 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.08-A.1: Gate Semântico LCF + QA Helper Reutilizável — PASS
+
+- **Causa raiz das 76 divergências (`pages.condition: 38`, `pages.graphic: 38`):**
+  - `crates/project-core/src/inspect.rs` passou a expor `flags_present`, `switch_a`, `switch_b`, `variable`, `item`, `actor`, `timer`, `timer2` em `pages.condition` e `tile_id` em `pages.graphic`, enquanto `xml_page()` em `scripts/qa_lcf_semantics.py` lia as flags apenas para filtrar IDs sem incluir essas 8 chaves booleanas nem `tile_id` no dicionário esperado.
+  - Corrigido `xml_page()` em `scripts/qa_lcf_semantics.py` para extrair os 8 campos de flags de `<EventPageCondition_Flags>` e `<tile_id>` do XML `lcf2xml`, e extraída `compare_report_semantics`.
+  - Expandido `scripts/test_qa_lcf_semantics.py` com **testes negativos explícitos** (`test_negative_condition_mismatch_is_detected`, `test_negative_graphic_tile_id_mismatch_is_detected`, `test_negative_database_actor_name_mismatch_is_detected` — `7` testes OK).
+  - Reexecutado `python3 scripts/qa_lcf_semantics.py "$HOME/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture"`: `status: "pass"`, `compared_values: 1739`, `mismatch_counts: {}`, `source_hashes_unchanged: true`.
+- **Fechamento da brecha no Rust CI (`.github/workflows/ci.yml`):**
+  - Adicionada fixture sintética mínima versionada em `fixtures/ci/minimal-lcf/` (`RPG_RT.ini`, `RPG_RT.ldb`, `RPG_RT.lmt`, `Map0001.lmu` com páginas contendo `condition` e `graphic`/`tile_id`), validada com `status: "pass"` (`41` valores comparados, `mismatch_counts: {}`, `source_hashes_unchanged: true`).
+  - `.github/workflows/ci.yml` agora instala/cacheia `liblcf 0.8.1` e executa `unittest discover`, `scripts/verify_lcf_unknown_roundtrip.py` e `scripts/qa_lcf_semantics.py fixtures/ci/minimal-lcf`.
+- **QA Helper reutilizável (`scripts/qa_helper.py` + `scripts/test_qa_helper.py`):**
+  - Consolidado fluxo modular para `R10.08-B+` (cópia descartável `.sgd-maker-disposable.json`, cliente MCP `QA_AUTOMATIC`, `lcf2xml_read_ldb_record`, helpers X11 `QaDisplaySession` e relatório `build_gate_report`), documentado em `docs/QA_RUNNER_POC.md` (`14` testes Python OK).
+- **Integridade de contratos:** `plugins/sgd-maker-ai-studio/` inalterado byte-a-byte em relação a `1b4461a` (`0.3.42`); `crates/project-core/Cargo.toml` mantém direção única de dependências.
+
 ## 2026-12-17 — R10.08-A: `ADR 0023` + `database.item.create` para `Common` e `Medicine` — PASS
 
 - **Baseline e auditoria LCF:**

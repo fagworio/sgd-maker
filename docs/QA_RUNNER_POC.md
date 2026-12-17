@@ -265,3 +265,12 @@ interaction remains R07-B03.
 | `r01_fixture_passability_matches_the_recorded_movement_samples` | `sgd-maker-project-core` (`crates/project-core/src/project/mod.rs`) | Requer clone descartável R01 (`SGD_MAKER_R07_QA_FIXTURE`) | Candidato a `easyrpg-qa` / headless (sem GUI proprietária) | `SGD_MAKER_R07_QA_FIXTURE="<qa_root>" cargo test -p sgd-maker-project-core -- --ignored r01_fixture_passability` |
 | `r01_fixture_in_bounds_edge_inventory_is_consistent` | `sgd-maker-project-core` (`crates/project-core/src/project/mod.rs`) | Requer clone descartável R01 (`SGD_MAKER_R07_QA_FIXTURE`) | Candidato a `easyrpg-qa` / headless (sem GUI proprietária) | `SGD_MAKER_R07_QA_FIXTURE="<qa_root>" cargo test -p sgd-maker-project-core -- --ignored r01_fixture_in_bounds` |
 | `derives_revision_bound_facts_from_local_qa_project` | `sgd-maker-narrative-memory` (`crates/narrative-memory/src/project_index.rs`) | Requer fixture QA local (`SGD_MAKER_R09_QA_PROJECT`) | Candidato a `easyrpg-qa` / headless (sem GUI proprietária) | `SGD_MAKER_R09_QA_PROJECT="<qa_root>" cargo test -p sgd-maker-narrative-memory -- --ignored derives_revision` |
+
+## QA Helper Reutilizável (`scripts/qa_helper.py`) — R10.08-A.1
+
+- **`scripts/qa_helper.py`** consolida o ciclo reutilizável de QA para cópias descartáveis (`R10.08+`):
+  - `prepare_disposable_qa_workspace` e `validate_disposable_marker`: copiam a fixture-base para `~/.local/share/sgd-maker/qa-fixtures/experiments/<slug>` com `.sgd-maker-disposable.json` validado.
+  - `QaMcpClient` e `run_qa_transaction_cycle`: executam `project_inspect` → `proposal_validate` → `change_set_preview` → `change_set_stage` → `change_set_approve` (`qa_automatic`) → `change_set_apply` → `database_record_read` + `lcf2xml_read_ldb_record` → clone isolado de editor/Test Play → `change_set_recover` → `change_set_undo` com asserção de `restored_sha256 == before_sha256`.
+  - `QaDisplaySession`: utilitários estáveis para Xephyr (`find_window`, `activate_and_send_key`, `capture_screenshot` via `ffmpeg -f x11grab`, `close_wine_processes`).
+  - `build_gate_report` / `GateReport`: emissão de relatório estruturado exigindo evidência explícita de cada gate.
+- **Testes não-destrutivos:** `scripts/test_qa_helper.py` valida preparação/marcador descartável, hash canônico de proposta e política `build_gate_report`.

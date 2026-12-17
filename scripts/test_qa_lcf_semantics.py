@@ -1,6 +1,158 @@
+import copy
 import unittest
+import xml.etree.ElementTree as ET
 
-from qa_lcf_semantics import approval_failures
+from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_page
+
+
+def _sample_xml_page(switch_a: str = "F", tile_id: str | None = None) -> ET.Element:
+    tile_xml = f"<tile_id>{tile_id}</tile_id>" if tile_id is not None else ""
+    return ET.fromstring(
+        f"""
+        <EventPage id="0001">
+          <condition>
+            <EventPageCondition>
+              <flags>
+                <EventPageCondition_Flags>
+                  <switch_a>{switch_a}</switch_a>
+                  <switch_b>F</switch_b>
+                  <variable>F</variable>
+                  <item>F</item>
+                  <actor>F</actor>
+                  <timer>F</timer>
+                  <timer2>F</timer2>
+                </EventPageCondition_Flags>
+              </flags>
+              <switch_a_id>1</switch_a_id>
+              <switch_b_id>1</switch_b_id>
+              <variable_id>1</variable_id>
+              <variable_value>0</variable_value>
+              <compare_operator>0</compare_operator>
+              <item_id>1</item_id>
+              <actor_id>1</actor_id>
+              <timer_sec>0</timer_sec>
+              <timer2_sec>0</timer2_sec>
+            </EventPageCondition>
+          </condition>
+          {tile_xml}
+          <character_name>Actor1</character_name>
+          <character_index>0</character_index>
+          <character_direction>2</character_direction>
+          <character_pattern>1</character_pattern>
+          <translucent>F</translucent>
+          <move_type>0</move_type>
+          <move_frequency>3</move_frequency>
+          <move_speed>3</move_speed>
+          <move_route>
+            <MoveRoute>
+              <repeat>T</repeat>
+              <skippable>F</skippable>
+              <move_commands />
+            </MoveRoute>
+          </move_route>
+          <trigger>0</trigger>
+          <layer>1</layer>
+          <overlap_forbidden>F</overlap_forbidden>
+          <animation_type>0</animation_type>
+          <event_commands />
+        </EventPage>
+        """
+    )
+
+
+def _matching_actual_page() -> dict:
+    return {
+        "id": 1,
+        "condition": {
+            "flags_present": True,
+            "switch_a": False,
+            "switch_a_id": None,
+            "switch_b": False,
+            "switch_b_id": None,
+            "variable": False,
+            "variable_id": None,
+            "variable_value": None,
+            "variable_comparison": None,
+            "item": False,
+            "item_id": None,
+            "actor": False,
+            "actor_id": None,
+            "timer": False,
+            "timer_sec": None,
+            "timer2": False,
+            "timer2_sec": None,
+        },
+        "graphic": {
+            "tile_id": None,
+            "character_name": "Actor1",
+            "character_index": 0,
+            "character_direction": {"code": 2},
+            "character_pattern": 1,
+            "translucent": False,
+        },
+        "movement": {
+            "move_type": {"code": 0},
+            "move_frequency": 3,
+            "move_speed": {"code": 3},
+            "route": {"repeat": True, "skippable": False, "commands": []},
+        },
+        "trigger": {"code": 0},
+        "layer": {"code": 1},
+        "overlap_forbidden": False,
+        "animation_type": {"code": 0},
+        "commands": [],
+    }
+
+
+def _baseline_fixture_data():
+    expected_maps = [{"id": 1, "name": "World", "parent_id": 0, "source_type": 1}]
+    expected_actors = [
+        {
+            "id": 1,
+            "name": "Brian",
+            "title": "Hero",
+            "character_name": "Actor1",
+            "character_index": 0,
+            "initial_level": 1,
+            "final_level": 99,
+            "battler_animation_id": 1,
+            "equipment": {
+                "weapon_id": 0,
+                "shield_id": 0,
+                "armor_id": 0,
+                "helmet_id": 0,
+                "accessory_id": 0,
+            },
+            "skills": [],
+        }
+    ]
+    expected_switches = [{"id": 1, "name": "Started"}]
+    expected_variables = [{"id": 1, "name": "Counter"}]
+    expected_events = {(1, 1): {"name": "NPC", "pages": [xml_page(_sample_xml_page())]}}
+    report = {
+        "status": "ok",
+        "diagnostics": [],
+        "maps": copy.deepcopy(expected_maps),
+        "actors": copy.deepcopy(expected_actors),
+        "switches": copy.deepcopy(expected_switches),
+        "variables": copy.deepcopy(expected_variables),
+        "events": [
+            {
+                "map_id": 1,
+                "id": 1,
+                "name": "NPC",
+                "page_details": [_matching_actual_page()],
+            }
+        ],
+    }
+    return (
+        report,
+        expected_maps,
+        expected_actors,
+        expected_switches,
+        expected_variables,
+        expected_events,
+    )
 
 
 class ApprovalPolicyTests(unittest.TestCase):
@@ -30,6 +182,37 @@ class ApprovalPolicyTests(unittest.TestCase):
         )
         self.assertIn("semantic_mismatches_present", failures)
         self.assertIn("source_hashes_changed", failures)
+
+    def test_matching_page_condition_and_graphic_pass_without_mismatches(self):
+        report, maps, actors, switches, variables, events = _baseline_fixture_data()
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events
+        )
+        self.assertEqual(mismatches, {})
+
+    def test_negative_condition_mismatch_is_detected(self):
+        report, maps, actors, switches, variables, events = _baseline_fixture_data()
+        report["events"][0]["page_details"][0]["condition"]["switch_a"] = True
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events
+        )
+        self.assertEqual(mismatches, {"pages.condition": 1})
+
+    def test_negative_graphic_tile_id_mismatch_is_detected(self):
+        report, maps, actors, switches, variables, events = _baseline_fixture_data()
+        report["events"][0]["page_details"][0]["graphic"]["tile_id"] = 10000
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events
+        )
+        self.assertEqual(mismatches, {"pages.graphic": 1})
+
+    def test_negative_database_actor_name_mismatch_is_detected(self):
+        report, maps, actors, switches, variables, events = _baseline_fixture_data()
+        report["actors"][0]["name"] = "Tampered"
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events
+        )
+        self.assertEqual(mismatches, {"actors.name": 1})
 
 
 if __name__ == "__main__":
