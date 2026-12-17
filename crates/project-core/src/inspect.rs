@@ -60,6 +60,7 @@ pub(crate) struct InspectionSnapshot {
     pub passability: PassabilityProjectData,
     pub switch_usage_scan: StateUsageScan,
     pub variable_usage_scan: StateUsageScan,
+    pub battler_animation_poses: BTreeMap<u32, Vec<BattlerAnimationPoseInfo>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -259,6 +260,15 @@ struct BattlerAnimationInfo {
     speed: Option<i32>,
     pose_count: usize,
     weapon_count: usize,
+    #[serde(skip)]
+    poses: Vec<BattlerAnimationPoseInfo>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct BattlerAnimationPoseInfo {
+    pub(crate) id: Option<u32>,
+    pub(crate) name: Option<String>,
+    pub(crate) battler_name: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -432,6 +442,11 @@ pub(crate) fn inspect_snapshot_with_encoding(
     let passability = report.passability.clone();
     let switch_usage_scan = report.switch_usage_scan.clone();
     let variable_usage_scan = report.variable_usage_scan.clone();
+    let battler_animation_poses = report
+        .battler_animations
+        .iter()
+        .map(|animation| (animation.id, animation.poses.clone()))
+        .collect();
     let report = serde_json::to_value(report).unwrap_or_else(|_| {
         serde_json::json!({
             "schema_version": "1.0",
@@ -448,6 +463,7 @@ pub(crate) fn inspect_snapshot_with_encoding(
         passability,
         switch_usage_scan,
         variable_usage_scan,
+        battler_animation_poses,
     }
 }
 
@@ -1262,6 +1278,15 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
                 .descendants()
                 .filter(|child| child.has_tag_name("BattlerAnimationWeapon"))
                 .count(),
+            poses: node
+                .descendants()
+                .filter(|child| child.has_tag_name("BattlerAnimationPose"))
+                .map(|pose| BattlerAnimationPoseInfo {
+                    id: pose.attribute("id").and_then(parse_id),
+                    name: child_text(pose, "name"),
+                    battler_name: child_text(pose, "battler_name"),
+                })
+                .collect(),
         });
     }
 
@@ -2993,6 +3018,22 @@ mod tests {
         assert_eq!(report.battler_animations[0].speed, Some(6));
         assert_eq!(report.battler_animations[0].pose_count, 2);
         assert_eq!(report.battler_animations[0].weapon_count, 1);
+        assert_eq!(report.battler_animations[0].poses[0].id, Some(1));
+        assert_eq!(
+            report.battler_animations[0].poses[0].name.as_deref(),
+            Some("Idle")
+        );
+        assert_eq!(
+            report.battler_animations[0].poses[0]
+                .battler_name
+                .as_deref(),
+            Some("Hero1")
+        );
+        assert_eq!(
+            report.battler_animations[0].poses[1].name.as_deref(),
+            Some("Attack")
+        );
+        assert_eq!(report.battler_animations[0].poses[1].battler_name, None);
     }
 
     #[test]

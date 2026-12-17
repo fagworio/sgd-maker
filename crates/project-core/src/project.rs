@@ -1141,15 +1141,17 @@ impl ProjectSession {
     /// Reads one known typed record from the pinned semantic snapshot.
     pub fn database_record_read(&self, category: &str, id: u32) -> Result<Value, CoreError> {
         let (field, equipment_only) = database_category_field(category)?;
-        let report = self.inspection_report()?;
+        let snapshot = self.inspection_snapshot()?;
+        let report = &snapshot.report;
         let records = report.get(field).and_then(Value::as_array).ok_or_else(|| {
             CoreError::new("inspection_unavailable", "O catálogo não está disponível.")
         })?;
         let mut matching = records
             .iter()
             .filter(|record| record.get("id").and_then(Value::as_u64) == Some(u64::from(id)));
-        let record = matching
+        let mut record = matching
             .next()
+            .cloned()
             .ok_or_else(|| CoreError::new("item_not_found", "O registro solicitado não existe."))?;
         if matching.next().is_some() {
             return Err(CoreError::new(
@@ -1167,6 +1169,28 @@ impl ProjectSession {
                 "item_not_found",
                 "O ID não corresponde a um registro de equipamento.",
             ));
+        }
+        if category == "battler_animations" {
+            let poses = snapshot
+                .battler_animation_poses
+                .get(&id)
+                .cloned()
+                .unwrap_or_default();
+            let fields = record.as_object_mut().ok_or_else(|| {
+                CoreError::new(
+                    "inspection_unavailable",
+                    "O registro de animação não tem a estrutura esperada.",
+                )
+            })?;
+            fields.insert(
+                "poses".to_owned(),
+                serde_json::to_value(poses).map_err(|_| {
+                    CoreError::new(
+                        "inspection_unavailable",
+                        "As poses da animação não puderam ser serializadas.",
+                    )
+                })?,
+            );
         }
         self.bounded_envelope(json!({ "category": category, "record": record }))
     }
@@ -2644,11 +2668,26 @@ mod tests {
                     "troops": [{"id": 1, "name": "Grupo 1", "member_count": 2}],
                     "states": [{"id": 1, "name": "Morte", "priority": 100}],
                     "animations": [{"id": 1, "name": "Cura", "frame_count": 2}],
-                    "battler_animations": [{"id": 2, "name": "Hero classic", "pose_count": 8}]
+                    "battler_animations": [{"id": 2, "name": "Hero classic", "pose_count": 2}]
                 }),
                 passability: Default::default(),
                 switch_usage_scan: Default::default(),
                 variable_usage_scan: Default::default(),
+                battler_animation_poses: BTreeMap::from([(
+                    2,
+                    vec![
+                        inspect::BattlerAnimationPoseInfo {
+                            id: Some(1),
+                            name: Some("Idle".to_owned()),
+                            battler_name: Some("Woman1 B".to_owned()),
+                        },
+                        inspect::BattlerAnimationPoseInfo {
+                            id: Some(2),
+                            name: Some("Attack".to_owned()),
+                            battler_name: None,
+                        },
+                    ],
+                )]),
             })
             .unwrap();
 
@@ -2668,12 +2707,29 @@ mod tests {
                 .unwrap()["data"]["items"][0]["name"],
             "Hero classic"
         );
+        assert!(
+            project
+                .database_catalog_list("battler_animations", 0, Some(10))
+                .unwrap()["data"]["items"][0]
+                .get("poses")
+                .is_none()
+        );
         assert_eq!(
             project
                 .database_record_read("battler_animations", 2)
                 .unwrap()["data"]["record"]["pose_count"],
-            8
+            2
         );
+        let animation = project
+            .database_record_read("battler_animations", 2)
+            .unwrap();
+        assert_eq!(animation["data"]["record"]["poses"][0]["id"], 1);
+        assert_eq!(animation["data"]["record"]["poses"][0]["name"], "Idle");
+        assert_eq!(
+            animation["data"]["record"]["poses"][0]["battler_name"],
+            "Woman1 B"
+        );
+        assert!(animation["data"]["record"]["poses"][1]["battler_name"].is_null());
         assert!(
             project
                 .proposal_context_index()
@@ -2724,6 +2780,7 @@ mod tests {
                 passability: Default::default(),
                 switch_usage_scan: Default::default(),
                 variable_usage_scan: scan,
+                battler_animation_poses: BTreeMap::new(),
             })
             .unwrap();
 
@@ -2766,6 +2823,7 @@ mod tests {
                 passability: Default::default(),
                 switch_usage_scan: scan,
                 variable_usage_scan: Default::default(),
+                battler_animation_poses: BTreeMap::new(),
             })
             .unwrap();
 

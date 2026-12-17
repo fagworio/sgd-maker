@@ -19,7 +19,9 @@ dedicado `BattleCharSet`.
   compacta, em `actor_list`.
 - Expor `battler_animations` como categoria própria de `database_catalog_list`
   e `database_record_read`, com paginação, ID, nome, velocidade e contagens
-  de poses/armas.
+  de poses/armas. A leitura seletiva de um registro também retorna poses com
+  ID, nome e o `battler_name` referenciado no LDB; a listagem resumida continua
+  compacta.
 - Permitir `battler_animations:id` em referências contextuais revision-bound.
 - Manter os dados como vista semântica seletiva. Não inferir compatibilidade
   de gráficos, poses, RTP ou Test Play e não habilitar escrita LDB.
@@ -40,8 +42,12 @@ referências ausentes.
 ## Consequências e limites
 
 - A consulta não comprova que a pose selecionada existe em todos os builds
-  do runtime nem que seus recursos visuais estejam disponíveis.
-- A criação de atores ainda não aceita `battler_animation_id`; seria necessário
-  modelar a referência com essa tabela e validar o comportamento no editor.
+  do runtime nem que seus recursos visuais estejam disponíveis. `battler_name`
+  registra apenas uma referência textual LDB e não confirma arquivo no projeto,
+  RTP ou compatibilidade visual.
+- O preview de criação de atores aceita `battler_animation_id` revision-bound,
+  mas isso ainda não permite staging. O campo seleciona um registro de pose;
+  arquivos e comportamento visual precisam de homologação própria no editor e
+  runtime.
 - Nenhum projeto ou fixture foi gravado; `database.actor.create` permanece
   fora da allowlist de staging MCP.

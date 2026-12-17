@@ -1,5 +1,25 @@
 # Diário de desenvolvimento
 
+## 2026-12-16 — R10.06: detalhe seletivo das poses de batalha
+
+- **Implementação:** `database_record_read(battler_animations, id)` agora
+  inclui poses do registro selecionado com ID, nome e `battler_name` tal como
+  referenciado no LDB. `database_catalog_list` permanece resumida para manter
+  paginação compacta.
+- **Limite:** esses nomes são referências semânticas do LDB; não comprovam
+  existência do arquivo no projeto/RTP nem compatibilidade no editor/runtime.
+  A alteração é read-only e não habilita staging de `database.actor.create`.
+- **Testes:** `cargo test -p sgd-maker-project-core` passou (158 aprovados,
+  5 ignorados). `cargo fmt --all -- --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace` (339 aprovados, 7 ignorados),
+  `cargo build --workspace --release` e `git diff --check` passaram.
+- **Cobertura direcionada:** parsing de poses com e sem battler associado e
+  leitura seletiva verificam campos e ausência de poses no catálogo resumido.
+- **Gate:** R10.06 continua preview-only no MCP; staging, apply, editor e Test
+  Play do ator criado continuam pendentes. Nenhuma homologação funcional foi
+  inferida dos testes automatizados.
+
 ## 2026-12-16 — R09.01/R09.02: modelo e persistência narrativa locais
 
 - **Anexos analisados:** os dois textos anexados descrevem o mesmo roadmap mestre;

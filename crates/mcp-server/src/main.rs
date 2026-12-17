@@ -1348,7 +1348,7 @@ fn tool_catalog_for_mode(
         ),
         tool(
             "database_record_read",
-            "Lê campos tipados permitidos de um único registro do LDB por categoria e ID; não expõe nem serializa o arquivo inteiro.",
+            "Lê campos tipados permitidos de um único registro do LDB por categoria e ID; não expõe nem serializa o arquivo inteiro. Para battler_animations, inclui poses com IDs, nomes e nomes de battler referenciados no LDB; isso não comprova que os arquivos existam no projeto ou RTP.",
             database_record_schema(),
         ),
         tool(
@@ -4599,6 +4599,13 @@ mod tests {
         let actor_preview_description = actor_preview.description.as_deref().unwrap();
         assert!(actor_preview_description.contains("database.actor.create"));
         assert!(actor_preview_description.contains("change_set_stage ainda a rejeita"));
+        let battler_record = tools
+            .iter()
+            .find(|tool| tool.name.as_ref() == "database_record_read")
+            .unwrap();
+        let battler_record_description = battler_record.description.as_deref().unwrap();
+        assert!(battler_record_description.contains("nomes de battler referenciados no LDB"));
+        assert!(battler_record_description.contains("não comprova que os arquivos existam"));
         assert_eq!(
             names,
             [
