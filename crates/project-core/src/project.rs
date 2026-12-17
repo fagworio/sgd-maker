@@ -1568,6 +1568,22 @@ impl ProjectSession {
                     "RPG_RT.ldb changed while the database operation preview was being prepared.",
                 ));
             }
+            if let [
+                ExecutableOperation::CreateActor {
+                    new_actor_id,
+                    class_id,
+                    initial_equipment: Some(equipment),
+                    ..
+                },
+            ] = change_set.operations.as_slice()
+            {
+                validate_actor_equipment_compatibility(
+                    *new_actor_id,
+                    *class_id,
+                    *equipment,
+                    &self.proposal_context_index()?,
+                )?;
+            }
             let preview = change_set::plan_change_set(
                 change_set_json,
                 &ChangeSetContext {
@@ -2159,6 +2175,69 @@ fn equipment_permissions(report: &Value) -> BTreeMap<u32, EquipmentPermissions> 
         .collect()
 }
 
+fn validate_actor_equipment_compatibility(
+    actor_id: u32,
+    class_id: Option<u32>,
+    equipment: crate::lcf_lossless::ActorInitialEquipment,
+    context: &ProposalContextIndex,
+) -> Result<(), CoreError> {
+    let slots = [
+        ("weapon_id", equipment.weapon_id, 1),
+        ("shield_id", equipment.shield_id, 2),
+        ("armor_id", equipment.armor_id, 3),
+        ("helmet_id", equipment.helmet_id, 4),
+        ("accessory_id", equipment.accessory_id, 5),
+    ];
+    for (slot, item_id, expected_type) in slots {
+        let Some(item_id) = item_id else {
+            continue;
+        };
+        if context.equipment_types.get(&item_id) != Some(&expected_type) {
+            return Err(CoreError::new(
+                "actor_equipment_slot_mismatch",
+                format!(
+                    "O equipamento {item_id} não corresponde ao slot {slot} no snapshot atual."
+                ),
+            ));
+        }
+        let permissions = context.equipment_permissions.get(&item_id).ok_or_else(|| {
+            CoreError::new(
+                "actor_equipment_permissions_unknown",
+                format!("As permissões do equipamento {item_id} não puderam ser lidas."),
+            )
+        })?;
+        let actor_index = usize::try_from(actor_id.saturating_sub(1)).unwrap_or(usize::MAX);
+        if permissions
+            .actors
+            .as_ref()
+            .and_then(|bits| bits.get(actor_index))
+            != Some(&true)
+        {
+            return Err(CoreError::new(
+                "actor_equipment_actor_incompatible",
+                format!("O equipamento {item_id} não declara permissão para o ator {actor_id}."),
+            ));
+        }
+        if let Some(class_id) = class_id {
+            let class_index = usize::try_from(class_id.saturating_sub(1)).unwrap_or(usize::MAX);
+            if permissions
+                .classes
+                .as_ref()
+                .and_then(|bits| bits.get(class_index))
+                != Some(&true)
+            {
+                return Err(CoreError::new(
+                    "actor_equipment_class_incompatible",
+                    format!(
+                        "O equipamento {item_id} não declara permissão para a classe {class_id}."
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn state_reference_status(mention_count: usize, scan_complete: bool) -> &'static str {
     if mention_count > 0 {
         "possible_reference_found"
@@ -2714,6 +2793,152 @@ mod tests {
     }
 
     #[test]
+    fn actor_creation_rejects_equipment_not_allowed_for_actor_or_class() {
+        use crate::lcf_lossless::ActorInitialEquipment;
+
+        let context = |equipment_types, equipment_permissions| ProposalContextIndex {
+            status: "ok".to_owned(),
+            diagnostics: Vec::new(),
+            maps: BTreeMap::new(),
+            actor_ids: BTreeSet::new(),
+            switch_ids: BTreeSet::new(),
+            variable_ids: BTreeSet::new(),
+            database_record_ids: BTreeMap::new(),
+            equipment_types,
+            equipment_permissions,
+            events: Vec::new(),
+            asset_values: BTreeSet::new(),
+            lcf_files: BTreeSet::new(),
+        };
+
+        let equipment = ActorInitialEquipment {
+            weapon_id: Some(17),
+            shield_id: Some(44),
+            armor_id: Some(55),
+            helmet_id: Some(70),
+            accessory_id: None,
+        };
+        let types = BTreeMap::from([(17, 1), (44, 2), (55, 3), (70, 4)]);
+        let allowed = BTreeMap::from([
+            (
+                17,
+                EquipmentPermissions {
+                    actors: Some(vec![true, true]),
+                    classes: Some(vec![true; 17]),
+                },
+            ),
+            (
+                44,
+                EquipmentPermissions {
+                    actors: Some(vec![true, false]),
+                    classes: Some(vec![true; 17]),
+                },
+            ),
+            (
+                55,
+                EquipmentPermissions {
+                    actors: Some(vec![true, true]),
+                    classes: Some(vec![true; 17]),
+                },
+            ),
+            (
+                70,
+                EquipmentPermissions {
+                    actors: Some(vec![true, true]),
+                    classes: Some(vec![true; 17]),
+                },
+            ),
+        ]);
+
+        let error = validate_actor_equipment_compatibility(
+            2,
+            Some(17),
+            equipment,
+            &context(types.clone(), allowed.clone()),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "actor_equipment_actor_incompatible");
+
+        let allowed_for_actor = allowed
+            .into_iter()
+            .map(|(id, mut permissions)| {
+                if id == 44 {
+                    permissions.actors = Some(vec![true, true]);
+                    permissions.classes = Some(vec![true; 16]);
+                }
+                (id, permissions)
+            })
+            .collect();
+        let error = validate_actor_equipment_compatibility(
+            2,
+            Some(17),
+            equipment,
+            &context(types.clone(), allowed_for_actor),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "actor_equipment_class_incompatible");
+
+        let fully_allowed = BTreeMap::from([
+            (
+                17,
+                EquipmentPermissions {
+                    actors: Some(vec![true, true]),
+                    classes: Some(vec![true; 17]),
+                },
+            ),
+            (
+                44,
+                EquipmentPermissions {
+                    actors: Some(vec![true, true]),
+                    classes: Some(vec![true; 17]),
+                },
+            ),
+            (
+                55,
+                EquipmentPermissions {
+                    actors: Some(vec![true, true]),
+                    classes: Some(vec![true; 17]),
+                },
+            ),
+            (
+                70,
+                EquipmentPermissions {
+                    actors: Some(vec![true, true]),
+                    classes: Some(vec![true; 17]),
+                },
+            ),
+        ]);
+        validate_actor_equipment_compatibility(
+            2,
+            Some(17),
+            equipment,
+            &context(types.clone(), fully_allowed.clone()),
+        )
+        .unwrap();
+
+        let error = validate_actor_equipment_compatibility(
+            2,
+            Some(17),
+            equipment,
+            &context(
+                BTreeMap::from([(17, 1), (44, 1), (55, 3), (70, 4)]),
+                fully_allowed,
+            ),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "actor_equipment_slot_mismatch");
+
+        let error = validate_actor_equipment_compatibility(
+            2,
+            Some(17),
+            equipment,
+            &context(types, BTreeMap::new()),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "actor_equipment_permissions_unknown");
+    }
+
+    #[test]
     fn database_catalogs_are_typed_paginated_and_equipment_is_a_filtered_item_view() {
         let temp = fixture();
         let project = ProjectSession::open(&temp.0).unwrap();
@@ -3228,13 +3453,6 @@ mod tests {
             "spirit": vec![505; 99],
             "agility": vec![606; 99]
         });
-        let initial_equipment = json!({
-            "weapon_id": 17,
-            "shield_id": 44,
-            "armor_id": 55,
-            "helmet_id": 67,
-            "accessory_id": 76
-        });
         let skill_learnings = json!([
             {"level": 1, "skill_id": 7},
             {"level": 5, "skill_id": 36}
@@ -3253,11 +3471,6 @@ mod tests {
                 "attributes": {},
                 "database_references": [
                     {"category": "classes", "id": 1, "purpose": "classe verificada"},
-                    {"category": "equipment", "id": 17, "purpose": "arma inicial"},
-                    {"category": "equipment", "id": 44, "purpose": "escudo inicial"},
-                    {"category": "equipment", "id": 55, "purpose": "armadura inicial"},
-                    {"category": "equipment", "id": 67, "purpose": "elmo inicial"},
-                    {"category": "equipment", "id": 76, "purpose": "acessorio inicial"},
                     {"category": "skills", "id": 7, "purpose": "habilidade inicial"},
                     {"category": "skills", "id": 36, "purpose": "habilidade de suporte"},
                     {"category": "battler_animations", "id": 2, "purpose": "pose de batalha selecionada"}
@@ -3271,7 +3484,6 @@ mod tests {
                     "initial_level": 3,
                     "final_level": 45,
                     "parameter_curves": parameter_curves,
-                    "initial_equipment": initial_equipment,
                     "skill_learnings": skill_learnings,
                     "battler_animation_id": 2,
                     "character_graphic": {"name": "Actor4", "index": 0},
@@ -3295,7 +3507,6 @@ mod tests {
                 "initial_level": 3,
                 "final_level": 45,
                 "parameter_curves": parameter_curves,
-                "initial_equipment": initial_equipment,
                 "skill_learnings": skill_learnings,
                 "battler_animation_id": 2,
                 "character_graphic": {"name": "Actor4", "index": 0},
@@ -3319,11 +3530,6 @@ mod tests {
         assert_eq!(preview.operation["final_level"], 45);
         assert_eq!(preview.operation["parameter_curves"]["max_hp"][0], 101);
         assert_eq!(preview.operation["parameter_curves"]["agility"][98], 606);
-        assert_eq!(preview.operation["initial_equipment"]["weapon_id"], 17);
-        assert_eq!(preview.operation["initial_equipment"]["shield_id"], 44);
-        assert_eq!(preview.operation["initial_equipment"]["armor_id"], 55);
-        assert_eq!(preview.operation["initial_equipment"]["helmet_id"], 67);
-        assert_eq!(preview.operation["initial_equipment"]["accessory_id"], 76);
         assert_eq!(preview.operation["skill_learnings"][0]["skill_id"], 7);
         assert_eq!(preview.operation["skill_learnings"][1]["level"], 5);
         assert_eq!(preview.operation["battler_animation_id"], 2);
@@ -3386,11 +3592,6 @@ mod tests {
             assert!(xml.contains("<defense>404 404"));
             assert!(xml.contains("<spirit>505 505"));
             assert!(xml.contains("<agility>606 606"));
-            assert!(xml.contains("<weapon_id>17</weapon_id>"));
-            assert!(xml.contains("<shield_id>44</shield_id>"));
-            assert!(xml.contains("<armor_id>55</armor_id>"));
-            assert!(xml.contains("<helmet_id>67</helmet_id>"));
-            assert!(xml.contains("<accessory_id>76</accessory_id>"));
             assert!(xml.contains(
                 "<Learning id=\"0001\">\n      <level>1</level>\n      <skill_id>7</skill_id>"
             ));
@@ -3475,11 +3676,6 @@ mod tests {
             .unwrap()
             .remove("class_id");
         unclassed_proposal["proposal"]["database_references"] = json!([
-            {"category": "equipment", "id": 17, "purpose": "arma inicial"},
-            {"category": "equipment", "id": 44, "purpose": "escudo inicial"},
-            {"category": "equipment", "id": 55, "purpose": "armadura inicial"},
-            {"category": "equipment", "id": 67, "purpose": "elmo inicial"},
-            {"category": "equipment", "id": 76, "purpose": "acessorio inicial"},
             {"category": "skills", "id": 7, "purpose": "habilidade inicial"},
             {"category": "skills", "id": 36, "purpose": "habilidade de suporte"},
             {"category": "battler_animations", "id": 2, "purpose": "pose selecionada"}

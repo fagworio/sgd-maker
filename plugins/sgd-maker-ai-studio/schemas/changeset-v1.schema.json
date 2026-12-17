@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/fagworio/sgd-maker/blob/main/plugins/sgd-maker-ai-studio/schemas/changeset-v1.schema.json",
   "title": "SGD Maker experimental executable ChangeSet v1",
-  "description": "Typed contract for one bounded dialogue replacement, fresh NPC event creation, or an in-memory actor database preview with optional class, levels, parameter curves, equipment, learned skills and graphics. Actor creation is not accepted for staging or apply pending transaction homologation. The ChangeSet itself grants no authorization.",
+  "description": "Typed contract for one bounded dialogue replacement, fresh NPC event creation, actor rename, or blank actor creation with optional class, levels, parameter curves, compatible initial equipment, learned skills and graphics. database.actor.create may be staged and technically authorized only by the dedicated opt-in QA_AUTOMATIC connection on a marked disposable copy; it is not accepted by the normal read-only MCP and never creates human or narrative approval. Project Core verifies item type and explicit actor/class permissions before planning. The ChangeSet itself grants no authorization.",
   "type": "object",
   "additionalProperties": false,
   "required": [

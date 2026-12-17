@@ -1401,7 +1401,7 @@ fn tool_catalog_for_mode(
         ),
         tool(
             "change_set_preview",
-            "Valida uma proposta conceitual antes de planejar em memória uma substituição de diálogo, a criação de um evento NPC do zero, a renomeação tipada de um ator existente ou database.actor.create. A criação de ator pode ser staged somente numa cópia QA descartável marcada, usando conexão com --write-root; o staging não homologa o ator e não autoriza apply. database.actor.create é recusada por QA_AUTOMATIC até homologação específica. Para NPC, exige candidato atual com passabilidade PASSABLE, origem, estado de runtime e charset existente. Para renomeação de ator, exige nome atual exato e prova Windows-1252 vinculada à revisão. Retorna hashes e diff limitado; não grava nem aplica alterações.",
+            "Valida uma proposta conceitual antes de planejar em memória uma substituição de diálogo, a criação de um evento NPC do zero, a renomeação tipada de um ator existente ou database.actor.create. Criação de ator pode ser staged apenas em cópia QA descartável marcada; o approval/apply automático de QA permanece opt-in e limitado ao allowlist do Transaction Store, sem produzir aprovação humana. Para NPC, exige candidato atual com passabilidade PASSABLE, origem, estado de runtime e charset existente. Para renomeação de ator, exige nome atual exato e prova Windows-1252 vinculada à revisão. Retorna hashes e diff limitado; não grava nem aplica alterações.",
             change_set_preview_args_schema(),
         ),
     ];
@@ -1459,7 +1459,7 @@ fn tool_catalog_for_mode(
         tools.push(stateful_tool(
             "change_set_approve",
             if qa_automatic {
-                "Recalcula proposta e ChangeSet no Project Core e grava autorização QA_AUTOMATIC separada de qualquer recibo humano; só aceita operações homologadas e hashes do bundle atual. database.actor.create exige aprovação humana até homologação própria."
+                "Recalcula proposta e ChangeSet no Project Core e grava autorização QA_AUTOMATIC separada de qualquer recibo humano; aceita apenas operações no allowlist QA e hashes do bundle atual. database.actor.create é tipada e limitada a cópia descartável; equipamento inicial precisa passar pelas permissões do ator e classe."
             } else {
                 "Recalcula proposta e ChangeSet no Project Core e registra aprovação humana somente se connection_name, canonical_project_root, projeto, revisão, transação, operação e hashes do confirmation_context corresponderem ao startup e bundle. O cliente Codex deve exigir confirmação nova para cada chamada."
             },
@@ -2473,7 +2473,7 @@ fn stage_change_set(
     if !operation_supported_for_staging(&preview.operation) {
         return error_result(
             "operation_unsupported_for_staging",
-            "O staging aceita substituição de diálogo, criação tipada de NPC, alteração tipada de nome de ator e criação tipada de ator em branco; operações LDB exigem --write-root na mesma cópia QA descartável marcada, e outras operações permanecem indisponíveis.",
+            "O staging aceita substituição de diálogo, criação tipada de NPC, alteração tipada de nome de ator e criação tipada de ator; operações LDB exigem --write-root na mesma cópia QA descartável marcada, e outras operações permanecem indisponíveis.",
         );
     }
     if operation_requires_disposable_write_root(&preview.operation) {
@@ -2573,7 +2573,12 @@ fn operation_requires_disposable_write_root(operation: &Value) -> bool {
 fn operation_allows_qa_automatic_approval(operation: &Value) -> bool {
     matches!(
         operation.get("operation").and_then(Value::as_str),
-        Some("event.message_line.replace" | "event.npc.create" | "database.actor_name.replace")
+        Some(
+            "event.message_line.replace"
+                | "event.npc.create"
+                | "database.actor_name.replace"
+                | "database.actor.create"
+        )
     )
 }
 
@@ -2773,7 +2778,7 @@ fn approve_change_set(
         if !operation_allows_qa_automatic_approval(&receipt.operation) {
             return error_result(
                 "qa_automatic_operation_not_authorized",
-                "QA_AUTOMATIC não autoriza database.actor.create antes da homologação e autorização específicas; use somente aprovação humana após revisar o bundle QA.",
+                "A operação não pertence ao allowlist QA_AUTOMATIC deste servidor.",
             );
         }
         return match sgd_maker_transaction_store::record_qa_automatic_authorization(
@@ -8582,7 +8587,7 @@ mod tests {
         assert!(!operation_requires_disposable_write_root(&json!({
             "operation": "event.message_line.replace"
         })));
-        assert!(!operation_allows_qa_automatic_approval(&json!({
+        assert!(operation_allows_qa_automatic_approval(&json!({
             "operation": "database.actor.create"
         })));
         assert!(operation_allows_qa_automatic_approval(&json!({

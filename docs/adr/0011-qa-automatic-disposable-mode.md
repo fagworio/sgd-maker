@@ -85,14 +85,39 @@ execução: dentro da meta e da cópia descartável expressamente identificadas,
 podemos preparar novas transações, validar, aplicar pelos mecanismos já
 permitidos, executar o editor/Test Play, recuperar e desfazer sem repetir a
 pergunta geral de autorização. Essa diretriz elimina pedidos conversacionais
-redundantes; ela **não** altera o allowlist implementado, não autentica a pessoa
-e não cria recibos humanos ou QA por conta própria.
+redundantes. Em 2026-12-17, a autorização foi estendida ao ciclo técnico QA de
+criação tipada de atores; a operação continua sujeita a opt-in QA, roots
+canônicos marcados, allowlist exato e recibo técnico content-bound. Essa
+ampliação não libera escrita genérica do LDB, não autentica a pessoa e não
+cria recibos humanos.
 
 Cada operação continua limitada ao caminho QA canônico e ao marcador válido,
 com identidade, revisão, proposta, operação e hashes verificados pelo Project
-Core/Transaction Store. O modo `qa_automatic` só se aplica às operações que o
-servidor permite nesse perfil. Enquanto `database.actor.create` estiver fora
-desse allowlist, sua homologação continua pelo fluxo transacional humano e pela
-autorização explícita vinculada ao bundle atual. O MCP normal permanece
-somente leitura; projetos reais, fixture-base e memória narrativa canônica
-continuam fora do escopo.
+Core/Transaction Store. O allowlist `qa_automatic` inclui agora
+`database.actor.create` tipada além das operações já homologadas. Cada recibo
+QA identifica expressamente `authorization_mode=qa_automatic` e
+`human_approval_recorded=false`; aprovação narrativa continua exclusivamente
+humana. A modalidade não remove os limites dos adaptadores, não ignora
+permissões cruzadas e não declara Test Play por antecipação. O MCP normal
+permanece somente leitura; projetos reais, fixture-base, instalação do RPG
+Maker e memória narrativa canônica continuam fora do escopo. O usuário pode
+revogar esta autorização de execução QA por instrução direta; operacionalmente,
+remover `--qa-automatic` da conexão dedicada também desativa approval/apply/undo
+automáticos no startup seguinte.
+
+### Extensão tipada para criação de ator (2026-12-17)
+
+O proprietário autorizou ciclos QA técnicos autônomos em cópias descartáveis.
+O MCP QA inclui `database.actor.create` no allowlist de aprovação técnica; o
+Project Core valida também tipo do slot e bitsets de compatibilidade de ator e
+classe para cada equipamento inicial. Permissão ausente, falsa ou malformada é
+rejeitada. Essa autorização não muda transações já existentes entre os modos
+humano e `qa_automatic`, não permite reaplicar bundle undone, não significa que
+o perfil de ator esteja homologado e não concede aprovação narrativa. A etapa
+editor/Test Play precisa comprovar cada campo escolhido.
+
+Na revisão atual da fixture, a Exploradora ID 2 aceita Club 17 e Leather Armor
+55; Wood Shield 44 e Bronze Helm 70 têm bit de permissão do ator ID 2 desligado
+e não podem compor o perfil. O editor confirmou esses dois slots como `(None)`.
+O ChangeSet deve omitir tais itens até que outra referência realmente
+compatível seja identificada e verificada.

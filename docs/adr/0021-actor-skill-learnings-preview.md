@@ -48,3 +48,15 @@ temporários sintéticos.
   uma allowlist transacional específica.
 - Nenhuma habilidade é adicionada à personagem canônica nem a uma memória
   narrativa `user_approved` por esta operação.
+
+### Atualização posterior — QA_AUTONOMOUS_MODE (2026-12-17)
+
+A afirmação acima registra o estado no momento deste ADR e foi superada pela
+autorização persistente do proprietário para ciclos técnicos em cópias QA
+descartáveis. A conexão `sgd-maker-r03-qa`, quando iniciada explicitamente com
+`--qa-automatic`, agora aceita staging e recibo técnico bundle-bound para
+`database.actor.create`; o MCP normal permanece read-only. Nenhum recibo humano
+ou decisão narrativa é criado por esse modo. A autorização QA não transforma
+este ADR em evidência de compatibilidade funcional: editor, Test Play, recovery
+e Undo continuam gates separados. A política de equipamento requer tipo de slot
+e permissões explícitas para ator e classe; valores incompatíveis são rejeitados.
