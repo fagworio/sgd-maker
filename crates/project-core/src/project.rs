@@ -52,9 +52,18 @@ pub struct ProposalContextIndex {
     pub variable_ids: BTreeSet<u32>,
     pub database_record_ids: BTreeMap<String, BTreeSet<u32>>,
     pub equipment_types: BTreeMap<u32, u32>,
+    pub equipment_permissions: BTreeMap<u32, EquipmentPermissions>,
     pub events: Vec<ProposalEventContext>,
     pub asset_values: BTreeSet<String>,
     pub lcf_files: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EquipmentPermissions {
+    /// Bit index zero corresponds to database actor ID 1.
+    pub actors: Option<Vec<bool>>,
+    /// Bit index zero corresponds to database class ID 1.
+    pub classes: Option<Vec<bool>>,
 }
 
 impl CoreError {
@@ -1889,6 +1898,7 @@ impl ProjectSession {
             variable_ids: record_ids("variables"),
             database_record_ids: database_record_ids(report),
             equipment_types: equipment_types(report),
+            equipment_permissions: equipment_permissions(report),
             events,
             asset_values,
             lcf_files,
@@ -2114,6 +2124,37 @@ fn equipment_types(report: &Value) -> BTreeMap<u32, u32> {
                 .as_u64()
                 .and_then(|item_type| u32::try_from(item_type).ok())?;
             (1..=5).contains(&item_type).then_some((id, item_type))
+        })
+        .collect()
+}
+
+fn equipment_permissions(report: &Value) -> BTreeMap<u32, EquipmentPermissions> {
+    report
+        .get("items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let id = item
+                .get("id")?
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok())?;
+            let item_type = item.get("item_type")?.as_i64()?;
+            if !(1..=5).contains(&item_type) {
+                return None;
+            }
+            let parse_bits = |key: &str| {
+                item.get(key)
+                    .and_then(Value::as_array)
+                    .and_then(|bits| bits.iter().map(Value::as_bool).collect::<Option<Vec<_>>>())
+            };
+            Some((
+                id,
+                EquipmentPermissions {
+                    actors: parse_bits("actor_set"),
+                    classes: parse_bits("class_set"),
+                },
+            ))
         })
         .collect()
 }
@@ -2644,6 +2685,32 @@ mod tests {
         assert_eq!(summary["skill_count"], 2);
         assert!(summary.get("parameters").is_none());
         assert!(summary.get("skills").is_none());
+    }
+
+    #[test]
+    fn equipment_permission_context_keeps_actor_and_class_bitsets() {
+        let report = json!({
+            "items": [
+                {
+                    "id": 4,
+                    "item_type": 1,
+                    "actor_set": [true, false],
+                    "class_set": [false, true]
+                },
+                {"id": 5, "item_type": 6, "actor_set": [true]}
+            ]
+        });
+
+        let permissions = equipment_permissions(&report);
+
+        assert_eq!(permissions.len(), 1);
+        assert_eq!(
+            permissions.get(&4),
+            Some(&EquipmentPermissions {
+                actors: Some(vec![true, false]),
+                classes: Some(vec![false, true]),
+            })
+        );
     }
 
     #[test]

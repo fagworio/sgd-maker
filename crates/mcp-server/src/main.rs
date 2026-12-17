@@ -3321,6 +3321,29 @@ fn validate_actor_creation_candidate(
         ("accessory_id", 5),
     ];
     let initial_equipment = creation.and_then(|value| value.get("initial_equipment"));
+    let equipment_permissions_allow = |item_id: u32| {
+        let Some(permissions) = context.equipment_permissions.get(&item_id) else {
+            return false;
+        };
+        let allowed = |bits: &[bool], candidate_id: Option<u32>| {
+            candidate_id
+                .and_then(|id| id.checked_sub(1))
+                .and_then(|index| bits.get(index as usize))
+                == Some(&true)
+        };
+        match permissions
+            .classes
+            .as_deref()
+            .filter(|bits| !bits.is_empty())
+        {
+            Some(class_permissions) => allowed(class_permissions, class_id),
+            None => permissions
+                .actors
+                .as_deref()
+                .filter(|bits| !bits.is_empty())
+                .is_none_or(|actor_permissions| allowed(actor_permissions, Some(actor_id))),
+        }
+    };
     let initial_equipment_valid = initial_equipment.is_none_or(|equipment| {
         let Some(equipment) = equipment.as_object() else {
             return false;
@@ -3337,7 +3360,10 @@ fn validate_actor_creation_candidate(
                     .as_u64()
                     .filter(|id| (1..=i16::MAX as u64).contains(id))
                     .and_then(|id| u32::try_from(id).ok())
-                    .is_some_and(|id| context.equipment_types.get(&id) == Some(expected_type))
+                    .is_some_and(|id| {
+                        context.equipment_types.get(&id) == Some(expected_type)
+                            && equipment_permissions_allow(id)
+                    })
             })
     });
     let skill_learnings = creation.and_then(|value| value.get("skill_learnings"));
@@ -3461,7 +3487,7 @@ fn validate_actor_creation_candidate(
         errors.push(json!({
             "code": "actor_creation_initial_equipment_invalid",
             "field": "creation.initial_equipment",
-            "message": "Cada slot aceita apenas um ID existente de equipment no intervalo int16 e compatível com o tipo nativo do slot.",
+            "message": "Cada slot exige equipment existente, tipo nativo correto e permissão explícita para o novo ator e sua classe quando o registro restringe esses conjuntos.",
         }));
     }
     if !skill_learnings_valid {
@@ -4603,6 +4629,7 @@ fn binary_version() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sgd_maker_project_core::EquipmentPermissions;
 
     #[test]
     fn binary_version_is_identifiable_without_starting_mcp() {
@@ -7421,6 +7448,43 @@ mod tests {
                 ("equipment".to_owned(), BTreeSet::from([17, 44, 55, 67, 76])),
             ]),
             equipment_types: BTreeMap::from([(17, 1), (44, 2), (55, 3), (67, 4), (76, 5)]),
+            equipment_permissions: BTreeMap::from([
+                (
+                    17,
+                    EquipmentPermissions {
+                        actors: None,
+                        classes: None,
+                    },
+                ),
+                (
+                    44,
+                    EquipmentPermissions {
+                        actors: None,
+                        classes: None,
+                    },
+                ),
+                (
+                    55,
+                    EquipmentPermissions {
+                        actors: None,
+                        classes: None,
+                    },
+                ),
+                (
+                    67,
+                    EquipmentPermissions {
+                        actors: None,
+                        classes: None,
+                    },
+                ),
+                (
+                    76,
+                    EquipmentPermissions {
+                        actors: None,
+                        classes: None,
+                    },
+                ),
+            ]),
             events: Vec::new(),
             asset_values: BTreeSet::from(["Actor2".to_string()]),
             lcf_files: BTreeSet::new(),
@@ -7480,6 +7544,43 @@ mod tests {
                 ("battler_animations".to_string(), BTreeSet::from([9])),
             ]),
             equipment_types: BTreeMap::from([(17, 1), (44, 2), (55, 3), (67, 4), (76, 5)]),
+            equipment_permissions: BTreeMap::from([
+                (
+                    17,
+                    EquipmentPermissions {
+                        actors: None,
+                        classes: None,
+                    },
+                ),
+                (
+                    44,
+                    EquipmentPermissions {
+                        actors: None,
+                        classes: None,
+                    },
+                ),
+                (
+                    55,
+                    EquipmentPermissions {
+                        actors: None,
+                        classes: None,
+                    },
+                ),
+                (
+                    67,
+                    EquipmentPermissions {
+                        actors: None,
+                        classes: None,
+                    },
+                ),
+                (
+                    76,
+                    EquipmentPermissions {
+                        actors: None,
+                        classes: None,
+                    },
+                ),
+            ]),
             events: Vec::new(),
             asset_values: BTreeSet::new(),
             lcf_files: BTreeSet::new(),
@@ -7660,6 +7761,80 @@ mod tests {
     }
 
     #[test]
+    fn actor_creation_rejects_equipment_restricted_to_other_actor_or_class() {
+        let context = ProposalContextIndex {
+            status: "ok".to_string(),
+            diagnostics: Vec::new(),
+            maps: BTreeMap::new(),
+            actor_ids: BTreeSet::from([1, 4]),
+            switch_ids: BTreeSet::new(),
+            variable_ids: BTreeSet::new(),
+            database_record_ids: BTreeMap::new(),
+            equipment_types: BTreeMap::from([(17, 1)]),
+            equipment_permissions: BTreeMap::from([(
+                17,
+                EquipmentPermissions {
+                    actors: Some(vec![false, false, false, false, false]),
+                    classes: Some(vec![true, false]),
+                },
+            )]),
+            events: Vec::new(),
+            asset_values: BTreeSet::new(),
+            lcf_files: BTreeSet::new(),
+        };
+        let proposal = json!({
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_actor_id": 5,
+                    "class_id": 1,
+                    "initial_equipment": {"weapon_id": 17}
+                },
+                "database_references": [
+                    {"category": "classes", "id": 1},
+                    {"category": "equipment", "id": 17}
+                ]
+            }
+        });
+
+        let errors = validate_actor_creation_candidate(&context, &proposal);
+        assert!(
+            errors.is_empty(),
+            "the class allowlist supersedes legacy actor bits"
+        );
+
+        let incompatible_class = json!({
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_actor_id": 5,
+                    "class_id": 2,
+                    "initial_equipment": {"weapon_id": 17}
+                },
+                "database_references": [
+                    {"category": "classes", "id": 1},
+                    {"category": "equipment", "id": 17}
+                ]
+            }
+        });
+        assert!(
+            validate_actor_creation_candidate(&context, &incompatible_class)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_initial_equipment_invalid")
+        );
+
+        let mut actor_restricted = context.clone();
+        let permission = actor_restricted.equipment_permissions.get_mut(&17).unwrap();
+        permission.classes = None;
+        permission.actors = Some(vec![true, true, true, true, false]);
+        assert!(
+            validate_actor_creation_candidate(&actor_restricted, &proposal)
+                .iter()
+                .any(|error| error["code"] == "actor_creation_initial_equipment_invalid")
+        );
+    }
+
+    #[test]
     fn actor_creation_graphics_must_be_snapshot_resources_and_bound_exactly() {
         let context = ProposalContextIndex {
             status: "ok".to_string(),
@@ -7670,6 +7845,7 @@ mod tests {
             variable_ids: BTreeSet::new(),
             database_record_ids: BTreeMap::from([("classes".to_string(), BTreeSet::from([1]))]),
             equipment_types: BTreeMap::new(),
+            equipment_permissions: BTreeMap::new(),
             events: Vec::new(),
             asset_values: BTreeSet::from(["Actor2".to_string(), "Actor4".to_string()]),
             lcf_files: BTreeSet::new(),
@@ -8572,6 +8748,7 @@ mod tests {
                 ("equipment".to_owned(), BTreeSet::from([8])),
             ]),
             equipment_types: BTreeMap::new(),
+            equipment_permissions: BTreeMap::new(),
             events: vec![sgd_maker_project_core::ProposalEventContext {
                 map_id: 1,
                 id: 5,

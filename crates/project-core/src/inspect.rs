@@ -204,6 +204,8 @@ struct ItemInfo {
     switch_id: Option<u32>,
     occasion_field: Option<bool>,
     occasion_battle: Option<bool>,
+    actor_set: Option<Vec<bool>>,
+    class_set: Option<Vec<bool>>,
 }
 
 #[derive(Serialize)]
@@ -1155,6 +1157,19 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
         let Some(id) = database_record_id(node, "item", report) else {
             continue;
         };
+        let actor_set = child_bitset(node, "actor_set");
+        let class_set = child_bitset(node, "class_set");
+        for (field, parsed) in [("actor_set", &actor_set), ("class_set", &class_set)] {
+            if raw_child_text(node, field).is_some_and(|value| !value.trim().is_empty())
+                && parsed.is_none()
+            {
+                error(
+                    report,
+                    "equipment_permission_bitset_invalid",
+                    &format!("O item {id} contém um bitset inválido em <{field}>."),
+                );
+            }
+        }
         report.items.push(ItemInfo {
             id,
             name: child_text(node, "name").unwrap_or_default(),
@@ -1166,6 +1181,8 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             switch_id: child_i32(node, "switch_id").and_then(|value| u32::try_from(value).ok()),
             occasion_field: child_bool(node, "occasion_field2"),
             occasion_battle: child_bool(node, "occasion_battle"),
+            actor_set,
+            class_set,
         });
     }
 
@@ -2439,6 +2456,18 @@ fn child_bool(node: roxmltree::Node<'_, '_>, name: &str) -> Option<bool> {
     }
 }
 
+fn child_bitset(node: roxmltree::Node<'_, '_>, name: &str) -> Option<Vec<bool>> {
+    let value = child_text(node, name)?;
+    value
+        .split_whitespace()
+        .map(|bit| match bit {
+            "T" => Some(true),
+            "F" => Some(false),
+            _ => None,
+        })
+        .collect()
+}
+
 fn parse_id(value: &str) -> Option<u32> {
     value.parse::<u32>().ok()
 }
@@ -2989,7 +3018,7 @@ mod tests {
                 <skills><Learning id="0001"><level>2</level><skill_id>7</skill_id></Learning></skills>
             </Class></classes>
             <skills><Skill id="0007"><name>Primeiros socorros</name><description>Recupera HP</description><type>0</type><scope>3</scope><sp_cost>2</sp_cost><switch_id>4</switch_id><animation_id>3</animation_id><power>10</power><hit>95</hit></Skill></skills>
-            <items><Item id="0008"><name>Kit</name><description>Suprimentos</description><type>6</type><price>50</price><uses>1</uses><skill_id>7</skill_id><switch_id>4</switch_id><occasion_field2>T</occasion_field2><occasion_battle>F</occasion_battle></Item><Item id="0009"><name>Espada</name><type>1</type><price>120</price></Item></items>
+            <items><Item id="0008"><name>Kit</name><description>Suprimentos</description><type>6</type><price>50</price><uses>1</uses><skill_id>7</skill_id><switch_id>4</switch_id><occasion_field2>T</occasion_field2><occasion_battle>F</occasion_battle></Item><Item id="0009"><name>Espada</name><type>1</type><price>120</price><actor_set>T F T</actor_set><class_set>F T</class_set></Item></items>
             <enemies><Enemy id="0003"><name>Sentinela</name><battler_name>Monster1</battler_name><max_hp>80</max_hp><max_sp>5</max_sp><attack>12</attack><defense>7</defense><spirit>3</spirit><agility>4</agility><exp>10</exp><gold>2</gold><drop_id>9</drop_id><actions><EnemyAction/></actions></Enemy></enemies>
             <troops><Troop id="0004"><name>Encontro</name><members><TroopMember id="0001"/><TroopMember id="0002"/></members><pages><TroopPage id="0001"/></pages></Troop></troops>
             <states><State id="0005"><name>Atordoado</name><type>1</type><priority>80</priority><restriction>1</restriction><persistence>0</persistence></State></states>
@@ -3006,6 +3035,8 @@ mod tests {
         assert_eq!(report.skills[0].scope, Some(3));
         assert_eq!(report.items[0].item_type, Some(6));
         assert_eq!(report.items[1].item_type, Some(1));
+        assert_eq!(report.items[1].actor_set, Some(vec![true, false, true]));
+        assert_eq!(report.items[1].class_set, Some(vec![false, true]));
         assert_eq!(report.enemies[0].action_count, 1);
         assert_eq!(report.enemies[0].max_hp, Some(80));
         assert_eq!(report.troops[0].member_count, 2);
@@ -3034,6 +3065,23 @@ mod tests {
             Some("Attack")
         );
         assert_eq!(report.battler_animations[0].poses[1].battler_name, None);
+    }
+
+    #[test]
+    fn invalid_equipment_permission_bitsets_make_inspection_diagnostic() {
+        let xml = r#"<LDB><Database><items>
+            <Item id="0001"><name>Espada</name><type>1</type><actor_set>T X F</actor_set></Item>
+        </items></Database></LDB>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let mut report = InspectReport::default();
+
+        parse_database_document(&document, &mut report);
+
+        assert!(report.items[0].actor_set.is_none());
+        assert!(report.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "equipment_permission_bitset_invalid"
+                && diagnostic.severity == "error"
+        }));
     }
 
     #[test]

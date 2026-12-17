@@ -312,6 +312,8 @@ O LDB de referência passou de `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b
 
 **Limite numérico de curvas R10.06:** o schema, Project Core e Transaction Store restringem curvas explícitas a `1..=9999`, conforme a ajuda instalada. Essa evidência documental não substitui abrir um LDB modificado no editor e validar o comportamento no Test Play; esse gate permanece pendente.
 
+**Complemento R10.06 — elegibilidade de equipamento (2026-12-17):** o Project Core agora preserva `actor_set` e `class_set` do inventário liblcf no contexto da Proposal. Se há bitset de classes preenchido, sua allowlist é verificada pela classe proposta; sem ela, uma lista de atores preenchida restringe pelo novo ID. Categorias e permissões incompatíveis são rejeitadas, e bitsets malformados geram diagnóstico. Testes sintéticos cobrem classe permitida, classe/ator incompatíveis e parsing. Não houve escrita LDB nem ensaio visual de equipamento; esse perfil continua preview/test-only e R10.06 permanece parcial. A leitura temporária da fixture-base mostrou conjuntos distintos em `Club` e `Wood Shield`; o LDB original permaneceu intocado. Detalhes e contagens em [DEVLOG](DEVLOG.md).
+
 **Gate:** criar um ator e habilidade no editor com referências válidas e comprovar uso em Test Play; alterações múltiplas recuperáveis; negativas para referências quebradas e IDs concorrentes.
 
 ### R11 — RTP Resolver e gerador gráfico | P1 | depende de R03, R08

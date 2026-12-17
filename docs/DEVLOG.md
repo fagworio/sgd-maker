@@ -1,5 +1,34 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.06: compatibilidade de equipamento do ator
+
+- **Lacuna corrigida:** a validação de `initial_equipment` conferia a categoria
+  e o slot, mas ignorava as listas de atores/classes autorizados pelo item.
+  Project Core agora lê os bitsets `actor_set` e `class_set` do XML produzido
+  pelo liblcf e os vincula ao snapshot; valores malformados geram diagnóstico.
+- **Regra:** quando `class_set` contém bits, a classe proposta precisa estar
+  marcada. Se não há lista de classe, uma lista `actor_set` não vazia restringe
+  pelo próximo ID do ator. Bitsets ausentes/vazios não declaram uma allowlist.
+  A leitura usa ID LCF 1 no primeiro bit. A Proposal rejeita item/categoria
+  ausente, classe incompatível e ator incompatível; nenhuma validação converte
+  incerteza em permissão.
+- **Evidência de leitura:** uma cópia temporária da fixture-base
+  (`RPG_RT.ldb` original `sha256:f5a4d9cc…30885cde`) foi convertida com liblcf
+  0.8.1. O registro `Club` contém conjuntos por ator e classe; `Wood Shield`
+  tem `actor_set` não marcado e `class_set` preenchido. Esses dados justificam
+  preservar e consultar os dois campos sem alterar o LDB da fixture.
+- **Testes direcionados:** o Project Core confirma parsing e transferência dos
+  bitsets ao contexto; o MCP confirma que classe permitida supera o conjunto
+  legado de ator, classe não permitida é rejeitada e restrição por ator também
+  é aplicada. A suíte completa será registrada após a execução final.
+  `cargo test --workspace --quiet` passou (346 aprovados, 7 ignorados,
+  0 falhas).
+- **Limite:** isto valida referências estruturais dos bitsets, não a tela de
+  configuração de equipamento nem equipar/usar no Test Play do RPG Maker. O
+  perfil Exploradora da transação `tx-cd5090bf08ee1bf34ac171ed` não tinha
+  equipamento inicial e permanece `undone`; não houve nova escrita LDB. R10.06
+  continua parcial.
+
 ## 2026-12-16 — R10.06: detalhe seletivo das poses de batalha
 
 - **Implementação:** `database_record_read(battler_animations, id)` agora

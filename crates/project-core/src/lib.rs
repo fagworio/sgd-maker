@@ -10,6 +10,7 @@ mod lcf_binary;
 mod project;
 
 pub use project::{
-    CONTRACT_VERSION, CoreError, ProjectEncodingContinuity, ProjectEncodingEvidence,
-    ProjectSession, ProposalContextIndex, ProposalEventContext, ProposalMapContext,
+    CONTRACT_VERSION, CoreError, EquipmentPermissions, ProjectEncodingContinuity,
+    ProjectEncodingEvidence, ProjectSession, ProposalContextIndex, ProposalEventContext,
+    ProposalMapContext,
 };
