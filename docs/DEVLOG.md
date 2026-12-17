@@ -27,9 +27,20 @@
   gráficos no projeto/RTP.
 - **Desktop:** os processos configurados para `sgd-maker-r03-qa` ainda apontam
   para executável removido (SHA-256 `3c11264a…c3c57202`), enquanto o release
-  atual tem SHA-256 `15dbfd23…f4414dcc`; o cache instalado do plugin é 0.3.21,
-  ante 0.3.35 no repositório. A evidência desta seção é do processo independente,
-  não do catálogo ativo do Codex Desktop.
+  atual tem SHA-256 `15dbfd23…f4414dcc`. `codex plugin add sgd-maker-ai-studio
+  --marketplace sgd-maker-local --json` atualizou o cache local de 0.3.21 para
+  0.3.35, confirmado por `codex plugin list` e hash da skill instalada igual ao
+  repositório. O processo ativo ainda não recarregou o novo binário; a evidência
+  desta seção continua sendo do processo independente, não do catálogo ativo do
+  Codex Desktop.
+- **Verificação após restart:** o usuário reiniciou a conexão QA por Settings →
+  MCP servers → Restart. A chamada read-only `project_inspect` respondeu com a
+  identidade e revisão esperadas da fixture QA e `snapshot_consistent=true`, mas
+  os processos continuaram apontando para o inode removido. O catálogo desta
+  conversa ainda não anuncia `database_catalog_list` nem
+  `database_record_read`; portanto a leitura de pose descrita acima permanece
+  evidência exclusiva do processo release independente. Nenhuma ferramenta de
+  staging, approval, apply, recovery ou Undo foi chamada.
 - **Gate:** R10.06 continua preview-only no MCP; staging, apply, editor e Test
   Play do ator criado continuam pendentes. Nenhuma homologação funcional foi
   inferida dos testes automatizados.
