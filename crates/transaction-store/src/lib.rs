@@ -6514,6 +6514,72 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn blank_actor_interrupted_apply_reconciles_ldb_without_replay() {
+        use std::os::unix::fs::MetadataExt;
+
+        let (project, staging, preview) = ldb_create_project();
+        let original_ldb = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &staged).unwrap();
+        let review = approval_review(&project, &verified);
+        record_human_approval(&project.0, &staging.0, &verified, &review).unwrap();
+        let bundle = bundle_directory(&staging, &staged);
+        let target = project.0.join("RPG_RT.ldb");
+        let temp = project
+            .0
+            .join(format!(".sgd-maker-{}.tmp", staged.transaction_id));
+
+        let planned_revision = ProjectSession::open(&project.0)
+            .unwrap()
+            .revision_after_authorized_lcf_file_replacement("RPG_RT.ldb", &preview.planned_bytes)
+            .unwrap();
+
+        // Simulate a process interruption after journal update, before the atomic rename.
+        let mut journal = read_journal(&bundle).unwrap();
+        journal.state = "applying".to_owned();
+        journal.planned_applied_revision = Some(planned_revision.clone());
+        write_journal(&bundle, &journal).unwrap();
+        fs::write(&temp, b"partial LDB temporary file").unwrap();
+
+        let recovered = recover_staging(&project.0, &staging.0, "unit-test").unwrap();
+        assert!(recovered.recovered_applications.is_empty());
+        assert_eq!(read_journal(&bundle).unwrap().state, "approved");
+        assert!(!temp.exists());
+        assert_eq!(fs::read(&target).unwrap(), original_ldb);
+
+        // Leave the journal at the crash state after the real atomic replacement.
+        let mut journal = read_journal(&bundle).unwrap();
+        journal.state = "applying".to_owned();
+        journal.applied_revision = None;
+        journal.planned_applied_revision = Some(planned_revision);
+        write_journal(&bundle, &journal).unwrap();
+        atomic_replace_project_file(
+            &project.0,
+            &target,
+            &preview.planned_bytes,
+            &staged.transaction_id,
+        )
+        .unwrap();
+        let replaced_inode = fs::metadata(&target).unwrap().ino();
+
+        let recovered = recover_staging(&project.0, &staging.0, "unit-test").unwrap();
+        assert_eq!(recovered.recovered_applications, [staged.transaction_id]);
+        assert_eq!(read_journal(&bundle).unwrap().state, "applied");
+        assert_eq!(fs::read(&target).unwrap(), preview.planned_bytes);
+        assert_eq!(fs::metadata(&target).unwrap().ino(), replaced_inode);
+        assert_eq!(
+            read_journal(&bundle).unwrap().applied_revision,
+            Some(
+                ProjectSession::open(&project.0)
+                    .unwrap()
+                    .project_revision()
+                    .to_owned()
+            )
+        );
+    }
+
+    #[test]
     fn blank_actor_undo_rejects_tampered_backup_without_mutating_applied_project() {
         let (project, staging, preview) = ldb_create_project();
         let original_ldb = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
