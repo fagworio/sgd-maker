@@ -1,5 +1,25 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.06: tentativa de abrir o menu no Test Play
+
+- **Ensaio read-only:** reiniciei `RPG_RT.exe TestPlay Window` no clone
+  independente `r10-06-playability-20261217`, com Xephyr `:100`, prefixo Wine
+  isolado e `LIBGL_ALWAYS_SOFTWARE=1`. A janela identificou a fixture QA e
+  exibiu o mapa e a party configurados anteriormente no editor.
+- **Resultado:** `Escape` e `X` não abriram o menu. A captura final
+  `r10-runtime-menu-noop-20261217.png` tem SHA-256
+  `f1cd846b9518c3d6dd99d70e50312144fb0f004aed18f29e4bb1063f78aea869`; o
+  relatório `r10-menu-probe-report-20261217.json` registra os limites. Não
+  interpreto a tentativa como validação de classe, equipamento ou status.
+- **Integridade:** após encerrar o runtime normalmente, os hashes do clone
+  coincidem com os valores imediatamente anteriores ao ensaio: LDB
+  `a8048a2e…a3ba08e`, LMT `bb67f735…b84636e4`, `Map0001.lmu`
+  `e7c5fe03…750caf04` e `Map0002.lmu` `b24ea023…ac810e4f`. A raiz transacional
+  permanece `undone`, LDB `f5a4d9cc…30885cde`; projeto Steam e fixture-base não
+  foram usados pelo runtime.
+- **Estado:** gate de menu/status não verificado; movimento em campo permanece
+  comprovado apenas para o clone configurado manualmente. R10.06 segue parcial.
+
 ## 2026-12-17 — R10.06: compatibilidade de equipamento do ator
 
 - **Lacuna corrigida:** a validação de `initial_equipment` conferia a categoria
