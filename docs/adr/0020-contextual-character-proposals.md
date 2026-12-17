@@ -362,3 +362,20 @@ adulterado bloqueia Undo sem alterar o LDB aplicado/journal, e que dois bundles
 aprovados contra a mesma revisão não conseguem aplicar duplicadamente o mesmo
 próximo ID quando concorrem: uma operação aplica, a outra é recusada por
 revisão obsoleta.
+
+### R10.06 — movimento em Test Play após configuração isolada (2026-12-17)
+
+Em um clone independente derivado do LDB aplicado, o RPG Maker 2003 Steam
+1.1.2.1 foi usado para atribuir `Actor4` índice 0 à Exploradora e incluí-la na
+party inicial. O Test Play original exibiu a party e, após uma entrada `Left`
+enviada somente ao Xephyr `:100`, mostrou a personagem deslocada para a
+esquerda no mapa. As capturas `testplay-before-left.png` e
+`testplay-after-left.png` e seus hashes estão no diretório QA externo
+`experiments/r10-06-playability-20261217/evidence/`.
+
+O LDB do clone permaneceu em
+`sha256:a8048a2e…a3ba08e`; a raiz transacional permaneceu desfeita no hash
+original `sha256:f5a4d9cc…30885cde`, e o projeto real permaneceu no hash
+pré-teste. Isso comprova movimento em campo somente após a configuração
+editorial do clone. Não homologa o ator vazio sem configuração, combate,
+classe, equipamento ou menu/status. R10.06 segue parcial.
