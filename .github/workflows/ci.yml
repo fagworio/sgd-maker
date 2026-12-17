@@ -40,6 +40,8 @@ jobs:
           cmake --install /tmp/liblcf-0.8.1-build
       - name: Test QA scripts and semantic policy
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Build CLI for QA gates
+        run: cargo build -p sgd-maker
       - name: Verify LCF unknown roundtrip
         run: |
           PATH="$HOME/.local/bin:$PATH" LD_LIBRARY_PATH="$HOME/.local/lib" LCF2XML="$HOME/.local/bin/lcf2xml" \
