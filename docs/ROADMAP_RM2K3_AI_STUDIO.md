@@ -310,6 +310,8 @@ O LDB de referência passou de `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b
 
 **Complemento R10.06 — recovery em crash-state de LDB (2026-12-17):** o teste `blank_actor_interrupted_apply_reconciles_ldb_without_replay` valida projeto temporário com `database.actor.create`: estado pré-rename retorna a `approved` e elimina temp incompleto; no estado pós-rename, realiza a troca atômica real e deixa o journal incompleto, então recovery o reconcilia para `applied` sem alterar bytes ou inode do LDB planejado. O teste simula o crash-state e chama recovery no próprio processo de teste; não é uma queda física do writer de LDB nem nova transação QA. A queda real de subprocesso continua demonstrada por teste MCP separado sobre a mesma infraestrutura transacional.
 
+**Limite numérico de curvas R10.06:** o schema MCP cobre a fronteira de representação `int16` (`32767` aceito, `32768` e `-1` rejeitados). Não tratar esse limite binário como limite de atributo comprovado pelo RPG Maker; a homologação no editor/runtime ainda falta.
+
 **Gate:** criar um ator e habilidade no editor com referências válidas e comprovar uso em Test Play; alterações múltiplas recuperáveis; negativas para referências quebradas e IDs concorrentes.
 
 ### R11 — RTP Resolver e gerador gráfico | P1 | depende de R03, R08

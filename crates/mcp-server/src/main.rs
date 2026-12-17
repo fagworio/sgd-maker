@@ -8363,6 +8363,10 @@ mod tests {
         proposal["proposal"]["creation"]["initial_equipment"] = json!({"weapon_id": 17, "shield_id": 44, "armor_id": 55, "helmet_id": 67, "accessory_id": 76, "ring_id": 8});
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
         proposal["proposal"]["creation"]["initial_equipment"] = json!({"weapon_id": 17, "shield_id": 44, "armor_id": 55, "helmet_id": 67, "accessory_id": 76});
+        proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(32767);
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(-1);
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
         proposal["proposal"]["creation"]["parameter_curves"]["agility"][0] = json!(32768);
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
     }
