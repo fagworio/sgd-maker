@@ -22,12 +22,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.local
-          key: liblcf-0.8.1-${{ runner.os }}
+          key: liblcf-0.8.1-v2-${{ runner.os }}
       - name: Install liblcf 0.8.1
         if: steps.cache-liblcf.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake libicu-dev libexpat1-dev
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake libicu-dev libexpat1-dev
           git clone --depth 1 --branch 0.8.1 https://github.com/EasyRPG/liblcf.git /tmp/liblcf-0.8.1
           cmake -S /tmp/liblcf-0.8.1 -B /tmp/liblcf-0.8.1-build \
             -DCMAKE_BUILD_TYPE=Release \
@@ -36,7 +36,7 @@ jobs:
             -DLIBLCF_ENABLE_TESTS=OFF \
             -DLIBLCF_ENABLE_BENCHMARKS=OFF \
             -DLIBLCF_UPDATE_MIMEDB=OFF
-          cmake --build /tmp/liblcf-0.8.1-build --parallel
+          cmake --build /tmp/liblcf-0.8.1-build --parallel 2
           cmake --install /tmp/liblcf-0.8.1-build
       - name: Test QA scripts and semantic policy
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
