@@ -632,3 +632,15 @@ Readback semântico read-only após abrir o clone confirmou os mesmos defaults: 
 - **R10.07.5-C (2026-12-17):** `change_set.rs` modularizado em `change_set/{mod.rs, preview.rs, database/{mod.rs, skill.rs}}` e `project.rs` em `project/{mod.rs, encoding.rs, refs.rs, apply_database.rs}`, expondo helpers canônicos de `skill` no `project-core` (`354 passed / 0 failed / 7 ignored`).
 - **R10.07.5-D (2026-12-17):** `transaction-store/src/lib.rs` modularizado em `{lib.rs, journal.rs, recompute.rs, recovery.rs}` com delegação do parsing de `database.skill.create` ao `project-core` e preservação integral do formato de journal (`354 passed / 0 failed / 7 ignored`).
 - **R10.07.5-E (2026-12-17):** `mcp-server/src/main.rs` modularizado em `tools/{mod.rs, inspect.rs, proposal.rs, changeset.rs, narrative.rs}` e `handlers/database/{mod.rs, skill.rs}` com catálogo e schemas inalterados (`354 passed / 0 failed / 7 ignored`).
+- **R10.07.5-F (2026-12-17):** `docs/DEVLOG.md` arquivado (`R01–R09` em `docs/devlog/R01-R09.md`), inventário dos 7 testes ignorados registrado em `docs/QA_RUNNER_POC.md` e roadmap revisado abaixo (pronto para `R10.08-A`, preservando R11–R14 e MD00–MD10).
+
+### Roadmap Revisado R10.08–R10.12 (pós-R10.07.5)
+
+- **R10.08 — Criação e configuração de itens nativos (`database.item.create`):**
+  - **R10.08-A:** Itens consumíveis (cura de HP/MP e remoção de estados) — schema, codec LDB lossless, validação, preview, transação e homologação QA.
+  - **R10.08-B:** Equipamentos (armas, armaduras, escudos, elmos e acessórios) e permissões de ator/classe.
+  - **R10.08-C:** Itens de uso especial / livro / invocação de switch ou habilidade e referências cruzadas.
+  - **R10.08-D:** Integração end-to-end em loja/baú/inventário inicial e regressão completa do catálogo de itens.
+- **R10.09–R10.11:** Expansão de inimigos, grupos de monstros (`Troops`) e estados/condições conforme trilha R10.
+- **R10.12 — Classes e Expansão de Atores:** criação/edição de classes nativas e perfis avançados de atores reutilizando as permissões de equipamento e curvas já homologadas.
+- **Preservados sem alteração:** trilhas **R11–R14** e **MD00–MD10** já definidas neste documento.

@@ -253,3 +253,15 @@ explicit-origin access. Return a typed in-memory candidate plus preservation
 checks showing the preexisting semantic records are unchanged. No LCF buffer,
 staging, approval, apply, or undo is part of this first step. Visual NPC
 interaction remains R07-B03.
+
+## Inventário dos Testes Ignorados (`#[ignore]`) — R10.07.5-F
+
+| Teste | Crate / Local | Motivo | Classificação | Comando de Execução |
+|---|---|---|---|---|
+| `narrative_memory_mcp_sync_search_and_revision_scope_on_qa_fixture` | `sgd-maker-mcp` (`crates/mcp-server/src/main.rs`) | Requer fixture QA local (`SGD_MAKER_R09_QA_PROJECT`) | Candidato a `easyrpg-qa` / headless (sem GUI proprietária) | `SGD_MAKER_R09_QA_PROJECT="<qa_root>" cargo test -p sgd-maker-mcp -- --ignored narrative_memory_mcp_sync` |
+| `r10_03_buffer_only_actor_name_edit_accepts_real_qa_ldb` | `sgd-maker-project-core` (`crates/project-core/src/lcf_lossless/mod.rs`) | Requer `RPG_RT.ldb` descartável via `SGD_MAKER_R10_QA_LDB` | Candidato a `easyrpg-qa` / headless (sem GUI proprietária) | `SGD_MAKER_R10_QA_LDB="<qa_ldb>" cargo test -p sgd-maker-project-core -- --ignored r10_03_buffer_only` |
+| `r10_03_windows_1252_actor_name_edit_accepts_real_editor_sample_in_memory` | `sgd-maker-project-core` (`crates/project-core/src/lcf_lossless/mod.rs`) | Requer amostra `RPG_RT.ldb` salva pelo editor original via `SGD_MAKER_R10_QA_LDB` | Requer amostra gerada pela GUI proprietária (validação em memória é headless) | `SGD_MAKER_R10_QA_LDB="<editor_ldb>" cargo test -p sgd-maker-project-core -- --ignored r10_03_windows_1252` |
+| `r01_fixture_plans_a_new_npc_in_memory_and_preserves_existing_event_records` | `sgd-maker-project-core` (`crates/project-core/src/project/mod.rs`) | Requer clone descartável R01 (`SGD_MAKER_R07_QA_FIXTURE`) | Candidato a `easyrpg-qa` / headless (sem GUI proprietária) | `SGD_MAKER_R07_QA_FIXTURE="<qa_root>" cargo test -p sgd-maker-project-core -- --ignored r01_fixture_plans` |
+| `r01_fixture_passability_matches_the_recorded_movement_samples` | `sgd-maker-project-core` (`crates/project-core/src/project/mod.rs`) | Requer clone descartável R01 (`SGD_MAKER_R07_QA_FIXTURE`) | Candidato a `easyrpg-qa` / headless (sem GUI proprietária) | `SGD_MAKER_R07_QA_FIXTURE="<qa_root>" cargo test -p sgd-maker-project-core -- --ignored r01_fixture_passability` |
+| `r01_fixture_in_bounds_edge_inventory_is_consistent` | `sgd-maker-project-core` (`crates/project-core/src/project/mod.rs`) | Requer clone descartável R01 (`SGD_MAKER_R07_QA_FIXTURE`) | Candidato a `easyrpg-qa` / headless (sem GUI proprietária) | `SGD_MAKER_R07_QA_FIXTURE="<qa_root>" cargo test -p sgd-maker-project-core -- --ignored r01_fixture_in_bounds` |
+| `derives_revision_bound_facts_from_local_qa_project` | `sgd-maker-narrative-memory` (`crates/narrative-memory/src/project_index.rs`) | Requer fixture QA local (`SGD_MAKER_R09_QA_PROJECT`) | Candidato a `easyrpg-qa` / headless (sem GUI proprietária) | `SGD_MAKER_R09_QA_PROJECT="<qa_root>" cargo test -p sgd-maker-narrative-memory -- --ignored derives_revision` |
