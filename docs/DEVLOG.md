@@ -1,5 +1,33 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.06: preflight release read-only após restart do MCP
+
+- **Desktop ativo:** após o restart reportado, a conexão `sgd-maker-r03-qa`
+  continua sem `database_catalog_list`, `database_record_read` ou
+  `narrative_memory_search` no catálogo exposto a esta conversa. Não foi usada
+  para staging, approval, apply, recovery ou undo.
+- **Processo independente:** iniciei `target/release/sgd-maker-mcp` somente com
+  `--project` apontando à raiz QA R10 e `--memory-store` existente, sem
+  `--staging-root` nem `--write-root`. O catálogo expôs 26 ferramentas,
+  incluindo leitura do banco e busca narrativa. `project_inspect` confirmou o
+  projeto `sha256:0b136ce…fa3fdab`, revisão
+  `sha256:0a691095…17f48fa5`, snapshot consistente e nenhum diagnóstico;
+  `actor_list` retornou somente Brian ID 1. O LDB segue no hash original
+  `f5a4d9cc…30885cde`; `tx-cd5090bf08ee1bf34ac171ed` continua `undone`.
+- **Referências:** a revisão contém 18 classes, 63 equipamentos e 134
+  habilidades. Leituras seletivas confirmaram `Hero A` ID 1, `Heal I` ID 36,
+  `Club` ID 17, `Wood Shield` ID 44, `Leather Armor` ID 55 e `Leather Hat`
+  ID 67. São referências existentes, não uma seleção ou autorização de perfil.
+- **Memória narrativa:** consultas read-only pelo ID 16 e pelos termos
+  `Exploradora`, `Ruinas` e `ruínas` retornaram zero resultados na memória
+  disponibilizada ao processo. O conceito QA continua não canônico; nenhuma
+  Proposal foi vinculada a memória aprovada nesta checagem. O processo reportou
+  encoding `unverified` nesta revisão, sem base para texto não ASCII.
+- **Limite:** o release independente comprova catálogo e leitura local, não
+  autoria pelo Codex Desktop. Nenhum draft novo, staging ou bundle foi criado.
+  Ensaiar um perfil de classe/equipamento além do registro em branco requer
+  transação QA específica e autorização própria antes de approval/apply.
+
 ## 2026-12-17 — R10.06: tentativa de abrir o menu no Test Play
 
 - **Ensaio read-only:** reiniciei `RPG_RT.exe TestPlay Window` no clone
@@ -27,9 +55,8 @@
   `cargo clippy --workspace --all-targets -- -D warnings`,
   `LD_LIBRARY_PATH=/home/joaofagner/.local/lib SGD_MAKER_LCF2XML=/home/joaofagner/.local/bin/lcf2xml cargo test --workspace --quiet`,
   `cargo build --workspace --release` e `git diff --check` passaram. Resultado
-  da suíte: 346 testes passaram, 7 foram ignorados, nenhum falhou. A CI desta
-  atualização documental ainda não foi executada porque o push está bloqueado
-  pela ausência de credenciais GitHub no ambiente de trabalho.
+  da suíte: 346 testes passaram, 7 foram ignorados, nenhum falhou. O commit
+  `628f22a` foi enviado à `main`; CI #292 passou.
 - **Estado:** gate de menu/status não verificado; movimento em campo permanece
   comprovado apenas para o clone configurado manualmente. R10.06 segue parcial.
 
