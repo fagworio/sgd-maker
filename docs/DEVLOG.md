@@ -16,6 +16,20 @@
   `cargo build --workspace --release` e `git diff --check` passaram.
 - **Cobertura direcionada:** parsing de poses com e sem battler associado e
   leitura seletiva verificam campos e ausência de poses no catálogo resumido.
+- **Leitura real:** processo MCP release iniciado com `--project` somente
+  (sem flags de escrita) anunciou 20 ferramentas. Na fixture QA, retornou
+  snapshot consistente, projeto `SGD Maker QA Fixture`, ID
+  `sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab`,
+  revisão `sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5`.
+  `database_record_read(battler_animations, 22)` listou 12 poses preenchidas,
+  com referências `Woman1 A` e `Woman1 B`; `asset_list` contém ambas como
+  `battler_name` provenientes do LDB. Isso não prova existência de arquivos
+  gráficos no projeto/RTP.
+- **Desktop:** os processos configurados para `sgd-maker-r03-qa` ainda apontam
+  para executável removido (SHA-256 `3c11264a…c3c57202`), enquanto o release
+  atual tem SHA-256 `15dbfd23…f4414dcc`; o cache instalado do plugin é 0.3.21,
+  ante 0.3.35 no repositório. A evidência desta seção é do processo independente,
+  não do catálogo ativo do Codex Desktop.
 - **Gate:** R10.06 continua preview-only no MCP; staging, apply, editor e Test
   Play do ator criado continuam pendentes. Nenhuma homologação funcional foi
   inferida dos testes automatizados.
