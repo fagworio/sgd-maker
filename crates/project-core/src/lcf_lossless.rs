@@ -3419,6 +3419,23 @@ pub(crate) mod tests {
                 NewDatabaseActor {
                     id: 2,
                     name: "New",
+                    title: "Guardiã",
+                    class_id: None,
+                    initial_level: None,
+                    final_level: None,
+                    parameter_curves: None,
+                    initial_equipment: None,
+                    skill_learnings: None,
+                    battler_animation_id: None,
+                    character_graphic: None,
+                    face_graphic: None,
+                },
+                "actor_title_invalid",
+            ),
+            (
+                NewDatabaseActor {
+                    id: 2,
+                    name: "New",
                     title: "Title is too long",
                     class_id: None,
                     initial_level: None,

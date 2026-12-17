@@ -7693,6 +7693,14 @@ mod tests {
                 .iter()
                 .any(|error| error["code"] == "actor_creation_database_reference_mismatch")
         );
+        proposal["proposal"]["database_references"] = json!([
+            {"category": "classes", "id": 2, "purpose": "classe inexistente"}
+        ]);
+        assert!(
+            validate_proposal_project_context(&context, &proposal)
+                .iter()
+                .any(|error| error["code"] == "database_record_not_found")
+        );
         proposal["proposal"]["creation"]["class_id"] = json!(1);
         proposal["proposal"]["database_references"] = json!([
             {"category": "classes", "id": 1, "purpose": "classe existente"},
@@ -8325,6 +8333,23 @@ mod tests {
             "human_review_required": true
         });
         assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+
+        proposal["proposal"]["creation"]["name"] = json!("ActorName123");
+        proposal["proposal"]["creation"]["title"] = json!("TitleField12");
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        proposal["proposal"]["creation"]["name"] = json!("ActorName1234");
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["creation"]["name"] = json!("Exploradora");
+        proposal["proposal"]["creation"]["title"] = json!("TitleField123");
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["creation"]["title"] = json!("Ruins");
+        proposal["proposal"]["creation"]["name"] = json!("Guardião");
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["creation"]["name"] = json!("Explorer");
+        proposal["proposal"]["creation"]["title"] = json!("Missão");
+        assert!(proposal_validator().iter_errors(&proposal).next().is_some());
+        proposal["proposal"]["creation"]["title"] = json!("Ruins");
+
         proposal["proposal"]["creation"]["battler_animation_id"] = json!(0);
         assert!(proposal_validator().iter_errors(&proposal).next().is_some());
         proposal["proposal"]["creation"]["battler_animation_id"] = json!(9);
