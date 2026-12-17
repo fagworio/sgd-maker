@@ -75,10 +75,10 @@ pub(super) fn append_database_record(
     let (count, next_id, records_start, records_end) = scan_database_sequential_array(array)?;
     if new_id != next_id {
         return Err(error(
-            if label == "skill" {
-                "skill_id_not_next"
-            } else {
-                "actor_id_not_next"
+            match label {
+                "skill" => "skill_id_not_next",
+                "item" => "item_id_not_next",
+                _ => "actor_id_not_next",
             },
             "A new record must use the next sequential ID reported by the database.",
         ));

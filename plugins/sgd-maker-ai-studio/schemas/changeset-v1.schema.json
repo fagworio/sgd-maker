@@ -127,6 +127,58 @@
             }
           },
           {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["operation", "new_item_id", "item_type", "name", "encoding"],
+                "properties": {
+                  "operation": { "const": "database.item.create" },
+                  "new_item_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                  "item_type": { "const": "common" },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+                  "description": { "type": "string", "maxLength": 50 },
+                  "price": { "type": "integer", "minimum": 0, "maximum": 999999 },
+                  "encoding": { "enum": ["ascii", "windows-1252"] }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["operation", "new_item_id", "item_type", "name", "encoding"],
+                "properties": {
+                  "operation": { "const": "database.item.create" },
+                  "new_item_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                  "item_type": { "const": "medicine" },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+                  "description": { "type": "string", "maxLength": 50 },
+                  "price": { "type": "integer", "minimum": 0, "maximum": 999999 },
+                  "encoding": { "enum": ["ascii", "windows-1252"] },
+                  "uses": { "type": "integer", "minimum": 0, "maximum": 5 },
+                  "entire_party": { "type": "boolean" },
+                  "recover_hp_rate": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "recover_hp": { "type": "integer", "minimum": 0, "maximum": 999 },
+                  "recover_sp_rate": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "recover_sp": { "type": "integer", "minimum": 0, "maximum": 999 },
+                  "occasion_field": { "type": "boolean" },
+                  "ko_only": { "type": "boolean" },
+                  "cured_state_ids": {
+                    "type": "array",
+                    "items": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                  },
+                  "usable_actor_ids": {
+                    "type": ["array", "null"],
+                    "items": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                  },
+                  "usable_class_ids": {
+                    "type": ["array", "null"],
+                    "items": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                  }
+                }
+              }
+            ]
+          },
+          {
             "type": "object",
             "additionalProperties": false,
             "required": ["operation", "map_id", "event_id", "page_id", "command_index", "text", "encoding"],

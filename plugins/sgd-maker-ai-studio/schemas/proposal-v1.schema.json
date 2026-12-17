@@ -22,7 +22,7 @@
     "contract_version": { "const": "1.0" },
     "project_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
     "project_revision": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-    "kind": { "enum": ["npc", "character", "event", "skill"] },
+    "kind": { "enum": ["npc", "character", "event", "skill", "item"] },
     "title": { "type": "string", "minLength": 1, "maxLength": 120 },
     "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
     "evidence": {
@@ -351,6 +351,88 @@
                   "properties": {
                     "category": { "enum": ["animations", "battler_animations"] },
                     "id": { "type": "integer", "minimum": 1, "maximum": 4294967295 }
+                  }
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": { "kind": { "const": "item" } }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "type": "object",
+            "required": ["action", "creation"],
+            "properties": {
+              "action": { "const": "create" },
+              "creation": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["new_item_id", "item_type", "name", "default_profile"],
+                    "properties": {
+                      "new_item_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                      "item_type": { "const": "common" },
+                      "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+                      "description": { "type": "string", "maxLength": 50 },
+                      "price": { "type": "integer", "minimum": 0, "maximum": 999999 },
+                      "encoding": { "enum": ["ascii", "windows-1252"] },
+                      "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-item-v1" }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["new_item_id", "item_type", "name", "default_profile"],
+                    "properties": {
+                      "new_item_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                      "item_type": { "const": "medicine" },
+                      "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+                      "description": { "type": "string", "maxLength": 50 },
+                      "price": { "type": "integer", "minimum": 0, "maximum": 999999 },
+                      "encoding": { "enum": ["ascii", "windows-1252"] },
+                      "uses": { "type": "integer", "minimum": 0, "maximum": 5 },
+                      "entire_party": { "type": "boolean" },
+                      "recover_hp_rate": { "type": "integer", "minimum": 0, "maximum": 100 },
+                      "recover_hp": { "type": "integer", "minimum": 0, "maximum": 999 },
+                      "recover_sp_rate": { "type": "integer", "minimum": 0, "maximum": 100 },
+                      "recover_sp": { "type": "integer", "minimum": 0, "maximum": 999 },
+                      "occasion_field": { "type": "boolean" },
+                      "ko_only": { "type": "boolean" },
+                      "cured_state_ids": {
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                      },
+                      "usable_actor_ids": {
+                        "type": ["array", "null"],
+                        "items": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                      },
+                      "usable_class_ids": {
+                        "type": ["array", "null"],
+                        "items": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                      },
+                      "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-item-v1" }
+                    }
+                  }
+                ]
+              },
+              "database_references": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["category", "id"],
+                  "properties": {
+                    "category": { "enum": ["states", "actors", "classes"] },
+                    "id": { "type": "integer", "minimum": 1, "maximum": 5000 }
                   }
                 }
               }

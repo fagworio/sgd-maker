@@ -11,7 +11,12 @@ pub mod lmt;
 pub mod lmu;
 
 pub use codec::LosslessEditError;
-pub use database::{NewDatabaseSkill, append_database_skill, database_skill_record_count};
+pub use database::{
+    MAX_ITEM_COUNT, MAX_ITEM_DESCRIPTION_BYTES, MAX_ITEM_NAME_BYTES, MAX_ITEM_PRICE,
+    MAX_ITEM_RECOVER_HP, MAX_ITEM_RECOVER_HP_RATE, MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE,
+    MAX_ITEM_USES, NewDatabaseItem, NewDatabaseItemKind, NewDatabaseSkill, append_database_item,
+    append_database_skill, database_item_record_count, database_skill_record_count,
+};
 pub use ldb::{
     ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
     NewDatabaseActor, append_database_actor, database_actor_record_count, replace_actor_name_ascii,

@@ -318,6 +318,34 @@ pub(super) fn ensure_supported_operation(
             }
             Ok(())
         }
+        Some("database.item.create") => {
+            sgd_maker_project_core::change_set::database::item::parse_item_create_operation_value(
+                operation,
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+            let existing_item_count = operation
+                .get("existing_item_count")
+                .and_then(serde_json::Value::as_u64);
+            if operation
+                .get("default_profile")
+                .and_then(serde_json::Value::as_str)
+                != Some(sgd_maker_project_core::change_set::database::item::ITEM_DEFAULT_PROFILE)
+                || existing_item_count.is_none()
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The item creation operation is malformed or missing preservation metadata.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.actor_name.replace") => {
             let actor_id = operation
                 .get("actor_id")
@@ -485,9 +513,12 @@ pub(super) fn validate_operation_source_binding(
             .get("map_id")
             .and_then(serde_json::Value::as_u64)
             .map(|map_id| format!("Map{map_id:04}.lmu")),
-        Some("database.actor_name.replace" | "database.actor.create" | "database.skill.create") => {
-            Some("RPG_RT.ldb".to_owned())
-        }
+        Some(
+            "database.actor_name.replace"
+            | "database.actor.create"
+            | "database.skill.create"
+            | "database.item.create",
+        ) => Some("RPG_RT.ldb".to_owned()),
         _ => None,
     };
     if expected.as_deref() != Some(source_file) {
@@ -735,6 +766,72 @@ pub(super) fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the skill creation operation recomputed from the original bytes or reports an incorrect preservation count.",
+            ));
+        }
+    }
+    if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.item.create")
+    {
+        let op =
+            sgd_maker_project_core::change_set::database::item::parse_item_create_operation_value(
+                operation,
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+        let name_bytes =
+            sgd_maker_project_core::change_set::database::item::encode_item_text_bytes(
+                &op.name,
+                &op.encoding,
+                Some(&op.encoding),
+                "editor_runtime_evidence",
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+        let description_bytes =
+            sgd_maker_project_core::change_set::database::item::encode_item_text_bytes(
+                &op.description,
+                &op.encoding,
+                Some(&op.encoding),
+                "editor_runtime_evidence",
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+        let new_item = sgd_maker_project_core::change_set::database::item::build_new_database_item(
+            &op,
+            &name_bytes,
+            &description_bytes,
+        );
+        let recomputed =
+            sgd_maker_project_core::lcf_lossless::append_database_item(before_bytes, &new_item)
+                .map_err(|_| {
+                    error(
+                        "planned_operation_readback_failed",
+                        "The item creation bytes could not be independently recomputed from the original LDB.",
+                    )
+                })?;
+        let item_count = sgd_maker_project_core::lcf_lossless::database_item_record_count(
+            before_bytes,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The existing item count could not be independently read from the original LDB.",
+            )
+        })?;
+        if operation["existing_item_count"].as_u64() != Some(u64::from(item_count))
+            || recomputed != after_bytes
+        {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the item creation operation recomputed from the original bytes or reports an incorrect preservation count.",
             ));
         }
     }

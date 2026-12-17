@@ -9,12 +9,17 @@ pub mod preview;
 use crate::lcf_lossless::{
     ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
     LosslessEditError, NewDatabaseActor, NewDatabaseSkill, NewNpcEvent, NpcCommand, NpcMovement,
-    NpcPageCondition, NpcPageSpec, append_database_actor, append_database_skill, append_npc_event,
-    append_npc_event_with_pages, database_actor_record_count, database_skill_record_count,
+    NpcPageCondition, NpcPageSpec, append_database_actor, append_database_item,
+    append_database_skill, append_npc_event, append_npc_event_with_pages,
+    database_actor_record_count, database_item_record_count, database_skill_record_count,
     replace_actor_name_windows_1252, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
+use database::item::{
+    CreateItemOperation, ITEM_DEFAULT_PROFILE, ItemKindPayload, build_new_database_item,
+    encode_item_text_bytes, validate_item_creation_linkage,
+};
 use database::skill::{
     default_skill_hit, default_skill_switch_id, default_skill_variance, default_true,
     validate_skill_creation_linkage,
@@ -146,6 +151,8 @@ pub enum ExecutableOperation {
         battler_animation_id: Option<u32>,
         encoding: String,
     },
+    #[serde(rename = "database.item.create")]
+    CreateItem(CreateItemOperation),
     #[serde(rename = "event.message_line.replace")]
     ReplaceEventMessageLine {
         map_id: u32,
@@ -320,7 +327,8 @@ pub fn plan_change_set(
         | ExecutableOperation::CreateNpc { map_id, .. } => Some(*map_id),
         ExecutableOperation::ReplaceActorName { .. }
         | ExecutableOperation::CreateActor { .. }
-        | ExecutableOperation::CreateSkill { .. } => None,
+        | ExecutableOperation::CreateSkill { .. }
+        | ExecutableOperation::CreateItem(_) => None,
     };
     if operation_map_id.is_some_and(|map_id| context.map_id != map_id) {
         return Err(error(
@@ -331,7 +339,8 @@ pub fn plan_change_set(
     let expected_file = match &operation {
         ExecutableOperation::ReplaceActorName { .. }
         | ExecutableOperation::CreateActor { .. }
-        | ExecutableOperation::CreateSkill { .. } => "RPG_RT.ldb".to_owned(),
+        | ExecutableOperation::CreateSkill { .. }
+        | ExecutableOperation::CreateItem(_) => "RPG_RT.ldb".to_owned(),
         _ => operation_map_id
             .map(|map_id| format!("Map{map_id:04}.lmu"))
             .unwrap_or_default(),
@@ -627,6 +636,70 @@ pub fn plan_change_set(
             });
             if let Some(battler_animation_id) = battler_animation_id {
                 summary["battler_animation_id"] = json!(battler_animation_id);
+            }
+            (planned, summary)
+        }
+        ExecutableOperation::CreateItem(op) => {
+            validate_item_creation_linkage(context.proposal, &op)?;
+            if op.encoding == "windows-1252" {
+                validate_encoding_evidence_linkage(context)?;
+            }
+            let name_bytes = encode_item_text_bytes(
+                &op.name,
+                &op.encoding,
+                context.effective_encoding,
+                context.effective_encoding_source,
+            )?;
+            let description_bytes = encode_item_text_bytes(
+                &op.description,
+                &op.encoding,
+                context.effective_encoding,
+                context.effective_encoding_source,
+            )?;
+            let existing_item_count = database_item_record_count(context.source_lmu)?;
+            let new_item = build_new_database_item(&op, &name_bytes, &description_bytes);
+            let planned = append_database_item(context.source_lmu, &new_item)?;
+            let mut summary = json!({
+                "operation": "database.item.create",
+                "new_item_id": op.new_item_id,
+                "item_type": op.kind.item_type_str(),
+                "name": op.name,
+                "description": op.description,
+                "price": op.price,
+                "encoding": op.encoding,
+                "default_profile": ITEM_DEFAULT_PROFILE,
+                "existing_item_count": existing_item_count,
+                "preservation_verified": true,
+            });
+            if let ItemKindPayload::Medicine {
+                uses,
+                entire_party,
+                recover_hp_rate,
+                recover_hp,
+                recover_sp_rate,
+                recover_sp,
+                occasion_field,
+                ko_only,
+                cured_state_ids,
+                usable_actor_ids,
+                usable_class_ids,
+            } = &op.kind
+            {
+                summary["uses"] = json!(uses);
+                summary["entire_party"] = json!(entire_party);
+                summary["recover_hp_rate"] = json!(recover_hp_rate);
+                summary["recover_hp"] = json!(recover_hp);
+                summary["recover_sp_rate"] = json!(recover_sp_rate);
+                summary["recover_sp"] = json!(recover_sp);
+                summary["occasion_field"] = json!(occasion_field);
+                summary["ko_only"] = json!(ko_only);
+                summary["cured_state_ids"] = json!(cured_state_ids);
+                if let Some(actors) = usable_actor_ids {
+                    summary["usable_actor_ids"] = json!(actors);
+                }
+                if let Some(classes) = usable_class_ids {
+                    summary["usable_class_ids"] = json!(classes);
+                }
             }
             (planned, summary)
         }
@@ -956,7 +1029,8 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
         Some(
             ExecutableOperation::ReplaceActorName { .. }
             | ExecutableOperation::CreateActor { .. }
-            | ExecutableOperation::CreateSkill { .. },
+            | ExecutableOperation::CreateSkill { .. }
+            | ExecutableOperation::CreateItem(_),
         ) => Err(error(
             "operation_target_not_map",
             "The database operation targets RPG_RT.ldb, not a map.",

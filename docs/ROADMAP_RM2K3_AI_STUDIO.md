@@ -637,7 +637,7 @@ Readback semântico read-only após abrir o clone confirmou os mesmos defaults: 
 ### Roadmap Revisado R10.08–R10.12 (pós-R10.07.5)
 
 - **R10.08 — Criação e configuração de itens nativos (`database.item.create`):**
-  - **R10.08-A:** Itens consumíveis (cura de HP/MP e remoção de estados) — schema, codec LDB lossless, validação, preview, transação e homologação QA.
+  - **R10.08-A — PASS (2026-12-17):** `ADR 0023` + infraestrutura base de `Item` + tipos `Common` e `Medicine` (validação multi-erro única no `project-core`, codec lossless LDB, recomputação no `transaction-store`, adaptador fino no `mcp-server`, plugin `0.3.42` com `oneOf` discriminado e homologação QA-01 `tx-67635246badb3d1b54685103` + QA-02 `tx-be652fa3000d1f3c0f84df13` no `lcf2xml`, Editor RM2K3, Test Play/Menu e `recover`/`undo`).
   - **R10.08-B:** Equipamentos (armas, armaduras, escudos, elmos e acessórios) e permissões de ator/classe.
   - **R10.08-C:** Itens de uso especial / livro / invocação de switch ou habilidade e referências cruzadas.
   - **R10.08-D:** Integração end-to-end em loja/baú/inventário inicial e regressão completa do catálogo de itens.

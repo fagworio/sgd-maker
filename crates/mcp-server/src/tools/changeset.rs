@@ -327,6 +327,7 @@ pub(crate) fn operation_supported_for_staging(operation: &Value) -> bool {
                 | "database.actor_name.replace"
                 | "database.actor.create"
                 | "database.skill.create"
+                | "database.item.create"
         )
     )
 }
@@ -334,7 +335,12 @@ pub(crate) fn operation_supported_for_staging(operation: &Value) -> bool {
 pub(crate) fn operation_requires_disposable_write_root(operation: &Value) -> bool {
     matches!(
         operation.get("operation").and_then(Value::as_str),
-        Some("database.actor_name.replace" | "database.actor.create" | "database.skill.create")
+        Some(
+            "database.actor_name.replace"
+                | "database.actor.create"
+                | "database.skill.create"
+                | "database.item.create"
+        )
     )
 }
 
@@ -347,6 +353,7 @@ pub(crate) fn operation_allows_qa_automatic_approval(operation: &Value) -> bool 
                 | "database.actor_name.replace"
                 | "database.actor.create"
                 | "database.skill.create"
+                | "database.item.create"
         )
     )
 }

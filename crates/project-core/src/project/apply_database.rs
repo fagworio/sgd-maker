@@ -379,6 +379,9 @@ pub(super) fn bind_proposal_to_change_set(
                     .and_then(Value::as_u64)
                     == battler_animation_id.map(u64::from)
         }
+        ExecutableOperation::CreateItem(op) => {
+            change_set::database::item::validate_item_creation_linkage(proposal, op).is_ok()
+        }
     };
 
     if !matches {

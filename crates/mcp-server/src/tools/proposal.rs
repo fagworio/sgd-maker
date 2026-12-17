@@ -1,4 +1,6 @@
-use crate::handlers::database::validate_skill_creation_candidate;
+use crate::handlers::database::{
+    validate_item_creation_candidate, validate_skill_creation_candidate,
+};
 use crate::*;
 use crate::{
     MAX_CONTEXT_DIAGNOSTICS, MAX_PROPOSAL_BYTES, MAX_SCHEMA_DIAGNOSTICS, core_error_result,
@@ -261,6 +263,9 @@ pub(crate) fn validate_proposal_project_context(
         let mut errors = validate_skill_creation_candidate(context, proposal);
         errors.extend(validate_character_database_references(context, proposal));
         return errors;
+    }
+    if kind == "item" {
+        return validate_item_creation_candidate(context, proposal);
     }
     if !matches!(kind, "npc" | "event") {
         return Vec::new();

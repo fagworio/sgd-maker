@@ -1,3 +1,4 @@
+pub mod item;
 pub mod skill;
 
 use super::{ActorGraphicReference, ChangeSetError, error};

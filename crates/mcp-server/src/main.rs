@@ -6750,7 +6750,7 @@ mod tests {
             &fs::read_to_string(repo_root.join("plugins/sgd-maker-ai-studio/plugin.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(plugin_json["version"].as_str(), Some("0.3.41"));
+        assert_eq!(plugin_json["version"].as_str(), Some("0.3.42"));
 
         let proposal_schema: Value = serde_json::from_str(
             &fs::read_to_string(
@@ -6763,6 +6763,7 @@ mod tests {
             .as_array()
             .unwrap();
         assert!(kinds.iter().any(|v| v.as_str() == Some("skill")));
+        assert!(kinds.iter().any(|v| v.as_str() == Some("item")));
         assert!(kinds.iter().any(|v| v.as_str() == Some("character")));
 
         let changeset_schema: Value = serde_json::from_str(
@@ -6777,6 +6778,13 @@ mod tests {
             .unwrap();
         assert!(ops.iter().any(|entry| {
             entry["properties"]["operation"]["const"].as_str() == Some("database.skill.create")
+        }));
+        assert!(ops.iter().any(|entry| {
+            entry["oneOf"].as_array().is_some_and(|variants| {
+                variants.iter().any(|v| {
+                    v["properties"]["operation"]["const"].as_str() == Some("database.item.create")
+                })
+            })
         }));
     }
 }

@@ -1,5 +1,34 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.08-A: `ADR 0023` + `database.item.create` para `Common` e `Medicine` — PASS
+
+- **Baseline e auditoria LCF:**
+  - `python3 scripts/qa_lcf_semantics.py "$HOME/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture"` na baseline `2edd23b`: `compared_values: 1739`, `source_hashes_unchanged: true`, `status: fail` (`mismatch_counts: {"pages.condition": 38, "pages.graphic": 38}` — mesmo comportamento baseline). `python3 scripts/test_qa_lcf_semantics.py`: `3 passed`.
+  - Auditoria binária via `sgd-maker audit-lcf` + `lcf2xml` (`liblcf 0.8.1`) + `ditems.htm` (`rpg2003.chm`) comprovou que `state_set` (`0x3f`/`0x40`), `actor_set` (`0x3d`/`0x3e`), `class_set` (`0x48`/`0x49`) e `attribute_set` (`0x41`/`0x42`) são arrays de bytes booleanos (`0x00`/`0x01`, 1-based), `animation_data` (`0x46`) usa `01 01 00` para itens não-arma, e os limites nativos são `price: 0..=999999`, `uses: 0..=5`, `recover_hp/sp: 0..=999`, `recover_hp_rate/sp_rate: 0..=100`, `name: 1..=20` bytes, `description: 0..=50` bytes.
+- **Governança e arquitetura:**
+  - Criado [ADR 0023](adr/0023-database-item-creation.md) definindo modelagem discriminada por `item_type` (`ItemKindPayload`), fatiamento `R10.08-A..D` e **fonte única de validação multi-erro** no `project-core`.
+  - `crates/project-core`: `src/lcf_lossless/database/item.rs`, `src/change_set/database/item.rs` (`ExecutableOperation::CreateItem`, `validate_item_creation`, `parse_item_create_operation_value`), `src/project/apply_database.rs` e `src/project/mod.rs`. Sem dependências para crates superiores.
+  - `crates/transaction-store/src/recompute.rs`: delegação direta ao `project-core` para parsing e recomputação determinística de `database.item.create`.
+  - `crates/mcp-server`: `src/handlers/database/item.rs` como adaptador fino para `validate_item_creation`, habilitação em `tools/proposal.rs` (`kind: "item"`) e `tools/changeset.rs` (staging + `qa_automatic` em cópia QA descartável).
+  - `plugins/sgd-maker-ai-studio`: versão **`0.3.42`**, `schemas/proposal-v1.schema.json` e `schemas/changeset-v1.schema.json` com `oneOf` discriminado por `item_type` (`common`, `medicine`) e `additionalProperties: false`, e `skills/rm2k3-authoring/SKILL.md`.
+- **Homologação QA — Ciclo QA-01 (`Common`, `Rusty Gate Key`, ID `85`):**
+  - Transação `tx-67635246badb3d1b54685103` (`qa_automatic`, `authorization_sha256: sha256:4b37620728aa07f86e834f28031bcad6af4ec2172564107da78f15fcc47c7f94`) na raiz `r10-08a-common-qa-20261217`.
+  - `before_sha256` = `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`, `after_sha256` = `sha256:4027cbd9749ba70e765cac86a655a44f337653d25f98fa13f149945ff69f274c`, `applied_revision` = `sha256:ba19e05e1262e6cc9d70dba992b8b9e5f5229afcc2e0084311507e4e07e0d0f8`.
+  - Readback via `liblcf 0.8.1` (`lcf2xml`): `85` itens, `name: Rusty Gate Key`, `type: 0`, `price: 0`, `description: Opens the old iron gate`.
+  - Editor RM2K3 (`r10-08a-common-editor-20261217`): `01-common-item-85.png` (SHA-256 `b778ec220b77f30bbb5a16cf6c914d970dc92fb8ba5a1fea93b0a6633f291429`) exibindo `0085:Rusty Gate Key` (`Normal Goods`, `Cost: 0`).
+  - `change_set_recover` (`recovery_status: "complete"`, `project_files_modified: false`) + `change_set_undo` (`state: "undone"`, `undo_verified: true`) restauraram `restored_sha256` = `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`.
+- **Homologação QA — Ciclo QA-02 (`Medicine`, `Sunleaf Tonic`, ID `85`):**
+  - Transação `tx-be652fa3000d1f3c0f84df13` (`qa_automatic`, `authorization_sha256: sha256:5ebc29c441a081087966ff0800ec7985a75919a0365df147035d5e2b8732f2c3`) na raiz `r10-08a-medicine-qa-20261217` (`price: 120`, `uses: 1`, `recover_hp: 80`, `occasion_field: true`, `cured_state_ids: [2]` `Poison`).
+  - `before_sha256` = `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`, `after_sha256` = `sha256:40627d43914ccef2fc5482504d2edd6bd4e6545dccbde3a5f3dcc37bc55fb282`, `applied_revision` = `sha256:d9ebe484a4f53d2f83b8820c3db4d0d3e4e7d15cc3ecbb8ef55547fba399d5ca`.
+  - Readback via `liblcf 0.8.1` (`lcf2xml`): `85` itens, `name: Sunleaf Tonic`, `type: 6`, `price: 120`, `recover_hp: 80`, `occasion_field1: T`, `state_set: F T`.
+  - Editor RM2K3 + Test Play em clone isolado (`r10-08a-medicine-editor-20261217`):
+    - `01-medicine-item-85.png` (SHA-256 `e16b53f11228479d353609dd39ed58b1437e9ae1327d39c249ebc017`): aba Items exibindo `0085:Sunleaf Tonic` (`Medicine`, `Cost: 120`, `Poison` marcado, `HP Recovery +80`, `Only usable in menu`).
+    - `02-menu-hp414.png` (SHA-256 `9779d5056b643796c0e5e31fb443433469870331910313691f3aa6a22cbc292e`): Menu inicial em `TestPlay` com `Brian` em `H 414/ 514`.
+    - `03-items-list.png` (SHA-256 `4be744ddf8753ac227d5522b7529d734d45ed795a3db04ea1b8d71a2216469ef`): lista de itens exibindo `Sunleaf Tonic : 1` (`Heals 80 HP and cures Poison`).
+    - `04-after-heal-consumed.png` (SHA-256 `0ce232e22fd127cf2368f2da3bd578403c6df9b511ad18e320aef4d23fc2d29b`): após uso em `Brian`, exibe `Owned 0` e `H 494/ 514` (`+80 HP`).
+    - `05-menu-hp494.png` (SHA-256 `bfe88844b1bb71acc08b9ebd6ccd2dc409801e60ccc480f3ae25a2cffa194ec6`): lista de itens vazia após consumo completo.
+  - `change_set_recover` (`recovery_status: "complete"`, `project_files_modified: false`) + `change_set_undo` (`state: "undone"`, `undo_verified: true`) restauraram `restored_sha256` = `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`.
+
 ## 2026-12-17 — R10.07.5-F: higiene documental, inventário e homologação integrada
 
 - Registros históricos **R01–R09** arquivados em [`docs/devlog/R01-R09.md`](devlog/R01-R09.md), mantendo `docs/DEVLOG.md` focado no ciclo R10+.
