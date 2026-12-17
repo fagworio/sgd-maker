@@ -41,12 +41,10 @@ jobs:
       - name: Test QA scripts and semantic policy
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Verify LCF unknown roundtrip
-        env:
-          LD_LIBRARY_PATH: ${{ env.HOME }}/.local/lib
-          SGD_MAKER_LCF2XML: ${{ env.HOME }}/.local/bin/lcf2xml
-        run: python3 scripts/verify_lcf_unknown_roundtrip.py
+        run: |
+          LD_LIBRARY_PATH="$HOME/.local/lib" SGD_MAKER_LCF2XML="$HOME/.local/bin/lcf2xml" \
+            python3 scripts/verify_lcf_unknown_roundtrip.py
       - name: Run semantic LCF gate on minimal CI fixture
-        env:
-          LD_LIBRARY_PATH: ${{ env.HOME }}/.local/lib
-          SGD_MAKER_LCF2XML: ${{ env.HOME }}/.local/bin/lcf2xml
-        run: python3 scripts/qa_lcf_semantics.py fixtures/ci/minimal-lcf
+        run: |
+          LD_LIBRARY_PATH="$HOME/.local/lib" SGD_MAKER_LCF2XML="$HOME/.local/bin/lcf2xml" \
+            python3 scripts/qa_lcf_semantics.py fixtures/ci/minimal-lcf
