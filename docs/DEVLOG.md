@@ -1,5 +1,24 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.08-B1: Auditoria de Equipamentos + `database.item.create` para `Weapon` — PASS
+
+- **Auditoria binária e documental (`ditems.htm`, `liblcf 0.8.1`, `RPG_RT.ldb`):**
+  - Auditados os 5 tipos de equipamento (`Weapon` = `1`, `Shield` = `2`, `Armor` = `3`, `Helmet` = `4`, `Accessory` = `5`) no `rpg2003.chm` (`ditems.htm`), `lcf2xml` (`liblcf 0.8.1`) e hex dumps dos itens `17`, `44`, `55`, `67`, `76`, `19`, `60`, `77` e `78` do `RPG_RT.ldb` de QA.
+  - Comprovado que `atk_points1..agi_points1` (`0x0b..0x0e`) aceitam `-500..=500` (omitidos se `0`, negativos em BER varint de `i32 as u32`, ex.: `-15` → `8fffffff71`), `two_handed` (`0x0f`), `sp_cost` (`0x10`, `0..=999`), `hit` (`0x11`, `0..=100`, default `90`), `critical_hit` (`0x12`, `0..=100`), `animation_id` (`0x14`), `actor_set`/`state_set`/`attribute_set`/`class_set` (`0x3d..0x42`, `0x48..0x49` como arrays `0x00`/`0x01`), `state_chance` (`0x43`, `0..=100`), `weapon_animation` (`0x45`), `animation_data` (`0x46`, `[0x01, 0x01, 0x00]`) e `ranged_trajectory`/`ranged_target` (`0x4b`/`0x4c`).
+  - Atualizado [ADR 0023](adr/0023-database-item-creation.md) com o adendo completo dos 5 equipamentos e limites de `Weapon`.
+- **Implementação vertical (`Weapon`, `item_type: "weapon"`, `type = 1`):**
+  - `crates/project-core`: `EquipmentStats`, `NewDatabaseItemKind::Weapon` e `push_equipment_stats_chunks` em `lcf_lossless/database/item.rs`; `ItemKindPayload::Weapon` e validação multi-erro única em `change_set/database/item.rs` (incluindo checagem de `actor_ids` no contexto); exposição de campos de equipamento em `inspect.rs`.
+  - `crates/transaction-store` e `crates/mcp-server`: delegam parsing/validação/aplicação ao `project-core` sem duplicação de regras.
+  - `plugins/sgd-maker-ai-studio`: versão **`0.3.43`**, variantes `weapon` (`additionalProperties: false`) e categorias `animations`/`skills` em `proposal-v1.schema.json` e `changeset-v1.schema.json`, e documentação em `skills/rm2k3-authoring/SKILL.md`.
+- **Expansão semântica e fixture sintética CI:**
+  - `scripts/qa_lcf_semantics.py`: adicionada comparação semântica de `items` (`xml_item` + `atk_points1`, `def_points1`, `spi_points1`, `agi_points1`, `two_handed`, `sp_cost`, `hit`, `critical_hit`, `animation_id`, `state_chance`, `actor_set`, `class_set`, `state_set`).
+  - `scripts/test_qa_lcf_semantics.py`: adicionado `test_weapon_semantics_pass_and_negative_mismatches_are_detected` (`19` testes Python OK).
+  - `fixtures/ci/minimal-lcf/RPG_RT.ldb`: expandida com `1` `Weapon` sintética (`Iron Sword`, `ID 1`, `atk=12`, `def=-2`, `two_handed=T`) — `qa_lcf_semantics.py fixtures/ci/minimal-lcf` retornou `status: "pass"` (`58` valores comparados, `inspected_items: 1`, `mismatch_counts: {}`); na fixture QA local: `3084` valores comparados, `inspected_items: 84`, `mismatch_counts: {}`, `source_hashes_unchanged: true`.
+- **Homologação funcional QA (`database_equipment`) e isolamento Wine/Xephyr:**
+  - **QA-W01 (`Runeblade`, 1H, `ID 85`, `tx-4e5946191681ae4a3f8c8720`):** `atk=24`, `def=-3`, `spi=5`, `agi=2`, `two_handed=false`, `sp_cost=4`, `hit=92`, `critical_hit=15`, `animation_id=1`, `usable_actor_ids=[1]`, `usable_class_ids=[1]`. `after_sha256: sha256:eb681dd02176d8ecd1020274e65eab43c1f384c141fc79ddd8b717d82c69ec82`, `applied_revision: sha256:eef55f073c26d6beca2958bfa2ee5a1cd4638a2d0b3e84955f0d3586a3be25e3`.
+  - **QA-W02 (`Greatsword`, 2H, `ID 85`, `tx-119a3e18e8af07225e0e24ab`):** `atk=40`, `agi=-5`, `two_handed=true`, `hit=85`, `critical_hit=20`, `animation_id=1`, `usable_actor_ids=[1]`. `after_sha256: sha256:6a7885e68ec5e6e4cd62a1ced514542efa77573c46852f42da10132f1303fe5c`, `applied_revision: sha256:b11dc2ba1ae422df76795bb8a64d4f09fd446f68ad3c488430f9a10253df356a`.
+  - Ambos passaram em `lcf2xml --2k3`, `rpg2003.exe` (Editor RM2K3 no Xephyr `:100`), `RPG_RT.exe TestPlay`, `change_set_recover` (`project_files_modified: false`) e `change_set_undo` (`undo_verified: true`, `restored_sha256 == before_sha256` `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`), com **zero processos residuais** (`rpg2003.exe` / `RPG_RT.exe`) após `QaDisplaySession.close_managed_processes()`.
+
 ## 2026-12-17 — R10.08-A.2: Endurecimento de Segurança e Gates Determinísticos do QA Helper — PASS
 
 - **Filesystem e identidade da fixture (`A.2.01`, `A.2.04`):**

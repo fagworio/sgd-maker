@@ -421,6 +421,56 @@
                       },
                       "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-item-v1" }
                     }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["new_item_id", "item_type", "name", "default_profile"],
+                    "properties": {
+                      "new_item_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                      "item_type": { "const": "weapon" },
+                      "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+                      "description": { "type": "string", "maxLength": 50 },
+                      "price": { "type": "integer", "minimum": 0, "maximum": 999999 },
+                      "encoding": { "enum": ["ascii", "windows-1252"] },
+                      "atk": { "type": "integer", "minimum": -500, "maximum": 500 },
+                      "def": { "type": "integer", "minimum": -500, "maximum": 500 },
+                      "spi": { "type": "integer", "minimum": -500, "maximum": 500 },
+                      "agi": { "type": "integer", "minimum": -500, "maximum": 500 },
+                      "two_handed": { "type": "boolean" },
+                      "sp_cost": { "type": "integer", "minimum": 0, "maximum": 999 },
+                      "hit": { "type": "integer", "minimum": 0, "maximum": 100 },
+                      "critical_hit": { "type": "integer", "minimum": 0, "maximum": 100 },
+                      "animation_id": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+                      "preemptive": { "type": "boolean" },
+                      "dual_attack": { "type": "boolean" },
+                      "attack_all": { "type": "boolean" },
+                      "ignore_evasion": { "type": "boolean" },
+                      "cursed": { "type": "boolean" },
+                      "use_skill": { "type": "boolean" },
+                      "skill_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+                      "state_chance": { "type": "integer", "minimum": 0, "maximum": 100 },
+                      "state_ids": {
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                      },
+                      "attribute_ids": {
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                      },
+                      "usable_actor_ids": {
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                      },
+                      "usable_class_ids": {
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                      },
+                      "weapon_animation": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+                      "ranged_trajectory": { "type": "integer", "minimum": 0, "maximum": 1 },
+                      "ranged_target": { "type": "integer", "minimum": 0, "maximum": 3 },
+                      "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-item-v1" }
+                    }
                   }
                 ]
               },
@@ -431,7 +481,7 @@
                   "additionalProperties": false,
                   "required": ["category", "id"],
                   "properties": {
-                    "category": { "enum": ["states", "actors", "classes"] },
+                    "category": { "enum": ["states", "actors", "classes", "animations", "skills"] },
                     "id": { "type": "integer", "minimum": 1, "maximum": 5000 }
                   }
                 }

@@ -700,6 +700,59 @@ pub fn plan_change_set(
                 if let Some(classes) = usable_class_ids {
                     summary["usable_class_ids"] = json!(classes);
                 }
+            } else if let ItemKindPayload::Weapon {
+                atk,
+                def,
+                spi,
+                agi,
+                two_handed,
+                sp_cost,
+                hit,
+                critical_hit,
+                animation_id,
+                preemptive,
+                dual_attack,
+                attack_all,
+                ignore_evasion,
+                cursed,
+                use_skill,
+                skill_id,
+                state_chance,
+                state_ids,
+                attribute_ids,
+                usable_actor_ids,
+                usable_class_ids,
+                weapon_animation,
+                ranged_trajectory,
+                ranged_target,
+            } = &op.kind
+            {
+                summary["atk"] = json!(atk);
+                summary["def"] = json!(def);
+                summary["spi"] = json!(spi);
+                summary["agi"] = json!(agi);
+                summary["two_handed"] = json!(two_handed);
+                summary["sp_cost"] = json!(sp_cost);
+                summary["hit"] = json!(hit);
+                summary["critical_hit"] = json!(critical_hit);
+                summary["animation_id"] = json!(animation_id);
+                summary["preemptive"] = json!(preemptive);
+                summary["dual_attack"] = json!(dual_attack);
+                summary["attack_all"] = json!(attack_all);
+                summary["ignore_evasion"] = json!(ignore_evasion);
+                summary["cursed"] = json!(cursed);
+                summary["use_skill"] = json!(use_skill);
+                summary["skill_id"] = json!(skill_id);
+                summary["state_chance"] = json!(state_chance);
+                summary["state_ids"] = json!(state_ids);
+                summary["attribute_ids"] = json!(attribute_ids);
+                summary["usable_actor_ids"] = json!(usable_actor_ids);
+                summary["usable_class_ids"] = json!(usable_class_ids);
+                if let Some(wanim) = weapon_animation {
+                    summary["weapon_animation"] = json!(wanim);
+                }
+                summary["ranged_trajectory"] = json!(ranged_trajectory);
+                summary["ranged_target"] = json!(ranged_target);
             }
             (planned, summary)
         }

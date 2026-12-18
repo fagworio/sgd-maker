@@ -41,6 +41,41 @@ def child_bool(node: ET.Element, name: str) -> bool | None:
     )
 
 
+def child_bitset(node: ET.Element, name: str) -> list[bool] | None:
+    value = child_text(node, name)
+    if value is None:
+        return None
+    mapping = {"T": True, "F": False, "true": True, "false": False, "1": True, "0": False}
+    bits = []
+    for part in value.split():
+        if part not in mapping:
+            return None
+        bits.append(mapping[part])
+    return bits
+
+
+def xml_item(node: ET.Element) -> dict:
+    return {
+        "id": int(node.attrib["id"]),
+        "name": child_text(node, "name") or "",
+        "item_type": child_int(node, "type"),
+        "price": child_int(node, "price"),
+        "atk_points1": child_int(node, "atk_points1"),
+        "def_points1": child_int(node, "def_points1"),
+        "spi_points1": child_int(node, "spi_points1"),
+        "agi_points1": child_int(node, "agi_points1"),
+        "two_handed": child_bool(node, "two_handed"),
+        "sp_cost": child_int(node, "sp_cost"),
+        "hit": child_int(node, "hit"),
+        "critical_hit": child_int(node, "critical_hit"),
+        "animation_id": child_int(node, "animation_id"),
+        "state_chance": child_int(node, "state_chance"),
+        "actor_set": child_bitset(node, "actor_set"),
+        "class_set": child_bitset(node, "class_set"),
+        "state_set": child_bitset(node, "state_set"),
+    }
+
+
 def xml_actor(node: ET.Element) -> dict:
     parameters = next(iter(node.iter("Parameters")), None)
     equipment = next(iter(node.iter("Equipment")), None)
@@ -211,6 +246,7 @@ def compare_report_semantics(
     expected_switches: list[dict],
     expected_variables: list[dict],
     expected_events: dict[tuple[int, int], dict],
+    expected_items: list[dict] | None = None,
 ) -> tuple[int, dict[str, int]]:
     mismatches: dict[str, int] = {}
     compared = 0
@@ -239,14 +275,14 @@ def compare_report_semantics(
             if field != "id":
                 check(f"actors.{field}", expected[field], actual.get(field))
 
-    for expected_items, report_key in (
+    for expected_entries, report_key in (
         (expected_switches, "switches"),
         (expected_variables, "variables"),
     ):
         actual_items = report.get(report_key, [])
-        check(f"{report_key}.count", len(expected_items), len(actual_items))
+        check(f"{report_key}.count", len(expected_entries), len(actual_items))
         actual_by_id = {item["id"]: item for item in actual_items}
-        for expected in expected_items:
+        for expected in expected_entries:
             actual = actual_by_id.get(expected["id"], {})
             check(f"{report_key}.name", expected["name"], actual.get("name"))
 
@@ -290,6 +326,15 @@ def compare_report_semantics(
                             command_value,
                             actual_value,
                         )
+    if expected_items is not None:
+        actual_items = report.get("items", [])
+        check("items.count", len(expected_items), len(actual_items))
+        actual_item_by_id = {item["id"]: item for item in actual_items}
+        for expected in expected_items:
+            actual = actual_item_by_id.get(expected["id"], {})
+            for field in expected:
+                if field != "id":
+                    check(f"items.{field}", expected[field], actual.get(field))
     return compared, mismatches
 
 
@@ -358,6 +403,9 @@ def run(project: pathlib.Path) -> int:
             for item in database.iter("Variable")
             if item.attrib.get("id", "").isdigit()
         ]
+        expected_items = [
+            xml_item(item) for item in database.iter("Item") if item.attrib.get("id", "").isdigit()
+        ]
 
         expected_events = {}
         for map_file in sorted(project.glob("Map*.lmu")):
@@ -376,6 +424,7 @@ def run(project: pathlib.Path) -> int:
             expected_switches,
             expected_variables,
             expected_events,
+            expected_items=expected_items,
         )
 
     after = file_hashes(project)
@@ -387,6 +436,7 @@ def run(project: pathlib.Path) -> int:
         "inspected_actors": len(report.get("actors", [])),
         "inspected_switches": len(report.get("switches", [])),
         "inspected_variables": len(report.get("variables", [])),
+        "inspected_items": len(report.get("items", [])),
         "inspected_events": len(report.get("events", [])),
         "compared_values": compared,
         "mismatch_counts": mismatches,

@@ -18,7 +18,7 @@ Modelar o payload específico de tipo de item como um enum Rust discriminado int
 
 - **Estratégia fatiada da R10.08:**
   - **R10.08-A:** `Common` (`type = 0`, Normal Goods / item chave) e `Medicine` (`type = 6`, consumível de recuperação).
-  - **R10.08-B:** Equipamentos (`Weapon`, `Shield`, `Armor`, `Helmet`, `Accessory`).
+  - **R10.08-B:** Equipamentos — `Weapon` (`type = 1`, B1), `Shield` (`type = 2`), `Armor` (`type = 3`), `Helmet` (`type = 4`) e `Accessory` (`type = 5`, B2).
   - **R10.08-C:** `Book` e `Material` (`Seed`).
   - **R10.08-D:** `Special` e `Switch`.
 
@@ -69,4 +69,36 @@ Apesar do nome histórico "bitset", o formato binário LCF armazena um **array d
 
 - A criação de itens em produção ou fora de cópias QA descartáveis marcadas permanece bloqueada.
 - O `MCP Server` normal permanece read-only; mutação via `qa_automatic` é restrita ao processo QA dedicado e aos tipos homologados (`Common` e `Medicine` na `R10.08-A`).
-- `Weapon`, `Shield`, `Armor`, `Helmet`, `Accessory`, `Book`, `Material`, `Special` e `Switch` ficam explicitamente fora deste escopo até as subfases `R10.08-B/C/D`.
+- `Shield`, `Armor`, `Helmet`, `Accessory`, `Book`, `Material`, `Special` e `Switch` ficam explicitamente fora do escopo até as subfases `R10.08-B2/C/D`.
+
+## Adendo R10.08-B1: Auditoria dos 5 Equipamentos (`Weapon`, `Shield`, `Armor`, `Helmet`, `Accessory`)
+
+A auditoria na documentação oficial (`ditems.htm` do `rpg2003.chm`), `liblcf 0.8.1` (`lcf2xml`) e dump hex do `RPG_RT.ldb` da fixture QA (`ID 17 Club`, `ID 19 Long Spear`, `ID 44 Wood Shield`, `ID 55 Leather Armor`, `ID 60 Mysticloth`, `ID 67 Leather Hat`, `ID 76 Amulet`, `ID 77 Magic Pendant`, `ID 78 Safety Boots`) comprovou:
+
+### 1. Chunks e Limites Nativos Comprovados (Equipamentos `type = 1..=5`)
+
+| Chunk | Campo | Tipo / Codificação | Faixa / Default comprovado | Aplicabilidade |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x03` | `type` | BER int | `1` Weapon, `2` Shield, `3` Armor, `4` Helmet, `5` Accessory | Todos (`1..=5`) |
+| `0x0b`..`0x0e` | `atk_points1`, `def_points1`, `spi_points1`, `agi_points1` | BER int assinado (`i32 as u32`, ex.: `-15` = `8f ff ff ff 71`) | `-500..=500`; omitido se `0` | Todos (`1..=5`) |
+| `0x0f` | `two_handed` | Bool (`0x00`/`0x01`) | `false` (`0x00`) ou `true` (`0x01`); bloqueia escudo/segunda arma | `Weapon` (`0x00` nos demais) |
+| `0x10` | `sp_cost` | BER int | `0..=999`; omitido se `0` | `Weapon` |
+| `0x11` | `hit` | BER int | `0..=100`; default `90` (omitido se `90`) | `Weapon` |
+| `0x12` | `critical_hit` | BER int | `0..=100`; omitido se `0` | `Weapon` |
+| `0x14` | `animation_id` | BER int | ID positivo de `Database.animations`; default `1` | `Weapon` |
+| `0x15`..`0x18` | `preemptive`, `dual_attack`, `attack_all`, `ignore_evasion` | Bool (`0x01`) | Omitidos se `false` | `Weapon` |
+| `0x19`..`0x1c` | `prevent_critical`, `raise_evasion`, `half_sp_cost`, `no_terrain_damage` | Bool (`0x01`) | Omitidos se `false` | `Shield`..`Accessory` |
+| `0x1d` | `cursed` | Bool (`0x01`) | Omitido se `false` (`Player can't unequip`) | Todos (`1..=5`) |
+| `0x35` / `0x47` | `skill_id` / `use_skill` | BER int / Bool (`0x01`) | Omitidos se `use_skill == false`; quando ativo, `skill_id` existe em `Database.skills` | Todos (`1..=5`) |
+| `0x3d`..`0x42`, `0x48`..`0x49` | `actor_set`, `state_set`, `attribute_set`, `class_set` | Arrays de bytes `0x00`/`0x01` + `*_size` | Quando vazio: `size = 0` e `*_size` omitido; quando preenchido: `0x01` em `[id - 1]` | Todos (`1..=5`) |
+| `0x43` | `state_chance` | BER int | `0..=100`; omitido se `0` | Todos (`1..=5`) |
+| `0x44` | `reverse_state_effect` | Bool (`0x01`) | Omitido se `false` | `Shield`..`Accessory` |
+| `0x45` | `weapon_animation` | BER int | ID da animação de arma (`-1` se omitido; `>= 0` em `Weapon`) | `Weapon` |
+| `0x46` | `animation_data` | Bloco binário `BattlerAnimationItemSkill` | `01 01 00` mínimo (ou tabela por ator) para `Weapon` e `01 01 00` nos demais | Todos |
+| `0x4b` / `0x4c` | `ranged_trajectory` / `ranged_target` | BER int | `0..=1` (`trajectory`), `0..=3` (`target`); omitidos se `0` | `Weapon` |
+
+### 2. Convenção de `actor_set` e `class_set` nos Equipamentos
+
+Nos registros reais auditados (`Club`, `Wood Shield`, `Leather Armor`, `Leather Hat`, `Amulet`):
+- Quando há restrição por ator ou classe, `actor_set` (`0x3d`/`0x3e`) e `class_set` (`0x48`/`0x49`) são arrays de bytes `0x00`/`0x01` (1-based).
+- Quando um conjunto está vazio (`size = 0`, `*_size` omitido) no `Item` recém-criado, o RPG Maker 2003 exibe apenas os IDs explicitamente marcados como `0x01` na lista de equipáveis (`actor_set` com `0x01` nos atores permitidos; se `actor_set` for todos `0x00`, nenhum ator aparece marcado em `Usable by -> Actors`). Por isso, em `Weapon`, `usable_actor_ids` e `usable_class_ids` devem ser explícitos e validados contra `Database.actors` / `Database.classes`.

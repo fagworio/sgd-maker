@@ -2,7 +2,7 @@ import copy
 import unittest
 import xml.etree.ElementTree as ET
 
-from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_page
+from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_item, xml_page
 
 
 def _sample_xml_page(switch_a: str = "F", tile_id: str | None = None) -> ET.Element:
@@ -213,6 +213,70 @@ class ApprovalPolicyTests(unittest.TestCase):
             report, maps, actors, switches, variables, events
         )
         self.assertEqual(mismatches, {"actors.name": 1})
+
+    def test_weapon_semantics_pass_and_negative_mismatches_are_detected(self):
+        report, maps, actors, switches, variables, events = _baseline_fixture_data()
+        item_xml = ET.fromstring(
+            """
+            <Item id="0001">
+              <name>Bronze Sword</name>
+              <type>1</type>
+              <price>120</price>
+              <atk_points1>18</atk_points1>
+              <def_points1>-2</def_points1>
+              <spi_points1>0</spi_points1>
+              <agi_points1>3</agi_points1>
+              <two_handed>T</two_handed>
+              <sp_cost>0</sp_cost>
+              <hit>90</hit>
+              <critical_hit>10</critical_hit>
+              <animation_id>1</animation_id>
+              <state_chance>0</state_chance>
+              <actor_set>T F</actor_set>
+              <class_set>T</class_set>
+              <state_set>F</state_set>
+            </Item>
+            """
+        )
+        expected_items = [xml_item(item_xml)]
+        report["items"] = [
+            {
+                "id": 1,
+                "name": "Bronze Sword",
+                "item_type": 1,
+                "price": 120,
+                "atk_points1": 18,
+                "def_points1": -2,
+                "spi_points1": 0,
+                "agi_points1": 3,
+                "two_handed": True,
+                "sp_cost": 0,
+                "hit": 90,
+                "critical_hit": 10,
+                "animation_id": 1,
+                "state_chance": 0,
+                "actor_set": [True, False],
+                "class_set": [True],
+                "state_set": [False],
+            }
+        ]
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events, expected_items=expected_items
+        )
+        self.assertEqual(mismatches, {})
+
+        for field, bad_value in (
+            ("atk_points1", 99),
+            ("two_handed", False),
+            ("animation_id", 2),
+            ("actor_set", [False, True]),
+        ):
+            tampered = copy.deepcopy(report)
+            tampered["items"][0][field] = bad_value
+            _, bad_mismatches = compare_report_semantics(
+                tampered, maps, actors, switches, variables, events, expected_items=expected_items
+            )
+            self.assertEqual(bad_mismatches, {f"items.{field}": 1})
 
 
 if __name__ == "__main__":

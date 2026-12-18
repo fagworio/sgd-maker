@@ -200,12 +200,23 @@ struct ItemInfo {
     item_type: Option<i32>,
     price: Option<i32>,
     uses: Option<i32>,
+    atk_points1: Option<i32>,
+    def_points1: Option<i32>,
+    spi_points1: Option<i32>,
+    agi_points1: Option<i32>,
+    two_handed: Option<bool>,
+    sp_cost: Option<i32>,
+    hit: Option<i32>,
+    critical_hit: Option<i32>,
+    animation_id: Option<u32>,
+    state_chance: Option<i32>,
     skill_id: Option<u32>,
     switch_id: Option<u32>,
     occasion_field: Option<bool>,
     occasion_battle: Option<bool>,
     actor_set: Option<Vec<bool>>,
     class_set: Option<Vec<bool>>,
+    state_set: Option<Vec<bool>>,
 }
 
 #[derive(Serialize)]
@@ -1159,6 +1170,7 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
         };
         let actor_set = child_bitset(node, "actor_set");
         let class_set = child_bitset(node, "class_set");
+        let state_set = child_bitset(node, "state_set");
         for (field, parsed) in [("actor_set", &actor_set), ("class_set", &class_set)] {
             if raw_child_text(node, field).is_some_and(|value| !value.trim().is_empty())
                 && parsed.is_none()
@@ -1177,12 +1189,24 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             item_type: child_i32(node, "type"),
             price: child_i32(node, "price"),
             uses: child_i32(node, "uses"),
+            atk_points1: child_i32(node, "atk_points1"),
+            def_points1: child_i32(node, "def_points1"),
+            spi_points1: child_i32(node, "spi_points1"),
+            agi_points1: child_i32(node, "agi_points1"),
+            two_handed: child_bool(node, "two_handed"),
+            sp_cost: child_i32(node, "sp_cost"),
+            hit: child_i32(node, "hit"),
+            critical_hit: child_i32(node, "critical_hit"),
+            animation_id: child_i32(node, "animation_id")
+                .and_then(|value| u32::try_from(value).ok()),
+            state_chance: child_i32(node, "state_chance"),
             skill_id: child_i32(node, "skill_id").and_then(|value| u32::try_from(value).ok()),
             switch_id: child_i32(node, "switch_id").and_then(|value| u32::try_from(value).ok()),
             occasion_field: child_bool(node, "occasion_field2"),
             occasion_battle: child_bool(node, "occasion_battle"),
             actor_set,
             class_set,
+            state_set,
         });
     }
 

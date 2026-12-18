@@ -13,8 +13,24 @@ pub const MAX_ITEM_RECOVER_HP: u16 = 999;
 pub const MAX_ITEM_RECOVER_HP_RATE: u8 = 100;
 pub const MAX_ITEM_RECOVER_SP: u16 = 999;
 pub const MAX_ITEM_RECOVER_SP_RATE: u8 = 100;
+pub const MIN_EQUIPMENT_STAT: i16 = -500;
+pub const MAX_EQUIPMENT_STAT: i16 = 500;
+pub const MAX_WEAPON_SP_COST: u16 = 999;
+pub const MAX_PERCENT_RATE: u8 = 100;
+pub const DEFAULT_WEAPON_HIT: u8 = 90;
+pub const MAX_RANGED_TRAJECTORY: u8 = 1;
+pub const MAX_RANGED_TARGET: u8 = 3;
 
-/// Type-specific payload for creating a new RPG Maker 2003 `Item` record (`R10.08-A`).
+/// Shared attribute modifiers (`-500..=500`) across all 5 RM2K3 equipment types.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EquipmentStats {
+    pub atk: i16,
+    pub def: i16,
+    pub spi: i16,
+    pub agi: i16,
+}
+
+/// Type-specific payload for creating a new RPG Maker 2003 `Item` record (`R10.08-A/B1`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewDatabaseItemKind<'a> {
     Common,
@@ -30,6 +46,29 @@ pub enum NewDatabaseItemKind<'a> {
         cured_state_ids: &'a [u32],
         usable_actor_ids: Option<&'a [u32]>,
         usable_class_ids: Option<&'a [u32]>,
+    },
+    Weapon {
+        stats: EquipmentStats,
+        two_handed: bool,
+        sp_cost: u16,
+        hit: u8,
+        critical_hit: u8,
+        animation_id: u32,
+        preemptive: bool,
+        dual_attack: bool,
+        attack_all: bool,
+        ignore_evasion: bool,
+        cursed: bool,
+        use_skill: bool,
+        skill_id: u32,
+        state_chance: u8,
+        state_ids: &'a [u32],
+        attribute_ids: &'a [u32],
+        usable_actor_ids: &'a [u32],
+        usable_class_ids: &'a [u32],
+        weapon_animation: Option<u32>,
+        ranged_trajectory: u8,
+        ranged_target: u8,
     },
 }
 
@@ -195,6 +234,89 @@ fn validate_new_item_fields(item: &NewDatabaseItem<'_>) -> Result<(), LosslessEd
                 validate_id_list(classes, "item_class_id_invalid")?;
             }
         }
+        NewDatabaseItemKind::Weapon {
+            stats,
+            sp_cost,
+            hit,
+            critical_hit,
+            animation_id,
+            use_skill,
+            skill_id,
+            state_chance,
+            state_ids,
+            attribute_ids,
+            usable_actor_ids,
+            usable_class_ids,
+            ranged_trajectory,
+            ranged_target,
+            ..
+        } => {
+            for (val, code) in [
+                (stats.atk, "weapon_atk_out_of_range"),
+                (stats.def, "weapon_def_out_of_range"),
+                (stats.spi, "weapon_spi_out_of_range"),
+                (stats.agi, "weapon_agi_out_of_range"),
+            ] {
+                if !(MIN_EQUIPMENT_STAT..=MAX_EQUIPMENT_STAT).contains(&val) {
+                    return Err(error(
+                        code,
+                        "Equipment stat modifiers must be within -500..=500.",
+                    ));
+                }
+            }
+            if *sp_cost > MAX_WEAPON_SP_COST {
+                return Err(error(
+                    "weapon_sp_cost_out_of_range",
+                    "Weapon sp_cost must be within 0..=999.",
+                ));
+            }
+            if *hit > MAX_PERCENT_RATE {
+                return Err(error(
+                    "weapon_hit_out_of_range",
+                    "Weapon hit must be within 0..=100.",
+                ));
+            }
+            if *critical_hit > MAX_PERCENT_RATE {
+                return Err(error(
+                    "weapon_critical_hit_out_of_range",
+                    "Weapon critical_hit must be within 0..=100.",
+                ));
+            }
+            if *state_chance > MAX_PERCENT_RATE {
+                return Err(error(
+                    "weapon_state_chance_out_of_range",
+                    "Weapon state_chance must be within 0..=100.",
+                ));
+            }
+            if *animation_id == 0 {
+                return Err(error(
+                    "weapon_animation_id_invalid",
+                    "Weapon animation_id must be greater than zero.",
+                ));
+            }
+            if *use_skill && *skill_id == 0 {
+                return Err(error(
+                    "weapon_skill_id_invalid",
+                    "Weapon skill_id must be greater than zero when use_skill is enabled.",
+                ));
+            }
+            if *ranged_trajectory > MAX_RANGED_TRAJECTORY {
+                return Err(error(
+                    "weapon_ranged_trajectory_invalid",
+                    "Weapon ranged_trajectory must be 0 or 1.",
+                ));
+            }
+            if *ranged_target > MAX_RANGED_TARGET {
+                return Err(error(
+                    "weapon_ranged_target_invalid",
+                    "Weapon ranged_target must be within 0..=3.",
+                ));
+            }
+            validate_id_list(state_ids, "item_state_id_invalid")?;
+            validate_id_list(attribute_ids, "item_attribute_id_invalid")?;
+            validate_id_list(usable_actor_ids, "item_actor_id_invalid")?;
+            validate_id_list(usable_class_ids, "item_class_id_invalid")?;
+        }
     }
     Ok(())
 }
@@ -223,6 +345,19 @@ fn push_bool_bitset(
     push_chunk(record, data_chunk_id, &bytes);
 }
 
+fn push_equipment_stats_chunks(record: &mut Vec<u8>, stats: &EquipmentStats) {
+    for (chunk_id, val) in [
+        (0x0b, stats.atk),
+        (0x0c, stats.def),
+        (0x0d, stats.spi),
+        (0x0e, stats.agi),
+    ] {
+        if val != 0 {
+            push_chunk(record, chunk_id, &encode_varint(i32::from(val) as u32));
+        }
+    }
+}
+
 fn encode_database_item(item: &NewDatabaseItem<'_>) -> Vec<u8> {
     let mut record = Vec::new();
     push_chunk(&mut record, 0x01, item.name);
@@ -232,6 +367,7 @@ fn encode_database_item(item: &NewDatabaseItem<'_>) -> Vec<u8> {
     let item_type = match item.kind {
         NewDatabaseItemKind::Common => 0u32,
         NewDatabaseItemKind::Medicine { .. } => 6u32,
+        NewDatabaseItemKind::Weapon { .. } => 1u32,
     };
     push_chunk(&mut record, 0x03, &encode_varint(item_type));
     if item.price > 0 {
@@ -298,6 +434,88 @@ fn encode_database_item(item: &NewDatabaseItem<'_>) -> Vec<u8> {
             push_bool_bitset(&mut record, 0x41, 0x42, None); // attribute_set
             push_chunk(&mut record, 0x46, &[0x01, 0x01, 0x00]); // animation_data
             push_bool_bitset(&mut record, 0x48, 0x49, *usable_class_ids);
+        }
+        NewDatabaseItemKind::Weapon {
+            stats,
+            two_handed,
+            sp_cost,
+            hit,
+            critical_hit,
+            animation_id,
+            preemptive,
+            dual_attack,
+            attack_all,
+            ignore_evasion,
+            cursed,
+            use_skill,
+            skill_id,
+            state_chance,
+            state_ids,
+            attribute_ids,
+            usable_actor_ids,
+            usable_class_ids,
+            weapon_animation,
+            ranged_trajectory,
+            ranged_target,
+        } => {
+            push_equipment_stats_chunks(&mut record, stats);
+            push_chunk(&mut record, 0x0f, &[u8::from(*two_handed)]);
+            if *sp_cost > 0 {
+                push_chunk(&mut record, 0x10, &encode_varint(u32::from(*sp_cost)));
+            }
+            if *hit != DEFAULT_WEAPON_HIT {
+                push_chunk(&mut record, 0x11, &encode_varint(u32::from(*hit)));
+            }
+            if *critical_hit > 0 {
+                push_chunk(&mut record, 0x12, &encode_varint(u32::from(*critical_hit)));
+            }
+            if *animation_id != 1 {
+                push_chunk(&mut record, 0x14, &encode_varint(*animation_id));
+            }
+            if *preemptive {
+                push_chunk(&mut record, 0x15, &[0x01]);
+            }
+            if *dual_attack {
+                push_chunk(&mut record, 0x16, &[0x01]);
+            }
+            if *attack_all {
+                push_chunk(&mut record, 0x17, &[0x01]);
+            }
+            if *ignore_evasion {
+                push_chunk(&mut record, 0x18, &[0x01]);
+            }
+            if *cursed {
+                push_chunk(&mut record, 0x1d, &[0x01]);
+            }
+            push_chunk(&mut record, 0x1f, &[0x00]); // entire_party
+            push_chunk(&mut record, 0x33, &[0x00]); // using_message
+            if *use_skill {
+                push_chunk(&mut record, 0x35, &encode_varint(*skill_id));
+            }
+            push_bool_bitset(&mut record, 0x3d, 0x3e, Some(usable_actor_ids));
+            push_bool_bitset(&mut record, 0x3f, 0x40, Some(state_ids));
+            push_bool_bitset(&mut record, 0x41, 0x42, Some(attribute_ids));
+            if *state_chance > 0 {
+                push_chunk(&mut record, 0x43, &encode_varint(u32::from(*state_chance)));
+            }
+            if let Some(wanim) = weapon_animation {
+                push_chunk(&mut record, 0x45, &encode_varint(*wanim));
+            }
+            push_chunk(&mut record, 0x46, &[0x01, 0x01, 0x00]); // animation_data
+            if *use_skill {
+                push_chunk(&mut record, 0x47, &[0x01]);
+            }
+            push_bool_bitset(&mut record, 0x48, 0x49, Some(usable_class_ids));
+            if *ranged_trajectory > 0 {
+                push_chunk(
+                    &mut record,
+                    0x4b,
+                    &encode_varint(u32::from(*ranged_trajectory)),
+                );
+            }
+            if *ranged_target > 0 {
+                push_chunk(&mut record, 0x4c, &encode_varint(u32::from(*ranged_target)));
+            }
         }
     }
     record.push(0x00);
@@ -441,5 +659,110 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(empty_med.code, "medicine_effect_missing");
+    }
+
+    #[test]
+    fn append_weapon_supports_negative_stats_two_handed_and_bitsets() {
+        let base = minimal_ldb_with_one_item();
+        let with_weapon = append_database_item(
+            &base,
+            &NewDatabaseItem {
+                id: 2,
+                name: b"Cursed Greatsword",
+                description: b"Heavy 2H blade (-5 DEF)",
+                price: 750,
+                kind: NewDatabaseItemKind::Weapon {
+                    stats: EquipmentStats {
+                        atk: 35,
+                        def: -5,
+                        spi: 0,
+                        agi: -10,
+                    },
+                    two_handed: true,
+                    sp_cost: 2,
+                    hit: 95,
+                    critical_hit: 15,
+                    animation_id: 3,
+                    preemptive: false,
+                    dual_attack: false,
+                    attack_all: false,
+                    ignore_evasion: true,
+                    cursed: false,
+                    use_skill: false,
+                    skill_id: 1,
+                    state_chance: 25,
+                    state_ids: &[2],
+                    attribute_ids: &[3],
+                    usable_actor_ids: &[1],
+                    usable_class_ids: &[1],
+                    weapon_animation: Some(13),
+                    ranged_trajectory: 0,
+                    ranged_target: 0,
+                },
+            },
+        )
+        .unwrap();
+        assert_eq!(database_item_record_count(&with_weapon).unwrap(), 2);
+        let audit = lcf_audit::audit_bytes(&with_weapon);
+        assert_eq!(audit.status, "ok");
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| c.logical_path == "Database.items[id=2].Item.atk_points1")
+        );
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| c.logical_path == "Database.items[id=2].Item.def_points1" && c.size == 5)
+        );
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| c.logical_path == "Database.items[id=2].Item.two_handed")
+        );
+
+        // Out-of-range stat (-501) must fail
+        let bad_stat = append_database_item(
+            &base,
+            &NewDatabaseItem {
+                id: 2,
+                name: b"Bad Blade",
+                description: b"",
+                price: 10,
+                kind: NewDatabaseItemKind::Weapon {
+                    stats: EquipmentStats {
+                        atk: -501,
+                        def: 0,
+                        spi: 0,
+                        agi: 0,
+                    },
+                    two_handed: false,
+                    sp_cost: 0,
+                    hit: 90,
+                    critical_hit: 0,
+                    animation_id: 1,
+                    preemptive: false,
+                    dual_attack: false,
+                    attack_all: false,
+                    ignore_evasion: false,
+                    cursed: false,
+                    use_skill: false,
+                    skill_id: 1,
+                    state_chance: 0,
+                    state_ids: &[],
+                    attribute_ids: &[],
+                    usable_actor_ids: &[],
+                    usable_class_ids: &[],
+                    weapon_animation: None,
+                    ranged_trajectory: 0,
+                    ranged_target: 0,
+                },
+            },
+        )
+        .unwrap_err();
+        assert_eq!(bad_stat.code, "weapon_atk_out_of_range");
     }
 }

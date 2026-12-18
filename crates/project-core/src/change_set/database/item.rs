@@ -2,9 +2,11 @@ use super::super::ChangeSetError;
 use super::super::preview::{error, validate_project_encoding_with_source};
 use crate::ProposalContextIndex;
 use crate::lcf_lossless::{
-    MAX_ITEM_COUNT, MAX_ITEM_DESCRIPTION_BYTES, MAX_ITEM_NAME_BYTES, MAX_ITEM_PRICE,
-    MAX_ITEM_RECOVER_HP, MAX_ITEM_RECOVER_HP_RATE, MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE,
-    MAX_ITEM_USES, NewDatabaseItem, NewDatabaseItemKind,
+    DEFAULT_WEAPON_HIT, EquipmentStats, MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT,
+    MAX_ITEM_DESCRIPTION_BYTES, MAX_ITEM_NAME_BYTES, MAX_ITEM_PRICE, MAX_ITEM_RECOVER_HP,
+    MAX_ITEM_RECOVER_HP_RATE, MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES,
+    MAX_PERCENT_RATE, MAX_RANGED_TARGET, MAX_RANGED_TRAJECTORY, MAX_WEAPON_SP_COST,
+    MIN_EQUIPMENT_STAT, NewDatabaseItem, NewDatabaseItemKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -13,6 +15,18 @@ use std::collections::BTreeSet;
 pub const ITEM_DEFAULT_PROFILE: &str = "rpgmaker2003-steam-1.1.2.1-item-v1";
 
 fn default_item_uses() -> u8 {
+    1
+}
+
+fn default_weapon_hit() -> u8 {
+    DEFAULT_WEAPON_HIT
+}
+
+fn default_weapon_animation_id() -> u32 {
+    1
+}
+
+fn default_weapon_skill_id() -> u32 {
     1
 }
 
@@ -44,6 +58,56 @@ pub enum ItemKindPayload {
         #[serde(default)]
         usable_class_ids: Option<Vec<u32>>,
     },
+    Weapon {
+        #[serde(default)]
+        atk: i16,
+        #[serde(default)]
+        def: i16,
+        #[serde(default)]
+        spi: i16,
+        #[serde(default)]
+        agi: i16,
+        #[serde(default)]
+        two_handed: bool,
+        #[serde(default)]
+        sp_cost: u16,
+        #[serde(default = "default_weapon_hit")]
+        hit: u8,
+        #[serde(default)]
+        critical_hit: u8,
+        #[serde(default = "default_weapon_animation_id")]
+        animation_id: u32,
+        #[serde(default)]
+        preemptive: bool,
+        #[serde(default)]
+        dual_attack: bool,
+        #[serde(default)]
+        attack_all: bool,
+        #[serde(default)]
+        ignore_evasion: bool,
+        #[serde(default)]
+        cursed: bool,
+        #[serde(default)]
+        use_skill: bool,
+        #[serde(default = "default_weapon_skill_id")]
+        skill_id: u32,
+        #[serde(default)]
+        state_chance: u8,
+        #[serde(default)]
+        state_ids: Vec<u32>,
+        #[serde(default)]
+        attribute_ids: Vec<u32>,
+        #[serde(default)]
+        usable_actor_ids: Vec<u32>,
+        #[serde(default)]
+        usable_class_ids: Vec<u32>,
+        #[serde(default)]
+        weapon_animation: Option<u32>,
+        #[serde(default)]
+        ranged_trajectory: u8,
+        #[serde(default)]
+        ranged_target: u8,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +128,7 @@ impl ItemKindPayload {
         match self {
             Self::Common => "common",
             Self::Medicine { .. } => "medicine",
+            Self::Weapon { .. } => "weapon",
         }
     }
 }
@@ -137,6 +202,59 @@ pub fn build_new_database_item<'a>(
             usable_actor_ids: usable_actor_ids.as_deref(),
             usable_class_ids: usable_class_ids.as_deref(),
         },
+        ItemKindPayload::Weapon {
+            atk,
+            def,
+            spi,
+            agi,
+            two_handed,
+            sp_cost,
+            hit,
+            critical_hit,
+            animation_id,
+            preemptive,
+            dual_attack,
+            attack_all,
+            ignore_evasion,
+            cursed,
+            use_skill,
+            skill_id,
+            state_chance,
+            state_ids,
+            attribute_ids,
+            usable_actor_ids,
+            usable_class_ids,
+            weapon_animation,
+            ranged_trajectory,
+            ranged_target,
+        } => NewDatabaseItemKind::Weapon {
+            stats: EquipmentStats {
+                atk: *atk,
+                def: *def,
+                spi: *spi,
+                agi: *agi,
+            },
+            two_handed: *two_handed,
+            sp_cost: *sp_cost,
+            hit: *hit,
+            critical_hit: *critical_hit,
+            animation_id: *animation_id,
+            preemptive: *preemptive,
+            dual_attack: *dual_attack,
+            attack_all: *attack_all,
+            ignore_evasion: *ignore_evasion,
+            cursed: *cursed,
+            use_skill: *use_skill,
+            skill_id: *skill_id,
+            state_chance: *state_chance,
+            state_ids: state_ids.as_slice(),
+            attribute_ids: attribute_ids.as_slice(),
+            usable_actor_ids: usable_actor_ids.as_slice(),
+            usable_class_ids: usable_class_ids.as_slice(),
+            weapon_animation: *weapon_animation,
+            ranged_trajectory: *ranged_trajectory,
+            ranged_target: *ranged_target,
+        },
     };
     NewDatabaseItem {
         id: op.new_item_id,
@@ -197,23 +315,48 @@ pub(crate) fn validate_item_creation_linkage(
     };
 
     let mut expected_refs = BTreeSet::new();
-    if let ItemKindPayload::Medicine {
-        cured_state_ids,
-        usable_actor_ids,
-        usable_class_ids,
-        ..
-    } = &op.kind
-    {
-        for id in cured_state_ids {
-            expected_refs.insert(("states", *id));
-        }
-        if let Some(actors) = usable_actor_ids {
-            for id in actors {
-                expected_refs.insert(("actors", *id));
+    match &op.kind {
+        ItemKindPayload::Common => {}
+        ItemKindPayload::Medicine {
+            cured_state_ids,
+            usable_actor_ids,
+            usable_class_ids,
+            ..
+        } => {
+            for id in cured_state_ids {
+                expected_refs.insert(("states", *id));
+            }
+            if let Some(actors) = usable_actor_ids {
+                for id in actors {
+                    expected_refs.insert(("actors", *id));
+                }
+            }
+            if let Some(classes) = usable_class_ids {
+                for id in classes {
+                    expected_refs.insert(("classes", *id));
+                }
             }
         }
-        if let Some(classes) = usable_class_ids {
-            for id in classes {
+        ItemKindPayload::Weapon {
+            animation_id,
+            use_skill,
+            skill_id,
+            state_ids,
+            usable_actor_ids,
+            usable_class_ids,
+            ..
+        } => {
+            expected_refs.insert(("animations", *animation_id));
+            if *use_skill {
+                expected_refs.insert(("skills", *skill_id));
+            }
+            for id in state_ids {
+                expected_refs.insert(("states", *id));
+            }
+            for id in usable_actor_ids {
+                expected_refs.insert(("actors", *id));
+            }
+            for id in usable_class_ids {
                 expected_refs.insert(("classes", *id));
             }
         }
@@ -330,6 +473,132 @@ pub(crate) fn validate_item_creation_linkage(
                 && u32_vec_matches("cured_state_ids", cured_state_ids)
                 && opt_u32_vec_matches("usable_actor_ids", usable_actor_ids)
                 && opt_u32_vec_matches("usable_class_ids", usable_class_ids)
+        }
+        ItemKindPayload::Weapon {
+            atk,
+            def,
+            spi,
+            agi,
+            two_handed,
+            sp_cost,
+            hit,
+            critical_hit,
+            animation_id,
+            preemptive,
+            dual_attack,
+            attack_all,
+            ignore_evasion,
+            cursed,
+            use_skill,
+            skill_id,
+            state_chance,
+            state_ids,
+            attribute_ids,
+            usable_actor_ids,
+            usable_class_ids,
+            weapon_animation,
+            ranged_trajectory,
+            ranged_target,
+        } => {
+            let u32_vec_matches = |field: &str, expected: &[u32]| {
+                creation
+                    .get(field)
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()))
+                            .collect::<Vec<_>>()
+                            == expected
+                    })
+                    .unwrap_or(expected.is_empty())
+            };
+            let wanim_matches = match weapon_animation {
+                None => creation.get("weapon_animation").is_none_or(Value::is_null),
+                Some(w) => {
+                    creation.get("weapon_animation").and_then(Value::as_u64) == Some(u64::from(*w))
+                }
+            };
+            creation.get("atk").and_then(Value::as_i64).unwrap_or(0) == i64::from(*atk)
+                && creation.get("def").and_then(Value::as_i64).unwrap_or(0) == i64::from(*def)
+                && creation.get("spi").and_then(Value::as_i64).unwrap_or(0) == i64::from(*spi)
+                && creation.get("agi").and_then(Value::as_i64).unwrap_or(0) == i64::from(*agi)
+                && creation
+                    .get("two_handed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    == *two_handed
+                && creation.get("sp_cost").and_then(Value::as_u64).unwrap_or(0)
+                    == u64::from(*sp_cost)
+                && creation
+                    .get("hit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(u64::from(DEFAULT_WEAPON_HIT))
+                    == u64::from(*hit)
+                && creation
+                    .get("critical_hit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    == u64::from(*critical_hit)
+                && creation
+                    .get("animation_id")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1)
+                    == u64::from(*animation_id)
+                && creation
+                    .get("preemptive")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    == *preemptive
+                && creation
+                    .get("dual_attack")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    == *dual_attack
+                && creation
+                    .get("attack_all")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    == *attack_all
+                && creation
+                    .get("ignore_evasion")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    == *ignore_evasion
+                && creation
+                    .get("cursed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    == *cursed
+                && creation
+                    .get("use_skill")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    == *use_skill
+                && creation
+                    .get("skill_id")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1)
+                    == u64::from(*skill_id)
+                && creation
+                    .get("state_chance")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    == u64::from(*state_chance)
+                && u32_vec_matches("state_ids", state_ids)
+                && u32_vec_matches("attribute_ids", attribute_ids)
+                && u32_vec_matches("usable_actor_ids", usable_actor_ids)
+                && u32_vec_matches("usable_class_ids", usable_class_ids)
+                && wanim_matches
+                && creation
+                    .get("ranged_trajectory")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    == u64::from(*ranged_trajectory)
+                && creation
+                    .get("ranged_target")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    == u64::from(*ranged_target)
         }
     };
 
@@ -654,11 +923,19 @@ pub fn validate_item_creation(
                         }));
                         continue;
                     }
-                    if !context
-                        .database_record_ids
-                        .get(category)
-                        .is_some_and(|ids| ids.contains(&id))
-                    {
+                    let exists = if category == "actors" {
+                        context.actor_ids.contains(&id)
+                            || context
+                                .database_record_ids
+                                .get("actors")
+                                .is_some_and(|ids| ids.contains(&id))
+                    } else {
+                        context
+                            .database_record_ids
+                            .get(category)
+                            .is_some_and(|ids| ids.contains(&id))
+                    };
+                    if !exists {
                         errors.push(json!({
                             "code": "item_reference_not_found",
                             "field": format!("creation.{field}"),
@@ -685,12 +962,263 @@ pub fn validate_item_creation(
                 }));
             }
         }
+        Some("weapon") => {
+            let allowed_keys = [
+                "new_item_id",
+                "item_type",
+                "name",
+                "description",
+                "price",
+                "encoding",
+                "default_profile",
+                "atk",
+                "def",
+                "spi",
+                "agi",
+                "two_handed",
+                "sp_cost",
+                "hit",
+                "critical_hit",
+                "animation_id",
+                "preemptive",
+                "dual_attack",
+                "attack_all",
+                "ignore_evasion",
+                "cursed",
+                "use_skill",
+                "skill_id",
+                "state_chance",
+                "state_ids",
+                "attribute_ids",
+                "usable_actor_ids",
+                "usable_class_ids",
+                "weapon_animation",
+                "ranged_trajectory",
+                "ranged_target",
+            ];
+            for key in creation.keys() {
+                if !allowed_keys.contains(&key.as_str()) {
+                    errors.push(json!({
+                        "code": "item_weapon_unexpected_field",
+                        "field": format!("creation.{key}"),
+                        "message": format!("O campo '{key}' não é permitido para item_type 'weapon'."),
+                    }));
+                }
+            }
+            for stat_field in ["atk", "def", "spi", "agi"] {
+                if let Some(val) = creation.get(stat_field)
+                    && !val.as_i64().is_some_and(|v| {
+                        (i64::from(MIN_EQUIPMENT_STAT)..=i64::from(MAX_EQUIPMENT_STAT)).contains(&v)
+                    })
+                {
+                    errors.push(json!({
+                        "code": format!("weapon_{stat_field}_out_of_range"),
+                        "field": format!("creation.{stat_field}"),
+                        "message": format!("{stat_field} deve estar entre -500 e 500."),
+                    }));
+                }
+            }
+            if let Some(sp_val) = creation.get("sp_cost")
+                && !sp_val
+                    .as_u64()
+                    .is_some_and(|v| v <= u64::from(MAX_WEAPON_SP_COST))
+            {
+                errors.push(json!({
+                    "code": "weapon_sp_cost_out_of_range",
+                    "field": "creation.sp_cost",
+                    "message": "sp_cost deve estar entre 0 e 999.",
+                }));
+            }
+            for (field, code) in [
+                ("hit", "weapon_hit_out_of_range"),
+                ("critical_hit", "weapon_critical_hit_out_of_range"),
+                ("state_chance", "weapon_state_chance_out_of_range"),
+            ] {
+                if let Some(val) = creation.get(field)
+                    && !val
+                        .as_u64()
+                        .is_some_and(|v| v <= u64::from(MAX_PERCENT_RATE))
+                {
+                    errors.push(json!({
+                        "code": code,
+                        "field": format!("creation.{field}"),
+                        "message": format!("{field} deve estar entre 0 e 100."),
+                    }));
+                }
+            }
+            if let Some(traj) = creation.get("ranged_trajectory")
+                && !traj
+                    .as_u64()
+                    .is_some_and(|v| v <= u64::from(MAX_RANGED_TRAJECTORY))
+            {
+                errors.push(json!({
+                    "code": "weapon_ranged_trajectory_invalid",
+                    "field": "creation.ranged_trajectory",
+                    "message": "ranged_trajectory deve ser 0 ou 1.",
+                }));
+            }
+            if let Some(tgt) = creation.get("ranged_target")
+                && !tgt
+                    .as_u64()
+                    .is_some_and(|v| v <= u64::from(MAX_RANGED_TARGET))
+            {
+                errors.push(json!({
+                    "code": "weapon_ranged_target_invalid",
+                    "field": "creation.ranged_target",
+                    "message": "ranged_target deve estar entre 0 e 3.",
+                }));
+            }
+
+            let anim_id = creation
+                .get("animation_id")
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(1);
+            if anim_id == 0
+                || !context
+                    .database_record_ids
+                    .get("animations")
+                    .is_some_and(|ids| ids.contains(&anim_id))
+            {
+                errors.push(json!({
+                    "code": "weapon_animation_not_found",
+                    "field": "creation.animation_id",
+                    "id": anim_id,
+                    "message": "A animação selecionada não existe no snapshot autorizado.",
+                }));
+            } else {
+                expected_refs.insert(("animations", anim_id));
+            }
+
+            if creation
+                .get("use_skill")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                let skill_id = creation
+                    .get("skill_id")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(0);
+                if skill_id == 0
+                    || !context
+                        .database_record_ids
+                        .get("skills")
+                        .is_some_and(|ids| ids.contains(&skill_id))
+                {
+                    errors.push(json!({
+                        "code": "weapon_skill_not_found",
+                        "field": "creation.skill_id",
+                        "id": skill_id,
+                        "message": "A habilidade vinculada à arma não existe no snapshot autorizado.",
+                    }));
+                } else {
+                    expected_refs.insert(("skills", skill_id));
+                }
+            }
+
+            let mut validate_weapon_ref = |field: &str, category: &'static str| {
+                let Some(val) = creation.get(field) else {
+                    return;
+                };
+                let Some(arr) = val.as_array() else {
+                    errors.push(json!({
+                        "code": "item_reference_list_invalid",
+                        "field": format!("creation.{field}"),
+                        "message": format!("{field} deve ser uma lista de IDs positivos."),
+                    }));
+                    return;
+                };
+                let mut seen = BTreeSet::new();
+                for entry in arr {
+                    let Some(id) = entry.as_u64().and_then(|v| u32::try_from(v).ok()) else {
+                        errors.push(json!({
+                            "code": "item_reference_id_invalid",
+                            "field": format!("creation.{field}"),
+                            "message": format!("{field} contém um ID inválido."),
+                        }));
+                        continue;
+                    };
+                    if id == 0 || id > MAX_ITEM_COUNT {
+                        errors.push(json!({
+                            "code": "item_reference_id_invalid",
+                            "field": format!("creation.{field}"),
+                            "id": id,
+                            "message": "IDs referenciados devem estar entre 1 e 5000.",
+                        }));
+                        continue;
+                    }
+                    if !seen.insert(id) {
+                        errors.push(json!({
+                            "code": "item_reference_duplicate",
+                            "field": format!("creation.{field}"),
+                            "id": id,
+                            "message": format!("ID {id} duplicado em {field}."),
+                        }));
+                        continue;
+                    }
+                    let exists = if category == "actors" {
+                        context.actor_ids.contains(&id)
+                    } else {
+                        context
+                            .database_record_ids
+                            .get(category)
+                            .is_some_and(|ids| ids.contains(&id))
+                    };
+                    if !exists {
+                        errors.push(json!({
+                            "code": "item_reference_not_found",
+                            "field": format!("creation.{field}"),
+                            "category": category,
+                            "id": id,
+                            "message": format!("O registro {category}:{id} não existe no snapshot autorizado."),
+                        }));
+                    } else {
+                        expected_refs.insert((category, id));
+                    }
+                }
+            };
+
+            validate_weapon_ref("state_ids", "states");
+            validate_weapon_ref("usable_actor_ids", "actors");
+            validate_weapon_ref("usable_class_ids", "classes");
+
+            if let Some(attr_val) = creation.get("attribute_ids") {
+                if let Some(arr) = attr_val.as_array() {
+                    let mut seen = BTreeSet::new();
+                    for entry in arr {
+                        let Some(id) = entry.as_u64().and_then(|v| u32::try_from(v).ok()) else {
+                            errors.push(json!({
+                                "code": "item_reference_id_invalid",
+                                "field": "creation.attribute_ids",
+                                "message": "attribute_ids contém um ID inválido.",
+                            }));
+                            continue;
+                        };
+                        if id == 0 || id > MAX_ITEM_COUNT || !seen.insert(id) {
+                            errors.push(json!({
+                                "code": "item_attribute_id_invalid",
+                                "field": "creation.attribute_ids",
+                                "id": id,
+                                "message": "attribute_ids deve conter IDs únicos entre 1 e 5000.",
+                            }));
+                        }
+                    }
+                } else {
+                    errors.push(json!({
+                        "code": "item_reference_list_invalid",
+                        "field": "creation.attribute_ids",
+                        "message": "attribute_ids deve ser uma lista de IDs positivos.",
+                    }));
+                }
+            }
+        }
         Some(other) => {
             errors.push(json!({
                 "code": "item_type_unsupported",
                 "field": "creation.item_type",
                 "item_type": other,
-                "message": format!("item_type '{other}' não é suportado na subfase R10.08-A (permitidos: 'common', 'medicine')."),
+                "message": format!("item_type '{other}' não é suportado na subfase R10.08-B1 (permitidos: 'common', 'medicine', 'weapon')."),
             }));
         }
         None => {
@@ -885,19 +1413,19 @@ mod tests {
     #[test]
     fn validate_item_creation_rejects_unsupported_item_type_and_medicine_without_effect() {
         let ctx = sample_context();
-        let weapon = json!({
+        let shield = json!({
             "kind": "item",
             "proposal": {
                 "action": "create",
                 "creation": {
                     "new_item_id": 3,
-                    "item_type": "weapon",
-                    "name": "Iron Sword",
+                    "item_type": "shield",
+                    "name": "Wooden Shield",
                     "default_profile": ITEM_DEFAULT_PROFILE
                 }
             }
         });
-        let err = validate_item_creation(&ctx, &weapon, None, "none");
+        let err = validate_item_creation(&ctx, &shield, None, "none");
         assert!(
             err.iter()
                 .any(|e| e.get("code").and_then(Value::as_str) == Some("item_type_unsupported"))
@@ -920,5 +1448,81 @@ mod tests {
             err2.iter()
                 .any(|e| e.get("code").and_then(Value::as_str) == Some("medicine_effect_missing"))
         );
+    }
+
+    #[test]
+    fn validate_item_creation_accepts_valid_weapon_and_rejects_multi_errors() {
+        let mut ctx = sample_context();
+        ctx.database_record_ids
+            .insert("animations".to_owned(), [1, 3].into_iter().collect());
+        ctx.database_record_ids
+            .insert("skills".to_owned(), [1].into_iter().collect());
+
+        let valid_weapon = json!({
+            "kind": "item",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_item_id": 3,
+                    "item_type": "weapon",
+                    "name": "Steel Saber",
+                    "description": "Balanced blade (-3 DEF)",
+                    "price": 320,
+                    "encoding": "ascii",
+                    "atk": 18,
+                    "def": -3,
+                    "agi": 4,
+                    "two_handed": false,
+                    "hit": 95,
+                    "critical_hit": 10,
+                    "animation_id": 3,
+                    "usable_actor_ids": [1],
+                    "usable_class_ids": [1],
+                    "state_chance": 20,
+                    "state_ids": [2],
+                    "default_profile": ITEM_DEFAULT_PROFILE
+                },
+                "database_references": [
+                    {"category": "animations", "id": 3},
+                    {"category": "actors", "id": 1},
+                    {"category": "classes", "id": 1},
+                    {"category": "states", "id": 2}
+                ]
+            }
+        });
+        assert!(validate_item_creation(&ctx, &valid_weapon, None, "none").is_empty());
+
+        let bad_weapon = json!({
+            "kind": "item",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_item_id": 3,
+                    "item_type": "weapon",
+                    "name": "Broken Blade",
+                    "atk": 501,
+                    "def": -501,
+                    "sp_cost": 1000,
+                    "hit": 101,
+                    "animation_id": 999,
+                    "use_skill": true,
+                    "skill_id": 999,
+                    "usable_actor_ids": [99],
+                    "default_profile": ITEM_DEFAULT_PROFILE
+                }
+            }
+        });
+        let errs = validate_item_creation(&ctx, &bad_weapon, None, "none");
+        let codes: BTreeSet<&str> = errs
+            .iter()
+            .filter_map(|e| e.get("code").and_then(Value::as_str))
+            .collect();
+        assert!(codes.contains("weapon_atk_out_of_range"));
+        assert!(codes.contains("weapon_def_out_of_range"));
+        assert!(codes.contains("weapon_sp_cost_out_of_range"));
+        assert!(codes.contains("weapon_hit_out_of_range"));
+        assert!(codes.contains("weapon_animation_not_found"));
+        assert!(codes.contains("weapon_skill_not_found"));
+        assert!(codes.contains("item_reference_not_found"));
     }
 }
