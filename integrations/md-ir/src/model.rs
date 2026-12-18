@@ -1,0 +1,199 @@
+use serde::{Deserialize, Serialize};
+
+/// Version of the hardware-independent intermediate representation (MD01).
+pub const IR_SCHEMA_VERSION: &str = "1.0";
+
+/// Top-level hardware-independent intermediate representation of an RPG Maker 2003 project.
+///
+/// This model intentionally excludes target hardware details (such as Mega Drive VRAM,
+/// 15-color palettes, tileplanes, or M68K/Z80 layout) and binary LCF chunk details.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrDocument {
+    pub ir_version: String,
+    pub source: IrProjectMetadata,
+    pub maps: Vec<IrMap>,
+    pub actors: Vec<IrActor>,
+    pub skills: Vec<IrSkill>,
+    pub items: Vec<IrItem>,
+}
+
+impl IrDocument {
+    /// Serializes the IR document to deterministic, pretty-printed JSON.
+    pub fn to_deterministic_json(&self) -> Result<String, serde_json::Error> {
+        let mut normalized = self.clone();
+        normalized.maps.sort_by_key(|m| m.id);
+        normalized.actors.sort_by_key(|a| a.id);
+        normalized.skills.sort_by_key(|s| s.id);
+        normalized.items.sort_by_key(|i| i.id);
+        for actor in &mut normalized.actors {
+            actor.learned_skills.sort_by_key(|s| (s.level, s.skill_id));
+        }
+        serde_json::to_string_pretty(&normalized)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrProjectMetadata {
+    pub project_id: String,
+    pub project_revision: String,
+    pub project_name: Option<String>,
+    pub source_engine: String,
+    pub player_start: Option<IrPlayerStart>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrPlayerStart {
+    pub map_id: u32,
+    pub map_name: Option<String>,
+    pub x: u32,
+    pub y: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrMapKind {
+    Root,
+    Map,
+    Area,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrMap {
+    pub id: u32,
+    pub name: String,
+    pub parent_id: Option<u32>,
+    pub kind: IrMapKind,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrActor {
+    pub id: u32,
+    pub name: String,
+    pub title: Option<String>,
+    pub class_id: Option<u32>,
+    pub initial_level: Option<i32>,
+    pub final_level: Option<i32>,
+    pub character: Option<String>,
+    pub face: Option<String>,
+    pub initial_equipment: Option<IrInitialEquipment>,
+    pub learned_skills: Vec<IrLearnedSkill>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrInitialEquipment {
+    pub weapon_id: Option<u32>,
+    pub shield_id: Option<u32>,
+    pub armor_id: Option<u32>,
+    pub helmet_id: Option<u32>,
+    pub accessory_id: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrLearnedSkill {
+    pub level: i32,
+    pub skill_id: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrSkill {
+    pub id: u32,
+    pub name: String,
+    pub description: Option<String>,
+    pub kind: Option<i32>,
+    pub scope: Option<i32>,
+    pub sp_cost: Option<i32>,
+    pub power: Option<i32>,
+    pub hit: Option<i32>,
+    pub animation_id: Option<i32>,
+    pub switch_id: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrItemKind {
+    Common,
+    Weapon,
+    Shield,
+    Armor,
+    Helmet,
+    Accessory,
+    Medicine,
+    Book,
+    Material,
+    Special,
+    Switch,
+    Unknown,
+}
+
+impl IrItemKind {
+    pub fn from_rm2k3_type(code: Option<i32>) -> Self {
+        match code {
+            Some(0) => Self::Common,
+            Some(1) => Self::Weapon,
+            Some(2) => Self::Shield,
+            Some(3) => Self::Armor,
+            Some(4) => Self::Helmet,
+            Some(5) => Self::Accessory,
+            Some(6) => Self::Medicine,
+            Some(7) => Self::Book,
+            Some(8) => Self::Material,
+            Some(9) => Self::Special,
+            Some(10) => Self::Switch,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrEquipmentStats {
+    pub atk: i32,
+    pub def: i32,
+    pub spi: i32,
+    pub agi: i32,
+    pub two_handed: bool,
+    pub sp_cost: i32,
+    pub hit: i32,
+    pub critical_hit: i32,
+    pub animation_id: Option<u32>,
+    pub state_chance: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrItem {
+    pub id: u32,
+    pub name: String,
+    pub description: Option<String>,
+    pub kind: IrItemKind,
+    pub price: Option<i32>,
+    pub uses: Option<i32>,
+    pub equipment_stats: Option<IrEquipmentStats>,
+    pub occasion_field: Option<bool>,
+    pub occasion_battle: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrDiagnosticSeverity {
+    Info,
+    Warning,
+}
+
+/// Non-blocking compatibility or export diagnostic emitted separately from the IR payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrDiagnostic {
+    pub code: String,
+    pub severity: IrDiagnosticSeverity,
+    pub scope: String,
+    pub target_id: Option<u32>,
+    pub message: String,
+}
+
+/// Result of loading an RM2K3 project into MD01 IR: the neutral IR plus non-blocking diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrBundle {
+    pub document: IrDocument,
+    pub compatibility_diagnostics: Vec<IrDiagnostic>,
+}

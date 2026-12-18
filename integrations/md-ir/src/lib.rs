@@ -1,0 +1,163 @@
+pub mod compatibility;
+pub mod model;
+pub mod reader;
+
+pub use compatibility::evaluate_compatibility;
+pub use model::{
+    IR_SCHEMA_VERSION, IrActor, IrBundle, IrDiagnostic, IrDiagnosticSeverity, IrDocument,
+    IrEquipmentStats, IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap, IrMapKind,
+    IrPlayerStart, IrProjectMetadata, IrSkill,
+};
+pub use reader::{IrError, load_ir_from_project};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn minimal_fixture_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/ci/minimal-lcf")
+            .canonicalize()
+            .expect("minimal-lcf fixture must exist")
+    }
+
+    fn snapshot_file_bytes(dir: &PathBuf) -> BTreeMap<String, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        for entry in fs::read_dir(dir).expect("read fixture dir") {
+            let entry = entry.expect("dir entry");
+            let path = entry.path();
+            if path.is_file() {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .expect("utf8 filename")
+                    .to_string();
+                files.insert(name, fs::read(&path).expect("read file"));
+            }
+        }
+        files
+    }
+
+    #[test]
+    fn ir_serialization_is_deterministic_and_read_only() {
+        let fixture = minimal_fixture_path();
+        let before = snapshot_file_bytes(&fixture);
+
+        let bundle_a = load_ir_from_project(&fixture).expect("first IR load");
+        let bundle_b = load_ir_from_project(&fixture).expect("second IR load");
+
+        let after = snapshot_file_bytes(&fixture);
+        assert_eq!(before, after, "IR reader must never write to RM2K3 files");
+
+        assert_eq!(bundle_a.document, bundle_b.document);
+        let json_a = bundle_a
+            .document
+            .to_deterministic_json()
+            .expect("serialize A");
+        let json_b = bundle_b
+            .document
+            .to_deterministic_json()
+            .expect("serialize B");
+        assert_eq!(json_a, json_b, "IR JSON output must be byte-deterministic");
+
+        assert_eq!(bundle_a.document.ir_version, IR_SCHEMA_VERSION);
+        assert_eq!(bundle_a.document.source.source_engine, "rpg_maker_2003");
+        assert!(!bundle_a.document.actors.is_empty());
+        assert!(!bundle_a.document.items.is_empty());
+        let sword = &bundle_a.document.items[0];
+        assert_eq!(sword.name, "Iron Sword");
+        assert_eq!(sword.kind, IrItemKind::Weapon);
+        let stats = sword
+            .equipment_stats
+            .as_ref()
+            .expect("weapon must populate equipment_stats");
+        assert_eq!(stats.atk, 12);
+        assert_eq!(stats.def, -2);
+        assert!(stats.two_handed);
+    }
+
+    #[test]
+    fn ir_model_is_decoupled_from_megadrive_hardware_terms() {
+        let fixture = minimal_fixture_path();
+        let bundle = load_ir_from_project(&fixture).expect("IR load");
+        let json = bundle
+            .document
+            .to_deterministic_json()
+            .expect("serialize IR")
+            .to_lowercase();
+
+        for forbidden in [
+            "vram",
+            "cram",
+            "palette",
+            "plane_a",
+            "tileplane",
+            "m68k",
+            "sgdk",
+        ] {
+            assert!(
+                !json.contains(forbidden),
+                "hardware-specific term '{forbidden}' leaked into neutral IR"
+            );
+        }
+    }
+
+    #[test]
+    fn compatibility_diagnostics_are_non_blocking() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "sgd-maker-md01-test-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        fs::create_dir_all(&temp_dir).expect("create temp dir");
+        for entry in fs::read_dir(minimal_fixture_path()).expect("read minimal fixture") {
+            let entry = entry.expect("entry");
+            if entry.path().is_file() {
+                fs::copy(entry.path(), temp_dir.join(entry.file_name())).expect("copy fixture");
+            }
+        }
+
+        let mut bundle = load_ir_from_project(&temp_dir).expect("IR load");
+        // Simulate a large roster and long item name; compatibility pass must emit diagnostics without failing.
+        for extra_id in 2..=12 {
+            bundle.document.actors.push(IrActor {
+                id: extra_id,
+                name: format!("Hero {extra_id}"),
+                title: None,
+                class_id: None,
+                initial_level: Some(1),
+                final_level: Some(99),
+                character: None,
+                face: None,
+                initial_equipment: None,
+                learned_skills: Vec::new(),
+            });
+        }
+        bundle.document.items.push(IrItem {
+            id: 99,
+            name: "VeryLongLegendaryBladeName".to_string(),
+            description: None,
+            kind: IrItemKind::Weapon,
+            price: Some(100),
+            uses: None,
+            equipment_stats: None,
+            occasion_field: None,
+            occasion_battle: None,
+        });
+        let diags = evaluate_compatibility(&bundle.document);
+        assert!(diags.iter().any(|d| d.code == "compat_actor_roster_large"));
+        assert!(diags.iter().any(|d| d.code == "compat_item_name_length"));
+        assert!(
+            bundle.document.to_deterministic_json().is_ok(),
+            "diagnostics must remain non-blocking"
+        );
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+}
