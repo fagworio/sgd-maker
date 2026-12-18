@@ -65,9 +65,9 @@ pub fn compile_palettes(inputs: &[(&str, u32, u32, &[u8])]) -> PaletteCompileRes
 
     for &(name, width, height, rgba) in inputs {
         let mut counts: BTreeMap<u16, usize> = BTreeMap::new();
-        for px in rgba.chunks_exact(4) {
-            if px[3] >= 128 {
-                let bgr9 = rgb_to_md_bgr9(px[0], px[1], px[2]);
+        for &[r, g, b, a] in rgba.as_chunks::<4>().0 {
+            if a >= 128 {
+                let bgr9 = rgb_to_md_bgr9(r, g, b);
                 *counts.entry(bgr9).or_insert(0) += 1;
             }
         }
@@ -113,16 +113,16 @@ pub fn compile_palettes(inputs: &[(&str, u32, u32, &[u8])]) -> PaletteCompileRes
 
         let pal = &palettes[target_pal_idx];
         let mut indices = Vec::with_capacity((width * height) as usize);
-        for px in rgba.chunks_exact(4) {
-            if px[3] < 128 {
+        for &[r, g, b, a] in rgba.as_chunks::<4>().0 {
+            if a < 128 {
                 indices.push(0);
                 continue;
             }
-            let bgr9 = rgb_to_md_bgr9(px[0], px[1], px[2]);
+            let bgr9 = rgb_to_md_bgr9(r, g, b);
             let mut best_idx = 1u8;
             let mut best_dist = u32::MAX;
-            for idx in 1..pal.used_colors {
-                let dist = bgr9_distance_sq(bgr9, pal.colors[idx]);
+            for (idx, &pal_color) in pal.colors.iter().enumerate().take(pal.used_colors).skip(1) {
+                let dist = bgr9_distance_sq(bgr9, pal_color);
                 if dist < best_dist {
                     best_dist = dist;
                     best_idx = idx as u8;
