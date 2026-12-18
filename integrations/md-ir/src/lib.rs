@@ -6,11 +6,12 @@ pub mod reader;
 pub use compatibility::evaluate_compatibility;
 pub use lmu_events::parse_lmu_events;
 pub use model::{
-    IR_SCHEMA_VERSION, IrActor, IrBundle, IrChoiceCancelMode, IrCompareOp, IrConditionKind,
-    IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrEquipmentStats, IrEventCommand, IrEventLayer,
-    IrEventPage, IrEventTrigger, IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap,
-    IrMapEvent, IrMapKind, IrNpcGraphic, IrPageCondition, IrPlayerStart, IrProjectMetadata,
-    IrSkill, IrSwitchOp, IrVariableOp, IrVariableOperand,
+    IR_SCHEMA_VERSION, IrActor, IrAttribute, IrAttributeKind, IrBundle, IrChoiceCancelMode,
+    IrClass, IrCompareOp, IrConditionKind, IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrEnemy,
+    IrEquipmentStats, IrEventCommand, IrEventLayer, IrEventPage, IrEventTrigger,
+    IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap, IrMapEvent, IrMapKind,
+    IrNpcGraphic, IrPageCondition, IrPlayerStart, IrProjectMetadata, IrSkill, IrState, IrSwitchOp,
+    IrTroop, IrTroopMember, IrVariableOp, IrVariableOperand,
 };
 pub use reader::{IrError, load_ir_from_project};
 

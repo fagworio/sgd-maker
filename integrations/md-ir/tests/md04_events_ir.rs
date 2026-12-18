@@ -188,8 +188,13 @@ fn md04_02_parses_lmu_events_pages_preconditions_triggers_and_commands() {
             events: parsed,
         }],
         actors: Vec::new(),
+        classes: Vec::new(),
         skills: Vec::new(),
         items: Vec::new(),
+        states: Vec::new(),
+        attributes: Vec::new(),
+        enemies: Vec::new(),
+        troops: Vec::new(),
     };
     let diags = evaluate_compatibility(&doc);
     let unsupported_diag = diags
@@ -273,8 +278,13 @@ fn md04_02_events_ir_json_is_deterministic_and_hardware_agnostic() {
                 }],
             }],
             actors: Vec::new(),
+            classes: Vec::new(),
             skills: Vec::new(),
             items: Vec::new(),
+            states: Vec::new(),
+            attributes: Vec::new(),
+            enemies: Vec::new(),
+            troops: Vec::new(),
         }
     };
 

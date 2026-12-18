@@ -81,5 +81,35 @@ pub fn evaluate_compatibility(doc: &IrDocument) -> Vec<IrDiagnostic> {
         }
     }
 
+    for class in &doc.classes {
+        if class.two_weapon {
+            diagnostics.push(IrDiagnostic {
+                code: "compat_class_two_weapon_unsupported".to_string(),
+                severity: IrDiagnosticSeverity::Warning,
+                scope: "class".to_string(),
+                target_id: Some(class.id),
+                message: format!(
+                    "Class {} enables two_weapon which is outside the MD05 single-weapon battle profile.",
+                    class.id
+                ),
+            });
+        }
+    }
+
+    for troop in &doc.troops {
+        if troop.member_count > 4 {
+            diagnostics.push(IrDiagnostic {
+                code: "compat_troop_size_limit".to_string(),
+                severity: IrDiagnosticSeverity::Warning,
+                scope: "troop".to_string(),
+                target_id: Some(troop.id),
+                message: format!(
+                    "Troop {} has {} members (> 4 max simultaneous enemies in MD05 profile).",
+                    troop.id, troop.member_count
+                ),
+            });
+        }
+    }
+
     diagnostics
 }

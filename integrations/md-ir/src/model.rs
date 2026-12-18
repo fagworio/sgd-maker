@@ -13,8 +13,18 @@ pub struct IrDocument {
     pub source: IrProjectMetadata,
     pub maps: Vec<IrMap>,
     pub actors: Vec<IrActor>,
+    #[serde(default)]
+    pub classes: Vec<IrClass>,
     pub skills: Vec<IrSkill>,
     pub items: Vec<IrItem>,
+    #[serde(default)]
+    pub states: Vec<IrState>,
+    #[serde(default)]
+    pub attributes: Vec<IrAttribute>,
+    #[serde(default)]
+    pub enemies: Vec<IrEnemy>,
+    #[serde(default)]
+    pub troops: Vec<IrTroop>,
 }
 
 impl IrDocument {
@@ -29,8 +39,13 @@ impl IrDocument {
             }
         }
         normalized.actors.sort_by_key(|a| a.id);
+        normalized.classes.sort_by_key(|c| c.id);
         normalized.skills.sort_by_key(|s| s.id);
         normalized.items.sort_by_key(|i| i.id);
+        normalized.states.sort_by_key(|s| s.id);
+        normalized.attributes.sort_by_key(|a| a.id);
+        normalized.enemies.sort_by_key(|e| e.id);
+        normalized.troops.sort_by_key(|t| t.id);
         for actor in &mut normalized.actors {
             actor.learned_skills.sort_by_key(|s| (s.level, s.skill_id));
         }
@@ -397,9 +412,92 @@ pub struct IrDiagnostic {
     pub message: String,
 }
 
-/// Result of loading an RM2K3 project into MD01 IR: the neutral IR plus non-blocking diagnostics.
+/// Result of loading an RM2K3 project into MD01+ IR: the neutral IR plus non-blocking diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IrBundle {
     pub document: IrDocument,
     pub compatibility_diagnostics: Vec<IrDiagnostic>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrClass {
+    pub id: u32,
+    pub name: String,
+    pub two_weapon: bool,
+    pub lock_equipment: bool,
+    pub auto_battle: bool,
+    pub super_guard: bool,
+    pub skill_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrState {
+    pub id: u32,
+    pub name: String,
+    pub state_type: Option<i32>,
+    pub priority: Option<i32>,
+    pub restriction: Option<i32>,
+    pub persistence: Option<i32>,
+    pub hold_turn: i32,
+    pub auto_release_prob: i32,
+    pub affect_type: i32,
+    pub affect_attack: bool,
+    pub affect_defense: bool,
+    pub affect_spirit: bool,
+    pub affect_agility: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrAttributeKind {
+    Physical,
+    Magical,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrAttribute {
+    pub id: u32,
+    pub name: String,
+    pub kind: IrAttributeKind,
+    pub a_rate: i32,
+    pub b_rate: i32,
+    pub c_rate: i32,
+    pub d_rate: i32,
+    pub e_rate: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrEnemy {
+    pub id: u32,
+    pub name: String,
+    pub battler_name: Option<String>,
+    pub max_hp: i32,
+    pub max_sp: i32,
+    pub attack: i32,
+    pub defense: i32,
+    pub spirit: i32,
+    pub agility: i32,
+    pub exp: i32,
+    pub gold: i32,
+    pub drop_id: Option<i32>,
+    pub action_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrTroopMember {
+    pub id: u32,
+    pub enemy_id: u32,
+    pub x: i32,
+    pub y: i32,
+    pub invisible: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrTroop {
+    pub id: u32,
+    pub name: String,
+    pub member_count: usize,
+    pub page_count: usize,
+    #[serde(default)]
+    pub members: Vec<IrTroopMember>,
 }

@@ -1,0 +1,260 @@
+use sgd_maker_md_battle::{
+    UnsupportedBattlePolicy, compile_battle_database, emit_sgdk_battle_header,
+};
+use sgd_maker_md_ir::{
+    IR_SCHEMA_VERSION, IrActor, IrClass, IrDocument, IrEnemy, IrEquipmentStats, IrInitialEquipment,
+    IrItem, IrItemKind, IrLearnedSkill, IrProjectMetadata, IrSkill, IrState, IrTroop,
+    IrTroopMember,
+};
+
+fn sample_battle_doc() -> IrDocument {
+    IrDocument {
+        ir_version: IR_SCHEMA_VERSION.to_owned(),
+        source: IrProjectMetadata {
+            project_id: "battle".to_owned(),
+            project_revision: "1".to_owned(),
+            project_name: Some("BattleDemo".to_owned()),
+            source_engine: "rpg_maker_2003".to_owned(),
+            player_start: None,
+        },
+        maps: Vec::new(),
+        actors: vec![IrActor {
+            id: 1,
+            name: "Alex".to_owned(),
+            title: None,
+            class_id: Some(1),
+            initial_level: Some(1),
+            final_level: Some(50),
+            character: None,
+            face: None,
+            initial_equipment: Some(IrInitialEquipment {
+                weapon_id: Some(1),
+                shield_id: Some(2),
+                armor_id: None,
+                helmet_id: None,
+                accessory_id: None,
+            }),
+            learned_skills: vec![
+                IrLearnedSkill {
+                    level: 1,
+                    skill_id: 1,
+                },
+                IrLearnedSkill {
+                    level: 1,
+                    skill_id: 2,
+                },
+            ],
+        }],
+        classes: vec![IrClass {
+            id: 1,
+            name: "Hero".to_owned(),
+            super_guard: true,
+            ..Default::default()
+        }],
+        skills: vec![
+            IrSkill {
+                id: 1,
+                name: "PoisonStrike".to_owned(),
+                description: None,
+                kind: Some(0),
+                scope: Some(0),
+                sp_cost: Some(4),
+                power: Some(18),
+                hit: Some(100),
+                animation_id: None,
+                switch_id: None,
+            },
+            IrSkill {
+                id: 2,
+                name: "Heal".to_owned(),
+                description: None,
+                kind: Some(0),
+                scope: Some(3),
+                sp_cost: Some(5),
+                power: Some(30),
+                hit: Some(100),
+                animation_id: None,
+                switch_id: None,
+            },
+        ],
+        items: vec![
+            IrItem {
+                id: 1,
+                name: "SteelBlade".to_owned(),
+                description: None,
+                kind: IrItemKind::Weapon,
+                price: Some(200),
+                uses: Some(0),
+                equipment_stats: Some(IrEquipmentStats {
+                    atk: 14,
+                    def: 0,
+                    spi: 0,
+                    agi: 3,
+                    two_handed: false,
+                    sp_cost: 0,
+                    hit: 95,
+                    critical_hit: 15,
+                    animation_id: None,
+                    state_chance: 0,
+                }),
+                occasion_field: Some(false),
+                occasion_battle: Some(true),
+            },
+            IrItem {
+                id: 2,
+                name: "OakShield".to_owned(),
+                description: None,
+                kind: IrItemKind::Shield,
+                price: Some(80),
+                uses: Some(0),
+                equipment_stats: Some(IrEquipmentStats {
+                    atk: 0,
+                    def: 6,
+                    spi: 2,
+                    agi: 0,
+                    two_handed: false,
+                    sp_cost: 0,
+                    hit: 0,
+                    critical_hit: 0,
+                    animation_id: None,
+                    state_chance: 0,
+                }),
+                occasion_field: Some(false),
+                occasion_battle: Some(true),
+            },
+        ],
+        states: vec![
+            IrState {
+                id: 1,
+                name: "Death".to_owned(),
+                restriction: Some(1),
+                ..Default::default()
+            },
+            IrState {
+                id: 2,
+                name: "Poison".to_owned(),
+                hold_turn: 3,
+                auto_release_prob: 40,
+                affect_type: 0,
+                affect_defense: true,
+                ..Default::default()
+            },
+        ],
+        attributes: Vec::new(),
+        enemies: vec![IrEnemy {
+            id: 1,
+            name: "Goblin".to_owned(),
+            max_hp: 55,
+            max_sp: 10,
+            attack: 22,
+            defense: 10,
+            spirit: 8,
+            agility: 18,
+            exp: 25,
+            gold: 18,
+            ..Default::default()
+        }],
+        troops: vec![IrTroop {
+            id: 1,
+            name: "GoblinDuo".to_owned(),
+            member_count: 2,
+            page_count: 0,
+            members: vec![
+                IrTroopMember {
+                    id: 1,
+                    enemy_id: 1,
+                    x: 200,
+                    y: 90,
+                    invisible: false,
+                },
+                IrTroopMember {
+                    id: 2,
+                    enemy_id: 1,
+                    x: 250,
+                    y: 120,
+                    invisible: false,
+                },
+            ],
+        }],
+    }
+}
+
+#[test]
+fn md05_03_compiles_deterministic_battle_tables_and_equipment_stats() {
+    let doc = sample_battle_doc();
+    let b1 = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject).expect("compile 1");
+    let b2 = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject).expect("compile 2");
+    assert_eq!(b1, b2);
+    assert_eq!(b1.actors[0].atk, 18 + 14);
+    assert_eq!(b1.actors[0].def, 14 + 6);
+    assert_eq!(b1.actors[0].agi, 22 + 3);
+    assert!(b1.actors[0].super_guard);
+    assert_eq!(b1.skills[0].state_id, 2);
+    assert!(b1.budget.rom_fits);
+    assert!(b1.budget.ram_fits);
+
+    let hdr = emit_sgdk_battle_header(&b1);
+    assert!(hdr.contains("MD05_BATTLE_ASSETS_H"));
+    assert!(hdr.contains("SteelBlade") || hdr.contains("Alex"));
+    assert!(hdr.contains("PoisonStrike"));
+    assert!(hdr.contains("Goblin"));
+}
+
+#[test]
+fn md05_03_rejects_orphan_references_and_profile_limits() {
+    let mut bad_eq = sample_battle_doc();
+    bad_eq.actors[0]
+        .initial_equipment
+        .as_mut()
+        .unwrap()
+        .weapon_id = Some(999);
+    let err = compile_battle_database(&bad_eq, UnsupportedBattlePolicy::Reject).unwrap_err();
+    assert!(err.contains("missing equipment item_id=999"));
+
+    let mut bad_skill = sample_battle_doc();
+    bad_skill.actors[0].learned_skills[0].skill_id = 888;
+    let err2 = compile_battle_database(&bad_skill, UnsupportedBattlePolicy::Reject).unwrap_err();
+    assert!(err2.contains("missing skill_id=888"));
+
+    let mut bad_troop = sample_battle_doc();
+    bad_troop.troops[0].members[0].enemy_id = 777;
+    let err3 = compile_battle_database(&bad_troop, UnsupportedBattlePolicy::Reject).unwrap_err();
+    assert!(err3.contains("missing enemy_id=777"));
+
+    let mut big_troop = sample_battle_doc();
+    for i in 3..=7 {
+        big_troop.troops[0].members.push(IrTroopMember {
+            id: i,
+            enemy_id: 1,
+            x: 200,
+            y: 100,
+            invisible: false,
+        });
+    }
+    let err4 = compile_battle_database(&big_troop, UnsupportedBattlePolicy::Reject).unwrap_err();
+    assert!(err4.contains("> max 4"));
+}
+
+#[test]
+fn md05_03_rejects_unsupported_skill_type_or_emits_diagnostic() {
+    let mut doc = sample_battle_doc();
+    doc.skills.push(IrSkill {
+        id: 3,
+        name: "Teleport".to_owned(),
+        description: None,
+        kind: Some(1), // Type_teleport unsupported
+        scope: Some(0),
+        sp_cost: Some(2),
+        power: Some(0),
+        hit: Some(100),
+        animation_id: None,
+        switch_id: None,
+    });
+    let err = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject).unwrap_err();
+    assert!(err.contains("unsupported type=1"));
+
+    let diag =
+        compile_battle_database(&doc, UnsupportedBattlePolicy::DiagnosticOnly).expect("diag");
+    assert_eq!(diag.diagnostics.len(), 1);
+    assert_eq!(diag.diagnostics[0].target_id, 3);
+}

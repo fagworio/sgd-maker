@@ -1,8 +1,9 @@
 use crate::compatibility::evaluate_compatibility;
 use crate::lmu_events::parse_lmu_events;
 use crate::model::{
-    IR_SCHEMA_VERSION, IrActor, IrBundle, IrDocument, IrEquipmentStats, IrInitialEquipment, IrItem,
-    IrItemKind, IrLearnedSkill, IrMap, IrMapKind, IrPlayerStart, IrProjectMetadata, IrSkill,
+    IR_SCHEMA_VERSION, IrActor, IrBundle, IrClass, IrDocument, IrEnemy, IrEquipmentStats,
+    IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap, IrMapKind, IrPlayerStart,
+    IrProjectMetadata, IrSkill, IrState, IrTroop,
 };
 use serde_json::Value;
 use sgd_maker_project_core::ProjectSession;
@@ -70,13 +71,21 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
         }
     }
     let mut actors = parse_actors(report.get("actors").and_then(Value::as_array));
+    let mut classes = parse_classes(report.get("classes").and_then(Value::as_array));
     let mut skills = parse_skills(report.get("skills").and_then(Value::as_array));
     let mut items = parse_items(report.get("items").and_then(Value::as_array));
+    let mut states = parse_states(report.get("states").and_then(Value::as_array));
+    let mut enemies = parse_enemies(report.get("enemies").and_then(Value::as_array));
+    let mut troops = parse_troops(report.get("troops").and_then(Value::as_array));
 
     maps.sort_by_key(|m| m.id);
     actors.sort_by_key(|a| a.id);
+    classes.sort_by_key(|c| c.id);
     skills.sort_by_key(|s| s.id);
     items.sort_by_key(|i| i.id);
+    states.sort_by_key(|s| s.id);
+    enemies.sort_by_key(|e| e.id);
+    troops.sort_by_key(|t| t.id);
 
     let document = IrDocument {
         ir_version: IR_SCHEMA_VERSION.to_string(),
@@ -94,8 +103,13 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
         },
         maps,
         actors,
+        classes,
         skills,
         items,
+        states,
+        attributes: Vec::new(),
+        enemies,
+        troops,
     };
 
     let compatibility_diagnostics = evaluate_compatibility(&document);
@@ -267,6 +281,103 @@ fn parse_items(arr: Option<&Vec<Value>>) -> Vec<IrItem> {
                 equipment_stats,
                 occasion_field: entry.get("occasion_field").and_then(Value::as_bool),
                 occasion_battle: entry.get("occasion_battle").and_then(Value::as_bool),
+            })
+        })
+        .collect()
+}
+
+fn parse_classes(arr: Option<&Vec<Value>>) -> Vec<IrClass> {
+    arr.into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let id = as_u32(entry.get("id"))?;
+            Some(IrClass {
+                id,
+                name: as_opt_str(entry.get("name")).unwrap_or_default(),
+                two_weapon: entry
+                    .get("two_weapon")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                lock_equipment: entry
+                    .get("lock_equipment")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                auto_battle: entry
+                    .get("auto_battle")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                super_guard: entry
+                    .get("super_guard")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                skill_count: entry
+                    .get("skill_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as usize,
+            })
+        })
+        .collect()
+}
+
+fn parse_states(arr: Option<&Vec<Value>>) -> Vec<IrState> {
+    arr.into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let id = as_u32(entry.get("id"))?;
+            Some(IrState {
+                id,
+                name: as_opt_str(entry.get("name")).unwrap_or_default(),
+                state_type: as_i32(entry.get("state_type")),
+                priority: as_i32(entry.get("priority")),
+                restriction: as_i32(entry.get("restriction")),
+                persistence: as_i32(entry.get("persistence")),
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
+fn parse_enemies(arr: Option<&Vec<Value>>) -> Vec<IrEnemy> {
+    arr.into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let id = as_u32(entry.get("id"))?;
+            Some(IrEnemy {
+                id,
+                name: as_opt_str(entry.get("name")).unwrap_or_default(),
+                battler_name: as_opt_str(entry.get("battler_name")),
+                max_hp: as_i32(entry.get("max_hp")).unwrap_or(10),
+                max_sp: as_i32(entry.get("max_sp")).unwrap_or(0),
+                attack: as_i32(entry.get("attack")).unwrap_or(10),
+                defense: as_i32(entry.get("defense")).unwrap_or(10),
+                spirit: as_i32(entry.get("spirit")).unwrap_or(10),
+                agility: as_i32(entry.get("agility")).unwrap_or(10),
+                exp: as_i32(entry.get("exp")).unwrap_or(0),
+                gold: as_i32(entry.get("gold")).unwrap_or(0),
+                drop_id: as_i32(entry.get("drop_id")),
+                action_count: entry
+                    .get("action_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as usize,
+            })
+        })
+        .collect()
+}
+
+fn parse_troops(arr: Option<&Vec<Value>>) -> Vec<IrTroop> {
+    arr.into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let id = as_u32(entry.get("id"))?;
+            Some(IrTroop {
+                id,
+                name: as_opt_str(entry.get("name")).unwrap_or_default(),
+                member_count: entry
+                    .get("member_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as usize,
+                page_count: entry.get("page_count").and_then(Value::as_u64).unwrap_or(0) as usize,
+                members: Vec::new(),
             })
         })
         .collect()
