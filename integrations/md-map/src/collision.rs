@@ -45,21 +45,36 @@ pub fn build_collision_matrix(
 
     let mut cell_masks = Vec::with_capacity(expected);
     for i in 0..expected {
+        let x = (i as u32) % map.width;
+        let y = (i as u32) / map.width;
         let lower_raw = map.lower_layer[i];
         let upper_raw = map.upper_layer[i];
-        let upper_idx = ChipsetSpec::upper_passability_index(upper_raw)
-            .ok_or_else(|| format!("unrecognized upper tile ID {upper_raw} at cell {i}"))?;
-        let upper_mask = *chipset
-            .upper_masks
-            .get(upper_idx)
-            .ok_or_else(|| format!("upper passability index {upper_idx} out of range"))?;
+        let upper_idx = ChipsetSpec::upper_passability_index(upper_raw).ok_or_else(|| {
+            format!(
+                "unsupported tile in map_id={} layer=upper ({x},{y}) tile_id={upper_raw}",
+                map.id
+            )
+        })?;
+        let upper_mask = *chipset.upper_masks.get(upper_idx).ok_or_else(|| {
+            format!(
+                "upper passability index {upper_idx} out of range in map_id={} layer=upper ({x},{y}) tile_id={upper_raw}",
+                map.id
+            )
+        })?;
 
-        let (lower_idx, autotile_id) = ChipsetSpec::lower_passability_index(lower_raw)
-            .ok_or_else(|| format!("unrecognized lower tile ID {lower_raw} at cell {i}"))?;
-        let lower_mask = *chipset
-            .lower_masks
-            .get(lower_idx)
-            .ok_or_else(|| format!("lower passability index {lower_idx} out of range"))?;
+        let (lower_idx, autotile_id) =
+            ChipsetSpec::lower_passability_index(lower_raw).ok_or_else(|| {
+                format!(
+                    "unsupported tile in map_id={} layer=lower ({x},{y}) tile_id={lower_raw}",
+                    map.id
+                )
+            })?;
+        let lower_mask = *chipset.lower_masks.get(lower_idx).ok_or_else(|| {
+            format!(
+                "lower passability index {lower_idx} out of range in map_id={} layer=lower ({x},{y}) tile_id={lower_raw}",
+                map.id
+            )
+        })?;
 
         let mut allowed = 0u8;
         for dir_bit in [PASS_DOWN, PASS_LEFT, PASS_RIGHT, PASS_UP] {

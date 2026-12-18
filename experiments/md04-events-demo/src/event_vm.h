@@ -1,0 +1,71 @@
+#ifndef MD04_EVENT_VM_H
+#define MD04_EVENT_VM_H
+
+#include <genesis.h>
+#include "../build/md04_events_assets.h"
+
+typedef enum {
+    VM_STATE_IDLE = 0,
+    VM_STATE_RUNNING = 1,
+    VM_STATE_WAIT_FRAMES = 2,
+    VM_STATE_WAIT_DIALOG = 3,
+    VM_STATE_WAIT_CHOICE = 4,
+    VM_STATE_MAP_TRANSFER = 5
+} EventVmState;
+
+#define MAX_ACTIVE_NPCS 16
+#define DIALOG_MAX_LINES 3
+#define DIALOG_MAX_COLS  34
+
+typedef struct {
+    u16 event_index;
+    s16 active_page_index; // -1 if no page matches preconditions
+} NpcRuntimeSlot;
+
+typedef struct {
+    EventVmState state;
+    u16 active_page_index;
+    u16 pc;
+    u16 wait_frames_rem;
+
+    // Dialog / Choice non-blocking state
+    const char *dialog_text;
+    u16 dialog_offset;
+    u8 dialog_needs_redraw;
+    u8 choice_count;
+    u8 choice_cancel_mode;
+    u8 choice_cursor;
+    u16 choice_str_ids[4];
+    u16 choice_targets[4];
+
+    // Map transfer deferred payload (applied cleanly outside opcode loop)
+    u8 pending_map_index;
+    u16 pending_spawn_x;
+    u16 pending_spawn_y;
+    u8 pending_dir;
+
+    // RM2K3 Switches & Variables in Mega Drive Work RAM
+    u8 switches[MD04_MAX_SWITCHES / 8];
+    s32 variables[MD04_MAX_VARIABLES];
+
+    // Active map NPCs (descending RM2K3 page resolution)
+    u8 active_npc_count;
+    NpcRuntimeSlot npcs[MAX_ACTIVE_NPCS];
+    u8 state_dirty;
+} EventVm;
+
+void vm_init(EventVm *vm);
+u8 vm_get_switch(const EventVm *vm, u16 switch_id_1based);
+void vm_set_switch(EventVm *vm, u16 switch_id_1based, u8 on);
+s32 vm_get_variable(const EventVm *vm, u16 var_id_1based);
+void vm_set_variable(EventVm *vm, u16 var_id_1based, s32 val);
+
+void vm_refresh_map_npcs(EventVm *vm, u8 map_index);
+u8 vm_npc_blocks_tile(const EventVm *vm, u16 tx, u16 ty);
+s16 vm_find_triggered_event(const EventVm *vm, u16 tx, u16 ty, u8 trigger_type);
+void vm_start_page(EventVm *vm, u16 page_index);
+
+// Executes at most 1 non-blocking cooperative tick per frame.
+void vm_step_frame(EventVm *vm, u16 joy_pressed, u16 joy_prev);
+
+#endif

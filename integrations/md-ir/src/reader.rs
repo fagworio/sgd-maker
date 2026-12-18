@@ -1,4 +1,5 @@
 use crate::compatibility::evaluate_compatibility;
+use crate::lmu_events::parse_lmu_events;
 use crate::model::{
     IR_SCHEMA_VERSION, IrActor, IrBundle, IrDocument, IrEquipmentStats, IrInitialEquipment, IrItem,
     IrItemKind, IrLearnedSkill, IrMap, IrMapKind, IrPlayerStart, IrProjectMetadata, IrSkill,
@@ -51,6 +52,23 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
 
     let player_start = report.get("player_start").and_then(parse_player_start);
     let mut maps = parse_maps(report.get("maps").and_then(Value::as_array));
+    for map in &mut maps {
+        if map.kind != IrMapKind::Map || map.id == 0 {
+            continue;
+        }
+        let lmu_path = project_dir.join(format!("Map{:04}.lmu", map.id));
+        if lmu_path.exists() {
+            let bytes = std::fs::read(&lmu_path).map_err(|e| {
+                IrError::InvalidProjectReport(format!("failed to read {}: {e}", lmu_path.display()))
+            })?;
+            map.events = parse_lmu_events(&bytes).map_err(|e| {
+                IrError::InvalidProjectReport(format!(
+                    "failed to parse events in {}: {e}",
+                    lmu_path.display()
+                ))
+            })?;
+        }
+    }
     let mut actors = parse_actors(report.get("actors").and_then(Value::as_array));
     let mut skills = parse_skills(report.get("skills").and_then(Value::as_array));
     let mut items = parse_items(report.get("items").and_then(Value::as_array));
@@ -134,6 +152,7 @@ fn parse_maps(arr: Option<&Vec<Value>>) -> Vec<IrMap> {
                 kind,
                 width: as_u32(entry.get("width")),
                 height: as_u32(entry.get("height")),
+                events: Vec::new(),
             })
         })
         .collect()

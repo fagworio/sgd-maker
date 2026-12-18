@@ -22,6 +22,12 @@ impl IrDocument {
     pub fn to_deterministic_json(&self) -> Result<String, serde_json::Error> {
         let mut normalized = self.clone();
         normalized.maps.sort_by_key(|m| m.id);
+        for map in &mut normalized.maps {
+            map.events.sort_by_key(|e| e.id);
+            for ev in &mut map.events {
+                ev.pages.sort_by_key(|p| p.id);
+            }
+        }
         normalized.actors.sort_by_key(|a| a.id);
         normalized.skills.sort_by_key(|s| s.id);
         normalized.items.sort_by_key(|i| i.id);
@@ -66,6 +72,206 @@ pub struct IrMap {
     pub kind: IrMapKind,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    #[serde(default)]
+    pub events: Vec<IrMapEvent>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrEventTrigger {
+    ActionKey,
+    PlayerTouch,
+    EventTouch,
+    Autorun,
+    Parallel,
+}
+
+impl IrEventTrigger {
+    pub fn from_rm2k3(code: u32) -> Self {
+        match code {
+            0 => Self::ActionKey,
+            1 => Self::PlayerTouch,
+            2 => Self::EventTouch,
+            3 => Self::Autorun,
+            _ => Self::Parallel,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrEventLayer {
+    BelowPlayer,
+    SameLevel,
+    AbovePlayer,
+}
+
+impl IrEventLayer {
+    pub fn from_rm2k3(code: u32) -> Self {
+        match code {
+            0 => Self::BelowPlayer,
+            2 => Self::AbovePlayer,
+            _ => Self::SameLevel,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrCompareOp {
+    Equal,
+    GreaterEqual,
+    LessEqual,
+    Greater,
+    Less,
+    NotEqual,
+}
+
+impl IrCompareOp {
+    pub fn from_rm2k3(code: i32) -> Self {
+        match code {
+            0 => Self::Equal,
+            1 => Self::GreaterEqual,
+            2 => Self::LessEqual,
+            3 => Self::Greater,
+            4 => Self::Less,
+            _ => Self::NotEqual,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrPageCondition {
+    pub switch_a_id: Option<u32>,
+    pub switch_b_id: Option<u32>,
+    pub variable_id: Option<u32>,
+    pub variable_value: i32,
+    pub compare_op: Option<IrCompareOp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrNpcGraphic {
+    pub character_name: String,
+    pub character_index: u32,
+    pub direction: u8,
+    pub pattern: u8,
+    pub translucent: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrSwitchOp {
+    SetOn,
+    SetOff,
+    Toggle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrVariableOp {
+    Set,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum IrVariableOperand {
+    Constant(i32),
+    Variable(u32),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum IrConditionKind {
+    Switch {
+        switch_id: u32,
+        expected_on: bool,
+    },
+    Variable {
+        variable_id: u32,
+        op: IrCompareOp,
+        operand: IrVariableOperand,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum IrChoiceCancelMode {
+    Disallow,
+    Choice(u8),
+    Branch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum IrEventCommand {
+    ShowMessage {
+        lines: Vec<String>,
+    },
+    ShowChoices {
+        options: Vec<String>,
+        cancel_mode: IrChoiceCancelMode,
+    },
+    ChoiceOption {
+        option_index: u8,
+        label: String,
+    },
+    ChoiceEnd,
+    ControlSwitch {
+        switch_id: u32,
+        op: IrSwitchOp,
+    },
+    ControlVariable {
+        variable_id: u32,
+        op: IrVariableOp,
+        operand: IrVariableOperand,
+    },
+    ConditionalBranch {
+        condition: IrConditionKind,
+        has_else: bool,
+    },
+    ElseBranch,
+    EndBranch,
+    Wait {
+        frames: u32,
+    },
+    TransferPlayer {
+        map_id: u32,
+        x: u32,
+        y: u32,
+        direction: u8,
+    },
+    End,
+    Unsupported {
+        opcode: i32,
+        indent: i32,
+        text: String,
+        parameters: Vec<i32>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrEventPage {
+    pub id: u32,
+    pub condition: IrPageCondition,
+    pub graphic: IrNpcGraphic,
+    pub trigger: IrEventTrigger,
+    pub layer: IrEventLayer,
+    pub overlap_forbidden: bool,
+    pub commands: Vec<IrEventCommand>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrMapEvent {
+    pub id: u32,
+    pub name: String,
+    pub x: u32,
+    pub y: u32,
+    pub pages: Vec<IrEventPage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

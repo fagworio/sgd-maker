@@ -142,11 +142,10 @@ fn autotile_subtiles(
     block: u8,
     autotile_id: u8,
     autotile_blocks: &BTreeMap<u8, Vec<u8>>,
-    fallback: [Tile8x8; 4],
 ) -> Result<[Tile8x8; 4], String> {
-    let Some(sheet) = autotile_blocks.get(&block) else {
-        return Ok(fallback);
-    };
+    let sheet = autotile_blocks
+        .get(&block)
+        .ok_or_else(|| format!("missing autotile block {block}"))?;
     if sheet.len() != 48 * 64 {
         return Err(format!(
             "autotile block {block} expected 48x64 (3072) pixels, got {}",
@@ -203,22 +202,32 @@ pub fn compile_maps(
                 let cell_idx = my * (map.width as usize) + mx;
                 let lower_raw = map.lower_layer[cell_idx];
                 let lower_subs = match decode_lower_tile(lower_raw).ok_or_else(|| {
-                    format!("unsupported lower tile {lower_raw} in map {}", map.id)
+                    format!(
+                        "unsupported tile in map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}",
+                        map.id
+                    )
                 })? {
                     LowerTileKind::Static { index } => metatile_subtiles_from_sheet(
                         tileset.lower_sheet_width,
                         tileset.lower_sheet_height,
                         tileset.lower_sheet_indices,
                         index as usize,
-                    )?,
+                    )
+                    .map_err(|e| {
+                        format!(
+                            "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
+                            map.id
+                        )
+                    })?,
                     LowerTileKind::Autotile { block, autotile_id } => {
-                        let fallback = metatile_subtiles_from_sheet(
-                            tileset.lower_sheet_width,
-                            tileset.lower_sheet_height,
-                            tileset.lower_sheet_indices,
-                            0,
-                        )?;
-                        autotile_subtiles(block, autotile_id, tileset.autotile_blocks, fallback)?
+                        autotile_subtiles(block, autotile_id, tileset.autotile_blocks).map_err(
+                            |e| {
+                                format!(
+                                    "unsupported autotile in map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
+                                    map.id
+                                )
+                            },
+                        )?
                     }
                     LowerTileKind::Ocean { block, .. } | LowerTileKind::Animated { block, .. } => {
                         metatile_subtiles_from_sheet(
@@ -226,7 +235,13 @@ pub fn compile_maps(
                             tileset.lower_sheet_height,
                             tileset.lower_sheet_indices,
                             block as usize,
-                        )?
+                        )
+                        .map_err(|e| {
+                            format!(
+                                "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
+                                map.id
+                            )
+                        })?
                     }
                 };
 
@@ -244,7 +259,10 @@ pub fn compile_maps(
 
                 let upper_raw = map.upper_layer[cell_idx];
                 let upper = decode_upper_tile(upper_raw).ok_or_else(|| {
-                    format!("unsupported upper tile {upper_raw} in map {}", map.id)
+                    format!(
+                        "unsupported tile in map_id={} layer=upper ({mx},{my}) tile_id={upper_raw}",
+                        map.id
+                    )
                 })?;
 
                 if upper.index == 0 {
@@ -261,7 +279,13 @@ pub fn compile_maps(
                     tileset.upper_sheet_height,
                     tileset.upper_sheet_indices,
                     upper.index as usize,
-                )?;
+                )
+                .map_err(|e| {
+                    format!(
+                        "map_id={} layer=upper ({mx},{my}) tile_id={upper_raw}: {e}",
+                        map.id
+                    )
+                })?;
                 let base_a = raw_tiles.len();
                 for sub in upper_subs {
                     raw_tiles.push((sub, tileset.palette_id));

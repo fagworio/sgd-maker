@@ -138,6 +138,7 @@ static void check_portals(void) {
     }
 }
 
+#ifdef QA_AUTODEMO
 typedef struct {
     s8 dx;
     s8 dy;
@@ -158,6 +159,7 @@ static const DemoLeg demo_script[] = {
     { 0,  0, 0,          60 }, // pause in Map 2 -> shot 4
 };
 #define DEMO_LEG_COUNT (sizeof(demo_script) / sizeof(demo_script[0]))
+#endif
 
 int main(bool hardReset) {
     (void)hardReset;
@@ -177,9 +179,11 @@ int main(bool hardReset) {
 
     load_map(0, 3, 5);
 
+#ifdef QA_AUTODEMO
     u8 demo_active = 1;
     u16 demo_idx = 0;
     u16 demo_rem = demo_script[0].steps;
+#endif
 
     while (1) {
         if (state.moving) {
@@ -199,6 +203,7 @@ int main(bool hardReset) {
             s8 dx = 0;
             s8 dy = 0;
             u8 bit = 0;
+#ifdef QA_AUTODEMO
             if (joy & BUTTON_ALL) {
                 demo_active = 0;
             }
@@ -232,7 +237,9 @@ int main(bool hardReset) {
                         }
                     }
                 }
-            } else {
+            } else
+#endif
+            {
                 if (joy & BUTTON_RIGHT) {
                     dx = 1; bit = PASS_RIGHT;
                 } else if (joy & BUTTON_LEFT) {

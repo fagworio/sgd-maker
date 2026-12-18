@@ -1,0 +1,324 @@
+#include "event_vm.h"
+#include <string.h>
+
+static u16 read_u16_be(const u8 *p) {
+    return ((u16)p[0] << 8) | (u16)p[1];
+}
+
+static s32 read_i32_be(const u8 *p) {
+    u32 u = ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | (u32)p[3];
+    return (s32)u;
+}
+
+void vm_init(EventVm *vm) {
+    memset(vm, 0, sizeof(EventVm));
+    vm->state = VM_STATE_IDLE;
+}
+
+u8 vm_get_switch(const EventVm *vm, u16 switch_id_1based) {
+    if (switch_id_1based == 0 || switch_id_1based > MD04_MAX_SWITCHES) return 0;
+    u16 idx = switch_id_1based - 1;
+    return (vm->switches[idx >> 3] >> (idx & 7)) & 1;
+}
+
+void vm_set_switch(EventVm *vm, u16 switch_id_1based, u8 on) {
+    if (switch_id_1based == 0 || switch_id_1based > MD04_MAX_SWITCHES) return;
+    u16 idx = switch_id_1based - 1;
+    if (on) {
+        vm->switches[idx >> 3] |= (u8)(1u << (idx & 7));
+    } else {
+        vm->switches[idx >> 3] &= (u8)~(1u << (idx & 7));
+    }
+    vm->state_dirty = 1;
+}
+
+s32 vm_get_variable(const EventVm *vm, u16 var_id_1based) {
+    if (var_id_1based == 0 || var_id_1based > MD04_MAX_VARIABLES) return 0;
+    return vm->variables[var_id_1based - 1];
+}
+
+void vm_set_variable(EventVm *vm, u16 var_id_1based, s32 val) {
+    if (var_id_1based == 0 || var_id_1based > MD04_MAX_VARIABLES) return;
+    vm->variables[var_id_1based - 1] = val;
+    vm->state_dirty = 1;
+}
+
+static u8 eval_compare(s32 lhs, u8 op, s32 rhs) {
+    switch (op) {
+        case 0: return lhs == rhs;
+        case 1: return lhs >= rhs;
+        case 2: return lhs <= rhs;
+        case 3: return lhs > rhs;
+        case 4: return lhs < rhs;
+        default: return lhs != rhs;
+    }
+}
+
+static u8 page_matches_conditions(const EventVm *vm, const Md04PageSpec *p) {
+    if (p->switch_a_id != 0 && !vm_get_switch(vm, p->switch_a_id)) return 0;
+    if (p->switch_b_id != 0 && !vm_get_switch(vm, p->switch_b_id)) return 0;
+    if (p->variable_id != 0) {
+        s32 val = vm_get_variable(vm, p->variable_id);
+        if (!eval_compare(val, p->variable_compare_op, p->variable_value)) return 0;
+    }
+    return 1;
+}
+
+void vm_refresh_map_npcs(EventVm *vm, u8 map_index) {
+    vm->active_npc_count = 0;
+    for (u16 i = 0; i < MD04_EVENT_COUNT && vm->active_npc_count < MAX_ACTIVE_NPCS; i++) {
+        const Md04EventSpec *ev = &md04_events[i];
+        if (ev->map_index != map_index) continue;
+
+        // RM2K3 descending page priority: highest matching page wins.
+        s16 matched_page = -1;
+        for (s16 offset = (s16)ev->page_count - 1; offset >= 0; offset--) {
+            u16 p_idx = ev->first_page_index + (u16)offset;
+            if (page_matches_conditions(vm, &md04_pages[p_idx])) {
+                matched_page = (s16)p_idx;
+                break;
+            }
+        }
+        vm->npcs[vm->active_npc_count].event_index = i;
+        vm->npcs[vm->active_npc_count].active_page_index = matched_page;
+        vm->active_npc_count++;
+    }
+    vm->state_dirty = 0;
+}
+
+u8 vm_npc_blocks_tile(const EventVm *vm, u16 tx, u16 ty) {
+    for (u8 i = 0; i < vm->active_npc_count; i++) {
+        s16 p_idx = vm->npcs[i].active_page_index;
+        if (p_idx < 0) continue;
+        const Md04EventSpec *ev = &md04_events[vm->npcs[i].event_index];
+        const Md04PageSpec *pg = &md04_pages[p_idx];
+        if (ev->x == tx && ev->y == ty && pg->layer == 1 && pg->overlap_forbidden) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+s16 vm_find_triggered_event(const EventVm *vm, u16 tx, u16 ty, u8 trigger_type) {
+    for (u8 i = 0; i < vm->active_npc_count; i++) {
+        s16 p_idx = vm->npcs[i].active_page_index;
+        if (p_idx < 0) continue;
+        const Md04EventSpec *ev = &md04_events[vm->npcs[i].event_index];
+        const Md04PageSpec *pg = &md04_pages[p_idx];
+        if (ev->x == tx && ev->y == ty && pg->trigger == trigger_type) {
+            return p_idx;
+        }
+    }
+    return -1;
+}
+
+void vm_start_page(EventVm *vm, u16 page_index) {
+    if (page_index >= MD04_PAGE_COUNT) return;
+    vm->state = VM_STATE_RUNNING;
+    vm->active_page_index = page_index;
+    vm->pc = 0;
+    vm->wait_frames_rem = 0;
+    vm->dialog_text = NULL;
+    vm->dialog_offset = 0;
+    vm->dialog_needs_redraw = 0;
+}
+
+static const char *get_str_by_id(u16 str_id) {
+    if (str_id >= MD04_STRING_COUNT) return "";
+    return (const char *)&md04_string_blob[md04_string_offsets[str_id]];
+}
+
+static void execute_bytecode_slice(EventVm *vm) {
+    const Md04PageSpec *pg = &md04_pages[vm->active_page_index];
+    const u8 *bc = &md04_bytecode[pg->bytecode_offset];
+    u16 limit = pg->bytecode_len;
+
+    // Cooperative slice limit prevents runaway loops inside one frame.
+    u8 ops_budget = 16;
+    while (vm->state == VM_STATE_RUNNING && ops_budget > 0) {
+        ops_budget--;
+        if (vm->pc >= limit) {
+            vm->state = VM_STATE_IDLE;
+            break;
+        }
+        u8 op = bc[vm->pc++];
+        switch (op) {
+            case OP_END:
+                vm->state = VM_STATE_IDLE;
+                break;
+            case OP_NOP:
+                break;
+            case OP_SHOW_MSG: {
+                u16 str_id = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                vm->dialog_text = get_str_by_id(str_id);
+                vm->dialog_offset = 0;
+                vm->dialog_needs_redraw = 1;
+                vm->state = VM_STATE_WAIT_DIALOG;
+                break;
+            }
+            case OP_SHOW_CHOICES: {
+                u8 count = bc[vm->pc++];
+                u8 cancel = bc[vm->pc++];
+                if (count > 4) count = 4;
+                vm->choice_count = count;
+                vm->choice_cancel_mode = cancel;
+                vm->choice_cursor = 0;
+                for (u8 i = 0; i < count; i++) {
+                    vm->choice_str_ids[i] = read_u16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                    vm->choice_targets[i] = read_u16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                }
+                vm->dialog_needs_redraw = 1;
+                vm->state = VM_STATE_WAIT_CHOICE;
+                break;
+            }
+            case OP_JUMP: {
+                u16 target = read_u16_be(&bc[vm->pc]);
+                vm->pc = target;
+                break;
+            }
+            case OP_CTRL_SWITCH: {
+                u16 sid0 = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                u8 sw_op = bc[vm->pc++];
+                u16 sid = sid0 + 1;
+                if (sw_op == 0) vm_set_switch(vm, sid, 1);
+                else if (sw_op == 1) vm_set_switch(vm, sid, 0);
+                else vm_set_switch(vm, sid, vm_get_switch(vm, sid) ? 0 : 1);
+                break;
+            }
+            case OP_CTRL_VAR: {
+                u16 vid0 = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                u8 vop = bc[vm->pc++];
+                u8 is_var = bc[vm->pc++];
+                s32 raw_val = read_i32_be(&bc[vm->pc]);
+                vm->pc += 4;
+                u16 vid = vid0 + 1;
+                s32 rhs = is_var ? vm_get_variable(vm, (u16)(raw_val + 1)) : raw_val;
+                s32 cur = vm_get_variable(vm, vid);
+                switch (vop) {
+                    case 0: cur = rhs; break;
+                    case 1: cur += rhs; break;
+                    case 2: cur -= rhs; break;
+                    case 3: cur *= rhs; break;
+                    case 4: if (rhs != 0) cur /= rhs; break;
+                    case 5: if (rhs != 0) cur %= rhs; break;
+                    default: break;
+                }
+                vm_set_variable(vm, vid, cur);
+                break;
+            }
+            case OP_JUMP_IF_NOT: {
+                u8 kind = bc[vm->pc++];
+                u16 id0 = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                u8 cmp_op = bc[vm->pc++];
+                u8 is_var = bc[vm->pc++];
+                s32 raw_val = read_i32_be(&bc[vm->pc]);
+                vm->pc += 4;
+                u16 jump_target = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+
+                u8 passed = 0;
+                if (kind == 0) {
+                    u8 expected = (cmp_op == 0) ? 1 : 0;
+                    passed = (vm_get_switch(vm, id0 + 1) == expected);
+                } else {
+                    s32 lhs = vm_get_variable(vm, id0 + 1);
+                    s32 rhs = is_var ? vm_get_variable(vm, (u16)(raw_val + 1)) : raw_val;
+                    passed = eval_compare(lhs, cmp_op, rhs);
+                }
+                if (!passed) {
+                    vm->pc = jump_target;
+                }
+                break;
+            }
+            case OP_WAIT: {
+                u16 frames = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                vm->wait_frames_rem = frames;
+                vm->state = (frames > 0) ? VM_STATE_WAIT_FRAMES : VM_STATE_RUNNING;
+                break;
+            }
+            case OP_TRANSFER: {
+                vm->pending_map_index = bc[vm->pc++];
+                vm->pending_spawn_x = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                vm->pending_spawn_y = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                vm->pending_dir = bc[vm->pc++];
+                vm->state = VM_STATE_MAP_TRANSFER;
+                break;
+            }
+            default:
+                vm->state = VM_STATE_IDLE;
+                break;
+        }
+    }
+}
+
+void vm_step_frame(EventVm *vm, u16 joy_pressed, u16 joy_prev) {
+    u16 confirm_edge = (joy_pressed & ~joy_prev) & (BUTTON_A | BUTTON_C | BUTTON_START);
+    u16 up_edge = (joy_pressed & ~joy_prev) & BUTTON_UP;
+    u16 down_edge = (joy_pressed & ~joy_prev) & BUTTON_DOWN;
+
+    switch (vm->state) {
+        case VM_STATE_IDLE:
+        case VM_STATE_MAP_TRANSFER:
+            return;
+
+        case VM_STATE_WAIT_FRAMES:
+            if (vm->wait_frames_rem > 0) {
+                vm->wait_frames_rem--;
+            }
+            if (vm->wait_frames_rem == 0) {
+                vm->state = VM_STATE_RUNNING;
+            }
+            break;
+
+        case VM_STATE_WAIT_DIALOG:
+            if (confirm_edge) {
+                // Advance paging or finish message
+                const char *txt = vm->dialog_text ? vm->dialog_text : "";
+                u16 len = (u16)strlen(txt);
+                // Simple 3-line paging check
+                u16 pos = vm->dialog_offset;
+                u8 lines_seen = 0;
+                while (pos < len && lines_seen < DIALOG_MAX_LINES) {
+                    if (txt[pos] == '\n') lines_seen++;
+                    pos++;
+                }
+                if (pos < len) {
+                    vm->dialog_offset = pos;
+                    vm->dialog_needs_redraw = 1;
+                } else {
+                    vm->dialog_text = NULL;
+                    vm->state = VM_STATE_RUNNING;
+                }
+            }
+            break;
+
+        case VM_STATE_WAIT_CHOICE:
+            if (up_edge && vm->choice_cursor > 0) {
+                vm->choice_cursor--;
+                vm->dialog_needs_redraw = 1;
+            } else if (down_edge && vm->choice_cursor + 1 < vm->choice_count) {
+                vm->choice_cursor++;
+                vm->dialog_needs_redraw = 1;
+            } else if (confirm_edge) {
+                vm->pc = vm->choice_targets[vm->choice_cursor];
+                vm->state = VM_STATE_RUNNING;
+            }
+            break;
+
+        case VM_STATE_RUNNING:
+            break;
+    }
+
+    if (vm->state == VM_STATE_RUNNING) {
+        execute_bytecode_slice(vm);
+    }
+}

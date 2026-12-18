@@ -18,6 +18,54 @@ pub struct MapPortalSpec {
     pub spawn_y: u16,
 }
 
+/// Validates that all portal source/target map indices and coordinates fit within `compiled`.
+pub fn validate_portals(
+    compiled: &CompiledMapSet,
+    portals: &[MapPortalSpec],
+) -> Result<(), String> {
+    for (idx, p) in portals.iter().enumerate() {
+        let from_map = compiled.maps.get(p.from_map_index).ok_or_else(|| {
+            format!(
+                "portal[{idx}] invalid from_map_index={} (map_count={})",
+                p.from_map_index,
+                compiled.maps.len()
+            )
+        })?;
+        if u32::from(p.trigger_x) >= from_map.logical_width
+            || u32::from(p.trigger_y) >= from_map.logical_height
+        {
+            return Err(format!(
+                "portal[{idx}] trigger ({},{}) out of bounds for map {} ({}x{})",
+                p.trigger_x,
+                p.trigger_y,
+                from_map.id,
+                from_map.logical_width,
+                from_map.logical_height
+            ));
+        }
+        let target_map = compiled.maps.get(p.target_map_index).ok_or_else(|| {
+            format!(
+                "portal[{idx}] invalid target_map_index={} (map_count={})",
+                p.target_map_index,
+                compiled.maps.len()
+            )
+        })?;
+        if u32::from(p.spawn_x) >= target_map.logical_width
+            || u32::from(p.spawn_y) >= target_map.logical_height
+        {
+            return Err(format!(
+                "portal[{idx}] spawn ({},{}) out of bounds for target map {} ({}x{})",
+                p.spawn_x,
+                p.spawn_y,
+                target_map.id,
+                target_map.logical_width,
+                target_map.logical_height
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn emit_sgdk_maps_header(
     compiled: &CompiledMapSet,
     map_palette: &MdPalette,

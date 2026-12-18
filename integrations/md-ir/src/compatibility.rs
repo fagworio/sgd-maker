@@ -1,4 +1,4 @@
-use crate::model::{IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrMapKind};
+use crate::model::{IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrEventCommand, IrMapKind};
 
 /// Evaluates non-blocking target-compatibility diagnostics for downstream Mega Drive
 /// compilation passes (MD02+) without mutating or coupling the neutral IR document.
@@ -31,6 +31,24 @@ pub fn evaluate_compatibility(doc: &IrDocument) -> Vec<IrDiagnostic> {
                     map.id, w, h
                 ),
             });
+        }
+        for ev in &map.events {
+            for page in &ev.pages {
+                for (cmd_idx, cmd) in page.commands.iter().enumerate() {
+                    if let IrEventCommand::Unsupported { opcode, .. } = cmd {
+                        diagnostics.push(IrDiagnostic {
+                            code: "compat_unsupported_event_opcode".to_string(),
+                            severity: IrDiagnosticSeverity::Warning,
+                            scope: "event_command".to_string(),
+                            target_id: Some(ev.id),
+                            message: format!(
+                                "Unsupported RM2K3 event opcode {opcode} in map_id={} event_id={} ({},{}) page_id={} command_index={cmd_idx}",
+                                map.id, ev.id, ev.x, ev.y, page.id
+                            ),
+                        });
+                    }
+                }
+            }
         }
     }
 
