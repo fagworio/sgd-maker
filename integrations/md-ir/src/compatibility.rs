@@ -1,0 +1,67 @@
+use crate::model::{IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrMapKind};
+
+/// Evaluates non-blocking target-compatibility diagnostics for downstream Mega Drive
+/// compilation passes (MD02+) without mutating or coupling the neutral IR document.
+pub fn evaluate_compatibility(doc: &IrDocument) -> Vec<IrDiagnostic> {
+    let mut diagnostics = Vec::new();
+
+    let playable_maps = doc.maps.iter().filter(|m| m.kind == IrMapKind::Map).count();
+    if playable_maps == 0 {
+        diagnostics.push(IrDiagnostic {
+            code: "compat_no_playable_maps".to_string(),
+            severity: IrDiagnosticSeverity::Warning,
+            scope: "maps".to_string(),
+            target_id: None,
+            message: "No playable Map nodes found in IR; downstream MD02+ compilation will have no starting map.".to_string(),
+        });
+    }
+
+    for map in &doc.maps {
+        if map.kind == IrMapKind::Map
+            && let (Some(w), Some(h)) = (map.width, map.height)
+            && (w > 128 || h > 128)
+        {
+            diagnostics.push(IrDiagnostic {
+                code: "compat_large_map_dimensions".to_string(),
+                severity: IrDiagnosticSeverity::Warning,
+                scope: "map".to_string(),
+                target_id: Some(map.id),
+                message: format!(
+                    "Map {} ({}x{}) exceeds 128x128 tiles and may require chunked streaming in MD02+.",
+                    map.id, w, h
+                ),
+            });
+        }
+    }
+
+    if doc.actors.len() > 8 {
+        diagnostics.push(IrDiagnostic {
+            code: "compat_actor_roster_large".to_string(),
+            severity: IrDiagnosticSeverity::Info,
+            scope: "actors".to_string(),
+            target_id: None,
+            message: format!(
+                "Project defines {} actors; MD02+ static party tables may paginate beyond 8 actors.",
+                doc.actors.len()
+            ),
+        });
+    }
+
+    for item in &doc.items {
+        if item.name.len() > 16 {
+            diagnostics.push(IrDiagnostic {
+                code: "compat_item_name_length".to_string(),
+                severity: IrDiagnosticSeverity::Info,
+                scope: "item".to_string(),
+                target_id: Some(item.id),
+                message: format!(
+                    "Item {} name ({} bytes) exceeds 16-column HUD width and may wrap/truncate in MD02+.",
+                    item.id,
+                    item.name.len()
+                ),
+            });
+        }
+    }
+
+    diagnostics
+}
