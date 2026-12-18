@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reusable QA helper for disposable RM2K3 fixture cycles (R10.08+)."""
+"""Reusable, hardened QA helper for disposable RM2K3 fixture cycles (R10.08+)."""
 
 from __future__ import annotations
 
@@ -7,21 +7,65 @@ import hashlib
 import json
 import os
 import pathlib
+import queue
+import re
 import shutil
+import signal
 import subprocess
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
+from collections import deque
 from dataclasses import dataclass, field
 
 
 DISPOSABLE_FORMAT = "sgd-maker-disposable-copy-v1"
+SLUG_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+DEFAULT_MCP_TIMEOUT_SEC = 55.0
 DEFAULT_EXPERIMENTS_ROOT = (
     pathlib.Path.home() / ".local/share/sgd-maker/qa-fixtures/experiments"
 )
 DEFAULT_BASE_FIXTURE = (
     pathlib.Path.home() / ".local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture"
 )
+
+GATE_PASS = "PASS"
+GATE_FAIL = "FAIL"
+GATE_BLOCKED = "BLOCKED"
+GATE_NOT_RUN = "NOT_RUN"
+GATE_INCOMPLETE = "INCOMPLETE"
+VALID_GATE_STATES = {GATE_PASS, GATE_FAIL, GATE_BLOCKED, GATE_NOT_RUN}
+
+REQUIRED_GATES_BY_PROFILE: dict[str, tuple[str, ...]] = {
+    "database_item": (
+        "preview",
+        "apply",
+        "liblcf_readback",
+        "editor_rm2k3",
+        "runtime_test",
+        "recover",
+        "undo_hashes",
+    ),
+    "database_equipment": (
+        "preview",
+        "apply",
+        "liblcf_readback",
+        "editor_rm2k3",
+        "runtime_test",
+        "recover",
+        "undo_hashes",
+    ),
+    "database_skill": (
+        "preview",
+        "apply",
+        "liblcf_readback",
+        "editor_rm2k3",
+        "runtime_test",
+        "recover",
+        "undo_hashes",
+    ),
+}
 
 
 def sha256_file(path: pathlib.Path) -> str:
@@ -33,42 +77,162 @@ def canonical_proposal_sha256(proposal: dict) -> str:
     return "sha256:" + hashlib.sha256(payload).hexdigest()
 
 
-def validate_disposable_marker(project_dir: pathlib.Path) -> dict:
+def validate_slug(slug: str) -> str:
+    if not isinstance(slug, str) or not SLUG_PATTERN.match(slug) or ".." in slug:
+        raise ValueError(f"Invalid QA slug: {slug!r}")
+    return slug
+
+
+def assert_no_symlinks_in_path(target: pathlib.Path, stop_at: pathlib.Path | None = None) -> None:
+    current = target
+    while True:
+        if current.is_symlink():
+            raise ValueError(f"Symbolic link is not allowed in QA path: {current}")
+        if stop_at is not None and current == stop_at:
+            break
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+
+
+def assert_contained_within(
+    child: pathlib.Path,
+    parent: pathlib.Path,
+) -> tuple[pathlib.Path, pathlib.Path]:
+    assert_no_symlinks_in_path(parent)
+    assert_no_symlinks_in_path(child, stop_at=parent)
+    resolved_parent = parent.resolve(strict=True)
+    resolved_child = child.resolve(strict=False)
+    try:
+        rel = resolved_child.relative_to(resolved_parent)
+    except ValueError as exc:
+        raise ValueError(
+            f"Path {child} escapes authorized QA root {parent}"
+        ) from exc
+    if str(rel) in ("", "."):
+        raise ValueError("Target path cannot be the QA root directory itself")
+    return resolved_child, resolved_parent
+
+
+def compute_fixture_manifest(project_dir: pathlib.Path) -> dict:
+    assert_no_symlinks_in_path(project_dir)
+    critical_files = [
+        project_dir / name
+        for name in ("RPG_RT.ldb", "RPG_RT.lmt", "RPG_RT.ini", "RPG_RT.exe")
+    ]
+    critical_files.extend(sorted(project_dir.glob("Map*.lmu")))
+    file_hashes: dict[str, str] = {}
+    for path in critical_files:
+        if path.is_symlink():
+            raise ValueError(f"Fixture file cannot be a symlink: {path}")
+        if path.is_file():
+            file_hashes[path.name] = sha256_file(path)
+    if not file_hashes:
+        raise ValueError(f"No LCF/project files found in fixture: {project_dir}")
+    digest_payload = json.dumps(
+        file_hashes, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return {
+        "source_manifest_sha256": "sha256:" + hashlib.sha256(digest_payload).hexdigest(),
+        "files": file_hashes,
+    }
+
+
+def validate_disposable_marker(
+    project_dir: pathlib.Path,
+    expected_root: pathlib.Path | None = None,
+    verify_manifest: bool = False,
+) -> dict:
+    if expected_root is not None:
+        assert_contained_within(project_dir, expected_root)
+    else:
+        assert_no_symlinks_in_path(project_dir)
+    if not project_dir.is_dir():
+        raise FileNotFoundError(f"QA project directory does not exist: {project_dir}")
     marker_path = project_dir / ".sgd-maker-disposable.json"
-    if not marker_path.is_file():
-        raise FileNotFoundError(f"Disposable marker missing: {marker_path}")
+    if marker_path.is_symlink() or not marker_path.is_file():
+        raise FileNotFoundError(f"Disposable marker missing or invalid: {marker_path}")
     data = json.loads(marker_path.read_text(encoding="utf-8"))
     if data.get("format") != DISPOSABLE_FORMAT:
         raise ValueError(f"Invalid disposable marker format: {data.get('format')}")
-    if not str(data.get("source_manifest_sha256", "")).startswith("sha256:"):
-        raise ValueError("Disposable marker is missing source_manifest_sha256")
+    manifest_sha = str(data.get("source_manifest_sha256", ""))
+    if not manifest_sha.startswith("sha256:") or len(manifest_sha) != 71:
+        raise ValueError("Disposable marker is missing a valid source_manifest_sha256")
+    if verify_manifest:
+        observed = compute_fixture_manifest(project_dir)
+        if observed["source_manifest_sha256"] != manifest_sha:
+            raise ValueError(
+                "Fixture manifest hash does not match .sgd-maker-disposable.json"
+            )
     return data
+
+
+def safe_remove_qa_dir(
+    qa_dir: pathlib.Path,
+    experiments_root: pathlib.Path = DEFAULT_EXPERIMENTS_ROOT,
+) -> None:
+    resolved_target, _ = assert_contained_within(qa_dir, experiments_root)
+    if not resolved_target.exists():
+        return
+    if resolved_target.is_symlink():
+        raise ValueError(f"Refusing to remove symlinked QA directory: {resolved_target}")
+    marker_project = resolved_target / "SGD Maker QA Fixture"
+    validate_disposable_marker(marker_project, expected_root=experiments_root)
+    for item in resolved_target.rglob("*"):
+        if item.is_symlink():
+            raise ValueError(f"Refusing to remove tree containing symlink: {item}")
+    shutil.rmtree(resolved_target)
 
 
 def prepare_disposable_qa_workspace(
     slug: str,
     base_fixture: pathlib.Path = DEFAULT_BASE_FIXTURE,
     experiments_root: pathlib.Path = DEFAULT_EXPERIMENTS_ROOT,
-    source_manifest_sha256: str = "sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5",
+    unique_run: bool = False,
+    overwrite_existing: bool = False,
 ) -> dict[str, pathlib.Path]:
-    qa_root = experiments_root / slug
+    validate_slug(slug)
+    assert_no_symlinks_in_path(base_fixture)
+    if not base_fixture.is_dir():
+        raise FileNotFoundError(f"Base fixture directory missing: {base_fixture}")
+    assert_no_symlinks_in_path(experiments_root)
+    experiments_root.mkdir(parents=True, exist_ok=True)
+
+    run_slug = f"{slug}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}" if unique_run else slug
+    validate_slug(run_slug)
+    qa_root = experiments_root / run_slug
+    assert_contained_within(qa_root, experiments_root)
+
     if qa_root.exists():
-        shutil.rmtree(qa_root)
+        if not overwrite_existing:
+            raise FileExistsError(
+                f"QA workspace already exists (pass unique_run=True or overwrite_existing=True): {qa_root}"
+            )
+        safe_remove_qa_dir(qa_root, experiments_root=experiments_root)
+
+    manifest = compute_fixture_manifest(base_fixture)
     qa_proj = qa_root / "SGD Maker QA Fixture"
     qa_staging = qa_root / "staging"
     qa_evidence = qa_root / "evidence"
     qa_staging.mkdir(parents=True)
     qa_evidence.mkdir(parents=True)
-    shutil.copytree(base_fixture, qa_proj)
+    shutil.copytree(base_fixture, qa_proj, symlinks=False)
+
+    copied_manifest = compute_fixture_manifest(qa_proj)
+    if copied_manifest["source_manifest_sha256"] != manifest["source_manifest_sha256"]:
+        raise RuntimeError("Copied QA fixture manifest diverged from base fixture")
+
     marker = {
         "format": DISPOSABLE_FORMAT,
-        "source_manifest_sha256": source_manifest_sha256,
+        "source_manifest_sha256": manifest["source_manifest_sha256"],
+        "files": manifest["files"],
     }
     (qa_proj / ".sgd-maker-disposable.json").write_text(
-        json.dumps(marker, separators=(",", ":")),
+        json.dumps(marker, sort_keys=True, separators=(",", ":")),
         encoding="utf-8",
     )
-    validate_disposable_marker(qa_proj)
+    validate_disposable_marker(qa_proj, expected_root=experiments_root, verify_manifest=True)
     return {
         "root": qa_root,
         "project": qa_proj,
@@ -78,7 +242,7 @@ def prepare_disposable_qa_workspace(
 
 
 class QaMcpClient:
-    """JSON-RPC stdio client for sgd-maker-mcp in dedicated QA_AUTOMATIC mode."""
+    """JSON-RPC stdio client for sgd-maker-mcp with bounded timeouts and stderr draining."""
 
     def __init__(
         self,
@@ -87,8 +251,11 @@ class QaMcpClient:
         staging_dir: pathlib.Path,
         lcf2xml_bin: pathlib.Path | None = None,
         connection_name: str = "sgd-maker-r03-qa",
+        timeout_sec: float = DEFAULT_MCP_TIMEOUT_SEC,
+        expected_qa_root: pathlib.Path | None = None,
     ) -> None:
-        validate_disposable_marker(project_dir)
+        validate_disposable_marker(project_dir, expected_root=expected_qa_root)
+        self.timeout_sec = float(timeout_sec)
         env = os.environ.copy()
         local_lib = str(pathlib.Path.home() / ".local/lib")
         env["LD_LIBRARY_PATH"] = (
@@ -98,6 +265,7 @@ class QaMcpClient:
         )
         if lcf2xml_bin is not None:
             env["SGD_MAKER_LCF2XML"] = str(lcf2xml_bin)
+
         self.proc = subprocess.Popen(
             [
                 str(mcp_bin),
@@ -115,18 +283,59 @@ class QaMcpClient:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            bufsize=1,
             env=env,
         )
         self._id = 0
+        self._closed = False
+        self._stderr_lock = threading.Lock()
+        self._stderr_lines: deque[str] = deque(maxlen=200)
+        self._stdout_queue: queue.Queue[str | None] = queue.Queue()
+
+        self._stderr_thread = threading.Thread(
+            target=self._drain_stderr, daemon=True
+        )
+        self._stdout_thread = threading.Thread(
+            target=self._read_stdout, daemon=True
+        )
+        self._stderr_thread.start()
+        self._stdout_thread.start()
+
         self.call_raw(
             "initialize",
             {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": {"name": "sgd-maker-qa-helper", "version": "1.0"},
+                "clientInfo": {"name": "sgd-maker-qa-helper", "version": "1.1"},
             },
         )
         self.notify("notifications/initialized", {})
+
+    def _drain_stderr(self) -> None:
+        if self.proc.stderr is None:
+            return
+        try:
+            for line in self.proc.stderr:
+                with self._stderr_lock:
+                    self._stderr_lines.append(line.rstrip("\n"))
+        except ValueError:
+            pass
+
+    def _read_stdout(self) -> None:
+        if self.proc.stdout is None:
+            self._stdout_queue.put(None)
+            return
+        try:
+            for line in self.proc.stdout:
+                self._stdout_queue.put(line)
+        except ValueError:
+            pass
+        finally:
+            self._stdout_queue.put(None)
+
+    def recent_stderr(self) -> str:
+        with self._stderr_lock:
+            return "\n".join(self._stderr_lines)
 
     def notify(self, method: str, params: dict) -> None:
         assert self.proc.stdin is not None
@@ -135,8 +344,13 @@ class QaMcpClient:
         )
         self.proc.stdin.flush()
 
-    def call_raw(self, method: str, params: dict) -> dict:
-        assert self.proc.stdin is not None and self.proc.stdout is not None
+    def call_raw(
+        self, method: str, params: dict, timeout_sec: float | None = None
+    ) -> dict:
+        assert self.proc.stdin is not None
+        effective_timeout = (
+            self.timeout_sec if timeout_sec is None else float(timeout_sec)
+        )
         self._id += 1
         req_id = self._id
         self.proc.stdin.write(
@@ -144,28 +358,61 @@ class QaMcpClient:
             + "\n"
         )
         self.proc.stdin.flush()
+        deadline = time.monotonic() + effective_timeout
         while True:
-            line = self.proc.stdout.readline()
-            if not line:
-                err = self.proc.stderr.read() if self.proc.stderr else ""
-                raise RuntimeError(f"MCP EOF for {method}: {err}")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                stderr_tail = self.recent_stderr()
+                self.close()
+                raise TimeoutError(
+                    f"MCP timeout after {effective_timeout:.1f}s in {method}. stderr: {stderr_tail}"
+                )
+            try:
+                line = self._stdout_queue.get(timeout=remaining)
+            except queue.Empty as exc:
+                stderr_tail = self.recent_stderr()
+                self.close()
+                raise TimeoutError(
+                    f"MCP timeout after {effective_timeout:.1f}s in {method}. stderr: {stderr_tail}"
+                ) from exc
+            if line is None:
+                stderr_tail = self.recent_stderr()
+                raise RuntimeError(f"MCP EOF for {method}: {stderr_tail}")
             resp = json.loads(line)
             if resp.get("id") == req_id:
                 if "error" in resp:
                     raise RuntimeError(f"MCP JSON-RPC error in {method}: {resp['error']}")
                 return resp["result"]
 
-    def tool(self, name: str, arguments: dict) -> dict:
-        res = self.call_raw("tools/call", {"name": name, "arguments": arguments})
+    def tool(
+        self, name: str, arguments: dict, timeout_sec: float | None = None
+    ) -> dict:
+        res = self.call_raw(
+            "tools/call", {"name": name, "arguments": arguments}, timeout_sec=timeout_sec
+        )
         data = json.loads(res["content"][0]["text"])
         if res.get("isError"):
             raise RuntimeError(f"Tool {name} failed: {json.dumps(data, indent=2)}")
         return data
 
     def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
         if self.proc.stdin:
-            self.proc.stdin.close()
-        self.proc.wait(timeout=10)
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
+        try:
+            self.proc.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=2.0)
 
 
 def lcf2xml_read_ldb_record(
@@ -214,20 +461,45 @@ def run_qa_transaction_cycle(
     xml_record_tag: str = "Item",
     base_fixture: pathlib.Path = DEFAULT_BASE_FIXTURE,
     experiments_root: pathlib.Path = DEFAULT_EXPERIMENTS_ROOT,
+    unique_run: bool = False,
+    overwrite_existing: bool = False,
+    mcp_timeout_sec: float = DEFAULT_MCP_TIMEOUT_SEC,
 ) -> dict:
-    """Execute full QA_AUTOMATIC MCP cycle with lcf2xml readback, recover, and undo."""
+    """Execute full QA_AUTOMATIC MCP cycle with strict recovery/undo invariants."""
+    validate_slug(editor_slug)
     dirs = prepare_disposable_qa_workspace(
-        qa_slug, base_fixture=base_fixture, experiments_root=experiments_root
+        qa_slug,
+        base_fixture=base_fixture,
+        experiments_root=experiments_root,
+        unique_run=unique_run,
+        overwrite_existing=overwrite_existing,
     )
     editor_root = experiments_root / editor_slug
+    assert_contained_within(editor_root, experiments_root)
     if editor_root.exists():
-        shutil.rmtree(editor_root)
+        if not overwrite_existing:
+            raise FileExistsError(f"Editor clone already exists: {editor_root}")
+        safe_remove_qa_dir(editor_root, experiments_root=experiments_root)
     editor_root.mkdir(parents=True)
 
     target_path = dirs["project"] / target_file
+    before_manifest = compute_fixture_manifest(dirs["project"])
     before_sha256 = sha256_file(target_path)
 
-    mcp = QaMcpClient(mcp_bin, dirs["project"], dirs["staging"])
+    mcp = QaMcpClient(
+        mcp_bin,
+        dirs["project"],
+        dirs["staging"],
+        timeout_sec=mcp_timeout_sec,
+        expected_qa_root=experiments_root,
+    )
+    tx_id: str | None = None
+    ctx: dict | None = None
+    auth_sha256: str | None = None
+    applied_revision: str | None = None
+    apply_succeeded = False
+    post_apply_recovery_started = False
+
     try:
         inspect = mcp.tool("project_inspect", {})
         project_id = inspect["project_id"]
@@ -271,6 +543,10 @@ def run_qa_transaction_cycle(
                 "change_set": change_set,
             },
         )
+        if approved["data"].get("authorization_mode") != "qa_automatic":
+            raise AssertionError(
+                f"Expected qa_automatic authorization_mode, got {approved['data'].get('authorization_mode')!r}"
+            )
         auth_sha256 = approved["data"]["authorization_sha256"]
         applied = mcp.tool(
             "change_set_apply",
@@ -282,8 +558,16 @@ def run_qa_transaction_cycle(
                 "authorization_sha256": auth_sha256,
             },
         )
+        apply_succeeded = True
         after_sha256 = sha256_file(target_path)
         applied_revision = applied["data"]["applied_revision"]
+
+        after_manifest = compute_fixture_manifest(dirs["project"])
+        for fname, old_hash in before_manifest["files"].items():
+            if fname != target_file and after_manifest["files"].get(fname) != old_hash:
+                raise AssertionError(
+                    f"Unrelated fixture file modified during apply: {fname}"
+                )
 
         record_id = int(operation[readback_id_field])
         readback_mcp = mcp.tool(
@@ -292,12 +576,26 @@ def run_qa_transaction_cycle(
         readback_xml = lcf2xml_read_ldb_record(
             target_path, xml_collection_tag, xml_record_tag, record_id
         )
+        if readback_xml.get("record") is None:
+            raise AssertionError(
+                f"liblcf readback did not find {xml_record_tag} id={record_id}"
+            )
 
         editor_clone = editor_root / "SGD Maker QA Fixture"
-        shutil.copytree(dirs["project"], editor_clone)
+        shutil.copytree(dirs["project"], editor_clone, symlinks=False)
         shutil.copy2(target_path, dirs["evidence"] / f"after-apply-{target_file}")
 
+        post_apply_recovery_started = True
         recovered = mcp.tool("change_set_recover", {"confirmation_context": ctx})
+        if recovered["data"].get("recovery_status") != "complete":
+            raise AssertionError(
+                f"Unexpected recovery_status: {recovered['data'].get('recovery_status')!r}"
+            )
+        if recovered["data"].get("project_files_modified") is not False:
+            raise AssertionError(
+                "change_set_recover unexpectedly modified project files"
+            )
+
         undone = mcp.tool(
             "change_set_undo",
             {
@@ -307,11 +605,16 @@ def run_qa_transaction_cycle(
                 "authorization_sha256": auth_sha256,
             },
         )
+        if undone["data"].get("undo_verified") is not True:
+            raise AssertionError("change_set_undo returned undo_verified != True")
         restored_sha256 = sha256_file(target_path)
         if restored_sha256 != before_sha256:
             raise AssertionError(
                 f"Undo hash mismatch: {restored_sha256} != {before_sha256}"
             )
+        restored_manifest = compute_fixture_manifest(dirs["project"])
+        if restored_manifest != before_manifest:
+            raise AssertionError("Fixture manifest after undo does not match baseline")
 
         summary = {
             "cycle": cycle_name,
@@ -337,31 +640,99 @@ def run_qa_transaction_cycle(
             json.dumps(summary, indent=2), encoding="utf-8"
         )
         return summary
+    except Exception as exc:
+        if apply_succeeded and not post_apply_recovery_started and ctx is not None:
+            # Diagnose state safely with recover first; never blindly undo on indeterminate state.
+            try:
+                diag_rec = mcp.tool("change_set_recover", {"confirmation_context": ctx})
+            except Exception as rec_exc:
+                raise RuntimeError(
+                    f"Post-apply failure ({exc}); recovery also failed ({rec_exc}) — state BLOCKED"
+                ) from exc
+            rec_data = diag_rec.get("data", {})
+            if (
+                rec_data.get("recovery_status") == "complete"
+                and rec_data.get("project_files_modified") is False
+                and tx_id is not None
+                and applied_revision is not None
+                and auth_sha256 is not None
+                and sha256_file(target_path) != before_sha256
+            ):
+                mcp.tool(
+                    "change_set_undo",
+                    {
+                        "transaction_id": tx_id,
+                        "confirmation_context": ctx,
+                        "current_project_revision": applied_revision,
+                        "authorization_sha256": auth_sha256,
+                    },
+                )
+            else:
+                raise RuntimeError(
+                    f"Post-apply failure ({exc}); recovery left indeterminate/blocked state: {json.dumps(rec_data)}"
+                ) from exc
+        raise
     finally:
         mcp.close()
 
 
 class QaDisplaySession:
-    """Stable X11/Xephyr helpers for RM2K3 editor and RPG_RT.exe QA captures."""
+    """Isolated X11/Xephyr helpers that manage only processes launched by this session."""
 
-    def __init__(self, display: str = ":100") -> None:
+    def __init__(self, display: str = ":100", wineprefix: pathlib.Path | None = None) -> None:
         self.display = display
+        self.wineprefix = wineprefix
         uid = os.getuid()
         disp_num = display.lstrip(":")
         runtime_base = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{uid}")
         self.xauthority = f"{runtime_base}/sgd-maker-qa-desktop-{disp_num}/Xauthority"
+        self._managed_processes: list[subprocess.Popen] = []
 
     def env(self, software_gl: bool = False) -> dict[str, str]:
         env = os.environ.copy()
         env["DISPLAY"] = self.display
         env["XAUTHORITY"] = self.xauthority
+        if self.wineprefix is not None:
+            env["WINEPREFIX"] = str(self.wineprefix)
         if software_gl:
             env["LIBGL_ALWAYS_SOFTWARE"] = "1"
         return env
 
-    @staticmethod
-    def close_wine_processes() -> None:
-        subprocess.run(["killall", "-9", "rpg2003.exe", "RPG_RT.exe"], check=False)
+    def launch_process(
+        self,
+        command: list[str],
+        cwd: pathlib.Path | None = None,
+        software_gl: bool = False,
+    ) -> subprocess.Popen:
+        proc = subprocess.Popen(
+            command,
+            cwd=str(cwd) if cwd else None,
+            env=self.env(software_gl=software_gl),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        self._managed_processes.append(proc)
+        return proc
+
+    def close_managed_processes(self, graceful_timeout_sec: float = 3.0) -> None:
+        for proc in self._managed_processes:
+            if proc.poll() is not None:
+                continue
+            try:
+                pgid = os.getpgid(proc.pid)
+                os.killpg(pgid, signal.SIGTERM)
+            except ProcessLookupError:
+                continue
+            try:
+                proc.wait(timeout=graceful_timeout_sec)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait(timeout=2.0)
+        self._managed_processes.clear()
 
     def find_window(self, title_substring: str, timeout_sec: float = 10.0) -> str:
         deadline = time.monotonic() + timeout_sec
@@ -413,35 +784,79 @@ class QaDisplaySession:
 @dataclass
 class GateCheck:
     name: str
-    passed: bool
+    state: str
     evidence: str
 
 
 @dataclass
 class GateReport:
     phase: str
-    checks: list[GateCheck] = field(default_factory=list)
+    operation_profile: str = "database_item"
+    required_gates: tuple[str, ...] | None = None
+    checks: dict[str, GateCheck] = field(default_factory=dict)
 
-    def add(self, name: str, passed: bool, evidence: str) -> None:
-        self.checks.append(GateCheck(name=name, passed=bool(passed), evidence=evidence))
+    def __post_init__(self) -> None:
+        if self.required_gates is None:
+            self.required_gates = REQUIRED_GATES_BY_PROFILE.get(
+                self.operation_profile, ()
+            )
+        for gate_name in self.required_gates:
+            if gate_name not in self.checks:
+                self.checks[gate_name] = GateCheck(
+                    name=gate_name, state=GATE_NOT_RUN, evidence="pending"
+                )
+
+    def record(self, name: str, state: str, evidence: str) -> None:
+        if state not in VALID_GATE_STATES:
+            raise ValueError(f"Invalid gate state: {state!r}")
+        self.checks[name] = GateCheck(name=name, state=state, evidence=evidence)
+
+    @property
+    def missing_or_pending_gates(self) -> list[str]:
+        required = self.required_gates or ()
+        return [
+            name
+            for name in required
+            if name not in self.checks or self.checks[name].state == GATE_NOT_RUN
+        ]
 
     @property
     def status(self) -> str:
-        return "pass" if self.checks and all(c.passed for c in self.checks) else "fail"
+        if any(c.state == GATE_FAIL for c in self.checks.values()):
+            return GATE_FAIL
+        if any(c.state == GATE_BLOCKED for c in self.checks.values()):
+            return GATE_BLOCKED
+        if not self.checks or self.missing_or_pending_gates:
+            return GATE_INCOMPLETE
+        if all(c.state == GATE_PASS for c in self.checks.values()):
+            return GATE_PASS
+        return GATE_INCOMPLETE
 
     def to_dict(self) -> dict:
         return {
             "phase": self.phase,
+            "operation_profile": self.operation_profile,
             "status": self.status,
+            "required_gates": list(self.required_gates or ()),
+            "missing_or_pending_gates": self.missing_or_pending_gates,
             "checks": [
-                {"name": c.name, "passed": c.passed, "evidence": c.evidence}
-                for c in self.checks
+                {"name": c.name, "state": c.state, "evidence": c.evidence}
+                for c in self.checks.values()
             ],
         }
 
 
-def build_gate_report(phase: str, checks: list[tuple[str, bool, str]]) -> dict:
-    report = GateReport(phase=phase)
-    for name, passed, evidence in checks:
-        report.add(name, passed, evidence)
+def build_gate_report(
+    phase: str,
+    checks: list[tuple[str, str, str]],
+    operation_profile: str = "database_item",
+    required_gates: tuple[str, ...] | None = None,
+) -> dict:
+    report = GateReport(
+        phase=phase,
+        operation_profile=operation_profile,
+        required_gates=required_gates,
+    )
+    for name, state, evidence in checks:
+        report.record(name, state, evidence)
     return report.to_dict()

@@ -1,5 +1,20 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.08-A.2: Endurecimento de Segurança e Gates Determinísticos do QA Helper — PASS
+
+- **Filesystem e identidade da fixture (`A.2.01`, `A.2.04`):**
+  - Adicionados `validate_slug`, `assert_no_symlinks_in_path`, `assert_contained_within`, `safe_remove_qa_dir` e `compute_fixture_manifest` em `scripts/qa_helper.py`, removendo o hash padrão fixo e validando manifesto SHA-256 real + contenção canônica dentro de `experiments_root` sem symlinks.
+- **Isolamento de processos QA/Wine (`A.2.02`):**
+  - Removido `killall -9` global; `QaDisplaySession` agora rastreia processos com `start_new_session=True`, `DISPLAY`/`WINEPREFIX` dedicados e encerra apenas os grupos da sessão via `os.killpg` (`SIGTERM` com timeout antes de `SIGKILL`).
+- **Gates determinísticos (`A.2.03`):**
+  - `GateReport` refatorado com estados `PASS`, `FAIL`, `BLOCKED`, `NOT_RUN`, `INCOMPLETE` e gates obrigatórios por perfil (`database_item`, `database_equipment`, `database_skill`).
+- **Robustez MCP, recovery e undo (`A.2.05`, `A.2.06`):**
+  - `QaMcpClient` recebeu timeout explícito por chamada (`DEFAULT_MCP_TIMEOUT_SEC = 55s`) e dreno contínuo de `stderr` em thread dedicada sem deadlock.
+  - `run_qa_transaction_cycle` exige `authorization_mode == "qa_automatic"`, `recovery_status == "complete"`, `project_files_modified == False`, `undo_verified == True`, `restored_sha256 == before_sha256`, preservação de arquivos não envolvidos e executa `change_set_recover` antes de decidir por `undo` em falhas pós-`apply`.
+- **Testes negativos e integridade (`A.2.07`, `A.2.08`):**
+  - `scripts/test_qa_helper.py` expandido para `7` testes (suíte Python total: `18` testes OK).
+  - `crates/` e `plugins/sgd-maker-ai-studio/` (`0.3.42`) inalterados byte-a-byte em relação a `0e555b6`.
+
 ## 2026-12-17 — R10.08-A.1: Gate Semântico LCF + QA Helper Reutilizável — PASS
 
 - **Causa raiz das 76 divergências (`pages.condition: 38`, `pages.graphic: 38`):**
