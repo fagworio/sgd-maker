@@ -43,6 +43,7 @@ pub struct NewDatabaseSkill<'a> {
     pub affect_agility: bool,
     pub absorb_damage: bool,
     pub ignore_defense: bool,
+    pub state_effects: Vec<u32>,
     pub battler_animation_id: Option<u32>,
 }
 
@@ -183,6 +184,7 @@ fn validate_new_skill_fields(skill: &NewDatabaseSkill<'_>) -> Result<(), Lossles
         && !skill.affect_defense
         && !skill.affect_spirit
         && !skill.affect_agility
+        && skill.state_effects.is_empty()
         && !matches!(skill.skill_type, 1..=3)
     {
         return Err(error(
@@ -259,6 +261,9 @@ fn encode_database_skill(skill: &NewDatabaseSkill<'_>) -> Vec<u8> {
         if enabled {
             push_chunk(&mut record, chunk_id, &[1]);
         }
+    }
+    if !skill.state_effects.is_empty() {
+        super::item::push_bool_bitset(&mut record, 0x29, 0x2a, Some(&skill.state_effects));
     }
     if let Some(battler_animation_id) = skill.battler_animation_id {
         push_chunk(&mut record, 0x31, &encode_varint(battler_animation_id));

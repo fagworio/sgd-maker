@@ -721,4 +721,44 @@ mod tests {
         assert!(codes.contains("state_message_too_long"));
         assert!(codes.contains("state_default_profile_invalid"));
     }
+
+    #[test]
+    fn validate_state_creation_enforces_strict_ascii_on_name_and_all_five_messages() {
+        let ctx = sample_context();
+        let bad = json!({
+            "kind": "state",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_state_id": 3,
+                    "name": "Fúria",
+                    "encoding": "ascii",
+                    "message_actor": " caíu!",
+                    "message_enemy": " caíu!",
+                    "message_already": " já está!",
+                    "message_affected": " afêto!",
+                    "message_recovery": " rëcuperou!",
+                    "default_profile": "rpgmaker2003-steam-1.1.2.1-state-v1"
+                }
+            }
+        });
+        let errs = validate_state_creation(&ctx, &bad, None, "none");
+        let fields: BTreeSet<&str> = errs
+            .iter()
+            .filter_map(|e| e.get("field").and_then(Value::as_str))
+            .collect();
+        for f in [
+            "creation.name",
+            "creation.message_actor",
+            "creation.message_enemy",
+            "creation.message_already",
+            "creation.message_affected",
+            "creation.message_recovery",
+        ] {
+            assert!(
+                fields.contains(f),
+                "missing encoding error for {f}: {errs:?}"
+            );
+        }
+    }
 }

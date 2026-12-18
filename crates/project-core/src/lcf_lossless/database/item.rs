@@ -586,7 +586,7 @@ fn validate_equipment_common(
     Ok(())
 }
 
-fn push_bool_bitset(
+pub(super) fn push_bool_bitset(
     record: &mut Vec<u8>,
     size_chunk_id: u32,
     data_chunk_id: u32,

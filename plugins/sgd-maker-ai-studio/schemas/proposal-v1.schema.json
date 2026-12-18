@@ -336,6 +336,10 @@
                   "affect_agility": { "type": "boolean" },
                   "absorb_damage": { "type": "boolean" },
                   "ignore_defense": { "type": "boolean" },
+                  "state_effects": {
+                    "type": "array",
+                    "items": { "type": "integer", "minimum": 1 }
+                  },
                   "battler_animation_id": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
                   "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-skill-v1" }
                 }

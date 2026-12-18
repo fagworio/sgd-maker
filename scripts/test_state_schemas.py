@@ -1,0 +1,113 @@
+import json
+import pathlib
+import unittest
+
+import jsonschema
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCHEMAS_DIR = REPO_ROOT / "plugins/sgd-maker-ai-studio/schemas"
+
+
+class StateSchemaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.proposal_schema = json.loads(
+            (SCHEMAS_DIR / "proposal-v1.schema.json").read_text(encoding="utf-8")
+        )
+        cls.changeset_schema = json.loads(
+            (SCHEMAS_DIR / "changeset-v1.schema.json").read_text(encoding="utf-8")
+        )
+
+    def _valid_proposal(self) -> dict:
+        return {
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "kind": "state",
+            "title": "Create Bleed state",
+            "summary": "Create Bleed state",
+            "evidence": [],
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": True,
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_state_id": 11,
+                    "name": "Bleed",
+                    "encoding": "ascii",
+                    "state_type": 0,
+                    "color": 5,
+                    "priority": 65,
+                    "hp_change_type": 0,
+                    "hp_change_val": 15,
+                    "default_profile": "rpgmaker2003-steam-1.1.2.1-state-v1",
+                },
+                "database_references": [],
+            },
+        }
+
+    def _valid_changeset(self) -> dict:
+        return {
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "proposal_sha256": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "human_approval_required": True,
+            "operations": [
+                {
+                    "operation": "database.state.create",
+                    "new_state_id": 11,
+                    "name": "Bleed",
+                    "encoding": "ascii",
+                    "state_type": 0,
+                    "color": 5,
+                    "priority": 65,
+                    "hp_change_type": 0,
+                    "hp_change_val": 15,
+                }
+            ],
+        }
+
+    def test_valid_state_proposal_and_changeset_pass(self) -> None:
+        jsonschema.validate(self._valid_proposal(), self.proposal_schema)
+        jsonschema.validate(self._valid_changeset(), self.changeset_schema)
+
+    def test_state_schemas_reject_invalid_types_unknown_properties_and_missing_required(self) -> None:
+        # Invalid types
+        bad_prop = self._valid_proposal()
+        bad_prop["proposal"]["creation"]["hp_change_val"] = "fifteen"
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(bad_prop, self.proposal_schema)
+
+        bad_cs = self._valid_changeset()
+        bad_cs["operations"][0]["new_state_id"] = "eleven"
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(bad_cs, self.changeset_schema)
+
+        # Unknown properties (additionalProperties: false)
+        extra_prop = self._valid_proposal()
+        extra_prop["proposal"]["creation"]["unexpected_field"] = 123
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(extra_prop, self.proposal_schema)
+
+        extra_cs = self._valid_changeset()
+        extra_cs["operations"][0]["unexpected_field"] = True
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(extra_cs, self.changeset_schema)
+
+        # Missing required fields
+        missing_prop = self._valid_proposal()
+        del missing_prop["kind"]
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(missing_prop, self.proposal_schema)
+
+        missing_cs = self._valid_changeset()
+        del missing_cs["operations"][0]["name"]
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(missing_cs, self.changeset_schema)
+
+
+if __name__ == "__main__":
+    unittest.main()

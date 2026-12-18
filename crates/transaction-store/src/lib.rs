@@ -4490,12 +4490,17 @@ mod tests {
             affect_agility: false,
             absorb_damage: false,
             ignore_defense: false,
+            state_effects: Vec::new(),
             battler_animation_id: None,
         };
         let planned_bytes =
             sgd_maker_project_core::lcf_lossless::append_database_skill(&ldb, &skill).unwrap();
         let mut preview = actor_create_preview(&project);
         preview.source_file = "RPG_RT.ldb".to_owned();
+        preview.project_revision = sgd_maker_project_core::ProjectSession::open(&project.0)
+            .unwrap()
+            .project_revision()
+            .to_owned();
         preview.before_sha256 = sha256(&ldb);
         preview.after_sha256 = sha256(&planned_bytes);
         preview.planned_bytes = planned_bytes;
@@ -4655,5 +4660,143 @@ mod tests {
             fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
             original_ldb
         );
+    }
+
+    #[test]
+    fn state_create_recompute_collision_stale_staging_and_recovery() {
+        let (project, staging, mut preview) = skill_create_project();
+        let mut ldb = b"\x0bLcfDataBase".to_vec();
+        let mut s1 = vec![0x01, 0x01, 0x05];
+        s1.extend(b"Death");
+        s1.push(0x00);
+        let mut states_payload = vec![0x01];
+        states_payload.extend(s1);
+        ldb.push(0x12);
+        ldb.push(states_payload.len() as u8);
+        ldb.extend(states_payload);
+        ldb.push(0x00);
+        fs::write(project.0.join("RPG_RT.ldb"), &ldb).unwrap();
+
+        let state = sgd_maker_project_core::lcf_lossless::NewDatabaseState {
+            id: 2,
+            name: b"Bleed",
+            state_type: 0,
+            color: 5,
+            priority: 65,
+            restriction: 0,
+            a_rate: 100,
+            b_rate: 80,
+            c_rate: 60,
+            d_rate: 30,
+            e_rate: 0,
+            hold_turn: 3,
+            auto_release_prob: 0,
+            release_by_damage: 0,
+            affect_type: 0,
+            affect_attack: false,
+            affect_defense: true,
+            affect_spirit: false,
+            affect_agility: false,
+            reduce_hit_ratio: 100,
+            avoid_attacks: false,
+            reflect_magic: false,
+            cursed: false,
+            battler_animation_id: 100,
+            restrict_skill: false,
+            restrict_skill_level: 0,
+            restrict_magic: false,
+            restrict_magic_level: 0,
+            hp_change_type: 0,
+            sp_change_type: 2,
+            message_actor: b" is bleeding!",
+            message_enemy: b"",
+            message_already: b"",
+            message_affected: b"",
+            message_recovery: b"",
+            hp_change_max: 0,
+            hp_change_val: 15,
+            hp_change_map_steps: 0,
+            hp_change_map_val: 0,
+            sp_change_max: 0,
+            sp_change_val: 0,
+            sp_change_map_steps: 0,
+            sp_change_map_val: 0,
+        };
+        let planned =
+            sgd_maker_project_core::lcf_lossless::append_database_state(&ldb, &state).unwrap();
+        preview.source_file = "RPG_RT.ldb".to_owned();
+        preview.project_revision = sgd_maker_project_core::ProjectSession::open(&project.0)
+            .unwrap()
+            .project_revision()
+            .to_owned();
+        preview.before_sha256 = sha256(&ldb);
+        preview.after_sha256 = sha256(&planned);
+        preview.planned_bytes = planned;
+        preview.operation = serde_json::json!({
+            "operation": "database.state.create",
+            "new_state_id": 2,
+            "name": "Bleed",
+            "encoding": "ascii",
+            "default_profile": "rpgmaker2003-steam-1.1.2.1-state-v1",
+            "existing_state_count": 1,
+            "preservation_verified": true,
+            "state_type": 0,
+            "color": 5,
+            "priority": 65,
+            "hold_turn": 3,
+            "affect_defense": true,
+            "hp_change_type": 0,
+            "hp_change_val": 15,
+            "sp_change_type": 2,
+            "message_actor": " is bleeding!"
+        });
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &staged).unwrap();
+        let mut review = approval_review(&project, &verified);
+        review.connection_name = "sgd-maker-r03-qa".to_owned();
+        let auth =
+            record_qa_automatic_authorization(&project.0, &staging.0, &verified, &review).unwrap();
+        let applied = apply_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &verified,
+            &review,
+            &auth.authorization_sha256,
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
+        // Stale staging / revision mismatch must be rejected
+        assert!(
+            apply_qa_automatic_preview(
+                &project.0,
+                &staging.0,
+                &project.0,
+                &verified,
+                &review,
+                &auth.authorization_sha256,
+            )
+            .is_err()
+        );
+        let rec = recover_qa_automatic_transaction_cancellable(
+            &project.0,
+            &staging.0,
+            &review,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(!rec.project_files_modified);
+        let undone = undo_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &review,
+            &auth.authorization_sha256,
+            &applied.applied_revision,
+            &review.connection_name,
+        )
+        .unwrap();
+        assert_eq!(undone.state, "undone");
+        assert_eq!(fs::read(project.0.join("RPG_RT.ldb")).unwrap(), ldb);
     }
 }

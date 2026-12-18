@@ -284,6 +284,7 @@ pub(super) fn ensure_supported_operation(
                             | "affect_agility"
                             | "absorb_damage"
                             | "ignore_defense"
+                            | "state_effects"
                             | "battler_animation_id"
                             | "encoding"
                             | "default_profile"

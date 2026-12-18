@@ -6786,5 +6786,81 @@ mod tests {
                 })
             })
         }));
+        assert!(ops.iter().any(|entry| {
+            entry["properties"]["operation"]["const"].as_str() == Some("database.state.create")
+        }));
+    }
+
+    #[test]
+    fn state_create_mcp_rejects_invalid_payload_wrong_project_and_missing_refs() {
+        let project = temporary_project();
+        let project_id = project.project_id().to_owned();
+        let project_revision = project.project_revision().to_owned();
+
+        // 1. Invalid payload (non-ASCII name + missing battler_animation reference)
+        let bad_proposal = json!({
+            "proposal": {
+                "contract_version": "1.0",
+                "project_id": project_id,
+                "project_revision": project_revision,
+                "kind": "state",
+                "title": "Bad state",
+                "summary": "Bad state",
+                "evidence": [],
+                "assumptions": [],
+                "open_questions": [],
+                "status": "draft",
+                "human_review_required": true,
+                "proposal": {
+                    "action": "create",
+                    "creation": {
+                        "new_state_id": 2,
+                        "name": "Fúria",
+                        "encoding": "ascii",
+                        "battler_animation_id": 999,
+                        "default_profile": "rpgmaker2003-steam-1.1.2.1-state-v1"
+                    },
+                    "database_references": []
+                }
+            }
+        });
+        let res = dispatch(&project, "proposal_validate", bad_proposal)
+            .structured_content
+            .unwrap();
+        assert!(
+            res.get("error").is_some() || res["data"]["valid"] == json!(false),
+            "{res}"
+        );
+
+        // 2. Wrong project_id rejected
+        let wrong_proj = json!({
+            "proposal": {
+                "contract_version": "1.0",
+                "project_id": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                "project_revision": project_revision,
+                "kind": "state",
+                "title": "Wrong proj",
+                "summary": "Wrong proj",
+                "evidence": [],
+                "assumptions": [],
+                "open_questions": [],
+                "status": "draft",
+                "human_review_required": true,
+                "proposal": {
+                    "action": "create",
+                    "creation": {
+                        "new_state_id": 2,
+                        "name": "Bleed",
+                        "encoding": "ascii",
+                        "default_profile": "rpgmaker2003-steam-1.1.2.1-state-v1"
+                    },
+                    "database_references": []
+                }
+            }
+        });
+        let wrong_res = dispatch(&project, "proposal_validate", wrong_proj)
+            .structured_content
+            .unwrap();
+        assert!(wrong_res.get("error").is_some() || wrong_res["data"]["valid"] == json!(false));
     }
 }

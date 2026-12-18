@@ -1,6 +1,19 @@
 # Diário de desenvolvimento
 
-## 2026-12-18 — R10.09 (`database.state.create` — Estados/Condições `0x12`, Etapa 0 `R10.09.00`, plugin `0.3.47`) — PASS
+## 2026-12-18 — R10.09.5.00 (Fechamento Definitivo de R10.08-C/D e R10.09) — PASS
+
+- **Fechamento da Homologação Funcional de `State` (`R10.09.07`):**
+  - **`Skill -> Bleed #11` em combate real (`RPG_RT.exe`):** extensão opcional `state_effects` em `database.skill.create` (`NewDatabaseSkill`, `CreateSkill`, `recompute.rs`, schemas). Cadeia transacional (`tx-5f70218d11025a587e357dcc`, `tx-4aa064d40e73b78d2e64a932`, `tx-f7ec8b5da1c4f006a75b623d`): `State #11 Bleed` + `Skill #135 Bleed Slash` (`state_effects: [11]`, `lcf2xml` `'F F F F F F F F F F T'`) + `Accessory #85 Bleed Ward` (`applied = sha256:59a4b4e7...c456208`), `recover` + `undo` reverso restaurando `sha256:f5a4d9cc...30885cde`.
+  - **Resistência efetiva de `Bleed Ward #85` (controle sem vs. com em combate real):** controle sem `Bleed Ward` (`02_ctrl_bleed_active.png`) aplicando `Bleed Slash` em `Brian` resultou em estado `Bleed` ativo (sprite ajoelhado com partículas); tratamento com `Bleed Ward #85` (`04_ward_resisted.png`) bloqueou integralmente a aplicação de `Bleed` (`Brian` permaneceu em posição normal).
+  - **Decomposição matemática de HP (`Bleed #11` e `Focus #12`):** `Troop #1` possui `3x Slime (ATK=26)` + `2x Sylph (ATK=33)`. Em `Bleed #11` (`DEF 59 -> 29` por `affect_defense`), os inimigos causaram `-34 HP` combinado na rodada + `-15 HP` fixo (`hp_change_type=0, hp_change_val=15`) = `-49 HP` (`514 -> 465`). Em `Focus #12` (`DEF=59` intacta, dano recebido `~6 HP`), dois ticks de regeneração (`+20 HP x 2 = +40 HP`) menos `~6 HP` de dano = `+34 HP` (`414 -> 448`).
+- **Encerramento das 4 Pendências Anteriores (`R10.08-C/D`):**
+  - **`Book -> Shock` / `FieldSpark` MP delta:** `Shock` (`Skill #7`) possui `sp_cost=0` (`43 -> 43`, delta `0` eliminando Slime `3 -> 2` em `06_book_after_shock.png`); `TomeField #85 -> FieldSpark #135` (`sp_cost=6`) consumiu `MP 43 -> 37 (-6)` em `07_book_after_spark_mp.png`.
+  - **`Material` nos limites nativos (`LimitTonic #85` x20, `+500 HP / +50 ATK`):** `Save01.lsd` persistiu `hp_mod=9999` e `attack_mod=999` e a tela `Status` (`08_material_limits_status.png`) exibiu `HP 514/9999` e `ATK 999` clampados nos tetos nativos.
+  - **`Prevent Critical` (`CritGuard #85`):** amostragem em 20 frames de `Auto-Battle` (`Slime ATK=50, critical_hit_chance=1`): controle sem item (`3` ataques, `1` crítico observado do Slime com `-11 HP` `508 -> 497`) vs. com `CritGuard` (`2` ataques observados, `0` críticos).
+  - **`Raise Evasion` (`EvasionRing #86`):** amostragem em 20 frames de `Auto-Battle`: controle sem item (`3` ataques sofridos, `3` acertos, `0` erros, `-21 HP` `514 -> 493`) vs. com `EvasionRing` (`2` acertos observados, `-12 HP` `514 -> 502`, mantendo `502` nos frames finais).
+- **Matriz de Cobertura de `State` (6 camadas):** testes ampliados em `change_set/database/state.rs` (encoding estrito em nome e 5 mensagens), `lcf_lossless/mod.rs` (roundtrip 42 campos + chunks desconhecidos), `mcp-server/src/main.rs` (payload inválido, `project_id` divergente, refs), `transaction-store/src/lib.rs` (recompute, staging desatualizado, recovery, undo), `scripts/test_state_schemas.py` (`jsonschema` positivo/negativo) e `scripts/test_qa_helper.py` (preflight de disco e limpeza segura). Rust `374 passed; 0 failed; 7 ignored`; Python `30 passed`.
+
+## 2026-12-18 — R10.09 (`database.state.create` — Estados/Condições `0x12`, Etapa 0 `R10.09.00`, plugin `0.3.47`) — PASS (Definitivo pós-`R10.09.5.00`)
 
 - **Etapa 0 (`R10.09.00` — Reconciliação de CI, auditoria semântica e preflight de disco):**
   - Reconciliação nominal do CI `50320892040` no baseline `b65a589` (6 crates do workspace): `sgd-maker` (`10 passed`), `sgd-maker-bridge` (`3 passed`), `sgd-maker-mcp` (`83 passed, 1 ignored`), `sgd-maker-narrative-memory` (`30 passed, 1 ignored`), `sgd-maker-project-core` (`179 passed, 5 ignored`), `sgd-maker-transaction-store` (`63 passed`) — total `368 passed; 0 failed; 7 ignored`. Adicionado `scripts/cargo_test_summary.py` para sumarização estruturada por crate.

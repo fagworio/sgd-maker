@@ -133,6 +133,7 @@ pub fn parse_skill_create_operation<'a>(
             affect_agility,
             absorb_damage,
             ignore_defense,
+            state_effects,
             battler_animation_id,
             ..
         } => Ok(NewDatabaseSkill {
@@ -164,6 +165,7 @@ pub fn parse_skill_create_operation<'a>(
             affect_agility: *affect_agility,
             absorb_damage: *absorb_damage,
             ignore_defense: *ignore_defense,
+            state_effects: state_effects.clone(),
             battler_animation_id: *battler_animation_id,
         }),
         _ => Err(error(
@@ -237,6 +239,23 @@ pub fn parse_skill_create_operation_value<'a>(
         None => 1,
         Some(_) => parse_u32("switch_id")?,
     };
+    let state_effects = match operation.get("state_effects") {
+        None => Vec::new(),
+        Some(value) => value
+            .as_array()
+            .ok_or_else(|| error("operation_invalid", "Skill state_effects must be an array."))?
+            .iter()
+            .map(|entry| {
+                entry
+                    .as_u64()
+                    .and_then(|v| u32::try_from(v).ok())
+                    .filter(|&v| v >= 1)
+                    .ok_or_else(|| {
+                        error("operation_invalid", "Skill state_effects IDs must be >= 1.")
+                    })
+            })
+            .collect::<Result<Vec<u32>, _>>()?,
+    };
     Ok(NewDatabaseSkill {
         id: parse_u32("new_skill_id")?,
         name: operation
@@ -269,6 +288,7 @@ pub fn parse_skill_create_operation_value<'a>(
         affect_agility: parse_bool("affect_agility", false)?,
         absorb_damage: parse_bool("absorb_damage", false)?,
         ignore_defense: parse_bool("ignore_defense", false)?,
+        state_effects,
         battler_animation_id,
     })
 }

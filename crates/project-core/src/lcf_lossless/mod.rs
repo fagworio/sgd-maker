@@ -2863,6 +2863,7 @@ pub(crate) mod tests {
             affect_agility: false,
             absorb_damage: false,
             ignore_defense: false,
+            state_effects: Vec::new(),
             battler_animation_id: Some(13),
         }
     }
@@ -2921,6 +2922,7 @@ pub(crate) mod tests {
             affect_agility: false,
             absorb_damage: false,
             ignore_defense: false,
+            state_effects: Vec::new(),
             battler_animation_id: Some(13),
         };
         let after_recovery = append_database_skill(&after_offensive, &recovery).unwrap();
@@ -3074,6 +3076,93 @@ pub(crate) mod tests {
                 "{:x}",
                 Sha256::digest(append_database_actor(&ldb_actor, &blank_actor).unwrap())
             )
+        );
+    }
+
+    #[test]
+    fn append_database_state_roundtrip_all_42_fields_and_preserves_unknown_chunks() {
+        let mut state1_rec = Vec::new();
+        state1_rec.extend(crate::lcf_binary::encode_varint(1));
+        push_chunk(&mut state1_rec, 0x01, b"Death");
+        push_chunk(&mut state1_rec, 0x7e, b"unknown_state_field");
+        state1_rec.extend(crate::lcf_binary::encode_varint(0));
+        let mut states_payload = crate::lcf_binary::encode_varint(1);
+        states_payload.extend(state1_rec);
+
+        let mut ldb = Vec::new();
+        let header = b"LcfDataBase";
+        ldb.extend(crate::lcf_binary::encode_varint(header.len() as u32));
+        ldb.extend(header);
+        push_chunk(&mut ldb, 0x12, &states_payload);
+        push_chunk(&mut ldb, 0x7d, b"unknown_root_chunk");
+        ldb.extend(crate::lcf_binary::encode_varint(0));
+
+        let new_state = crate::lcf_lossless::NewDatabaseState {
+            id: 2,
+            name: b"Bleed",
+            state_type: 1,
+            color: 5,
+            priority: 65,
+            restriction: 2,
+            a_rate: 100,
+            b_rate: 80,
+            c_rate: 60,
+            d_rate: 30,
+            e_rate: 0,
+            hold_turn: 3,
+            auto_release_prob: 25,
+            release_by_damage: 50,
+            affect_type: 2,
+            affect_attack: true,
+            affect_defense: true,
+            affect_spirit: true,
+            affect_agility: true,
+            reduce_hit_ratio: 75,
+            avoid_attacks: true,
+            reflect_magic: true,
+            cursed: true,
+            battler_animation_id: 12,
+            restrict_skill: true,
+            restrict_skill_level: 10,
+            restrict_magic: true,
+            restrict_magic_level: 10,
+            hp_change_type: 1,
+            sp_change_type: 2,
+            message_actor: b" is bleeding!",
+            message_enemy: b" bleeds!",
+            message_already: b" still bleeds!",
+            message_affected: b" suffers bleed!",
+            message_recovery: b" recovered!",
+            hp_change_max: 5,
+            hp_change_val: 15,
+            hp_change_map_steps: 10,
+            hp_change_map_val: 2,
+            sp_change_max: 3,
+            sp_change_val: 4,
+            sp_change_map_steps: 8,
+            sp_change_map_val: 1,
+        };
+        let out = crate::lcf_lossless::append_database_state(&ldb, &new_state).unwrap();
+        assert_eq!(
+            crate::lcf_lossless::database_state_record_count(&out).unwrap(),
+            2
+        );
+        let audit = lcf_audit::audit_bytes(&out);
+        assert_eq!(audit.status, "ok");
+        assert!(audit.chunks.iter().any(|c| c.logical_path
+            == "Database.states[id=1].State.unknown_0x7e"
+            && !c.recognized));
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| c.logical_path == "Database.unknown_0x7d" && !c.recognized)
+        );
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| c.logical_path == "Database.states[id=2].State.sp_change_map_val")
         );
     }
 }

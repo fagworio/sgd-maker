@@ -152,6 +152,8 @@ pub enum ExecutableOperation {
         #[serde(default)]
         ignore_defense: bool,
         #[serde(default)]
+        state_effects: Vec<u32>,
+        #[serde(default)]
         battler_animation_id: Option<u32>,
         encoding: String,
     },
@@ -553,6 +555,7 @@ pub fn plan_change_set(
             affect_agility,
             absorb_damage,
             ignore_defense,
+            state_effects,
             battler_animation_id,
             encoding,
         } => {
@@ -604,6 +607,7 @@ pub fn plan_change_set(
                     affect_agility,
                     absorb_damage,
                     ignore_defense,
+                    state_effects: state_effects.clone(),
                     battler_animation_id,
                 },
             )?;
@@ -642,6 +646,9 @@ pub fn plan_change_set(
                 "existing_skill_count": existing_skill_count,
                 "preservation_verified": true,
             });
+            if !state_effects.is_empty() {
+                summary["state_effects"] = json!(state_effects);
+            }
             if let Some(battler_animation_id) = battler_animation_id {
                 summary["battler_animation_id"] = json!(battler_animation_id);
             }
