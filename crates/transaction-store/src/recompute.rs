@@ -346,6 +346,34 @@ pub(super) fn ensure_supported_operation(
             }
             Ok(())
         }
+        Some("database.state.create") => {
+            sgd_maker_project_core::change_set::database::state::parse_create_state_operation(
+                operation,
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+            let existing_state_count = operation
+                .get("existing_state_count")
+                .and_then(serde_json::Value::as_u64);
+            if operation
+                .get("default_profile")
+                .and_then(serde_json::Value::as_str)
+                != Some(sgd_maker_project_core::lcf_lossless::STATE_DEFAULT_PROFILE)
+                || existing_state_count.is_none()
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The state creation operation is malformed or missing preservation metadata.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.actor_name.replace") => {
             let actor_id = operation
                 .get("actor_id")
@@ -517,7 +545,8 @@ pub(super) fn validate_operation_source_binding(
             "database.actor_name.replace"
             | "database.actor.create"
             | "database.skill.create"
-            | "database.item.create",
+            | "database.item.create"
+            | "database.state.create",
         ) => Some("RPG_RT.ldb".to_owned()),
         _ => None,
     };
@@ -832,6 +861,72 @@ pub(super) fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the item creation operation recomputed from the original bytes or reports an incorrect preservation count.",
+            ));
+        }
+    }
+    if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.state.create")
+    {
+        let op = sgd_maker_project_core::change_set::database::state::parse_create_state_operation(
+            operation,
+        )
+        .map_err(|err| StagingError {
+            code: err.code,
+            message: err.message,
+        })?;
+        let encode_field = |val: &str| {
+            sgd_maker_project_core::change_set::database::item::encode_item_text_bytes(
+                val,
+                &op.encoding,
+                Some(&op.encoding),
+                "editor_runtime_evidence",
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })
+        };
+        let name_bytes = encode_field(&op.name)?;
+        let msg_actor = encode_field(&op.message_actor)?;
+        let msg_enemy = encode_field(&op.message_enemy)?;
+        let msg_already = encode_field(&op.message_already)?;
+        let msg_affected = encode_field(&op.message_affected)?;
+        let msg_recovery = encode_field(&op.message_recovery)?;
+        let new_state =
+            sgd_maker_project_core::change_set::database::state::build_new_database_state(
+                &op,
+                &name_bytes,
+                &msg_actor,
+                &msg_enemy,
+                &msg_already,
+                &msg_affected,
+                &msg_recovery,
+            );
+        let recomputed =
+            sgd_maker_project_core::lcf_lossless::append_database_state(before_bytes, &new_state)
+                .map_err(|_| {
+                    error(
+                        "planned_operation_readback_failed",
+                        "The state creation bytes could not be independently recomputed from the original LDB.",
+                    )
+                })?;
+        let state_count = sgd_maker_project_core::lcf_lossless::database_state_record_count(
+            before_bytes,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The existing state count could not be independently read from the original LDB.",
+            )
+        })?;
+        if operation["existing_state_count"].as_u64() != Some(u64::from(state_count))
+            || recomputed != after_bytes
+        {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the state creation operation recomputed from the original bytes or reports an incorrect preservation count.",
             ));
         }
     }

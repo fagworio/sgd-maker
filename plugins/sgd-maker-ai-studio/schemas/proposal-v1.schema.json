@@ -22,7 +22,7 @@
     "contract_version": { "const": "1.0" },
     "project_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
     "project_revision": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-    "kind": { "enum": ["npc", "character", "event", "skill", "item"] },
+    "kind": { "enum": ["npc", "character", "event", "skill", "item", "state"] },
     "title": { "type": "string", "minLength": 1, "maxLength": 120 },
     "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
     "evidence": {
@@ -591,6 +591,88 @@
                   "required": ["category", "id"],
                   "properties": {
                     "category": { "enum": ["states", "actors", "classes", "animations", "skills", "switches"] },
+                    "id": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                  }
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": { "kind": { "const": "state" } }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "type": "object",
+            "required": ["action", "creation"],
+            "properties": {
+              "action": { "const": "create" },
+              "creation": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["new_state_id", "name", "encoding", "default_profile"],
+                "properties": {
+                  "new_state_id": { "type": "integer", "minimum": 2, "maximum": 5000 },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+                  "encoding": { "enum": ["ascii", "windows-1252"] },
+                  "state_type": { "type": "integer", "minimum": 0, "maximum": 1 },
+                  "color": { "type": "integer", "minimum": 0, "maximum": 19 },
+                  "priority": { "type": "integer", "minimum": 1, "maximum": 100 },
+                  "restriction": { "type": "integer", "minimum": 0, "maximum": 3 },
+                  "a_rate": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "b_rate": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "c_rate": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "d_rate": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "e_rate": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "hold_turn": { "type": "integer", "minimum": 0, "maximum": 999 },
+                  "auto_release_prob": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "release_by_damage": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "affect_type": { "type": "integer", "minimum": 0, "maximum": 2 },
+                  "affect_attack": { "type": "boolean" },
+                  "affect_defense": { "type": "boolean" },
+                  "affect_spirit": { "type": "boolean" },
+                  "affect_agility": { "type": "boolean" },
+                  "reduce_hit_ratio": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "avoid_attacks": { "type": "boolean" },
+                  "reflect_magic": { "type": "boolean" },
+                  "cursed": { "type": "boolean" },
+                  "battler_animation_id": { "type": "integer", "minimum": 0, "maximum": 5000 },
+                  "restrict_skill": { "type": "boolean" },
+                  "restrict_skill_level": { "type": "integer", "minimum": 0, "maximum": 10 },
+                  "restrict_magic": { "type": "boolean" },
+                  "restrict_magic_level": { "type": "integer", "minimum": 0, "maximum": 10 },
+                  "hp_change_type": { "type": "integer", "minimum": 0, "maximum": 2 },
+                  "sp_change_type": { "type": "integer", "minimum": 0, "maximum": 2 },
+                  "message_actor": { "type": "string", "maxLength": 50 },
+                  "message_enemy": { "type": "string", "maxLength": 50 },
+                  "message_already": { "type": "string", "maxLength": 50 },
+                  "message_affected": { "type": "string", "maxLength": 50 },
+                  "message_recovery": { "type": "string", "maxLength": 50 },
+                  "hp_change_max": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "hp_change_val": { "type": "integer", "minimum": 0, "maximum": 999 },
+                  "hp_change_map_steps": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "hp_change_map_val": { "type": "integer", "minimum": 0, "maximum": 999 },
+                  "sp_change_max": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "sp_change_val": { "type": "integer", "minimum": 0, "maximum": 999 },
+                  "sp_change_map_steps": { "type": "integer", "minimum": 0, "maximum": 100 },
+                  "sp_change_map_val": { "type": "integer", "minimum": 0, "maximum": 999 },
+                  "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-state-v1" }
+                }
+              },
+              "database_references": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["category", "id"],
+                  "properties": {
+                    "category": { "enum": ["battler_animations"] },
                     "id": { "type": "integer", "minimum": 1, "maximum": 5000 }
                   }
                 }

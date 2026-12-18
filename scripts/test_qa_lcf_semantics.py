@@ -2,7 +2,7 @@ import copy
 import unittest
 import xml.etree.ElementTree as ET
 
-from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_item, xml_page
+from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_item, xml_page, xml_state
 
 
 def _sample_xml_page(switch_a: str = "F", tile_id: str | None = None) -> ET.Element:
@@ -602,6 +602,134 @@ class ApprovalPolicyTests(unittest.TestCase):
                 tampered, maps, actors, switches, variables, events, expected_items=expected_items
             )
             self.assertEqual(bad_mismatches, {f"items.{field}": 1})
+
+    def test_state_semantics_and_negative_mismatches(self) -> None:
+        report = {
+            "actors": [],
+            "switches": [],
+            "variables": [],
+            "maps": [],
+            "items": [],
+            "states": [],
+        }
+        maps = []
+        actors = []
+        switches = []
+        variables = []
+        events = {}
+        state_xml = ET.fromstring(
+            """
+            <State id="0002">
+              <name>Bleed</name>
+              <type>0</type>
+              <color>5</color>
+              <priority>50</priority>
+              <restriction>0</restriction>
+              <a_rate>100</a_rate>
+              <b_rate>80</b_rate>
+              <c_rate>60</c_rate>
+              <d_rate>30</d_rate>
+              <e_rate>0</e_rate>
+              <hold_turn>0</hold_turn>
+              <auto_release_prob>0</auto_release_prob>
+              <release_by_damage>0</release_by_damage>
+              <affect_type>2</affect_type>
+              <affect_attack>F</affect_attack>
+              <affect_defense>T</affect_defense>
+              <affect_spirit>F</affect_spirit>
+              <affect_agility>F</affect_agility>
+              <reduce_hit_ratio>100</reduce_hit_ratio>
+              <avoid_attacks>F</avoid_attacks>
+              <reflect_magic>F</reflect_magic>
+              <cursed>F</cursed>
+              <battler_animation_id>100</battler_animation_id>
+              <restrict_skill>F</restrict_skill>
+              <restrict_skill_level>0</restrict_skill_level>
+              <restrict_magic>F</restrict_magic>
+              <restrict_magic_level>0</restrict_magic_level>
+              <hp_change_type>0</hp_change_type>
+              <sp_change_type>0</sp_change_type>
+              <message_actor />
+              <message_enemy />
+              <message_already />
+              <message_affected />
+              <message_recovery />
+              <hp_change_max>0</hp_change_max>
+              <hp_change_val>15</hp_change_val>
+              <hp_change_map_steps>0</hp_change_map_steps>
+              <hp_change_map_val>0</hp_change_map_val>
+              <sp_change_max>0</sp_change_max>
+              <sp_change_val>0</sp_change_val>
+              <sp_change_map_steps>0</sp_change_map_steps>
+              <sp_change_map_val>0</sp_change_map_val>
+            </State>
+            """
+        )
+        expected_states = [xml_state(state_xml)]
+        report["states"] = [
+            {
+                "id": 2,
+                "name": "Bleed",
+                "state_type": 0,
+                "color": 5,
+                "priority": 50,
+                "restriction": 0,
+                "a_rate": 100,
+                "b_rate": 80,
+                "c_rate": 60,
+                "d_rate": 30,
+                "e_rate": 0,
+                "hold_turn": 0,
+                "auto_release_prob": 0,
+                "release_by_damage": 0,
+                "affect_type": 2,
+                "affect_attack": False,
+                "affect_defense": True,
+                "affect_spirit": False,
+                "affect_agility": False,
+                "reduce_hit_ratio": 100,
+                "avoid_attacks": False,
+                "reflect_magic": False,
+                "cursed": False,
+                "battler_animation_id": 100,
+                "restrict_skill": False,
+                "restrict_skill_level": 0,
+                "restrict_magic": False,
+                "restrict_magic_level": 0,
+                "hp_change_type": 0,
+                "sp_change_type": 0,
+                "message_actor": None,
+                "message_enemy": None,
+                "message_already": None,
+                "message_affected": None,
+                "message_recovery": None,
+                "hp_change_max": 0,
+                "hp_change_val": 15,
+                "hp_change_map_steps": 0,
+                "hp_change_map_val": 0,
+                "sp_change_max": 0,
+                "sp_change_val": 0,
+                "sp_change_map_steps": 0,
+                "sp_change_map_val": 0,
+            }
+        ]
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events, expected_states=expected_states
+        )
+        self.assertEqual(mismatches, {})
+
+        for field, bad_value in (
+            ("state_type", 1),
+            ("affect_defense", False),
+            ("hp_change_val", 99),
+            ("priority", 10),
+        ):
+            tampered = copy.deepcopy(report)
+            tampered["states"][0][field] = bad_value
+            _, bad_mismatches = compare_report_semantics(
+                tampered, maps, actors, switches, variables, events, expected_states=expected_states
+            )
+            self.assertEqual(bad_mismatches, {f"states.{field}": 1})
 
 
 if __name__ == "__main__":

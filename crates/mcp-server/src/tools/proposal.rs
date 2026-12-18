@@ -1,5 +1,6 @@
 use crate::handlers::database::{
     validate_item_creation_candidate, validate_skill_creation_candidate,
+    validate_state_creation_candidate,
 };
 use crate::*;
 use crate::{
@@ -266,6 +267,9 @@ pub(crate) fn validate_proposal_project_context(
     }
     if kind == "item" {
         return validate_item_creation_candidate(context, proposal);
+    }
+    if kind == "state" {
+        return validate_state_creation_candidate(context, proposal);
     }
     if !matches!(kind, "npc" | "event") {
         return Vec::new();

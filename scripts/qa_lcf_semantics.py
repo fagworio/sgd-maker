@@ -94,6 +94,54 @@ def xml_item(node: ET.Element) -> dict:
     }
 
 
+def xml_state(node: ET.Element) -> dict:
+    return {
+        "id": int(node.attrib["id"]),
+        "name": child_text(node, "name") or "",
+        "state_type": child_int(node, "type"),
+        "color": child_int(node, "color"),
+        "priority": child_int(node, "priority"),
+        "restriction": child_int(node, "restriction"),
+        "a_rate": child_int(node, "a_rate"),
+        "b_rate": child_int(node, "b_rate"),
+        "c_rate": child_int(node, "c_rate"),
+        "d_rate": child_int(node, "d_rate"),
+        "e_rate": child_int(node, "e_rate"),
+        "hold_turn": child_int(node, "hold_turn"),
+        "auto_release_prob": child_int(node, "auto_release_prob"),
+        "release_by_damage": child_int(node, "release_by_damage"),
+        "affect_type": child_int(node, "affect_type"),
+        "affect_attack": child_bool(node, "affect_attack"),
+        "affect_defense": child_bool(node, "affect_defense"),
+        "affect_spirit": child_bool(node, "affect_spirit"),
+        "affect_agility": child_bool(node, "affect_agility"),
+        "reduce_hit_ratio": child_int(node, "reduce_hit_ratio"),
+        "avoid_attacks": child_bool(node, "avoid_attacks"),
+        "reflect_magic": child_bool(node, "reflect_magic"),
+        "cursed": child_bool(node, "cursed"),
+        "battler_animation_id": child_int(node, "battler_animation_id"),
+        "restrict_skill": child_bool(node, "restrict_skill"),
+        "restrict_skill_level": child_int(node, "restrict_skill_level"),
+        "restrict_magic": child_bool(node, "restrict_magic"),
+        "restrict_magic_level": child_int(node, "restrict_magic_level"),
+        "hp_change_type": child_int(node, "hp_change_type"),
+        "sp_change_type": child_int(node, "sp_change_type"),
+        "message_actor": child_text(node, "message_actor"),
+        "message_enemy": child_text(node, "message_enemy"),
+        "message_already": child_text(node, "message_already"),
+        "message_affected": child_text(node, "message_affected"),
+        "message_recovery": child_text(node, "message_recovery"),
+        "hp_change_max": child_int(node, "hp_change_max"),
+        "hp_change_val": child_int(node, "hp_change_val"),
+        "hp_change_map_steps": child_int(node, "hp_change_map_steps"),
+        "hp_change_map_val": child_int(node, "hp_change_map_val"),
+        "sp_change_max": child_int(node, "sp_change_max"),
+        "sp_change_val": child_int(node, "sp_change_val"),
+        "sp_change_map_steps": child_int(node, "sp_change_map_steps"),
+        "sp_change_map_val": child_int(node, "sp_change_map_val"),
+    }
+
+
 def xml_actor(node: ET.Element) -> dict:
     parameters = next(iter(node.iter("Parameters")), None)
     equipment = next(iter(node.iter("Equipment")), None)
@@ -265,6 +313,7 @@ def compare_report_semantics(
     expected_variables: list[dict],
     expected_events: dict[tuple[int, int], dict],
     expected_items: list[dict] | None = None,
+    expected_states: list[dict] | None = None,
 ) -> tuple[int, dict[str, int]]:
     mismatches: dict[str, int] = {}
     compared = 0
@@ -353,6 +402,15 @@ def compare_report_semantics(
             for field in expected:
                 if field != "id":
                     check(f"items.{field}", expected[field], actual.get(field))
+    if expected_states is not None:
+        actual_states = report.get("states", [])
+        check("states.count", len(expected_states), len(actual_states))
+        actual_state_by_id = {state["id"]: state for state in actual_states}
+        for expected in expected_states:
+            actual = actual_state_by_id.get(expected["id"], {})
+            for field in expected:
+                if field != "id":
+                    check(f"states.{field}", expected[field], actual.get(field))
     return compared, mismatches
 
 
@@ -424,6 +482,9 @@ def run(project: pathlib.Path) -> int:
         expected_items = [
             xml_item(item) for item in database.iter("Item") if item.attrib.get("id", "").isdigit()
         ]
+        expected_states = [
+            xml_state(state) for state in database.iter("State") if state.attrib.get("id", "").isdigit()
+        ]
 
         expected_events = {}
         for map_file in sorted(project.glob("Map*.lmu")):
@@ -443,6 +504,7 @@ def run(project: pathlib.Path) -> int:
             expected_variables,
             expected_events,
             expected_items=expected_items,
+            expected_states=expected_states,
         )
 
     after = file_hashes(project)
@@ -455,6 +517,7 @@ def run(project: pathlib.Path) -> int:
         "inspected_switches": len(report.get("switches", [])),
         "inspected_variables": len(report.get("variables", [])),
         "inspected_items": len(report.get("items", [])),
+        "inspected_states": len(report.get("states", [])),
         "inspected_events": len(report.get("events", [])),
         "compared_values": compared,
         "mismatch_counts": mismatches,

@@ -9,10 +9,11 @@ pub mod preview;
 use crate::lcf_lossless::{
     ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
     LosslessEditError, NewDatabaseActor, NewDatabaseSkill, NewNpcEvent, NpcCommand, NpcMovement,
-    NpcPageCondition, NpcPageSpec, append_database_actor, append_database_item,
-    append_database_skill, append_npc_event, append_npc_event_with_pages,
-    database_actor_record_count, database_item_record_count, database_skill_record_count,
-    replace_actor_name_windows_1252, replace_event_message_line,
+    NpcPageCondition, NpcPageSpec, STATE_DEFAULT_PROFILE, append_database_actor,
+    append_database_item, append_database_skill, append_database_state, append_npc_event,
+    append_npc_event_with_pages, database_actor_record_count, database_item_record_count,
+    database_skill_record_count, database_state_record_count, replace_actor_name_windows_1252,
+    replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -23,6 +24,9 @@ use database::item::{
 use database::skill::{
     default_skill_hit, default_skill_switch_id, default_skill_variance, default_true,
     validate_skill_creation_linkage,
+};
+use database::state::{
+    CreateStateOperation, build_new_database_state, validate_state_creation_linkage,
 };
 use database::{
     ActorCreationLinkage, validate_actor_creation_linkage, validate_actor_name_replacement_linkage,
@@ -153,6 +157,8 @@ pub enum ExecutableOperation {
     },
     #[serde(rename = "database.item.create")]
     CreateItem(CreateItemOperation),
+    #[serde(rename = "database.state.create")]
+    CreateState(CreateStateOperation),
     #[serde(rename = "event.message_line.replace")]
     ReplaceEventMessageLine {
         map_id: u32,
@@ -328,7 +334,8 @@ pub fn plan_change_set(
         ExecutableOperation::ReplaceActorName { .. }
         | ExecutableOperation::CreateActor { .. }
         | ExecutableOperation::CreateSkill { .. }
-        | ExecutableOperation::CreateItem(_) => None,
+        | ExecutableOperation::CreateItem(_)
+        | ExecutableOperation::CreateState(_) => None,
     };
     if operation_map_id.is_some_and(|map_id| context.map_id != map_id) {
         return Err(error(
@@ -340,7 +347,8 @@ pub fn plan_change_set(
         ExecutableOperation::ReplaceActorName { .. }
         | ExecutableOperation::CreateActor { .. }
         | ExecutableOperation::CreateSkill { .. }
-        | ExecutableOperation::CreateItem(_) => "RPG_RT.ldb".to_owned(),
+        | ExecutableOperation::CreateItem(_)
+        | ExecutableOperation::CreateState(_) => "RPG_RT.ldb".to_owned(),
         _ => operation_map_id
             .map(|map_id| format!("Map{map_id:04}.lmu"))
             .unwrap_or_default(),
@@ -830,6 +838,50 @@ pub fn plan_change_set(
             }
             (planned, summary)
         }
+        ExecutableOperation::CreateState(op) => {
+            validate_state_creation_linkage(context.proposal, &op)?;
+            let encode_field = |val: &str| {
+                encode_item_text_bytes(
+                    val,
+                    &op.encoding,
+                    context.effective_encoding,
+                    context.effective_encoding_source,
+                )
+            };
+            let name_bytes = encode_field(&op.name)?;
+            let msg_actor = encode_field(&op.message_actor)?;
+            let msg_enemy = encode_field(&op.message_enemy)?;
+            let msg_already = encode_field(&op.message_already)?;
+            let msg_affected = encode_field(&op.message_affected)?;
+            let msg_recovery = encode_field(&op.message_recovery)?;
+            let existing_state_count = database_state_record_count(context.source_lmu)?;
+            let new_state = build_new_database_state(
+                &op,
+                &name_bytes,
+                &msg_actor,
+                &msg_enemy,
+                &msg_already,
+                &msg_affected,
+                &msg_recovery,
+            );
+            let planned = append_database_state(context.source_lmu, &new_state)?;
+            let mut summary = serde_json::to_value(&op).map_err(|_| {
+                error(
+                    "state_serialization_failed",
+                    "Failed to serialize state summary.",
+                )
+            })?;
+            if let Some(obj) = summary.as_object_mut() {
+                obj.insert("operation".to_owned(), json!("database.state.create"));
+                obj.insert("default_profile".to_owned(), json!(STATE_DEFAULT_PROFILE));
+                obj.insert(
+                    "existing_state_count".to_owned(),
+                    json!(existing_state_count),
+                );
+                obj.insert("preservation_verified".to_owned(), json!(true));
+            }
+            (planned, summary)
+        }
         ExecutableOperation::ReplaceEventMessageLine {
             map_id,
             event_id,
@@ -1157,7 +1209,8 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
             ExecutableOperation::ReplaceActorName { .. }
             | ExecutableOperation::CreateActor { .. }
             | ExecutableOperation::CreateSkill { .. }
-            | ExecutableOperation::CreateItem(_),
+            | ExecutableOperation::CreateItem(_)
+            | ExecutableOperation::CreateState(_),
         ) => Err(error(
             "operation_target_not_map",
             "The database operation targets RPG_RT.ldb, not a map.",

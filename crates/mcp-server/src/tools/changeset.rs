@@ -328,6 +328,7 @@ pub(crate) fn operation_supported_for_staging(operation: &Value) -> bool {
                 | "database.actor.create"
                 | "database.skill.create"
                 | "database.item.create"
+                | "database.state.create"
         )
     )
 }
@@ -340,6 +341,7 @@ pub(crate) fn operation_requires_disposable_write_root(operation: &Value) -> boo
                 | "database.actor.create"
                 | "database.skill.create"
                 | "database.item.create"
+                | "database.state.create"
         )
     )
 }
@@ -354,6 +356,7 @@ pub(crate) fn operation_allows_qa_automatic_approval(operation: &Value) -> bool 
                 | "database.actor.create"
                 | "database.skill.create"
                 | "database.item.create"
+                | "database.state.create"
         )
     )
 }

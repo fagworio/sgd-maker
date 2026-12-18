@@ -1022,7 +1022,8 @@ impl ProjectSession {
             [ExecutableOperation::ReplaceActorName { .. }
                 | ExecutableOperation::CreateActor { .. }
                 | ExecutableOperation::CreateSkill { .. }
-                | ExecutableOperation::CreateItem(_)]
+                | ExecutableOperation::CreateItem(_)
+                | ExecutableOperation::CreateState(_)]
         ) {
             const SOURCE_FILE: &str = "RPG_RT.ldb";
             let source = self
@@ -1103,6 +1104,31 @@ impl ProjectSession {
                         .get("message")
                         .and_then(Value::as_str)
                         .unwrap_or("A criação do item falhou na validação.");
+                    return Err(CoreError::new(
+                        Box::leak(code.to_owned().into_boxed_str()),
+                        message,
+                    ));
+                }
+            }
+            if matches!(
+                change_set.operations.as_slice(),
+                [ExecutableOperation::CreateState(_)]
+            ) {
+                let errors = change_set::database::state::validate_state_creation(
+                    &self.proposal_context_index()?,
+                    proposal,
+                    self.effective_encoding.as_deref(),
+                    &self.encoding_source,
+                );
+                if let Some(first) = errors.first() {
+                    let code = first
+                        .get("code")
+                        .and_then(Value::as_str)
+                        .unwrap_or("state_validation_failed");
+                    let message = first
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("A criação do estado falhou na validação.");
                     return Err(CoreError::new(
                         Box::leak(code.to_owned().into_boxed_str()),
                         message,

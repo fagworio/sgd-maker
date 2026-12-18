@@ -1,5 +1,25 @@
 # Diário de desenvolvimento
 
+## 2026-12-18 — R10.09 (`database.state.create` — Estados/Condições `0x12`, Etapa 0 `R10.09.00`, plugin `0.3.47`) — PASS
+
+- **Etapa 0 (`R10.09.00` — Reconciliação de CI, auditoria semântica e preflight de disco):**
+  - Reconciliação nominal do CI `50320892040` no baseline `b65a589` (6 crates do workspace): `sgd-maker` (`10 passed`), `sgd-maker-bridge` (`3 passed`), `sgd-maker-mcp` (`83 passed, 1 ignored`), `sgd-maker-narrative-memory` (`30 passed, 1 ignored`), `sgd-maker-project-core` (`179 passed, 5 ignored`), `sgd-maker-transaction-store` (`63 passed`) — total `368 passed; 0 failed; 7 ignored`. Adicionado `scripts/cargo_test_summary.py` para sumarização estruturada por crate.
+  - Diagnóstico de saída dos scripts Python no encerramento da `R10.08-D`: `unittest` retornou `0` (`Ran 25 tests`); o código de saída distinto ocorreu em execução ad-hoc de inspeção durante a sessão anterior e não nos gates oficiais.
+  - Auditoria de diff `git show b65a589 -- scripts/qa_lcf_semantics.py`: confirmou adição restrita aos campos `switch_id`, `occasion_field` e `occasion_battle` em `xml_item`, sem enfraquecimento de verificações anteriores.
+  - Esclarecimento técnico `R10.08-D.04`: `Element Guard` validou redução de dano elemental por `attribute_set` (`-19` -> `-9`), não constituindo flag booleana isolada de equipamento.
+  - Preflight de disco e limpeza segura em `scripts/qa_helper.py` (`DiskSpaceError`, `estimate_qa_workspace_bytes`, `ensure_sufficient_disk_space`, `has_pending_or_active_transactions`, `cleanup_completed_disposable_qa_dirs` preservando evidências) + `2` testes negativos em `scripts/test_qa_helper.py`.
+- **R10.09.01–R10.09.04 (`ADR 0024`, núcleo `State` `0x12`, transacionalidade, MCP e plugin `0.3.47`):**
+  - Auditoria do schema `States` (`0x12`) via `dstates.htm` (`rpg2003.chm`), `lcf_audit_schema.tsv`, `lcf2xml` e dumps hexadecimais -> `docs/adr/0024-database-state-creation.md`.
+  - Implementação vertical em `crates/project-core/src/lcf_lossless/database/state.rs` (`NewDatabaseState`, `append_database_state`, `database_state_record_count`), `crates/project-core/src/change_set/database/state.rs` (`CreateStateOperation`, `validate_state_creation`, `validate_state_creation_linkage`), `crates/project-core/src/inspect.rs` (`StateInfo` com 42 campos), `crates/transaction-store/src/recompute.rs` e `crates/mcp-server` (`handlers/database/state.rs`, `tools/proposal.rs`, `tools/changeset.rs`).
+  - Atualização de `plugins/sgd-maker-ai-studio/` (`proposal-v1.schema.json` com `"required": ["kind"]`, `changeset-v1.schema.json`, `SKILL.md`, `plugin.json` `0.3.47`), `crates/mcp-server/src/main.rs` (`0.3.47`) e allowlist de `AGENTS.md` (`database.state.create`).
+- **R10.09.05–R10.09.07 (Ciclos transacionais QA, runtime `RPG_RT.exe` e integração cruzada):**
+  - Estado prejudicial (`Bleed #11`, `tx-e1ab8694c9d6dad1106d8620`): `before = sha256:f5a4d9cc...30885cde`, `after = sha256:35af663a...80f3...`, `restored = before`. No `RPG_RT.exe`: Status exibe `State: Bleed` em vermelho (`color: 5`) com `DEF 59 -> 29 (-30)`; no Turn 1 de batalha reduz HP/MP (`514 -> 465`, `45 -> 43`) com animação de estado.
+  - Estado benéfico (`Focus #12`, `tx-18828e507b6a9acc8c4a434f`): `before = sha256:f5a4d9cc...30885cde`, `after = sha256:2905e495...24a59`, `restored = before`. No `RPG_RT.exe`: Status exibe `State: Focus` com `ATK 69 -> 138 (+69, 2x)`; no Turn 1 de batalha regenera HP (`414 -> 448`).
+  - Integração cruzada (`CROSS_TXS`: `tx-dfb8981e3506fe693d51fb5e`, `tx-b948f8ed97d2c4d639c0cad4`, `tx-c8a1e83e3760a15d508f1887`, `tx-e77546a1df46ddcfda87d128`): criação combinada de `Bleed #11` + `Focus #12` + `Medicine #85 Bandage` (cura `Bleed -> Normal`, `DEF 29 -> 59` validado em `RPG_RT.exe`) + `Accessory #86 Bleed Ward` (`applied = sha256:4ccc2261...f207e`) com `recover` + `undo` reverso restaurando `sha256:f5a4d9cc...30885cde`.
+- **R10.09.08 (CI fixture, auditoria semântica de `States` e testes negativos):**
+  - `fixtures/ci/minimal-lcf/RPG_RT.ldb` expandido com chunk sintético `0x12` (`State #1 Death`, `State #2 Bleed`, `State #3 Focus`).
+  - `scripts/qa_lcf_semantics.py` (`xml_state` + `expected_states`) e `scripts/test_qa_lcf_semantics.py` (`test_state_semantics_and_negative_mismatches`) validados com `0` divergências em `fixtures/ci/minimal-lcf` (`inspected_states: 3`, `475` valores comparados) e na fixture QA local (`inspected_states: 10`, `5017` valores comparados).
+
 ## 2026-12-18 — R10.08-D (`Special` `type = 9`, `Switch` `type = 10`, fechamento de 12 gates runtime e coexistência `0..=10`) — PASS
 
 - **R10.08-D.00 & D.01 (lock `fcntl.flock`, allowlist e auditoria LCF):**

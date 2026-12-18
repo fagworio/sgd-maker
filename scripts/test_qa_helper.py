@@ -313,6 +313,79 @@ class QaHelperTests(unittest.TestCase):
                 self.assertIn("indeterminate/blocked", str(ctx.exception))
                 self.assertNotIn("change_set_undo", FakeMcpClient.calls)
 
+    def test_disk_preflight_rejects_insufficient_space(self):
+        from collections import namedtuple
+        from qa_helper import DiskSpaceError, ensure_sufficient_disk_space
+
+        Usage = namedtuple("Usage", ["total", "used", "free"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            with self.assertRaises(DiskSpaceError):
+                ensure_sufficient_disk_space(
+                    root,
+                    required_bytes=100 * 1024 * 1024,
+                    safety_margin_bytes=50 * 1024 * 1024,
+                    disk_usage_fn=lambda _: Usage(total=10**9, used=9 * 10**8, free=100 * 1024 * 1024),
+                )
+            ok = ensure_sufficient_disk_space(
+                root,
+                required_bytes=10 * 1024 * 1024,
+                safety_margin_bytes=5 * 1024 * 1024,
+                disk_usage_fn=lambda _: Usage(total=10**9, used=0, free=20 * 1024 * 1024),
+            )
+            self.assertEqual(ok["free_bytes"], 20 * 1024 * 1024)
+
+    def test_cleanup_refuses_pending_or_indiscriminate_and_retains_evidence(self):
+        from qa_helper import cleanup_completed_disposable_qa_dirs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            base = root / "base"
+            experiments = root / "experiments"
+            retain = root / "retained"
+            base.mkdir()
+            (base / "RPG_RT.ldb").write_bytes(b"ldb")
+
+            dirs_pending = prepare_disposable_qa_workspace(
+                "pending-run",
+                base_fixture=base,
+                experiments_root=experiments,
+                safety_margin_bytes=0,
+            )
+            (dirs_pending["staging"] / "tx-1").mkdir()
+            (dirs_pending["staging"] / "tx-1" / "journal.json").write_text(
+                json.dumps({"state": "staged"}), encoding="utf-8"
+            )
+
+            with self.assertRaises(ValueError):
+                cleanup_completed_disposable_qa_dirs(experiments, [])
+
+            with self.assertRaises(RuntimeError):
+                cleanup_completed_disposable_qa_dirs(
+                    experiments, ["pending-run"], retain_evidence_dir=retain
+                )
+            self.assertTrue(dirs_pending["root"].exists())
+
+            dirs_done = prepare_disposable_qa_workspace(
+                "done-run",
+                base_fixture=base,
+                experiments_root=experiments,
+                safety_margin_bytes=0,
+            )
+            (dirs_done["staging"] / "tx-2").mkdir()
+            (dirs_done["staging"] / "tx-2" / "journal.json").write_text(
+                json.dumps({"state": "undone", "recovery_status": "complete"}),
+                encoding="utf-8",
+            )
+            (dirs_done["evidence"] / "proof.txt").write_text("ok", encoding="utf-8")
+
+            removed = cleanup_completed_disposable_qa_dirs(
+                experiments, ["done-run"], retain_evidence_dir=retain
+            )
+            self.assertEqual(removed, ["done-run"])
+            self.assertFalse(dirs_done["root"].exists())
+            self.assertEqual((retain / "done-run" / "proof.txt").read_text(encoding="utf-8"), "ok")
+
 
 if __name__ == "__main__":
     unittest.main()

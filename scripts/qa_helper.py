@@ -23,6 +23,14 @@ from dataclasses import dataclass, field
 DISPOSABLE_FORMAT = "sgd-maker-disposable-copy-v1"
 SLUG_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 DEFAULT_MCP_TIMEOUT_SEC = 55.0
+DEFAULT_DISK_SAFETY_MARGIN_BYTES = 128 * 1024 * 1024
+PENDING_TRANSACTION_STATES = frozenset(
+    {"staged", "approved", "applying", "undoing", "indeterminate"}
+)
+
+
+class DiskSpaceError(RuntimeError):
+    """Raised when free disk space is below the required preflight + safety margin."""
 DEFAULT_EXPERIMENTS_ROOT = (
     pathlib.Path.home() / ".local/share/sgd-maker/qa-fixtures/experiments"
 )
@@ -168,6 +176,101 @@ def validate_disposable_marker(
     return data
 
 
+def _dir_size_bytes(root: pathlib.Path) -> int:
+    total = 0
+    for item in root.rglob("*"):
+        if item.is_file() and not item.is_symlink():
+            total += item.stat().st_size
+    return total
+
+
+def estimate_qa_workspace_bytes(
+    base_fixture: pathlib.Path,
+    evidence_reserve_bytes: int = 16 * 1024 * 1024,
+) -> int:
+    """Estimate disk bytes required for fixture clone, backups, staging, and evidence."""
+    fixture_bytes = _dir_size_bytes(base_fixture) if base_fixture.is_dir() else 0
+    return fixture_bytes * 3 + evidence_reserve_bytes
+
+
+def ensure_sufficient_disk_space(
+    target_dir: pathlib.Path,
+    required_bytes: int,
+    safety_margin_bytes: int = DEFAULT_DISK_SAFETY_MARGIN_BYTES,
+    disk_usage_fn=shutil.disk_usage,
+) -> dict[str, int]:
+    """Fail fast if free disk space is below `required_bytes + safety_margin_bytes`."""
+    probe = target_dir
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    usage = disk_usage_fn(probe)
+    needed_total = required_bytes + safety_margin_bytes
+    if usage.free < needed_total:
+        raise DiskSpaceError(
+            f"Insufficient disk space at {probe}: free={usage.free} bytes < needed={needed_total} "
+            f"(estimated={required_bytes} + margin={safety_margin_bytes})"
+        )
+    return {
+        "free_bytes": int(usage.free),
+        "required_bytes": int(required_bytes),
+        "safety_margin_bytes": int(safety_margin_bytes),
+    }
+
+
+def has_pending_or_active_transactions(staging_dir: pathlib.Path) -> bool:
+    """Return True if staging contains active journals, pending states, or incomplete recovery."""
+    if not staging_dir.exists():
+        return False
+    for path in staging_dir.rglob("*.json"):
+        if path.name not in ("journal.json", "manifest.json", "state.json"):
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return True
+        if isinstance(data, dict):
+            state = str(data.get("state", "")).lower()
+            recovery = str(data.get("recovery_status", "")).lower()
+            if state in PENDING_TRANSACTION_STATES or (state == "" and path.name == "journal.json"):
+                return True
+            if recovery and recovery != "complete":
+                return True
+    return False
+
+
+def cleanup_completed_disposable_qa_dirs(
+    experiments_root: pathlib.Path,
+    completed_slugs: list[str],
+    retain_evidence_dir: pathlib.Path | None = None,
+) -> list[str]:
+    """Clean up only explicitly listed completed QA clones after retaining evidence."""
+    if not completed_slugs:
+        raise ValueError("Refusing indiscriminate cleanup: completed_slugs must be non-empty")
+    removed: list[str] = []
+    for slug in completed_slugs:
+        validate_slug(slug)
+        qa_dir = experiments_root / slug
+        resolved_target, _ = assert_contained_within(qa_dir, experiments_root)
+        if not resolved_target.exists():
+            continue
+        marker_project = resolved_target / "SGD Maker QA Fixture"
+        validate_disposable_marker(marker_project, expected_root=experiments_root)
+        if has_pending_or_active_transactions(resolved_target / "staging"):
+            raise RuntimeError(
+                f"Refusing to remove QA directory with pending/active transaction: {resolved_target}"
+            )
+        evidence_src = resolved_target / "evidence"
+        if retain_evidence_dir is not None and evidence_src.is_dir():
+            dest = retain_evidence_dir / slug
+            dest.mkdir(parents=True, exist_ok=True)
+            for item in evidence_src.iterdir():
+                if item.is_file() and not item.is_symlink():
+                    shutil.copy2(item, dest / item.name)
+        safe_remove_qa_dir(resolved_target, experiments_root=experiments_root)
+        removed.append(slug)
+    return removed
+
+
 def safe_remove_qa_dir(
     qa_dir: pathlib.Path,
     experiments_root: pathlib.Path = DEFAULT_EXPERIMENTS_ROOT,
@@ -191,6 +294,7 @@ def prepare_disposable_qa_workspace(
     experiments_root: pathlib.Path = DEFAULT_EXPERIMENTS_ROOT,
     unique_run: bool = False,
     overwrite_existing: bool = False,
+    safety_margin_bytes: int = DEFAULT_DISK_SAFETY_MARGIN_BYTES,
 ) -> dict[str, pathlib.Path]:
     validate_slug(slug)
     assert_no_symlinks_in_path(base_fixture)
@@ -198,6 +302,12 @@ def prepare_disposable_qa_workspace(
         raise FileNotFoundError(f"Base fixture directory missing: {base_fixture}")
     assert_no_symlinks_in_path(experiments_root)
     experiments_root.mkdir(parents=True, exist_ok=True)
+    estimated = estimate_qa_workspace_bytes(base_fixture)
+    ensure_sufficient_disk_space(
+        experiments_root,
+        required_bytes=estimated,
+        safety_margin_bytes=safety_margin_bytes,
+    )
 
     run_slug = f"{slug}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}" if unique_run else slug
     validate_slug(run_slug)

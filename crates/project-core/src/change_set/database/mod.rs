@@ -1,5 +1,6 @@
 pub mod item;
 pub mod skill;
+pub mod state;
 
 use super::{ActorGraphicReference, ChangeSetError, error};
 use crate::lcf_lossless::{ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning};
