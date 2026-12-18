@@ -18,6 +18,10 @@ fn default_item_uses() -> u8 {
     1
 }
 
+fn default_occasion_field() -> bool {
+    true
+}
+
 fn default_weapon_hit() -> u8 {
     DEFAULT_WEAPON_HIT
 }
@@ -180,6 +184,26 @@ pub enum ItemKindPayload {
         #[serde(default)]
         usable_class_ids: Vec<u32>,
     },
+    Special {
+        #[serde(default = "default_item_uses")]
+        uses: u8,
+        #[serde(default)]
+        using_message: u8,
+        skill_id: u32,
+        #[serde(default)]
+        usable_actor_ids: Vec<u32>,
+        #[serde(default)]
+        usable_class_ids: Vec<u32>,
+    },
+    Switch {
+        #[serde(default = "default_item_uses")]
+        uses: u8,
+        switch_id: u32,
+        #[serde(default = "default_occasion_field")]
+        occasion_field: bool,
+        #[serde(default)]
+        occasion_battle: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +231,8 @@ impl ItemKindPayload {
             Self::Accessory(_) => "accessory",
             Self::Book { .. } => "book",
             Self::Material { .. } => "material",
+            Self::Special { .. } => "special",
+            Self::Switch { .. } => "switch",
         }
     }
 
@@ -353,6 +379,30 @@ pub fn build_new_database_item<'a>(
             skill_id: *skill_id,
             usable_actor_ids: usable_actor_ids.as_slice(),
             usable_class_ids: usable_class_ids.as_slice(),
+        },
+        ItemKindPayload::Special {
+            uses,
+            using_message,
+            skill_id,
+            usable_actor_ids,
+            usable_class_ids,
+        } => NewDatabaseItemKind::Special {
+            uses: *uses,
+            using_message: *using_message,
+            skill_id: *skill_id,
+            usable_actor_ids: usable_actor_ids.as_slice(),
+            usable_class_ids: usable_class_ids.as_slice(),
+        },
+        ItemKindPayload::Switch {
+            uses,
+            switch_id,
+            occasion_field,
+            occasion_battle,
+        } => NewDatabaseItemKind::Switch {
+            uses: *uses,
+            switch_id: *switch_id,
+            occasion_field: *occasion_field,
+            occasion_battle: *occasion_battle,
         },
         ItemKindPayload::Material {
             uses,
@@ -512,6 +562,12 @@ pub(crate) fn validate_item_creation_linkage(
             usable_actor_ids,
             usable_class_ids,
             ..
+        }
+        | ItemKindPayload::Special {
+            skill_id,
+            usable_actor_ids,
+            usable_class_ids,
+            ..
         } => {
             expected_refs.insert(("skills", *skill_id));
             for id in usable_actor_ids {
@@ -520,6 +576,9 @@ pub(crate) fn validate_item_creation_linkage(
             for id in usable_class_ids {
                 expected_refs.insert(("classes", *id));
             }
+        }
+        ItemKindPayload::Switch { switch_id, .. } => {
+            expected_refs.insert(("switches", *switch_id));
         }
         ItemKindPayload::Material {
             usable_actor_ids,
@@ -811,6 +870,54 @@ pub(crate) fn validate_item_creation_linkage(
                 && creation.get("skill_id").and_then(Value::as_u64) == Some(u64::from(*skill_id))
                 && u32_vec_matches("usable_actor_ids", usable_actor_ids)
                 && u32_vec_matches("usable_class_ids", usable_class_ids)
+        }
+        ItemKindPayload::Special {
+            uses,
+            using_message,
+            skill_id,
+            usable_actor_ids,
+            usable_class_ids,
+        } => {
+            let u32_vec_matches = |field: &str, expected: &[u32]| {
+                creation
+                    .get(field)
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+                    == expected
+            };
+            creation.get("uses").and_then(Value::as_u64).unwrap_or(1) == u64::from(*uses)
+                && creation
+                    .get("using_message")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    == u64::from(*using_message)
+                && creation.get("skill_id").and_then(Value::as_u64) == Some(u64::from(*skill_id))
+                && u32_vec_matches("usable_actor_ids", usable_actor_ids)
+                && u32_vec_matches("usable_class_ids", usable_class_ids)
+        }
+        ItemKindPayload::Switch {
+            uses,
+            switch_id,
+            occasion_field,
+            occasion_battle,
+        } => {
+            creation.get("uses").and_then(Value::as_u64).unwrap_or(1) == u64::from(*uses)
+                && creation.get("switch_id").and_then(Value::as_u64) == Some(u64::from(*switch_id))
+                && creation
+                    .get("occasion_field")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true)
+                    == *occasion_field
+                && creation
+                    .get("occasion_battle")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    == *occasion_battle
         }
         ItemKindPayload::Material {
             uses,
@@ -1225,13 +1332,14 @@ fn validate_reference_id_lists(
     }
 }
 
-fn validate_book_creation(
+fn validate_book_or_special_creation(
+    item_type: &str,
     context: &ProposalContextIndex,
     creation: &serde_json::Map<String, Value>,
     expected_refs: &mut BTreeSet<(&'static str, u32)>,
     errors: &mut Vec<Value>,
 ) {
-    let allowed_keys = [
+    let mut allowed_keys = vec![
         "new_item_id",
         "item_type",
         "name",
@@ -1244,12 +1352,15 @@ fn validate_book_creation(
         "usable_actor_ids",
         "usable_class_ids",
     ];
+    if item_type == "special" {
+        allowed_keys.push("using_message");
+    }
     for key in creation.keys() {
         if !allowed_keys.contains(&key.as_str()) {
             errors.push(json!({
-                "code": "item_book_unexpected_field",
+                "code": format!("item_{item_type}_unexpected_field"),
                 "field": format!("creation.{key}"),
-                "message": format!("O campo '{key}' não é permitido para item_type 'book'."),
+                "message": format!("O campo '{key}' não é permitido para item_type '{item_type}'."),
             }));
         }
     }
@@ -1257,9 +1368,19 @@ fn validate_book_creation(
         && !uses_val.as_u64().is_some_and(|u| u <= 5)
     {
         errors.push(json!({
-            "code": "book_uses_out_of_range",
+            "code": format!("{item_type}_uses_out_of_range"),
             "field": "creation.uses",
-            "message": "uses de livro deve estar entre 0 e 5 (0 = infinito).",
+            "message": format!("uses de {item_type} deve estar entre 0 e 5 (0 = infinito)."),
+        }));
+    }
+    if item_type == "special"
+        && let Some(msg_val) = creation.get("using_message")
+        && !msg_val.as_u64().is_some_and(|m| m <= 1)
+    {
+        errors.push(json!({
+            "code": "special_using_message_out_of_range",
+            "field": "creation.using_message",
+            "message": "using_message de special deve ser 0 ou 1.",
         }));
     }
     match creation.get("skill_id") {
@@ -1275,10 +1396,10 @@ fn validate_book_creation(
                     .is_some_and(|ids| ids.contains(&skill_id))
             {
                 errors.push(json!({
-                    "code": "book_skill_not_found",
+                    "code": format!("{item_type}_skill_not_found"),
                     "field": "creation.skill_id",
                     "id": skill_id,
-                    "message": "skill_id de livro deve referenciar uma habilidade existente no snapshot autorizado.",
+                    "message": format!("skill_id de {item_type} deve referenciar uma habilidade existente no snapshot autorizado."),
                 }));
             } else {
                 expected_refs.insert(("skills", skill_id));
@@ -1286,9 +1407,9 @@ fn validate_book_creation(
         }
         None => {
             errors.push(json!({
-                "code": "book_skill_missing",
+                "code": format!("{item_type}_skill_missing"),
                 "field": "creation.skill_id",
-                "message": "skill_id é obrigatório para item_type 'book'.",
+                "message": format!("skill_id é obrigatório para item_type '{item_type}'."),
             }));
         }
     }
@@ -1302,6 +1423,90 @@ fn validate_book_creation(
         expected_refs,
         errors,
     );
+}
+
+fn validate_switch_creation(
+    context: &ProposalContextIndex,
+    creation: &serde_json::Map<String, Value>,
+    expected_refs: &mut BTreeSet<(&'static str, u32)>,
+    errors: &mut Vec<Value>,
+) {
+    let allowed_keys = [
+        "new_item_id",
+        "item_type",
+        "name",
+        "description",
+        "price",
+        "encoding",
+        "default_profile",
+        "uses",
+        "switch_id",
+        "occasion_field",
+        "occasion_battle",
+    ];
+    for key in creation.keys() {
+        if !allowed_keys.contains(&key.as_str()) {
+            errors.push(json!({
+                "code": "item_switch_unexpected_field",
+                "field": format!("creation.{key}"),
+                "message": format!("O campo '{key}' não é permitido para item_type 'switch'."),
+            }));
+        }
+    }
+    if let Some(uses_val) = creation.get("uses")
+        && !uses_val.as_u64().is_some_and(|u| u <= 5)
+    {
+        errors.push(json!({
+            "code": "switch_uses_out_of_range",
+            "field": "creation.uses",
+            "message": "uses de switch deve estar entre 0 e 5 (0 = infinito).",
+        }));
+    }
+    match creation.get("switch_id") {
+        Some(val) => {
+            let switch_id = val
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(0);
+            if switch_id == 0
+                || !context
+                    .database_record_ids
+                    .get("switches")
+                    .is_some_and(|ids| ids.contains(&switch_id))
+            {
+                errors.push(json!({
+                    "code": "switch_not_found",
+                    "field": "creation.switch_id",
+                    "id": switch_id,
+                    "message": "switch_id deve referenciar uma switch existente no snapshot autorizado.",
+                }));
+            } else {
+                expected_refs.insert(("switches", switch_id));
+            }
+        }
+        None => {
+            errors.push(json!({
+                "code": "switch_id_missing",
+                "field": "creation.switch_id",
+                "message": "switch_id é obrigatório para item_type 'switch'.",
+            }));
+        }
+    }
+    let occ_field = creation
+        .get("occasion_field")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let occ_battle = creation
+        .get("occasion_battle")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !occ_field && !occ_battle {
+        errors.push(json!({
+            "code": "switch_occasion_missing",
+            "field": "creation.occasion_field",
+            "message": "Item de switch exige ao menos occasion_field=true ou occasion_battle=true.",
+        }));
+    }
 }
 
 fn validate_material_creation(
@@ -2013,7 +2218,25 @@ pub fn validate_item_creation(
             );
         }
         Some("book") => {
-            validate_book_creation(context, creation, &mut expected_refs, &mut errors);
+            validate_book_or_special_creation(
+                "book",
+                context,
+                creation,
+                &mut expected_refs,
+                &mut errors,
+            );
+        }
+        Some("special") => {
+            validate_book_or_special_creation(
+                "special",
+                context,
+                creation,
+                &mut expected_refs,
+                &mut errors,
+            );
+        }
+        Some("switch") => {
+            validate_switch_creation(context, creation, &mut expected_refs, &mut errors);
         }
         Some("material") => {
             validate_material_creation(context, creation, &mut expected_refs, &mut errors);
@@ -2023,7 +2246,7 @@ pub fn validate_item_creation(
                 "code": "item_type_unsupported",
                 "field": "creation.item_type",
                 "item_type": other,
-                "message": format!("item_type '{other}' não é suportado na subfase R10.08-C (permitidos: 'common', 'medicine', 'weapon', 'shield', 'armor', 'helmet', 'accessory', 'book', 'material')."),
+                "message": format!("item_type '{other}' não é suportado na subfase R10.08-D (permitidos: 'common', 'medicine', 'weapon', 'shield', 'armor', 'helmet', 'accessory', 'book', 'material', 'special', 'switch')."),
             }));
         }
         None => {
@@ -2218,19 +2441,19 @@ mod tests {
     #[test]
     fn validate_item_creation_rejects_unsupported_item_type_and_medicine_without_effect() {
         let ctx = sample_context();
-        let switch_item = json!({
+        let unknown_item = json!({
             "kind": "item",
             "proposal": {
                 "action": "create",
                 "creation": {
                     "new_item_id": 3,
-                    "item_type": "switch",
+                    "item_type": "relic",
                     "name": "Magic Beacon",
                     "default_profile": ITEM_DEFAULT_PROFILE
                 }
             }
         });
-        let err = validate_item_creation(&ctx, &switch_item, None, "none");
+        let err = validate_item_creation(&ctx, &unknown_item, None, "none");
         assert!(
             err.iter()
                 .any(|e| e.get("code").and_then(Value::as_str) == Some("item_type_unsupported"))
@@ -2570,5 +2793,148 @@ mod tests {
             assert!(mat_codes.contains("material_agi_out_of_range"));
             assert!(mat_codes.contains("item_reference_not_found"));
         }
+    }
+
+    #[test]
+    fn validates_special_item_positive_and_negative_rules() {
+        let mut ctx = sample_context();
+        ctx.database_record_ids
+            .insert("skills".into(), BTreeSet::from([1]));
+        ctx.database_record_ids
+            .insert("actors".into(), BTreeSet::from([1]));
+        ctx.database_record_ids
+            .insert("classes".into(), BTreeSet::from([1]));
+
+        let valid_special = json!({
+            "kind": "item",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_item_id": 3,
+                    "item_type": "special",
+                    "name": "Fire Scroll",
+                    "description": "Casts skill",
+                    "price": 120,
+                    "encoding": "ascii",
+                    "uses": 1,
+                    "using_message": 1,
+                    "skill_id": 1,
+                    "usable_actor_ids": [1],
+                    "usable_class_ids": [1],
+                    "default_profile": ITEM_DEFAULT_PROFILE
+                },
+                "database_references": [
+                    {"category": "skills", "id": 1},
+                    {"category": "actors", "id": 1},
+                    {"category": "classes", "id": 1}
+                ]
+            }
+        });
+        assert!(validate_item_creation(&ctx, &valid_special, None, "none").is_empty());
+
+        let bad_special = json!({
+            "kind": "item",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_item_id": 3,
+                    "item_type": "special",
+                    "name": "Broken Scroll",
+                    "uses": 6,
+                    "using_message": 2,
+                    "skill_id": 999,
+                    "usable_actor_ids": [999],
+                    "atk": 5,
+                    "default_profile": ITEM_DEFAULT_PROFILE
+                }
+            }
+        });
+        let special_codes: BTreeSet<String> =
+            validate_item_creation(&ctx, &bad_special, None, "none")
+                .into_iter()
+                .filter_map(|e| e.get("code").and_then(Value::as_str).map(str::to_owned))
+                .collect();
+        assert!(special_codes.contains("special_uses_out_of_range"));
+        assert!(special_codes.contains("special_using_message_out_of_range"));
+        assert!(special_codes.contains("special_skill_not_found"));
+        assert!(special_codes.contains("item_special_unexpected_field"));
+        assert!(special_codes.contains("item_reference_not_found"));
+    }
+
+    #[test]
+    fn validates_switch_item_positive_and_negative_rules() {
+        let mut ctx = sample_context();
+        ctx.database_record_ids
+            .insert("switches".into(), BTreeSet::from([1, 2]));
+
+        let valid_switch = json!({
+            "kind": "item",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_item_id": 3,
+                    "item_type": "switch",
+                    "name": "Signal Flare",
+                    "description": "Toggles switch 1",
+                    "price": 100,
+                    "encoding": "ascii",
+                    "uses": 1,
+                    "switch_id": 1,
+                    "occasion_field": true,
+                    "occasion_battle": false,
+                    "default_profile": ITEM_DEFAULT_PROFILE
+                },
+                "database_references": [
+                    {"category": "switches", "id": 1}
+                ]
+            }
+        });
+        assert!(validate_item_creation(&ctx, &valid_switch, None, "none").is_empty());
+
+        let bad_switch = json!({
+            "kind": "item",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_item_id": 3,
+                    "item_type": "switch",
+                    "name": "Broken Switch",
+                    "uses": 6,
+                    "switch_id": 999,
+                    "occasion_field": false,
+                    "occasion_battle": false,
+                    "atk": 5,
+                    "default_profile": ITEM_DEFAULT_PROFILE
+                }
+            }
+        });
+        let sw_codes: BTreeSet<String> = validate_item_creation(&ctx, &bad_switch, None, "none")
+            .into_iter()
+            .filter_map(|e| e.get("code").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        assert!(sw_codes.contains("switch_uses_out_of_range"));
+        assert!(sw_codes.contains("switch_not_found"));
+        assert!(sw_codes.contains("switch_occasion_missing"));
+        assert!(sw_codes.contains("item_switch_unexpected_field"));
+
+        let missing_ref_switch = json!({
+            "kind": "item",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_item_id": 3,
+                    "item_type": "switch",
+                    "name": "Missing Ref",
+                    "switch_id": 1,
+                    "default_profile": ITEM_DEFAULT_PROFILE
+                }
+            }
+        });
+        let missing_codes: BTreeSet<String> =
+            validate_item_creation(&ctx, &missing_ref_switch, None, "none")
+                .into_iter()
+                .filter_map(|e| e.get("code").and_then(Value::as_str).map(str::to_owned))
+                .collect();
+        assert!(missing_codes.contains("item_database_references_missing"));
     }
 }

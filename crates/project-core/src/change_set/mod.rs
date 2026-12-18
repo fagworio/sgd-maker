@@ -782,6 +782,30 @@ pub fn plan_change_set(
                 summary["skill_id"] = json!(skill_id);
                 summary["usable_actor_ids"] = json!(usable_actor_ids);
                 summary["usable_class_ids"] = json!(usable_class_ids);
+            } else if let ItemKindPayload::Special {
+                uses,
+                using_message,
+                skill_id,
+                usable_actor_ids,
+                usable_class_ids,
+            } = &op.kind
+            {
+                summary["uses"] = json!(uses);
+                summary["using_message"] = json!(using_message);
+                summary["skill_id"] = json!(skill_id);
+                summary["usable_actor_ids"] = json!(usable_actor_ids);
+                summary["usable_class_ids"] = json!(usable_class_ids);
+            } else if let ItemKindPayload::Switch {
+                uses,
+                switch_id,
+                occasion_field,
+                occasion_battle,
+            } = &op.kind
+            {
+                summary["uses"] = json!(uses);
+                summary["switch_id"] = json!(switch_id);
+                summary["occasion_field"] = json!(occasion_field);
+                summary["occasion_battle"] = json!(occasion_battle);
             } else if let ItemKindPayload::Material {
                 uses,
                 max_hp_points,

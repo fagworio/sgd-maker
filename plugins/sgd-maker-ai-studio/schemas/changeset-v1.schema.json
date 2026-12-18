@@ -297,6 +297,43 @@
                   "usable_actor_ids": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 5000 } },
                   "usable_class_ids": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 5000 } }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["operation", "new_item_id", "item_type", "name", "skill_id", "encoding"],
+                "properties": {
+                  "operation": { "const": "database.item.create" },
+                  "new_item_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                  "item_type": { "const": "special" },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+                  "description": { "type": "string", "maxLength": 50 },
+                  "price": { "type": "integer", "minimum": 0, "maximum": 999999 },
+                  "encoding": { "enum": ["ascii", "windows-1252"] },
+                  "uses": { "type": "integer", "minimum": 0, "maximum": 5 },
+                  "using_message": { "type": "integer", "minimum": 0, "maximum": 1 },
+                  "skill_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                  "usable_actor_ids": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 5000 } },
+                  "usable_class_ids": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 5000 } }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["operation", "new_item_id", "item_type", "name", "switch_id", "encoding"],
+                "properties": {
+                  "operation": { "const": "database.item.create" },
+                  "new_item_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                  "item_type": { "const": "switch" },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+                  "description": { "type": "string", "maxLength": 50 },
+                  "price": { "type": "integer", "minimum": 0, "maximum": 999999 },
+                  "encoding": { "enum": ["ascii", "windows-1252"] },
+                  "uses": { "type": "integer", "minimum": 0, "maximum": 5 },
+                  "switch_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                  "occasion_field": { "type": "boolean" },
+                  "occasion_battle": { "type": "boolean" }
+                }
               }
             ]
           },

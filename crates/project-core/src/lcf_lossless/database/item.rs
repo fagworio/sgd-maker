@@ -124,6 +124,19 @@ pub enum NewDatabaseItemKind<'a> {
         usable_actor_ids: &'a [u32],
         usable_class_ids: &'a [u32],
     },
+    Special {
+        uses: u8,
+        using_message: u8,
+        skill_id: u32,
+        usable_actor_ids: &'a [u32],
+        usable_class_ids: &'a [u32],
+    },
+    Switch {
+        uses: u8,
+        switch_id: u32,
+        occasion_field: bool,
+        occasion_battle: bool,
+    },
 }
 
 /// A new database item built from explicit typed fields in RPG Maker 2003.
@@ -397,6 +410,59 @@ fn validate_new_item_fields(item: &NewDatabaseItem<'_>) -> Result<(), LosslessEd
             validate_id_list(usable_actor_ids, "item_actor_id_invalid")?;
             validate_id_list(usable_class_ids, "item_class_id_invalid")?;
         }
+        NewDatabaseItemKind::Switch {
+            uses,
+            switch_id,
+            occasion_field,
+            occasion_battle,
+        } => {
+            if *uses > 5 {
+                return Err(error(
+                    "switch_uses_out_of_range",
+                    "Switch uses must be within 0..=5.",
+                ));
+            }
+            if *switch_id == 0 || *switch_id > 5000 {
+                return Err(error(
+                    "switch_id_out_of_range",
+                    "Switch switch_id must be within 1..=5000.",
+                ));
+            }
+            if !*occasion_field && !*occasion_battle {
+                return Err(error(
+                    "switch_occasion_missing",
+                    "Switch item requires at least one of occasion_field or occasion_battle.",
+                ));
+            }
+        }
+        NewDatabaseItemKind::Special {
+            uses,
+            using_message,
+            skill_id,
+            usable_actor_ids,
+            usable_class_ids,
+        } => {
+            if *uses > 5 {
+                return Err(error(
+                    "special_uses_out_of_range",
+                    "Special uses must be within 0..=5.",
+                ));
+            }
+            if *using_message > 1 {
+                return Err(error(
+                    "special_using_message_out_of_range",
+                    "Special using_message must be 0 or 1.",
+                ));
+            }
+            if *skill_id == 0 || *skill_id > 5000 {
+                return Err(error(
+                    "special_skill_id_out_of_range",
+                    "Special skill_id must be within 1..=5000.",
+                ));
+            }
+            validate_id_list(usable_actor_ids, "item_actor_id_invalid")?;
+            validate_id_list(usable_class_ids, "item_class_id_invalid")?;
+        }
         NewDatabaseItemKind::Material {
             uses,
             max_hp_points,
@@ -570,6 +636,8 @@ fn encode_database_item(item: &NewDatabaseItem<'_>) -> Vec<u8> {
         NewDatabaseItemKind::ProtectiveEquipment { slot, .. } => slot.type_code(),
         NewDatabaseItemKind::Book { .. } => 7,
         NewDatabaseItemKind::Material { .. } => 8,
+        NewDatabaseItemKind::Special { .. } => 9,
+        NewDatabaseItemKind::Switch { .. } => 10,
     };
     push_chunk(&mut record, 0x03, &encode_varint(item_type));
     if item.price > 0 {
@@ -827,6 +895,44 @@ fn encode_database_item(item: &NewDatabaseItem<'_>) -> Vec<u8> {
             record.extend_from_slice(&[0x41, 0x01, 0x00, 0x42, 0x00]);
             record.extend_from_slice(&[0x46, 0x03, 0x01, 0x01, 0x00]);
             push_bool_bitset(&mut record, 0x48, 0x49, Some(usable_class_ids));
+        }
+        NewDatabaseItemKind::Special {
+            uses,
+            using_message,
+            skill_id,
+            usable_actor_ids,
+            usable_class_ids,
+        } => {
+            push_chunk(&mut record, 0x03, &[9]);
+            if *uses != 1 {
+                push_chunk(&mut record, 0x06, &encode_varint(u32::from(*uses)));
+            }
+            if *using_message != 0 {
+                push_chunk(&mut record, 0x33, &encode_varint(u32::from(*using_message)));
+            }
+            push_chunk(&mut record, 0x35, &encode_varint(*skill_id));
+            push_bool_bitset(&mut record, 0x3d, 0x3e, Some(usable_actor_ids));
+            record.extend_from_slice(&[0x46, 0x03, 0x01, 0x01, 0x00]);
+            push_bool_bitset(&mut record, 0x48, 0x49, Some(usable_class_ids));
+        }
+        NewDatabaseItemKind::Switch {
+            uses,
+            switch_id,
+            occasion_field,
+            occasion_battle,
+        } => {
+            push_chunk(&mut record, 0x03, &[10]);
+            if *uses != 1 {
+                push_chunk(&mut record, 0x06, &encode_varint(u32::from(*uses)));
+            }
+            push_chunk(&mut record, 0x37, &encode_varint(*switch_id));
+            if !*occasion_field {
+                push_chunk(&mut record, 0x39, &[0x00]);
+            }
+            if *occasion_battle {
+                push_chunk(&mut record, 0x3a, &[0x01]);
+            }
+            record.extend_from_slice(&[0x46, 0x03, 0x01, 0x01, 0x00]);
         }
     }
     record.push(0x00);
@@ -1172,5 +1278,140 @@ mod tests {
             .unwrap_err();
             assert_eq!(err.code, "equipment_def_out_of_range");
         }
+    }
+
+    #[test]
+    fn appends_special_item_and_rejects_invalid_special_fields() {
+        let base = minimal_ldb_with_one_item();
+        let ldb = append_database_item(
+            &base,
+            &NewDatabaseItem {
+                id: 2,
+                name: b"Fire Scroll",
+                description: b"Casts skill 1",
+                price: 150,
+                kind: NewDatabaseItemKind::Special {
+                    uses: 2,
+                    using_message: 1,
+                    skill_id: 1,
+                    usable_actor_ids: &[1],
+                    usable_class_ids: &[1],
+                },
+            },
+        )
+        .expect("special append should succeed");
+
+        let audit = lcf_audit::audit_bytes(&ldb);
+        assert_eq!(audit.status, "ok");
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| { c.logical_path == "Database.items[id=2].Item.type" && c.size == 1 })
+        );
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| { c.logical_path == "Database.items[id=2].Item.using_message" })
+        );
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| { c.logical_path == "Database.items[id=2].Item.skill_id" })
+        );
+
+        let err_msg = append_database_item(
+            &base,
+            &NewDatabaseItem {
+                id: 2,
+                name: b"Bad Scroll",
+                description: b"",
+                price: 10,
+                kind: NewDatabaseItemKind::Special {
+                    uses: 1,
+                    using_message: 2,
+                    skill_id: 1,
+                    usable_actor_ids: &[],
+                    usable_class_ids: &[],
+                },
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err_msg.code, "special_using_message_out_of_range");
+
+        let err_uses = append_database_item(
+            &base,
+            &NewDatabaseItem {
+                id: 2,
+                name: b"Bad Scroll",
+                description: b"",
+                price: 10,
+                kind: NewDatabaseItemKind::Special {
+                    uses: 6,
+                    using_message: 0,
+                    skill_id: 1,
+                    usable_actor_ids: &[],
+                    usable_class_ids: &[],
+                },
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err_uses.code, "special_uses_out_of_range");
+    }
+
+    #[test]
+    fn appends_switch_item_and_rejects_invalid_switch_fields() {
+        let base = minimal_ldb_with_one_item();
+        let ldb = append_database_item(
+            &base,
+            &NewDatabaseItem {
+                id: 2,
+                name: b"Signal Flare",
+                description: b"Turns switch 1 ON",
+                price: 100,
+                kind: NewDatabaseItemKind::Switch {
+                    uses: 2,
+                    switch_id: 1,
+                    occasion_field: true,
+                    occasion_battle: true,
+                },
+            },
+        )
+        .expect("switch append should succeed");
+
+        let audit = lcf_audit::audit_bytes(&ldb);
+        assert_eq!(audit.status, "ok");
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| { c.logical_path == "Database.items[id=2].Item.type" && c.size == 1 })
+        );
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| { c.logical_path == "Database.items[id=2].Item.switch_id" })
+        );
+
+        let err_occ = append_database_item(
+            &base,
+            &NewDatabaseItem {
+                id: 2,
+                name: b"No Occasion",
+                description: b"",
+                price: 10,
+                kind: NewDatabaseItemKind::Switch {
+                    uses: 1,
+                    switch_id: 1,
+                    occasion_field: false,
+                    occasion_battle: false,
+                },
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err_occ.code, "switch_occasion_missing");
     }
 }

@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
-"""Lightweight exclusive per-track session lock (outside project-core)."""
+"""Exclusive per-track session lock backed by fcntl.flock (outside project-core)."""
 
 from __future__ import annotations
 
+import argparse
 import dataclasses
+import fcntl
 import json
 import os
 import pathlib
+import signal
+import sys
+import tempfile
 import time
 import uuid
 
 DEFAULT_LOCKS_ROOT = pathlib.Path.home() / ".local/share/sgd-maker/locks"
 DEFAULT_STALE_SEC = 1800.0
+
+# Keep held fcntl.flock file descriptors open for the lifetime of the lock in this process.
+_HELD_FLOCK_FDS: dict[tuple[str, str], int] = {}
 
 
 @dataclasses.dataclass
@@ -46,28 +54,57 @@ class SessionLockRecord:
         )
 
 
-def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-
-
-def _is_stale(record: SessionLockRecord, now: float, stale_sec: float) -> bool:
-    if not _pid_alive(record.pid):
-        return True
-    return (now - record.heartbeat) > stale_sec
+def _validate_track(track: str) -> None:
+    if not track or not all(ch.isalnum() or ch in "-_" for ch in track):
+        raise ValueError(f"Invalid track identifier: {track!r}")
 
 
 def lock_path_for_track(track: str, locks_root: pathlib.Path = DEFAULT_LOCKS_ROOT) -> pathlib.Path:
-    if not track or not all(ch.isalnum() or ch in "-_" for ch in track):
-        raise ValueError(f"Invalid track identifier: {track!r}")
+    _validate_track(track)
     return locks_root / f"track-{track}.lock.json"
+
+
+def flock_path_for_track(track: str, locks_root: pathlib.Path = DEFAULT_LOCKS_ROOT) -> pathlib.Path:
+    _validate_track(track)
+    return locks_root / f"track-{track}.flock"
+
+
+def _atomic_write_json(path: pathlib.Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+        dir=str(path.parent),
+    )
+    tmp_path = pathlib.Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload, indent=2))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            tmp_path.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def _read_metadata_if_present(path: pathlib.Path) -> SessionLockRecord | None:
+    try:
+        return SessionLockRecord.from_dict(json.loads(path.read_text(encoding="utf-8")))
+    except (FileNotFoundError, json.JSONDecodeError, KeyError, ValueError):
+        return None
+
+
+def _close_held_flock(key: tuple[str, str]) -> None:
+    fd = _HELD_FLOCK_FDS.pop(key, None)
+    if fd is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
 
 def acquire_track_lock(
@@ -82,10 +119,39 @@ def acquire_track_lock(
     locks_root: pathlib.Path = DEFAULT_LOCKS_ROOT,
     stale_sec: float = DEFAULT_STALE_SEC,
 ) -> SessionLockRecord:
-    """Acquire an exclusive lock for `track`, recovering orphaned locks safely."""
+    """Acquire an exclusive kernel fcntl.flock on a stable inode and write atomic JSON metadata."""
+    del stale_sec  # Kernel flock guarantees exclusion even across crashed holders.
+    _validate_track(track)
     locks_root.mkdir(parents=True, exist_ok=True)
-    path = lock_path_for_track(track, locks_root=locks_root)
-    now = time.time()
+    canonical_root = str(locks_root.resolve())
+    key = (canonical_root, track)
+    flock_path = flock_path_for_track(track, locks_root=locks_root)
+    meta_path = lock_path_for_track(track, locks_root=locks_root)
+
+    if key in _HELD_FLOCK_FDS:
+        existing = _read_metadata_if_present(meta_path)
+        detail = (
+            f"active session {existing.session_id!r} (pid={existing.pid}, goal={existing.goal_id!r})"
+            if existing is not None
+            else f"current process pid={os.getpid()}"
+        )
+        raise RuntimeError(f"Track {track!r} is already locked by {detail}")
+
+    fd = os.open(flock_path, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        existing = _read_metadata_if_present(meta_path)
+        if existing is not None:
+            raise RuntimeError(
+                f"Track {track!r} is already locked by active session {existing.session_id!r} (pid={existing.pid}, goal={existing.goal_id!r})"
+            ) from None
+        raise RuntimeError(f"Track {track!r} is already locked by another active process") from None
+    except BaseException:
+        os.close(fd)
+        raise
+
     record = SessionLockRecord(
         goal_id=goal_id,
         track=track,
@@ -94,33 +160,21 @@ def acquire_track_lock(
         branch=branch,
         worktree=worktree,
         status="active",
-        heartbeat=now,
+        heartbeat=time.time(),
         checkpoint_revision=checkpoint_revision,
         pid=os.getpid(),
     )
-
-    for _ in range(2):
+    try:
+        _atomic_write_json(meta_path, record.to_dict())
+    except BaseException:
         try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-            try:
-                os.write(fd, json.dumps(record.to_dict(), indent=2).encode("utf-8"))
-            finally:
-                os.close(fd)
-            return record
-        except FileExistsError:
-            existing_raw = json.loads(path.read_text(encoding="utf-8"))
-            existing = SessionLockRecord.from_dict(existing_raw)
-            if _is_stale(existing, now, stale_sec):
-                # Recover orphaned/stale lock atomically
-                try:
-                    path.unlink()
-                except FileNotFoundError:
-                    pass
-                continue
-            raise RuntimeError(
-                f"Track {track!r} is already locked by active session {existing.session_id!r} (pid={existing.pid}, goal={existing.goal_id!r})"
-            )
-    raise RuntimeError(f"Failed to acquire lock for track {track!r}")
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+        raise
+
+    _HELD_FLOCK_FDS[key] = fd
+    return record
 
 
 def refresh_track_lock(
@@ -131,8 +185,8 @@ def refresh_track_lock(
     checkpoint_revision: str | None = None,
     locks_root: pathlib.Path = DEFAULT_LOCKS_ROOT,
 ) -> SessionLockRecord:
-    path = lock_path_for_track(track, locks_root=locks_root)
-    existing = SessionLockRecord.from_dict(json.loads(path.read_text(encoding="utf-8")))
+    meta_path = lock_path_for_track(track, locks_root=locks_root)
+    existing = SessionLockRecord.from_dict(json.loads(meta_path.read_text(encoding="utf-8")))
     if existing.session_id != session_id:
         raise PermissionError(
             f"Cannot refresh lock for track {track!r}: owned by {existing.session_id!r}, not {session_id!r}"
@@ -141,9 +195,7 @@ def refresh_track_lock(
     existing.status = status
     if checkpoint_revision is not None:
         existing.checkpoint_revision = checkpoint_revision
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(existing.to_dict(), indent=2), encoding="utf-8")
-    tmp.replace(path)
+    _atomic_write_json(meta_path, existing.to_dict())
     return existing
 
 
@@ -153,13 +205,69 @@ def release_track_lock(
     *,
     locks_root: pathlib.Path = DEFAULT_LOCKS_ROOT,
 ) -> bool:
-    path = lock_path_for_track(track, locks_root=locks_root)
-    if not path.exists():
+    meta_path = lock_path_for_track(track, locks_root=locks_root)
+    if not meta_path.exists():
         return False
-    existing = SessionLockRecord.from_dict(json.loads(path.read_text(encoding="utf-8")))
+    existing = SessionLockRecord.from_dict(json.loads(meta_path.read_text(encoding="utf-8")))
     if existing.session_id != session_id:
         raise PermissionError(
             f"Cannot release lock for track {track!r}: owned by {existing.session_id!r}, not {session_id!r}"
         )
-    path.unlink()
+    try:
+        meta_path.unlink()
+    except FileNotFoundError:
+        pass
+    key = (str(locks_root.resolve()), track)
+    _close_held_flock(key)
     return True
+
+
+def _guardian_main(args: argparse.Namespace) -> int:
+    locks_root = pathlib.Path(args.locks_root)
+    record = acquire_track_lock(
+        goal_id=args.goal_id,
+        track=args.track,
+        baseline=args.baseline,
+        branch=args.branch,
+        worktree=args.worktree,
+        checkpoint_revision=args.checkpoint_revision,
+        session_id=args.session_id,
+        locks_root=locks_root,
+    )
+    stop = False
+
+    def _handle_sig(_signum, _frame):
+        nonlocal stop
+        stop = True
+
+    signal.signal(signal.SIGTERM, _handle_sig)
+    signal.signal(signal.SIGINT, _handle_sig)
+    print(json.dumps(record.to_dict()), flush=True)
+    try:
+        while not stop:
+            time.sleep(0.5)
+    finally:
+        release_track_lock(args.track, record.session_id, locks_root=locks_root)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Manage exclusive fcntl.flock track locks.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    hold = sub.add_parser("hold", help="Acquire lock and hold it until SIGTERM/SIGINT.")
+    hold.add_argument("--goal-id", required=True)
+    hold.add_argument("--track", required=True)
+    hold.add_argument("--baseline", required=True)
+    hold.add_argument("--branch", required=True)
+    hold.add_argument("--worktree", required=True)
+    hold.add_argument("--checkpoint-revision", default="")
+    hold.add_argument("--session-id", default=None)
+    hold.add_argument("--locks-root", default=str(DEFAULT_LOCKS_ROOT))
+    args = parser.parse_args()
+    if args.cmd == "hold":
+        return _guardian_main(args)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

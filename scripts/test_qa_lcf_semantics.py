@@ -481,6 +481,128 @@ class ApprovalPolicyTests(unittest.TestCase):
             )
             self.assertEqual(bad_mismatches, {f"items.{field}": 1})
 
+    def test_special_and_switch_items_validate_and_detect_semantic_tampering(self) -> None:
+        report = {
+            "actors": [],
+            "switches": [],
+            "variables": [],
+            "maps": [],
+            "items": [],
+        }
+        maps = []
+        actors = []
+        switches = []
+        variables = []
+        events = {}
+        special_xml = ET.fromstring(
+            """
+            <Item id="0008">
+              <name>Scroll of Spark</name>
+              <type>9</type>
+              <price>150</price>
+              <uses>1</uses>
+              <using_message>1</using_message>
+              <skill_id>1</skill_id>
+              <two_handed>F</two_handed>
+              <prevent_critical>F</prevent_critical>
+              <raise_evasion>F</raise_evasion>
+              <half_sp_cost>F</half_sp_cost>
+              <no_terrain_damage>F</no_terrain_damage>
+              <cursed>F</cursed>
+              <reverse_state_effect>F</reverse_state_effect>
+              <actor_set>T</actor_set>
+              <class_set></class_set>
+              <state_set></state_set>
+              <attribute_set></attribute_set>
+            </Item>
+            """
+        )
+        switch_xml = ET.fromstring(
+            """
+            <Item id="0009">
+              <name>Signal Beacon</name>
+              <type>10</type>
+              <price>100</price>
+              <uses>1</uses>
+              <switch_id>1</switch_id>
+              <occasion_field2>T</occasion_field2>
+              <occasion_battle>F</occasion_battle>
+              <two_handed>F</two_handed>
+              <prevent_critical>F</prevent_critical>
+              <raise_evasion>F</raise_evasion>
+              <half_sp_cost>F</half_sp_cost>
+              <no_terrain_damage>F</no_terrain_damage>
+              <cursed>F</cursed>
+              <reverse_state_effect>F</reverse_state_effect>
+              <actor_set></actor_set>
+              <class_set></class_set>
+              <state_set></state_set>
+              <attribute_set></attribute_set>
+            </Item>
+            """
+        )
+        expected_items = [xml_item(special_xml), xml_item(switch_xml)]
+        report["items"] = [
+            {
+                "id": 8,
+                "name": "Scroll of Spark",
+                "item_type": 9,
+                "price": 150,
+                "uses": 1,
+                "using_message": 1,
+                "skill_id": 1,
+                "two_handed": False,
+                "prevent_critical": False,
+                "raise_evasion": False,
+                "half_sp_cost": False,
+                "no_terrain_damage": False,
+                "cursed": False,
+                "reverse_state_effect": False,
+                "actor_set": [True],
+                "class_set": None,
+                "state_set": None,
+                "attribute_set": None,
+            },
+            {
+                "id": 9,
+                "name": "Signal Beacon",
+                "item_type": 10,
+                "price": 100,
+                "uses": 1,
+                "switch_id": 1,
+                "occasion_field": True,
+                "occasion_battle": False,
+                "two_handed": False,
+                "prevent_critical": False,
+                "raise_evasion": False,
+                "half_sp_cost": False,
+                "no_terrain_damage": False,
+                "cursed": False,
+                "reverse_state_effect": False,
+                "actor_set": None,
+                "class_set": None,
+                "state_set": None,
+                "attribute_set": None,
+            },
+        ]
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events, expected_items=expected_items
+        )
+        self.assertEqual(mismatches, {})
+
+        for idx, field, bad_value in (
+            (0, "skill_id", 99),
+            (0, "uses", 4),
+            (1, "switch_id", 88),
+            (1, "occasion_field", False),
+        ):
+            tampered = copy.deepcopy(report)
+            tampered["items"][idx][field] = bad_value
+            _, bad_mismatches = compare_report_semantics(
+                tampered, maps, actors, switches, variables, events, expected_items=expected_items
+            )
+            self.assertEqual(bad_mismatches, {f"items.{field}": 1})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -122,3 +122,23 @@ A auditoria em `ditems.htm` (`rpg2003.chm`), `lcf2xml` (`liblcf 0.8.1`) e `sgd-m
 - **Invariante de `Book` (`type = 7`):** `skill_id` é obrigatório (`>= 1`) e deve existir em `Database.skills` e em `database_references` (`category: "skills"`).
 - **Invariante de `Material` (`type = 8`):** deve possuir ao menos um modificador permanente diferente de zero (`max_hp_points != 0 || max_sp_points != 0 || atk_points2 != 0 || def_points2 != 0 || spi_points2 != 0 || agi_points2 != 0`).
 - **Limites mantidos para `R10.08-D`:** `Special` (`type = 9`) e `Switch` (`type = 10`) permanecem fora de escopo até a `R10.08-D`.
+
+## Adendo R10.08-D.01: Auditoria de `Special` (`type = 9`) e `Switch` (`type = 10`)
+
+A auditoria em `ditems.htm` (`rpg2003.chm`) e no schema `liblcf 0.8.1` (`lcf_audit_schema.tsv`) comprovou:
+
+| Chunk | Campo | Tipo / Codificação | Faixa / Default comprovado | Aplicabilidade |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x03` | `type` | BER int | `9` (`Special`), `10` (`Switch`) | `Special` / `Switch` |
+| `0x05` | `price` | BER int | `0..=999999`; omitido se `0` | Ambos |
+| `0x06` | `uses` | BER int | `0..=5` (`0` = infinito, `1..=5` = usos); omitido se `1` | Ambos |
+| `0x33` | `using_message` | BER int | `0` (mensagem normal do item) ou `1` (mensagem da skill ativada); omitido se `0` | `Special` |
+| `0x35` | `skill_id` | BER int | ID positivo existente em `Database.skills` (obrigatório) | `Special` |
+| `0x37` | `switch_id` | BER int | ID positivo existente em `Database.switches` (obrigatório) | `Switch` |
+| `0x39` | `occasion_field2` | Bool (`0x00`/`0x01`) | Default `true` (`0x01`); habilita uso no menu/campo | `Switch` |
+| `0x3a` | `occasion_battle` | Bool (`0x00`/`0x01`) | Default `false` (`0x00`); habilita uso em batalha | `Switch` |
+| `0x3d`..`0x3e`, `0x48`..`0x49` | `actor_set`, `class_set` | Arrays `0x00`/`0x01` + `*_size` | Elegibilidade por ator/classe (`usable_actor_ids`, `usable_class_ids`) | `Special` |
+| `0x46` | `animation_data` | Bloco binário | `[0x01, 0x01, 0x00]` mínimo | Ambos |
+
+- **Invariante de `Special` (`type = 9`):** `skill_id` é obrigatório (`>= 1`) e deve existir em `Database.skills` e `database_references` (`category: "skills"`), com `using_message` em `0..=1`.
+- **Invariante de `Switch` (`type = 10`):** `switch_id` é obrigatório (`>= 1`) e deve existir em `Database.switches` e `database_references` (`category: "switches"`), com ao menos uma ocasião habilitada (`occasion_field || occasion_battle`).

@@ -1,5 +1,36 @@
 # Diário de desenvolvimento
 
+## 2026-12-18 — R10.08-D (`Special` `type = 9`, `Switch` `type = 10`, fechamento de 12 gates runtime e coexistência `0..=10`) — PASS
+
+- **R10.08-D.00 & D.01 (lock `fcntl.flock`, allowlist e auditoria LCF):**
+  - `scripts/session_lock.py` endurecido contra TOCTOU com `fcntl.flock` + gravação atômica (`mkstemp` + `fsync` + `os.replace`) e `3` testes multiprocesso/SIGKILL em `scripts/test_session_lock.py`.
+  - Allowlist de `AGENTS.md` atualizada com `database.item.create` e `Adendo R10.08-D.01` registrado em `docs/adr/0023-database-item-creation.md` (`Special` `type = 9`, `Switch` `type = 10`).
+- **R10.08-D.02 (`Special`, `item_type: "special"`, `type = 9`):**
+  - Implementação vertical (`lcf_lossless/database/item.rs`, `change_set/database/item.rs`, `change_set/mod.rs`, `proposal-v1.schema.json`, `changeset-v1.schema.json`, `SKILL.md`) + testes positivos/negativos/borda.
+  - Ciclo transacional QA (`tx-a467e5e28dfa3607837eff00`): `Scroll of Shock` (`ID 85`, `skill_id: 7`, `uses: 1`, `using_message: 1`, `usable_actor_ids: [1]`), `before_sha256` = `restored_sha256` (`sha256:f5a4d9cc...30885cde`), `lcf2xml` `type="9"`, `skill_id="7"`.
+  - Homologação runtime `RPG_RT.exe`: executou `Shock` em combate (eliminando 3 Slimes) e consumiu estoque `2 -> 1 (-1)` em `Save01.lsd`.
+- **R10.08-D.03 (`Switch`, `item_type: "switch"`, `type = 10`):**
+  - Implementação vertical (`lcf_lossless/database/item.rs`, `project/refs.rs` com `"switches"`, `change_set/database/item.rs`, `change_set/mod.rs`, schemas e `SKILL.md`) + testes positivos/negativos/borda.
+  - Ciclo transacional QA (`tx-b6924a07ffcbbfc04365b3ed`): `Signal Flare` (`ID 85`, `switch_id: 1`, `occasion_field: true`, `occasion_battle: false`), `before_sha256` = `restored_sha256`, `lcf2xml` `type="10"`, `switch_id="1"`.
+  - Homologação runtime `RPG_RT.exe`: `Signal Flare` acionou `Switch #1` (`None/F -> T`) e consumiu `2 -> 1 (-1)` em `Save01.lsd`.
+- **R10.08-D.04 (12 gates funcionais acumulados em runtime real `RPG_RT.exe`):**
+  1. `Medicine` (`Antidote QA`) curando `Poison`: `states ['0','1',...] -> ['0','0',...]`, estoque `2 -> 1`.
+  2. `Book -> Shock` em combate (`Tome of Shock`, `inv: None`, `skills: ['7', '37']`, eliminando Slime em combate) + consumo de MP de `Heal II` (`sp_cost: 6`) validado em `RPG_RT.exe`.
+  3. Load real de `Save01.lsd` → `Save02.lsd` via `OpenLoadMenu` (`5001`) em `RPG_RT.exe`: `Book` manteve `skills: ['7']`; `Material` manteve `hp_mod=30, sp_mod=10, attack_mod=5, defense_mod=4, spirit_mod=3, agility_mod=2`.
+  4. `Material` próximo aos limites nativos: teto `hp_mod 9400 -> 9900`, `attack_mod 920 -> 970`; piso `0 -> -500 / -50`.
+  5. `Cursed` (`Cursed Ring`): `equipped ['17','0','55','0','85']` mantido após tentativa de desequipar no menu `Equip`.
+  6. `Half SP Cost` (`Half MP Charm`): `Heal II` consumiu `SP 43 -> 37 (-6)` sem item vs `43 -> 40 (-3)` com item equipado.
+  7. `Prevent Critical` (`Crit Guard`, Slime `critical_hit=T, crit_chance=1`): `HP 514 -> 486 (-28)` sem item vs `514 -> 512 (-2)` com item equipado.
+  8. `Raise Evasion` (`Evasion Cloak`, 5 turnos): `HP 514 -> 496 (-18)` sem item vs `514 -> 502 (-12)` com item equipado.
+  9. `No Terrain Damage` (`Float Boots`, `Damage Floor`): `HP 514 -> 510 (-4)` sem item vs `514 -> 514 (0)` com item equipado.
+  10. `Element Guard` (`Fire Ward`, `attribute_ids: [5]` contra `Fire Breath`): `HP 514 -> 495 (-19)` sem item vs `514 -> 505 (-9)` com item equipado.
+  11. `Special` (`Scroll of Shock`): execução de `Shock` + consumo `2 -> 1`.
+  12. `Switch` (`Signal Flare`): `Switch #1 F -> T` + consumo `2 -> 1`.
+- **R10.08-D.05 (coexistência integrada `0..=10`):**
+  - 11 transações sequenciais (`IDs 85..=95`, tipos `0..=10`) verificadas via `lcf2xml` (`95` itens) e `11` `recover` + `undo` reversos restaurando `sha256:f5a4d9cc...30885cde`; `GateReport` `PASS`, `ZERO_RESIDUAL_PROCESSES`.
+- **R10.08-D.06 (CI, plugin `0.3.46` e gates locais):**
+  - `fixtures/ci/minimal-lcf/RPG_RT.ldb` expandido para `710` bytes (`9` itens, incluindo `Special #8` e `Switch #9`), testes negativos em `scripts/test_qa_lcf_semantics.py`, plugin `0.3.46`, `qa_lcf_semantics.py` `pass` (`348` valores em `minimal-lcf` e `4596` valores na fixture QA local), `25` testes Python OK, `cargo fmt/clippy/test/build --release` OK.
+
 ## 2026-12-18 — Etapa 0 + R10.08-C (`Book` `type = 7` e `Material` `type = 8`) — PASS
 
 - **Etapa 0 (reconciliação, lock de sessão e arquivo consolidado):**

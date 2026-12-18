@@ -11,6 +11,7 @@ pub(super) fn database_record_ids(report: &Value) -> BTreeMap<String, BTreeSet<u
         ("enemies", "enemies"),
         ("troops", "troops"),
         ("states", "states"),
+        ("switches", "switches"),
         ("animations", "animations"),
         ("battler_animations", "battler_animations"),
     ] {
