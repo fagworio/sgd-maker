@@ -160,4 +160,66 @@ mod tests {
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
+
+    #[test]
+    fn ir_covers_all_five_equipment_slots_from_minimal_fixture() {
+        let fixture = minimal_fixture_path();
+        let bundle = load_ir_from_project(&fixture).expect("IR load");
+        assert_eq!(bundle.document.items.len(), 5);
+        let expected = [
+            (1, "Iron Sword", IrItemKind::Weapon, 12, -2, 0, 3, true),
+            (2, "Oak Shield", IrItemKind::Shield, 0, 8, 0, -1, false),
+            (3, "Chain Mail", IrItemKind::Armor, 0, 15, 4, -2, false),
+            (4, "Iron Helm", IrItemKind::Helmet, 0, 6, 2, 0, false),
+            (5, "Lucky Ring", IrItemKind::Accessory, 3, -1, 5, 7, false),
+        ];
+        for (id, name, kind, atk, def, spi, agi, two_handed) in expected {
+            let item = bundle
+                .document
+                .items
+                .iter()
+                .find(|it| it.id == id)
+                .unwrap_or_else(|| panic!("missing item id {id}"));
+            assert_eq!(item.name, name);
+            assert_eq!(item.kind, kind);
+            let stats = item
+                .equipment_stats
+                .as_ref()
+                .expect("equipment_stats must be present");
+            assert_eq!(stats.atk, atk);
+            assert_eq!(stats.def, def);
+            assert_eq!(stats.spi, spi);
+            assert_eq!(stats.agi, agi);
+            assert_eq!(stats.two_handed, two_handed);
+        }
+    }
+
+    #[test]
+    fn ir_rejects_missing_project_and_loads_qa_fixture_read_only() {
+        let missing = PathBuf::from("/tmp/sgd-maker-nonexistent-project-md02");
+        assert!(load_ir_from_project(&missing).is_err());
+
+        if let Ok(home) = std::env::var("HOME") {
+            let qa_fixture =
+                PathBuf::from(home).join(".local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture");
+            if qa_fixture.is_dir() {
+                let before = snapshot_file_bytes(&qa_fixture);
+                let bundle = load_ir_from_project(&qa_fixture).expect("QA fixture IR load");
+                let after = snapshot_file_bytes(&qa_fixture);
+                assert_eq!(before, after, "QA fixture must remain untouched");
+                for kind in [
+                    IrItemKind::Weapon,
+                    IrItemKind::Shield,
+                    IrItemKind::Armor,
+                    IrItemKind::Helmet,
+                    IrItemKind::Accessory,
+                ] {
+                    assert!(
+                        bundle.document.items.iter().any(|i| i.kind == kind),
+                        "QA fixture IR missing equipment kind {kind:?}"
+                    );
+                }
+            }
+        }
+    }
 }
