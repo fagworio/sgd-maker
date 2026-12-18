@@ -771,6 +771,38 @@ pub fn plan_change_set(
                 summary["attribute_ids"] = json!(fields.attribute_ids);
                 summary["usable_actor_ids"] = json!(fields.usable_actor_ids);
                 summary["usable_class_ids"] = json!(fields.usable_class_ids);
+            } else if let ItemKindPayload::Book {
+                uses,
+                skill_id,
+                usable_actor_ids,
+                usable_class_ids,
+            } = &op.kind
+            {
+                summary["uses"] = json!(uses);
+                summary["skill_id"] = json!(skill_id);
+                summary["usable_actor_ids"] = json!(usable_actor_ids);
+                summary["usable_class_ids"] = json!(usable_class_ids);
+            } else if let ItemKindPayload::Material {
+                uses,
+                max_hp_points,
+                max_sp_points,
+                atk_points2,
+                def_points2,
+                spi_points2,
+                agi_points2,
+                usable_actor_ids,
+                usable_class_ids,
+            } = &op.kind
+            {
+                summary["uses"] = json!(uses);
+                summary["max_hp_points"] = json!(max_hp_points);
+                summary["max_sp_points"] = json!(max_sp_points);
+                summary["atk_points2"] = json!(atk_points2);
+                summary["def_points2"] = json!(def_points2);
+                summary["spi_points2"] = json!(spi_points2);
+                summary["agi_points2"] = json!(agi_points2);
+                summary["usable_actor_ids"] = json!(usable_actor_ids);
+                summary["usable_class_ids"] = json!(usable_class_ids);
             }
             (planned, summary)
         }

@@ -151,6 +151,35 @@ pub enum ItemKindPayload {
     Armor(ProtectiveEquipmentFields),
     Helmet(ProtectiveEquipmentFields),
     Accessory(ProtectiveEquipmentFields),
+    Book {
+        #[serde(default = "default_item_uses")]
+        uses: u8,
+        skill_id: u32,
+        #[serde(default)]
+        usable_actor_ids: Vec<u32>,
+        #[serde(default)]
+        usable_class_ids: Vec<u32>,
+    },
+    Material {
+        #[serde(default = "default_item_uses")]
+        uses: u8,
+        #[serde(default)]
+        max_hp_points: i16,
+        #[serde(default)]
+        max_sp_points: i16,
+        #[serde(default)]
+        atk_points2: i16,
+        #[serde(default)]
+        def_points2: i16,
+        #[serde(default)]
+        spi_points2: i16,
+        #[serde(default)]
+        agi_points2: i16,
+        #[serde(default)]
+        usable_actor_ids: Vec<u32>,
+        #[serde(default)]
+        usable_class_ids: Vec<u32>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,6 +205,8 @@ impl ItemKindPayload {
             Self::Armor(_) => "armor",
             Self::Helmet(_) => "helmet",
             Self::Accessory(_) => "accessory",
+            Self::Book { .. } => "book",
+            Self::Material { .. } => "material",
         }
     }
 
@@ -312,6 +343,38 @@ pub fn build_new_database_item<'a>(
             ranged_trajectory: *ranged_trajectory,
             ranged_target: *ranged_target,
         },
+        ItemKindPayload::Book {
+            uses,
+            skill_id,
+            usable_actor_ids,
+            usable_class_ids,
+        } => NewDatabaseItemKind::Book {
+            uses: *uses,
+            skill_id: *skill_id,
+            usable_actor_ids: usable_actor_ids.as_slice(),
+            usable_class_ids: usable_class_ids.as_slice(),
+        },
+        ItemKindPayload::Material {
+            uses,
+            max_hp_points,
+            max_sp_points,
+            atk_points2,
+            def_points2,
+            spi_points2,
+            agi_points2,
+            usable_actor_ids,
+            usable_class_ids,
+        } => NewDatabaseItemKind::Material {
+            uses: *uses,
+            max_hp_points: *max_hp_points,
+            max_sp_points: *max_sp_points,
+            atk_points2: *atk_points2,
+            def_points2: *def_points2,
+            spi_points2: *spi_points2,
+            agi_points2: *agi_points2,
+            usable_actor_ids: usable_actor_ids.as_slice(),
+            usable_class_ids: usable_class_ids.as_slice(),
+        },
         other => {
             let (slot, fields) = other
                 .protective_parts()
@@ -437,6 +500,32 @@ pub(crate) fn validate_item_creation_linkage(
             for id in state_ids {
                 expected_refs.insert(("states", *id));
             }
+            for id in usable_actor_ids {
+                expected_refs.insert(("actors", *id));
+            }
+            for id in usable_class_ids {
+                expected_refs.insert(("classes", *id));
+            }
+        }
+        ItemKindPayload::Book {
+            skill_id,
+            usable_actor_ids,
+            usable_class_ids,
+            ..
+        } => {
+            expected_refs.insert(("skills", *skill_id));
+            for id in usable_actor_ids {
+                expected_refs.insert(("actors", *id));
+            }
+            for id in usable_class_ids {
+                expected_refs.insert(("classes", *id));
+            }
+        }
+        ItemKindPayload::Material {
+            usable_actor_ids,
+            usable_class_ids,
+            ..
+        } => {
             for id in usable_actor_ids {
                 expected_refs.insert(("actors", *id));
             }
@@ -699,6 +788,86 @@ pub(crate) fn validate_item_creation_linkage(
                     .and_then(Value::as_u64)
                     .unwrap_or(0)
                     == u64::from(*ranged_target)
+        }
+        ItemKindPayload::Book {
+            uses,
+            skill_id,
+            usable_actor_ids,
+            usable_class_ids,
+        } => {
+            let u32_vec_matches = |field: &str, expected: &[u32]| {
+                creation
+                    .get(field)
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+                    == expected
+            };
+            creation.get("uses").and_then(Value::as_u64).unwrap_or(1) == u64::from(*uses)
+                && creation.get("skill_id").and_then(Value::as_u64) == Some(u64::from(*skill_id))
+                && u32_vec_matches("usable_actor_ids", usable_actor_ids)
+                && u32_vec_matches("usable_class_ids", usable_class_ids)
+        }
+        ItemKindPayload::Material {
+            uses,
+            max_hp_points,
+            max_sp_points,
+            atk_points2,
+            def_points2,
+            spi_points2,
+            agi_points2,
+            usable_actor_ids,
+            usable_class_ids,
+        } => {
+            let u32_vec_matches = |field: &str, expected: &[u32]| {
+                creation
+                    .get(field)
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+                    == expected
+            };
+            creation.get("uses").and_then(Value::as_u64).unwrap_or(1) == u64::from(*uses)
+                && creation
+                    .get("max_hp_points")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    == i64::from(*max_hp_points)
+                && creation
+                    .get("max_sp_points")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    == i64::from(*max_sp_points)
+                && creation
+                    .get("atk_points2")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    == i64::from(*atk_points2)
+                && creation
+                    .get("def_points2")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    == i64::from(*def_points2)
+                && creation
+                    .get("spi_points2")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    == i64::from(*spi_points2)
+                && creation
+                    .get("agi_points2")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    == i64::from(*agi_points2)
+                && u32_vec_matches("usable_actor_ids", usable_actor_ids)
+                && u32_vec_matches("usable_class_ids", usable_class_ids)
         }
         other => {
             if let Some((_, fields)) = other.protective_parts() {
@@ -977,6 +1146,259 @@ fn validate_protective_equipment_creation(
             }));
         }
     }
+}
+
+fn validate_reference_id_lists(
+    context: &ProposalContextIndex,
+    creation: &serde_json::Map<String, Value>,
+    fields: &[(&str, &str)],
+    expected_refs: &mut BTreeSet<(&'static str, u32)>,
+    errors: &mut Vec<Value>,
+) {
+    for &(field, category) in fields {
+        let Some(val) = creation.get(field) else {
+            continue;
+        };
+        let Some(arr) = val.as_array() else {
+            errors.push(json!({
+                "code": "item_reference_list_invalid",
+                "field": format!("creation.{field}"),
+                "message": format!("{field} deve ser uma lista de IDs positivos."),
+            }));
+            continue;
+        };
+        let mut seen = BTreeSet::new();
+        for entry in arr {
+            let Some(id) = entry.as_u64().and_then(|v| u32::try_from(v).ok()) else {
+                errors.push(json!({
+                    "code": "item_reference_id_invalid",
+                    "field": format!("creation.{field}"),
+                    "message": format!("{field} contém um ID inválido."),
+                }));
+                continue;
+            };
+            if id == 0 || id > MAX_ITEM_COUNT {
+                errors.push(json!({
+                    "code": "item_reference_id_invalid",
+                    "field": format!("creation.{field}"),
+                    "id": id,
+                    "message": "IDs referenciados devem estar entre 1 e 5000.",
+                }));
+                continue;
+            }
+            if !seen.insert(id) {
+                errors.push(json!({
+                    "code": "item_reference_duplicate",
+                    "field": format!("creation.{field}"),
+                    "id": id,
+                    "message": format!("ID {id} duplicado em {field}."),
+                }));
+                continue;
+            }
+            let exists = if category == "actors" {
+                context.actor_ids.contains(&id)
+            } else {
+                context
+                    .database_record_ids
+                    .get(category)
+                    .is_some_and(|ids| ids.contains(&id))
+            };
+            if !exists {
+                errors.push(json!({
+                    "code": "item_reference_not_found",
+                    "field": format!("creation.{field}"),
+                    "category": category,
+                    "id": id,
+                    "message": format!("O registro {category}:{id} não existe no snapshot autorizado."),
+                }));
+            } else {
+                let static_cat = match category {
+                    "states" => "states",
+                    "actors" => "actors",
+                    "classes" => "classes",
+                    "skills" => "skills",
+                    _ => unreachable!("unsupported reference category"),
+                };
+                expected_refs.insert((static_cat, id));
+            }
+        }
+    }
+}
+
+fn validate_book_creation(
+    context: &ProposalContextIndex,
+    creation: &serde_json::Map<String, Value>,
+    expected_refs: &mut BTreeSet<(&'static str, u32)>,
+    errors: &mut Vec<Value>,
+) {
+    let allowed_keys = [
+        "new_item_id",
+        "item_type",
+        "name",
+        "description",
+        "price",
+        "encoding",
+        "default_profile",
+        "uses",
+        "skill_id",
+        "usable_actor_ids",
+        "usable_class_ids",
+    ];
+    for key in creation.keys() {
+        if !allowed_keys.contains(&key.as_str()) {
+            errors.push(json!({
+                "code": "item_book_unexpected_field",
+                "field": format!("creation.{key}"),
+                "message": format!("O campo '{key}' não é permitido para item_type 'book'."),
+            }));
+        }
+    }
+    if let Some(uses_val) = creation.get("uses")
+        && !uses_val.as_u64().is_some_and(|u| u <= 5)
+    {
+        errors.push(json!({
+            "code": "book_uses_out_of_range",
+            "field": "creation.uses",
+            "message": "uses de livro deve estar entre 0 e 5 (0 = infinito).",
+        }));
+    }
+    match creation.get("skill_id") {
+        Some(val) => {
+            let skill_id = val
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(0);
+            if skill_id == 0
+                || !context
+                    .database_record_ids
+                    .get("skills")
+                    .is_some_and(|ids| ids.contains(&skill_id))
+            {
+                errors.push(json!({
+                    "code": "book_skill_not_found",
+                    "field": "creation.skill_id",
+                    "id": skill_id,
+                    "message": "skill_id de livro deve referenciar uma habilidade existente no snapshot autorizado.",
+                }));
+            } else {
+                expected_refs.insert(("skills", skill_id));
+            }
+        }
+        None => {
+            errors.push(json!({
+                "code": "book_skill_missing",
+                "field": "creation.skill_id",
+                "message": "skill_id é obrigatório para item_type 'book'.",
+            }));
+        }
+    }
+    validate_reference_id_lists(
+        context,
+        creation,
+        &[
+            ("usable_actor_ids", "actors"),
+            ("usable_class_ids", "classes"),
+        ],
+        expected_refs,
+        errors,
+    );
+}
+
+fn validate_material_creation(
+    context: &ProposalContextIndex,
+    creation: &serde_json::Map<String, Value>,
+    expected_refs: &mut BTreeSet<(&'static str, u32)>,
+    errors: &mut Vec<Value>,
+) {
+    let allowed_keys = [
+        "new_item_id",
+        "item_type",
+        "name",
+        "description",
+        "price",
+        "encoding",
+        "default_profile",
+        "uses",
+        "max_hp_points",
+        "max_sp_points",
+        "atk_points2",
+        "def_points2",
+        "spi_points2",
+        "agi_points2",
+        "usable_actor_ids",
+        "usable_class_ids",
+    ];
+    for key in creation.keys() {
+        if !allowed_keys.contains(&key.as_str()) {
+            errors.push(json!({
+                "code": "item_material_unexpected_field",
+                "field": format!("creation.{key}"),
+                "message": format!("O campo '{key}' não é permitido para item_type 'material'."),
+            }));
+        }
+    }
+    if let Some(uses_val) = creation.get("uses")
+        && !uses_val.as_u64().is_some_and(|u| u <= 5)
+    {
+        errors.push(json!({
+            "code": "material_uses_out_of_range",
+            "field": "creation.uses",
+            "message": "uses de material deve estar entre 0 e 5 (0 = infinito).",
+        }));
+    }
+    let mut non_zero_count = 0usize;
+    for (field, code, min_v, max_v) in [
+        (
+            "max_hp_points",
+            "material_max_hp_out_of_range",
+            -500_i64,
+            500_i64,
+        ),
+        (
+            "max_sp_points",
+            "material_max_sp_out_of_range",
+            -500_i64,
+            500_i64,
+        ),
+        ("atk_points2", "material_atk_out_of_range", -50_i64, 50_i64),
+        ("def_points2", "material_def_out_of_range", -50_i64, 50_i64),
+        ("spi_points2", "material_spi_out_of_range", -50_i64, 50_i64),
+        ("agi_points2", "material_agi_out_of_range", -50_i64, 50_i64),
+    ] {
+        if let Some(val) = creation.get(field) {
+            match val.as_i64() {
+                Some(n) if (min_v..=max_v).contains(&n) => {
+                    if n != 0 {
+                        non_zero_count += 1;
+                    }
+                }
+                _ => {
+                    errors.push(json!({
+                        "code": code,
+                        "field": format!("creation.{field}"),
+                        "message": format!("{field} deve estar entre {min_v} e {max_v}."),
+                    }));
+                }
+            }
+        }
+    }
+    if non_zero_count == 0 {
+        errors.push(json!({
+            "code": "material_effect_missing",
+            "field": "creation",
+            "message": "Material deve alterar ao menos um atributo permanente (max_hp_points, max_sp_points, atk_points2, def_points2, spi_points2 ou agi_points2).",
+        }));
+    }
+    validate_reference_id_lists(
+        context,
+        creation,
+        &[
+            ("usable_actor_ids", "actors"),
+            ("usable_class_ids", "classes"),
+        ],
+        expected_refs,
+        errors,
+    );
 }
 
 /// Canonical single-source multi-error validator for `kind: "item"` (`R10.08-A`).
@@ -1590,12 +2012,18 @@ pub fn validate_item_creation(
                 &mut errors,
             );
         }
+        Some("book") => {
+            validate_book_creation(context, creation, &mut expected_refs, &mut errors);
+        }
+        Some("material") => {
+            validate_material_creation(context, creation, &mut expected_refs, &mut errors);
+        }
         Some(other) => {
             errors.push(json!({
                 "code": "item_type_unsupported",
                 "field": "creation.item_type",
                 "item_type": other,
-                "message": format!("item_type '{other}' não é suportado na subfase R10.08-B2 (permitidos: 'common', 'medicine', 'weapon', 'shield')."),
+                "message": format!("item_type '{other}' não é suportado na subfase R10.08-C (permitidos: 'common', 'medicine', 'weapon', 'shield', 'armor', 'helmet', 'accessory', 'book', 'material')."),
             }));
         }
         None => {
@@ -1790,19 +2218,19 @@ mod tests {
     #[test]
     fn validate_item_creation_rejects_unsupported_item_type_and_medicine_without_effect() {
         let ctx = sample_context();
-        let book = json!({
+        let switch_item = json!({
             "kind": "item",
             "proposal": {
                 "action": "create",
                 "creation": {
                     "new_item_id": 3,
-                    "item_type": "book",
-                    "name": "Tome of Fire",
+                    "item_type": "switch",
+                    "name": "Magic Beacon",
                     "default_profile": ITEM_DEFAULT_PROFILE
                 }
             }
         });
-        let err = validate_item_creation(&ctx, &book, None, "none");
+        let err = validate_item_creation(&ctx, &switch_item, None, "none");
         assert!(
             err.iter()
                 .any(|e| e.get("code").and_then(Value::as_str) == Some("item_type_unsupported"))
@@ -1999,6 +2427,148 @@ mod tests {
             assert!(codes.contains("equipment_skill_not_found"));
             assert!(codes.contains("item_reference_not_found"));
             assert!(codes.contains("item_attribute_id_invalid"));
+        }
+    }
+
+    #[test]
+    fn validate_item_creation_book_and_material_positive_negative_and_boundaries() {
+        let mut ctx = sample_context();
+        ctx.database_record_ids
+            .insert("skills".to_owned(), BTreeSet::from([1, 7]));
+
+        let valid_book = json!({
+            "kind": "item",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_item_id": 3,
+                    "item_type": "book",
+                    "name": "Tome of Shock",
+                    "description": "Teaches Shock",
+                    "price": 250,
+                    "encoding": "ascii",
+                    "uses": 0,
+                    "skill_id": 7,
+                    "usable_actor_ids": [1],
+                    "usable_class_ids": [1],
+                    "default_profile": ITEM_DEFAULT_PROFILE
+                },
+                "database_references": [
+                    {"category": "skills", "id": 7},
+                    {"category": "actors", "id": 1},
+                    {"category": "classes", "id": 1}
+                ]
+            }
+        });
+        assert!(validate_item_creation(&ctx, &valid_book, None, "none").is_empty());
+
+        let bad_book = json!({
+            "kind": "item",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_item_id": 3,
+                    "item_type": "book",
+                    "name": "Broken Book",
+                    "uses": 6,
+                    "skill_id": 999,
+                    "usable_actor_ids": [999],
+                    "usable_class_ids": [999],
+                    "atk": 10,
+                    "default_profile": ITEM_DEFAULT_PROFILE
+                }
+            }
+        });
+        let book_codes: BTreeSet<String> = validate_item_creation(&ctx, &bad_book, None, "none")
+            .into_iter()
+            .filter_map(|e| e.get("code").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        assert!(book_codes.contains("book_uses_out_of_range"));
+        assert!(book_codes.contains("book_skill_not_found"));
+        assert!(book_codes.contains("item_book_unexpected_field"));
+        assert!(book_codes.contains("item_reference_not_found"));
+
+        let valid_material = json!({
+            "kind": "item",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_item_id": 3,
+                    "item_type": "material",
+                    "name": "Boundary Tonic",
+                    "description": "Permanent boosts",
+                    "price": 500,
+                    "encoding": "ascii",
+                    "uses": 5,
+                    "max_hp_points": 500,
+                    "max_sp_points": -500,
+                    "atk_points2": 50,
+                    "def_points2": -50,
+                    "spi_points2": 1,
+                    "agi_points2": -1,
+                    "usable_actor_ids": [1],
+                    "default_profile": ITEM_DEFAULT_PROFILE
+                },
+                "database_references": [
+                    {"category": "actors", "id": 1}
+                ]
+            }
+        });
+        assert!(validate_item_creation(&ctx, &valid_material, None, "none").is_empty());
+
+        let zero_material = json!({
+            "kind": "item",
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_item_id": 3,
+                    "item_type": "material",
+                    "name": "Empty Tonic",
+                    "default_profile": ITEM_DEFAULT_PROFILE
+                }
+            }
+        });
+        let zero_codes: BTreeSet<String> =
+            validate_item_creation(&ctx, &zero_material, None, "none")
+                .into_iter()
+                .filter_map(|e| e.get("code").and_then(Value::as_str).map(str::to_owned))
+                .collect();
+        assert!(zero_codes.contains("material_effect_missing"));
+
+        for (hp_sp, stat2) in [(-501, -51), (501, 51)] {
+            let bad_material = json!({
+                "kind": "item",
+                "proposal": {
+                    "action": "create",
+                    "creation": {
+                        "new_item_id": 3,
+                        "item_type": "material",
+                        "name": "OutOfRange",
+                        "uses": 6,
+                        "max_hp_points": hp_sp,
+                        "max_sp_points": hp_sp,
+                        "atk_points2": stat2,
+                        "def_points2": stat2,
+                        "spi_points2": stat2,
+                        "agi_points2": stat2,
+                        "usable_actor_ids": [999],
+                        "default_profile": ITEM_DEFAULT_PROFILE
+                    }
+                }
+            });
+            let mat_codes: BTreeSet<String> =
+                validate_item_creation(&ctx, &bad_material, None, "none")
+                    .into_iter()
+                    .filter_map(|e| e.get("code").and_then(Value::as_str).map(str::to_owned))
+                    .collect();
+            assert!(mat_codes.contains("material_uses_out_of_range"));
+            assert!(mat_codes.contains("material_max_hp_out_of_range"));
+            assert!(mat_codes.contains("material_max_sp_out_of_range"));
+            assert!(mat_codes.contains("material_atk_out_of_range"));
+            assert!(mat_codes.contains("material_def_out_of_range"));
+            assert!(mat_codes.contains("material_spi_out_of_range"));
+            assert!(mat_codes.contains("material_agi_out_of_range"));
+            assert!(mat_codes.contains("item_reference_not_found"));
         }
     }
 }

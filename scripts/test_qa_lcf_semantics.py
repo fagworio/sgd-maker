@@ -366,6 +366,121 @@ class ApprovalPolicyTests(unittest.TestCase):
             )
             self.assertEqual(bad_mismatches, {f"items.{field}": 1})
 
+    def test_book_and_material_semantics_and_negative_mismatches(self):
+        report, maps, actors, switches, variables, events = _baseline_fixture_data()
+        book_xml = ET.fromstring(
+            """
+            <Item id="0006">
+              <name>Tome of Spark</name>
+              <type>7</type>
+              <price>100</price>
+              <uses>1</uses>
+              <skill_id>1</skill_id>
+              <two_handed>F</two_handed>
+              <prevent_critical>F</prevent_critical>
+              <raise_evasion>F</raise_evasion>
+              <half_sp_cost>F</half_sp_cost>
+              <no_terrain_damage>F</no_terrain_damage>
+              <cursed>F</cursed>
+              <reverse_state_effect>F</reverse_state_effect>
+              <actor_set>T</actor_set>
+              <class_set></class_set>
+              <state_set></state_set>
+              <attribute_set></attribute_set>
+            </Item>
+            """
+        )
+        material_xml = ET.fromstring(
+            """
+            <Item id="0007">
+              <name>Vitality Herb</name>
+              <type>8</type>
+              <price>200</price>
+              <uses>1</uses>
+              <max_hp_points>30</max_hp_points>
+              <max_sp_points>10</max_sp_points>
+              <atk_points2>5</atk_points2>
+              <def_points2>4</def_points2>
+              <spi_points2>3</spi_points2>
+              <agi_points2>2</agi_points2>
+              <two_handed>F</two_handed>
+              <prevent_critical>F</prevent_critical>
+              <raise_evasion>F</raise_evasion>
+              <half_sp_cost>F</half_sp_cost>
+              <no_terrain_damage>F</no_terrain_damage>
+              <cursed>F</cursed>
+              <reverse_state_effect>F</reverse_state_effect>
+              <actor_set>T</actor_set>
+              <class_set></class_set>
+              <state_set></state_set>
+              <attribute_set></attribute_set>
+            </Item>
+            """
+        )
+        expected_items = [xml_item(book_xml), xml_item(material_xml)]
+        report["items"] = [
+            {
+                "id": 6,
+                "name": "Tome of Spark",
+                "item_type": 7,
+                "price": 100,
+                "uses": 1,
+                "skill_id": 1,
+                "two_handed": False,
+                "prevent_critical": False,
+                "raise_evasion": False,
+                "half_sp_cost": False,
+                "no_terrain_damage": False,
+                "cursed": False,
+                "reverse_state_effect": False,
+                "actor_set": [True],
+                "class_set": None,
+                "state_set": None,
+                "attribute_set": None,
+            },
+            {
+                "id": 7,
+                "name": "Vitality Herb",
+                "item_type": 8,
+                "price": 200,
+                "uses": 1,
+                "max_hp_points": 30,
+                "max_sp_points": 10,
+                "atk_points2": 5,
+                "def_points2": 4,
+                "spi_points2": 3,
+                "agi_points2": 2,
+                "two_handed": False,
+                "prevent_critical": False,
+                "raise_evasion": False,
+                "half_sp_cost": False,
+                "no_terrain_damage": False,
+                "cursed": False,
+                "reverse_state_effect": False,
+                "actor_set": [True],
+                "class_set": None,
+                "state_set": None,
+                "attribute_set": None,
+            },
+        ]
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events, expected_items=expected_items
+        )
+        self.assertEqual(mismatches, {})
+
+        for idx, field, bad_value in (
+            (0, "skill_id", 99),
+            (0, "uses", 3),
+            (1, "max_hp_points", 999),
+            (1, "atk_points2", -10),
+        ):
+            tampered = copy.deepcopy(report)
+            tampered["items"][idx][field] = bad_value
+            _, bad_mismatches = compare_report_semantics(
+                tampered, maps, actors, switches, variables, events, expected_items=expected_items
+            )
+            self.assertEqual(bad_mismatches, {f"items.{field}": 1})
+
 
 if __name__ == "__main__":
     unittest.main()

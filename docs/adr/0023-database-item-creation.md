@@ -102,3 +102,23 @@ A auditoria na documentação oficial (`ditems.htm` do `rpg2003.chm`), `liblcf 0
 Nos registros reais auditados (`Club`, `Wood Shield`, `Leather Armor`, `Leather Hat`, `Amulet`):
 - Quando há restrição por ator ou classe, `actor_set` (`0x3d`/`0x3e`) e `class_set` (`0x48`/`0x49`) são arrays de bytes `0x00`/`0x01` (1-based).
 - Quando um conjunto está vazio (`size = 0`, `*_size` omitido) no `Item` recém-criado, o RPG Maker 2003 exibe apenas os IDs explicitamente marcados como `0x01` na lista de equipáveis (`actor_set` com `0x01` nos atores permitidos; se `actor_set` for todos `0x00`, nenhum ator aparece marcado em `Usable by -> Actors`). Por isso, em `Weapon`, `usable_actor_ids` e `usable_class_ids` devem ser explícitos e validados contra `Database.actors` / `Database.classes`.
+
+## Adendo R10.08-C.01: Auditoria de `Book` (`type = 7`) e `Material` / `Seed` (`type = 8`)
+
+A auditoria em `ditems.htm` (`rpg2003.chm`), `lcf2xml` (`liblcf 0.8.1`) e `sgd-maker audit-lcf` sobre os itens `ID 10..15` (`HP Up`, `MP Up`, `Power Up`, `Guard Up`, `Mind Up`, `Speed Up`) do `RPG_RT.ldb` da fixture QA comprovou:
+
+| Chunk | Campo | Tipo / Codificação | Faixa / Default comprovado | Aplicabilidade |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x03` | `type` | BER int | `7` (`Book`), `8` (`Material` / `Seed`) | `Book` / `Material` |
+| `0x05` | `price` | BER int | `0..=999999`; omitido se `0` | Ambos |
+| `0x06` | `uses` | BER int | `0..=5` (`0` = infinito, `1..=5` = usos); omitido se `1` | Ambos |
+| `0x29` | `max_hp_points` | BER int assinado (`i32 as u32`) | `-500..=500`; omitido se `0` | `Material` |
+| `0x2a` | `max_sp_points` | BER int assinado (`i32 as u32`) | `-500..=500`; omitido se `0` | `Material` |
+| `0x2b`..`0x2e` | `atk_points2`, `def_points2`, `spi_points2`, `agi_points2` | BER int assinado (`i32 as u32`) | `-50..=50` (conforme `ditems.htm`); omitido se `0` | `Material` |
+| `0x35` | `skill_id` | BER int | ID positivo existente em `Database.skills` (obrigatório) | `Book` |
+| `0x3d`..`0x3e`, `0x48`..`0x49` | `actor_set`, `class_set` | Arrays `0x00`/`0x01` + `*_size` | Elegibilidade por ator/classe (`usable_actor_ids`, `usable_class_ids`) | Ambos |
+| `0x46` | `animation_data` | Bloco binário | `[0x01, 0x01, 0x00]` mínimo | Ambos |
+
+- **Invariante de `Book` (`type = 7`):** `skill_id` é obrigatório (`>= 1`) e deve existir em `Database.skills` e em `database_references` (`category: "skills"`).
+- **Invariante de `Material` (`type = 8`):** deve possuir ao menos um modificador permanente diferente de zero (`max_hp_points != 0 || max_sp_points != 0 || atk_points2 != 0 || def_points2 != 0 || spi_points2 != 0 || agi_points2 != 0`).
+- **Limites mantidos para `R10.08-D`:** `Special` (`type = 9`) e `Switch` (`type = 10`) permanecem fora de escopo até a `R10.08-D`.

@@ -107,6 +107,23 @@ pub enum NewDatabaseItemKind<'a> {
         usable_actor_ids: &'a [u32],
         usable_class_ids: &'a [u32],
     },
+    Book {
+        uses: u8,
+        skill_id: u32,
+        usable_actor_ids: &'a [u32],
+        usable_class_ids: &'a [u32],
+    },
+    Material {
+        uses: u8,
+        max_hp_points: i16,
+        max_sp_points: i16,
+        atk_points2: i16,
+        def_points2: i16,
+        spi_points2: i16,
+        agi_points2: i16,
+        usable_actor_ids: &'a [u32],
+        usable_class_ids: &'a [u32],
+    },
 }
 
 /// A new database item built from explicit typed fields in RPG Maker 2003.
@@ -359,6 +376,84 @@ fn validate_new_item_fields(item: &NewDatabaseItem<'_>) -> Result<(), LosslessEd
                 false,
             )?;
         }
+        NewDatabaseItemKind::Book {
+            uses,
+            skill_id,
+            usable_actor_ids,
+            usable_class_ids,
+        } => {
+            if *uses > 5 {
+                return Err(error(
+                    "book_uses_out_of_range",
+                    "Book uses must be within 0..=5.",
+                ));
+            }
+            if *skill_id == 0 || *skill_id > 5000 {
+                return Err(error(
+                    "book_skill_id_out_of_range",
+                    "Book skill_id must be within 1..=5000.",
+                ));
+            }
+            validate_id_list(usable_actor_ids, "item_actor_id_invalid")?;
+            validate_id_list(usable_class_ids, "item_class_id_invalid")?;
+        }
+        NewDatabaseItemKind::Material {
+            uses,
+            max_hp_points,
+            max_sp_points,
+            atk_points2,
+            def_points2,
+            spi_points2,
+            agi_points2,
+            usable_actor_ids,
+            usable_class_ids,
+        } => {
+            if *uses > 5 {
+                return Err(error(
+                    "material_uses_out_of_range",
+                    "Material uses must be within 0..=5.",
+                ));
+            }
+            if !(-500..=500).contains(max_hp_points) {
+                return Err(error(
+                    "material_max_hp_out_of_range",
+                    "Material max_hp_points must be within -500..=500.",
+                ));
+            }
+            if !(-500..=500).contains(max_sp_points) {
+                return Err(error(
+                    "material_max_sp_out_of_range",
+                    "Material max_sp_points must be within -500..=500.",
+                ));
+            }
+            for (code, val) in [
+                ("material_atk_out_of_range", *atk_points2),
+                ("material_def_out_of_range", *def_points2),
+                ("material_spi_out_of_range", *spi_points2),
+                ("material_agi_out_of_range", *agi_points2),
+            ] {
+                if !(-50..=50).contains(&val) {
+                    return Err(error(
+                        code,
+                        "Material stat modifier must be within -50..=50.",
+                    ));
+                }
+            }
+            if *max_hp_points == 0
+                && *max_sp_points == 0
+                && *atk_points2 == 0
+                && *def_points2 == 0
+                && *spi_points2 == 0
+                && *agi_points2 == 0
+            {
+                return Err(error(
+                    "material_effect_missing",
+                    "A Material item must modify at least one stat.",
+                ));
+            }
+            validate_id_list(usable_actor_ids, "item_actor_id_invalid")?;
+            validate_id_list(usable_class_ids, "item_class_id_invalid")?;
+        }
     }
     Ok(())
 }
@@ -473,6 +568,8 @@ fn encode_database_item(item: &NewDatabaseItem<'_>) -> Vec<u8> {
         NewDatabaseItemKind::Medicine { .. } => 6u32,
         NewDatabaseItemKind::Weapon { .. } => 1u32,
         NewDatabaseItemKind::ProtectiveEquipment { slot, .. } => slot.type_code(),
+        NewDatabaseItemKind::Book { .. } => 7,
+        NewDatabaseItemKind::Material { .. } => 8,
     };
     push_chunk(&mut record, 0x03, &encode_varint(item_type));
     if item.price > 0 {
@@ -673,6 +770,62 @@ fn encode_database_item(item: &NewDatabaseItem<'_>) -> Vec<u8> {
             if *use_skill {
                 push_chunk(&mut record, 0x47, &[0x01]);
             }
+            push_bool_bitset(&mut record, 0x48, 0x49, Some(usable_class_ids));
+        }
+        NewDatabaseItemKind::Book {
+            uses,
+            skill_id,
+            usable_actor_ids,
+            usable_class_ids,
+        } => {
+            push_chunk(&mut record, 0x03, &[7]);
+            if *uses != 1 {
+                push_chunk(&mut record, 0x06, &encode_varint(u32::from(*uses)));
+            }
+            push_chunk(&mut record, 0x0f, &[0x00]);
+            push_chunk(&mut record, 0x1f, &[0x00]);
+            push_chunk(&mut record, 0x33, &[0x00]);
+            push_chunk(&mut record, 0x35, &encode_varint(*skill_id));
+            push_bool_bitset(&mut record, 0x3d, 0x3e, Some(usable_actor_ids));
+            record.extend_from_slice(&[0x3f, 0x01, 0x00, 0x40, 0x00]);
+            record.extend_from_slice(&[0x41, 0x01, 0x00, 0x42, 0x00]);
+            record.extend_from_slice(&[0x46, 0x03, 0x01, 0x01, 0x00]);
+            push_bool_bitset(&mut record, 0x48, 0x49, Some(usable_class_ids));
+        }
+        NewDatabaseItemKind::Material {
+            uses,
+            max_hp_points,
+            max_sp_points,
+            atk_points2,
+            def_points2,
+            spi_points2,
+            agi_points2,
+            usable_actor_ids,
+            usable_class_ids,
+        } => {
+            push_chunk(&mut record, 0x03, &[8]);
+            if *uses != 1 {
+                push_chunk(&mut record, 0x06, &encode_varint(u32::from(*uses)));
+            }
+            push_chunk(&mut record, 0x0f, &[0x00]);
+            push_chunk(&mut record, 0x1f, &[0x00]);
+            for (chunk_id, val) in [
+                (0x29, *max_hp_points),
+                (0x2a, *max_sp_points),
+                (0x2b, *atk_points2),
+                (0x2c, *def_points2),
+                (0x2d, *spi_points2),
+                (0x2e, *agi_points2),
+            ] {
+                if val != 0 {
+                    push_chunk(&mut record, chunk_id, &encode_varint(i32::from(val) as u32));
+                }
+            }
+            push_chunk(&mut record, 0x33, &[0x00]);
+            push_bool_bitset(&mut record, 0x3d, 0x3e, Some(usable_actor_ids));
+            record.extend_from_slice(&[0x3f, 0x01, 0x00, 0x40, 0x00]);
+            record.extend_from_slice(&[0x41, 0x01, 0x00, 0x42, 0x00]);
+            record.extend_from_slice(&[0x46, 0x03, 0x01, 0x01, 0x00]);
             push_bool_bitset(&mut record, 0x48, 0x49, Some(usable_class_ids));
         }
     }
