@@ -234,20 +234,48 @@ struct ItemInfo {
 }
 
 #[derive(Serialize)]
+struct EnemyActionInfo {
+    id: u32,
+    kind: Option<i32>,
+    basic: Option<i32>,
+    skill_id: Option<i32>,
+    enemy_id: Option<i32>,
+    condition_type: Option<i32>,
+    condition_param1: Option<i32>,
+    condition_param2: Option<i32>,
+    switch_id: Option<i32>,
+    switch_on: Option<bool>,
+    switch_on_id: Option<i32>,
+    switch_off: Option<bool>,
+    switch_off_id: Option<i32>,
+    rating: Option<i32>,
+}
+
+#[derive(Serialize)]
 struct EnemyInfo {
     id: u32,
     name: String,
     battler_name: Option<String>,
+    battler_hue: Option<i32>,
     max_hp: Option<i32>,
     max_sp: Option<i32>,
     attack: Option<i32>,
     defense: Option<i32>,
     spirit: Option<i32>,
     agility: Option<i32>,
+    transparent: Option<bool>,
     exp: Option<i32>,
     gold: Option<i32>,
     drop_id: Option<i32>,
+    drop_prob: Option<i32>,
+    critical_hit: Option<bool>,
+    critical_hit_chance: Option<i32>,
+    miss: Option<bool>,
+    levitate: Option<bool>,
+    state_ranks: Vec<i32>,
+    attribute_ranks: Vec<i32>,
     action_count: usize,
+    actions: Vec<EnemyActionInfo>,
 }
 
 #[derive(Serialize)]
@@ -1295,23 +1323,57 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
         let Some(id) = database_record_id(node, "enemy", report) else {
             continue;
         };
+        let actions: Vec<EnemyActionInfo> = node
+            .descendants()
+            .filter(|child| child.has_tag_name("EnemyAction"))
+            .enumerate()
+            .map(|(idx, action)| {
+                let action_id = action
+                    .attribute("id")
+                    .and_then(|raw| raw.parse::<u32>().ok())
+                    .unwrap_or((idx + 1) as u32);
+                EnemyActionInfo {
+                    id: action_id,
+                    kind: child_i32(action, "kind"),
+                    basic: child_i32(action, "basic"),
+                    skill_id: child_i32(action, "skill_id"),
+                    enemy_id: child_i32(action, "enemy_id"),
+                    condition_type: child_i32(action, "condition_type"),
+                    condition_param1: child_i32(action, "condition_param1"),
+                    condition_param2: child_i32(action, "condition_param2"),
+                    switch_id: child_i32(action, "switch_id"),
+                    switch_on: child_bool(action, "switch_on"),
+                    switch_on_id: child_i32(action, "switch_on_id"),
+                    switch_off: child_bool(action, "switch_off"),
+                    switch_off_id: child_i32(action, "switch_off_id"),
+                    rating: child_i32(action, "rating"),
+                }
+            })
+            .collect();
         report.enemies.push(EnemyInfo {
             id,
             name: child_text(node, "name").unwrap_or_default(),
             battler_name: child_text(node, "battler_name"),
+            battler_hue: child_i32(node, "battler_hue"),
             max_hp: child_i32(node, "max_hp"),
             max_sp: child_i32(node, "max_sp"),
             attack: child_i32(node, "attack"),
             defense: child_i32(node, "defense"),
             spirit: child_i32(node, "spirit"),
             agility: child_i32(node, "agility"),
+            transparent: child_bool(node, "transparent"),
             exp: child_i32(node, "exp"),
             gold: child_i32(node, "gold"),
             drop_id: child_i32(node, "drop_id"),
-            action_count: node
-                .descendants()
-                .filter(|child| child.has_tag_name("EnemyAction"))
-                .count(),
+            drop_prob: child_i32(node, "drop_prob"),
+            critical_hit: child_bool(node, "critical_hit"),
+            critical_hit_chance: child_i32(node, "critical_hit_chance"),
+            miss: child_bool(node, "miss"),
+            levitate: child_bool(node, "levitate"),
+            state_ranks: child_i32_list(node, "state_ranks").unwrap_or_default(),
+            attribute_ranks: child_i32_list(node, "attribute_ranks").unwrap_or_default(),
+            action_count: actions.len(),
+            actions,
         });
     }
 

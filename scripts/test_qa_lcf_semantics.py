@@ -2,7 +2,7 @@ import copy
 import unittest
 import xml.etree.ElementTree as ET
 
-from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_attribute, xml_item, xml_page, xml_state
+from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_attribute, xml_enemy, xml_item, xml_page, xml_state
 
 
 def _sample_xml_page(switch_a: str = "F", tile_id: str | None = None) -> ET.Element:
@@ -789,6 +789,128 @@ class ApprovalPolicyTests(unittest.TestCase):
                 tampered, maps, actors, switches, variables, events, expected_attributes=expected_attributes
             )
             self.assertEqual(bad_mismatches, {f"attributes.{field}": 1})
+
+    def test_enemy_semantics_and_negative_mismatches(self) -> None:
+        report = {
+            "actors": [],
+            "switches": [],
+            "variables": [],
+            "maps": [],
+            "items": [],
+            "states": [],
+            "attributes": [],
+            "enemies": [],
+        }
+        maps = []
+        actors = []
+        switches = []
+        variables = []
+        events = {}
+        enemy_xml = ET.fromstring(
+            """
+            <Enemy id="0001">
+              <name>SynthSlime</name>
+              <battler_name>SynthMonster</battler_name>
+              <battler_hue>0</battler_hue>
+              <max_hp>120</max_hp>
+              <max_sp>10</max_sp>
+              <attack>30</attack>
+              <defense>18</defense>
+              <spirit>10</spirit>
+              <agility>22</agility>
+              <transparent>F</transparent>
+              <exp>40</exp>
+              <gold>25</gold>
+              <drop_id>1</drop_id>
+              <drop_prob>50</drop_prob>
+              <critical_hit>T</critical_hit>
+              <critical_hit_chance>20</critical_hit_chance>
+              <miss>F</miss>
+              <levitate>T</levitate>
+              <state_ranks>1 2</state_ranks>
+              <attribute_ranks>0 2</attribute_ranks>
+              <actions>
+                <EnemyAction id="0001">
+                  <kind>1</kind>
+                  <basic>0</basic>
+                  <skill_id>1</skill_id>
+                  <enemy_id>1</enemy_id>
+                  <condition_type>0</condition_type>
+                  <condition_param1>0</condition_param1>
+                  <condition_param2>0</condition_param2>
+                  <switch_id>1</switch_id>
+                  <switch_on>F</switch_on>
+                  <switch_on_id>1</switch_on_id>
+                  <switch_off>F</switch_off>
+                  <switch_off_id>1</switch_off_id>
+                  <rating>70</rating>
+                </EnemyAction>
+              </actions>
+            </Enemy>
+            """
+        )
+        expected_enemies = [xml_enemy(enemy_xml)]
+        report["enemies"] = [
+            {
+                "id": 1,
+                "name": "SynthSlime",
+                "battler_name": "SynthMonster",
+                "battler_hue": 0,
+                "max_hp": 120,
+                "max_sp": 10,
+                "attack": 30,
+                "defense": 18,
+                "spirit": 10,
+                "agility": 22,
+                "transparent": False,
+                "exp": 40,
+                "gold": 25,
+                "drop_id": 1,
+                "drop_prob": 50,
+                "critical_hit": True,
+                "critical_hit_chance": 20,
+                "miss": False,
+                "levitate": True,
+                "state_ranks": [1, 2],
+                "attribute_ranks": [0, 2],
+                "action_count": 1,
+                "actions": [
+                    {
+                        "id": 1,
+                        "kind": 1,
+                        "basic": 0,
+                        "skill_id": 1,
+                        "enemy_id": 1,
+                        "condition_type": 0,
+                        "condition_param1": 0,
+                        "condition_param2": 0,
+                        "switch_id": 1,
+                        "switch_on": False,
+                        "switch_on_id": 1,
+                        "switch_off": False,
+                        "switch_off_id": 1,
+                        "rating": 70,
+                    }
+                ],
+            }
+        ]
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events, expected_enemies=expected_enemies
+        )
+        self.assertEqual(mismatches, {})
+
+        for field, bad_value in (
+            ("max_hp", 999),
+            ("levitate", False),
+            ("drop_id", 2),
+            ("state_ranks", [2, 2]),
+        ):
+            tampered = copy.deepcopy(report)
+            tampered["enemies"][0][field] = bad_value
+            _, bad_mismatches = compare_report_semantics(
+                tampered, maps, actors, switches, variables, events, expected_enemies=expected_enemies
+            )
+            self.assertEqual(bad_mismatches, {f"enemies.{field}": 1})
 
 
 if __name__ == "__main__":

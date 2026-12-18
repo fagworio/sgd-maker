@@ -6750,7 +6750,7 @@ mod tests {
             &fs::read_to_string(repo_root.join("plugins/sgd-maker-ai-studio/plugin.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(plugin_json["version"].as_str(), Some("0.3.48"));
+        assert_eq!(plugin_json["version"].as_str(), Some("0.3.49"));
 
         let proposal_schema: Value = serde_json::from_str(
             &fs::read_to_string(
@@ -6856,6 +6856,151 @@ mod tests {
                         "name": "Bleed",
                         "encoding": "ascii",
                         "default_profile": "rpgmaker2003-steam-1.1.2.1-state-v1"
+                    },
+                    "database_references": []
+                }
+            }
+        });
+        let wrong_res = dispatch(&project, "proposal_validate", wrong_proj)
+            .structured_content
+            .unwrap();
+        assert!(wrong_res.get("error").is_some() || wrong_res["data"]["valid"] == json!(false));
+    }
+
+    #[test]
+    fn attribute_create_mcp_rejects_invalid_payload_and_wrong_project() {
+        let project = temporary_project();
+        let project_id = project.project_id().to_owned();
+        let project_revision = project.project_revision().to_owned();
+
+        let bad_proposal = json!({
+            "proposal": {
+                "contract_version": "1.0",
+                "project_id": project_id,
+                "project_revision": project_revision,
+                "kind": "attribute",
+                "title": "Bad attr",
+                "summary": "Bad attr",
+                "evidence": [],
+                "assumptions": [],
+                "open_questions": [],
+                "status": "draft",
+                "human_review_required": true,
+                "proposal": {
+                    "action": "create",
+                    "creation": {
+                        "new_attribute_id": 1,
+                        "name": "Fúria",
+                        "encoding": "ascii",
+                        "attribute_type": "magical",
+                        "a_rate": 1001,
+                        "default_profile": "rpgmaker2003-steam-1.1.2.1-attribute-v1"
+                    },
+                    "database_references": []
+                }
+            }
+        });
+        let res = dispatch(&project, "proposal_validate", bad_proposal)
+            .structured_content
+            .unwrap();
+        assert!(
+            res.get("error").is_some() || res["data"]["valid"] == json!(false),
+            "{res}"
+        );
+
+        let wrong_proj = json!({
+            "proposal": {
+                "contract_version": "1.0",
+                "project_id": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                "project_revision": project_revision,
+                "kind": "attribute",
+                "title": "Wrong proj",
+                "summary": "Wrong proj",
+                "evidence": [],
+                "assumptions": [],
+                "open_questions": [],
+                "status": "draft",
+                "human_review_required": true,
+                "proposal": {
+                    "action": "create",
+                    "creation": {
+                        "new_attribute_id": 1,
+                        "name": "Arcane",
+                        "encoding": "ascii",
+                        "attribute_type": "magical",
+                        "default_profile": "rpgmaker2003-steam-1.1.2.1-attribute-v1"
+                    },
+                    "database_references": []
+                }
+            }
+        });
+        let wrong_res = dispatch(&project, "proposal_validate", wrong_proj)
+            .structured_content
+            .unwrap();
+        assert!(wrong_res.get("error").is_some() || wrong_res["data"]["valid"] == json!(false));
+    }
+
+    #[test]
+    fn enemy_create_mcp_rejects_invalid_payload_and_wrong_project() {
+        let project = temporary_project();
+        let project_id = project.project_id().to_owned();
+        let project_revision = project.project_revision().to_owned();
+
+        let bad_proposal = json!({
+            "proposal": {
+                "contract_version": "1.0",
+                "project_id": project_id,
+                "project_revision": project_revision,
+                "kind": "enemy",
+                "title": "Bad enemy",
+                "summary": "Bad enemy",
+                "evidence": [],
+                "assumptions": [],
+                "open_questions": [],
+                "status": "draft",
+                "human_review_required": true,
+                "proposal": {
+                    "action": "create",
+                    "creation": {
+                        "new_enemy_id": 1,
+                        "name": "BadEnemy",
+                        "encoding": "ascii",
+                        "battler_name": "../bad",
+                        "max_hp": 0,
+                        "default_profile": "rpgmaker2003-steam-1.1.2.1-enemy-v1"
+                    },
+                    "database_references": []
+                }
+            }
+        });
+        let res = dispatch(&project, "proposal_validate", bad_proposal)
+            .structured_content
+            .unwrap();
+        assert!(
+            res.get("error").is_some() || res["data"]["valid"] == json!(false),
+            "{res}"
+        );
+
+        let wrong_proj = json!({
+            "proposal": {
+                "contract_version": "1.0",
+                "project_id": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                "project_revision": project_revision,
+                "kind": "enemy",
+                "title": "Wrong proj",
+                "summary": "Wrong proj",
+                "evidence": [],
+                "assumptions": [],
+                "open_questions": [],
+                "status": "draft",
+                "human_review_required": true,
+                "proposal": {
+                    "action": "create",
+                    "creation": {
+                        "new_enemy_id": 1,
+                        "name": "SlimeQA",
+                        "encoding": "ascii",
+                        "default_profile": "rpgmaker2003-steam-1.1.2.1-enemy-v1"
                     },
                     "database_references": []
                 }

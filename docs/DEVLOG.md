@@ -459,3 +459,31 @@
 ---
 
 - **Arquivo histórico (R01–R09):** ver [docs/devlog/R01-R09.md](devlog/R01-R09.md).
+
+---
+
+## R10.10.00 — Fechamento de R10.09.5 (ArcaneMend sem vs. com ArcaneWard + Matriz 6 Camadas) (2026-12-18)
+
+- **Evidência runtime (`RPG_RT.exe`, `:100`, `ArcaneQA #18` `c_rate=300%`, `d_rate=50%`, `ArcaneMend #135` `power=22`, `attribute_effects=[18]`, ensinado via `ArcaneBook #86`):**
+  - **Controle (sem `ArcaneWard #85`):** `Brian` HP `414/514 -> 480/514` (`+66 HP`).
+  - **Tratamento (com `ArcaneWard #85` equipado, `attribute_set=[18]`):** `Brian` HP `414/514 -> 424/514` (`+10 HP`), redução de `+66` para `+10` (`-56 HP` no ganho, ~6,6x menor).
+  - Processo QA encerrado sem residuais (`:100` parado).
+- **Matriz de contratos `Attribute` nas 6 camadas:**
+  - Adicionado `attribute_create_mcp_rejects_invalid_payload_and_wrong_project` em `crates/mcp-server/src/main.rs` cobrindo rejeição MCP para payload inválido e projeto errado.
+  - `python3 scripts/cargo_test_summary.py`: `379 passed, 0 failed, 7 ignored` (`sgd-maker`: 10, `sgd-maker-bridge`: 3, `sgd-maker-mcp`: 85, `sgd-maker-narrative-memory`: 30, `sgd-maker-project-core`: 186, `sgd-maker-transaction-store`: 65).
+  - `python3 -m unittest discover -s scripts -p 'test_*.py' -v`: `33 tests OK` (incluindo `test_state_schemas.py`, `test_qa_lcf_semantics.py`, `test_qa_helper.py`, `test_qa_runner_reporting.py`, `test_session_lock.py`).
+
+---
+
+## R10.10 — Criação Tipada de Inimigos (`database.enemy.create`) — PASS (2026-12-18)
+
+- **Escopo implementado (`R10.10.01`–`R10.10.04`):**
+  - `docs/adr/0026-database-enemy-creation.md` documentando chunks LCF `0x0e` (`Enemy`) e `0x2a` (`EnemyAction`), defaults omitidos e política de `battler_name`.
+  - Codec lossless em `crates/project-core/src/lcf_lossless/database/enemy.rs`, expansão de `inspect::EnemyInfo` + `EnemyActionInfo`, validação centralizada em `crates/project-core/src/change_set/database/enemy.rs`, integração em `change_set/mod.rs`, `project/mod.rs`, `project/apply_database.rs`, `transaction-store/src/recompute.rs`, `mcp-server/src/handlers/database/enemy.rs`, `proposal-v1.schema.json`, `changeset-v1.schema.json`, `rm2k3-authoring/SKILL.md`, `AGENTS.md` allowlist e plugin `0.3.49`.
+- **Ciclos QA e Runtime (`R10.10.05`–`R10.10.07`):**
+  - **R10.10.05 (`IronSlimeQA #116`):** `tx-2ae609efb5b5ebdd51f3f8e4`, `before_sha256: sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`, `after_sha256: sha256:c13157fe5bfd46854dc79c4ffa4e3e6bc1f7e28301a5bacbbb461f7ef29edfde`, `lcf2xml` + `recover` + `undo` restaurando exatamente `before_sha256`. Em cópia runtime separada (`RPG_RT.exe` `:100`), combate real contra `IronSlimeQA #116` (sprite `Slime`, ação física causando dano em `Brian` `514 -> 512 HP`).
+  - **R10.10.06 (`ArcaneDrakeQA #116`):** `tx-0b0c64bd790dd569d15b0359`, `after_sha256: sha256:1f093a567753c84ffbbd487789d230428a89557d698a47c7fceb5c183b6359fa` (`levitate=true`, `critical_hit=true`, `critical_hit_chance=15`, `drop_id=1`, `drop_prob=75`, `state_ranks=[1,3,2]`, `attribute_ranks=[0,2,4,2]`, `actions[0] kind=1 skill_id=15`), `lcf2xml` + `recover` + `undo` restaurando `before_sha256`.
+  - **R10.10.07 (Cadeia cruzada `Attribute #18 ShadowQA` -> `State #11 HexQA` -> `Item #85 HexShardQA` -> `Skill #135 ShadowHexQA` -> `Enemy #116 HexWraithQA`):** `tx-b6c5a392d7e91aed6830a7b0` -> `tx-9e0e182de1a671cfc721611e` -> `tx-7ba6d39e8d662c3bdaf16339` -> `tx-e914a405ebae0d2b19e38bc7` -> `tx-340e8eb297fe443791b192e1`, `lcf2xml` confirmado e **undo reverso** integral restaurando exatamente `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`.
+- **Cobertura (`R10.10.08`):**
+  - Testes adicionados nas 6 camadas (`project-core` codec + validation, `mcp-server`, `transaction-store`, `test_state_schemas.py`, `qa_lcf_semantics.py`, `test_qa_lcf_semantics.py`).
+  - `fixtures/ci/minimal-lcf/RPG_RT.ldb` expandido com 2 inimigos sintéticos (`SynthSlime #1` e `SynthCaster #2`); `qa_lcf_semantics.py` com `535` valores comparados em `minimal-lcf` e `7668` valores na fixture QA completa (`0` mismatches).

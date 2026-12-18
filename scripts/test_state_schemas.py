@@ -190,5 +190,98 @@ class AttributeSchemaTests(unittest.TestCase):
             jsonschema.validate(missing_cs, self.changeset_schema)
 
 
+class EnemySchemaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.proposal_schema = json.loads(
+            (SCHEMAS_DIR / "proposal-v1.schema.json").read_text(encoding="utf-8")
+        )
+        cls.changeset_schema = json.loads(
+            (SCHEMAS_DIR / "changeset-v1.schema.json").read_text(encoding="utf-8")
+        )
+
+    def _valid_proposal(self) -> dict:
+        return {
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "kind": "enemy",
+            "title": "Create enemy",
+            "summary": "Create synthetic enemy",
+            "evidence": [],
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": True,
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_enemy_id": 116,
+                    "name": "IronSlimeQA",
+                    "encoding": "ascii",
+                    "battler_name": "Slime",
+                    "max_hp": 120,
+                    "max_sp": 10,
+                    "attack": 30,
+                    "defense": 18,
+                    "spirit": 10,
+                    "agility": 22,
+                    "state_ranks": [2, 1],
+                    "attribute_ranks": [0, 2],
+                    "actions": [
+                        {"kind": 0, "basic": 0, "condition_type": 0, "rating": 50}
+                    ],
+                    "default_profile": "rpgmaker2003-steam-1.1.2.1-enemy-v1",
+                },
+                "database_references": [],
+            },
+        }
+
+    def _valid_changeset(self) -> dict:
+        return {
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "proposal_sha256": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "human_approval_required": True,
+            "operations": [
+                {
+                    "operation": "database.enemy.create",
+                    "new_enemy_id": 116,
+                    "name": "IronSlimeQA",
+                    "encoding": "ascii",
+                    "battler_name": "Slime",
+                    "max_hp": 120,
+                    "actions": [{"kind": 0, "basic": 0, "rating": 50}],
+                }
+            ],
+        }
+
+    def test_valid_enemy_proposal_and_changeset_pass(self) -> None:
+        jsonschema.validate(self._valid_proposal(), self.proposal_schema)
+        jsonschema.validate(self._valid_changeset(), self.changeset_schema)
+
+    def test_enemy_schemas_reject_invalid_types_unknown_props_and_missing_required(self) -> None:
+        bad_prop = self._valid_proposal()
+        bad_prop["proposal"]["creation"]["max_hp"] = 0
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(bad_prop, self.proposal_schema)
+
+        bad_rank = self._valid_proposal()
+        bad_rank["proposal"]["creation"]["state_ranks"] = [5]
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(bad_rank, self.proposal_schema)
+
+        extra_cs = self._valid_changeset()
+        extra_cs["operations"][0]["unexpected_field"] = 1
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(extra_cs, self.changeset_schema)
+
+        missing_cs = self._valid_changeset()
+        del missing_cs["operations"][0]["new_enemy_id"]
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(missing_cs, self.changeset_schema)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -107,6 +107,66 @@ def xml_attribute(node: ET.Element) -> dict:
     }
 
 
+def _child_int_list(node: ET.Element, tag: str) -> list[int]:
+    txt = child_text(node, tag)
+    if not txt:
+        return []
+    return [int(tok) for tok in txt.split()]
+
+
+def xml_enemy_action(node: ET.Element, fallback_id: int) -> dict:
+    raw_id = node.attrib.get("id", "")
+    action_id = int(raw_id) if raw_id.isdigit() else fallback_id
+    return {
+        "id": action_id,
+        "kind": child_int(node, "kind"),
+        "basic": child_int(node, "basic"),
+        "skill_id": child_int(node, "skill_id"),
+        "enemy_id": child_int(node, "enemy_id"),
+        "condition_type": child_int(node, "condition_type"),
+        "condition_param1": child_int(node, "condition_param1"),
+        "condition_param2": child_int(node, "condition_param2"),
+        "switch_id": child_int(node, "switch_id"),
+        "switch_on": child_bool(node, "switch_on"),
+        "switch_on_id": child_int(node, "switch_on_id"),
+        "switch_off": child_bool(node, "switch_off"),
+        "switch_off_id": child_int(node, "switch_off_id"),
+        "rating": child_int(node, "rating"),
+    }
+
+
+def xml_enemy(node: ET.Element) -> dict:
+    actions = [
+        xml_enemy_action(act, idx + 1)
+        for idx, act in enumerate(node.findall(".//EnemyAction"))
+    ]
+    return {
+        "id": int(node.attrib["id"]),
+        "name": child_text(node, "name") or "",
+        "battler_name": child_text(node, "battler_name"),
+        "battler_hue": child_int(node, "battler_hue"),
+        "max_hp": child_int(node, "max_hp"),
+        "max_sp": child_int(node, "max_sp"),
+        "attack": child_int(node, "attack"),
+        "defense": child_int(node, "defense"),
+        "spirit": child_int(node, "spirit"),
+        "agility": child_int(node, "agility"),
+        "transparent": child_bool(node, "transparent"),
+        "exp": child_int(node, "exp"),
+        "gold": child_int(node, "gold"),
+        "drop_id": child_int(node, "drop_id"),
+        "drop_prob": child_int(node, "drop_prob"),
+        "critical_hit": child_bool(node, "critical_hit"),
+        "critical_hit_chance": child_int(node, "critical_hit_chance"),
+        "miss": child_bool(node, "miss"),
+        "levitate": child_bool(node, "levitate"),
+        "state_ranks": _child_int_list(node, "state_ranks"),
+        "attribute_ranks": _child_int_list(node, "attribute_ranks"),
+        "action_count": len(actions),
+        "actions": actions,
+    }
+
+
 def xml_state(node: ET.Element) -> dict:
     return {
         "id": int(node.attrib["id"]),
@@ -328,6 +388,7 @@ def compare_report_semantics(
     expected_items: list[dict] | None = None,
     expected_states: list[dict] | None = None,
     expected_attributes: list[dict] | None = None,
+    expected_enemies: list[dict] | None = None,
 ) -> tuple[int, dict[str, int]]:
     mismatches: dict[str, int] = {}
     compared = 0
@@ -434,6 +495,15 @@ def compare_report_semantics(
             for field in expected:
                 if field != "id":
                     check(f"attributes.{field}", expected[field], actual.get(field))
+    if expected_enemies is not None:
+        actual_enemies = report.get("enemies", [])
+        check("enemies.count", len(expected_enemies), len(actual_enemies))
+        actual_enemy_by_id = {enemy["id"]: enemy for enemy in actual_enemies}
+        for expected in expected_enemies:
+            actual = actual_enemy_by_id.get(expected["id"], {})
+            for field in expected:
+                if field != "id":
+                    check(f"enemies.{field}", expected[field], actual.get(field))
     return compared, mismatches
 
 
@@ -511,6 +581,9 @@ def run(project: pathlib.Path) -> int:
         expected_attributes = [
             xml_attribute(attr) for attr in database.iter("Attribute") if attr.attrib.get("id", "").isdigit()
         ]
+        expected_enemies = [
+            xml_enemy(enemy) for enemy in database.iter("Enemy") if enemy.attrib.get("id", "").isdigit()
+        ]
 
         expected_events = {}
         for map_file in sorted(project.glob("Map*.lmu")):
@@ -532,6 +605,7 @@ def run(project: pathlib.Path) -> int:
             expected_items=expected_items,
             expected_states=expected_states,
             expected_attributes=expected_attributes,
+            expected_enemies=expected_enemies,
         )
 
     after = file_hashes(project)

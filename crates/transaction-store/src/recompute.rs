@@ -404,6 +404,34 @@ pub(super) fn ensure_supported_operation(
             }
             Ok(())
         }
+        Some("database.enemy.create") => {
+            sgd_maker_project_core::change_set::database::enemy::parse_create_enemy_operation(
+                operation,
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+            let existing_enemy_count = operation
+                .get("existing_enemy_count")
+                .and_then(serde_json::Value::as_u64);
+            if operation
+                .get("default_profile")
+                .and_then(serde_json::Value::as_str)
+                != Some(sgd_maker_project_core::lcf_lossless::ENEMY_DEFAULT_PROFILE)
+                || existing_enemy_count.is_none()
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The enemy creation operation is malformed or missing preservation metadata.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.actor_name.replace") => {
             let actor_id = operation
                 .get("actor_id")
@@ -577,7 +605,8 @@ pub(super) fn validate_operation_source_binding(
             | "database.skill.create"
             | "database.item.create"
             | "database.state.create"
-            | "database.attribute.create",
+            | "database.attribute.create"
+            | "database.enemy.create",
         ) => Some("RPG_RT.ldb".to_owned()),
         _ => None,
     };
@@ -1012,6 +1041,73 @@ pub(super) fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the attribute creation operation recomputed from the original bytes or reports an incorrect preservation count.",
+            ));
+        }
+    } else if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.enemy.create")
+    {
+        let op = sgd_maker_project_core::change_set::database::enemy::parse_create_enemy_operation(
+            operation,
+        )
+        .map_err(|err| StagingError {
+            code: err.code,
+            message: err.message,
+        })?;
+        let name_bytes =
+            sgd_maker_project_core::change_set::database::item::encode_item_text_bytes(
+                &op.name,
+                &op.encoding,
+                Some(&op.encoding),
+                "editor_runtime_evidence",
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+        let battler_name_bytes =
+            sgd_maker_project_core::change_set::database::item::encode_item_text_bytes(
+                &op.battler_name,
+                &op.encoding,
+                Some(&op.encoding),
+                "editor_runtime_evidence",
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+        let mut actions_buf = Vec::new();
+        let new_enemy =
+            sgd_maker_project_core::change_set::database::enemy::build_new_database_enemy(
+                &op,
+                &name_bytes,
+                &battler_name_bytes,
+                &mut actions_buf,
+            );
+        let recomputed =
+            sgd_maker_project_core::lcf_lossless::append_database_enemy(before_bytes, &new_enemy)
+                .map_err(|_| {
+                    error(
+                        "planned_operation_readback_failed",
+                        "The enemy creation bytes could not be independently recomputed from the original LDB.",
+                    )
+                })?;
+        let enemy_count = sgd_maker_project_core::lcf_lossless::database_enemy_record_count(
+            before_bytes,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The existing enemy count could not be independently read from the original LDB.",
+            )
+        })?;
+        if operation["existing_enemy_count"].as_u64() != Some(u64::from(enemy_count))
+            || recomputed != after_bytes
+        {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the enemy creation operation recomputed from the original bytes or reports an incorrect preservation count.",
             ));
         }
     }

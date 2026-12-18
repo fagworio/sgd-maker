@@ -1,4 +1,5 @@
 pub mod attribute;
+pub mod enemy;
 pub mod item;
 pub mod skill;
 pub mod state;
@@ -6,6 +7,11 @@ pub mod state;
 pub use attribute::{
     ATTRIBUTE_DEFAULT_PROFILE, MAX_ATTRIBUTE_COUNT, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE,
     NewDatabaseAttribute, append_database_attribute, database_attribute_record_count,
+};
+pub use enemy::{
+    ENEMY_DEFAULT_PROFILE, MAX_ENEMY_BATTLER_HUE, MAX_ENEMY_BATTLER_NAME_BYTES, MAX_ENEMY_COUNT,
+    MAX_ENEMY_HP, MAX_ENEMY_NAME_BYTES, MAX_ENEMY_REWARD, MAX_ENEMY_SP, MAX_ENEMY_STAT,
+    NewDatabaseEnemy, NewDatabaseEnemyAction, append_database_enemy, database_enemy_record_count,
 };
 
 pub use item::{

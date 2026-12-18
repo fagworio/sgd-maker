@@ -389,6 +389,9 @@ pub(super) fn bind_proposal_to_change_set(
             change_set::database::attribute::validate_attribute_creation_linkage(proposal, op)
                 .is_ok()
         }
+        ExecutableOperation::CreateEnemy(op) => {
+            change_set::database::enemy::validate_enemy_creation_linkage(proposal, op).is_ok()
+        }
     };
 
     if !matches {

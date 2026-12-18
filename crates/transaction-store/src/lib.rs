@@ -4900,4 +4900,164 @@ mod tests {
         assert_eq!(undone.state, "undone");
         assert_eq!(fs::read(project.0.join("RPG_RT.ldb")).unwrap(), ldb);
     }
+
+    #[test]
+    fn enemy_create_recompute_stale_staging_and_recovery() {
+        let (project, staging, mut preview) = skill_create_project();
+        let mut ldb = b"\x0bLcfDataBase".to_vec();
+        let mut e1 = vec![0x01, 0x05];
+        e1.extend(b"Slime");
+        e1.push(0x00);
+        let mut enemies_payload = vec![0x01, 0x01];
+        enemies_payload.extend(e1);
+        ldb.push(0x0e);
+        ldb.push(enemies_payload.len() as u8);
+        ldb.extend(enemies_payload);
+        ldb.push(0x00);
+        fs::write(project.0.join("RPG_RT.ldb"), &ldb).unwrap();
+
+        let actions = [
+            sgd_maker_project_core::lcf_lossless::NewDatabaseEnemyAction {
+                kind: 1,
+                basic: 0,
+                skill_id: 1,
+                enemy_id: 1,
+                condition_type: 0,
+                condition_param1: 0,
+                condition_param2: 0,
+                switch_id: 1,
+                switch_on: false,
+                switch_on_id: 1,
+                switch_off: false,
+                switch_off_id: 1,
+                rating: 60,
+            },
+        ];
+        let new_enemy = sgd_maker_project_core::lcf_lossless::NewDatabaseEnemy {
+            id: 2,
+            name: b"DrakeQA",
+            battler_name: b"Dragon1",
+            battler_hue: 30,
+            max_hp: 240,
+            max_sp: 40,
+            attack: 35,
+            defense: 22,
+            spirit: 30,
+            agility: 25,
+            transparent: false,
+            exp: 90,
+            gold: 60,
+            drop_id: 0,
+            drop_prob: 100,
+            critical_hit: true,
+            critical_hit_chance: 20,
+            miss: false,
+            levitate: true,
+            state_ranks: &[1, 2],
+            attribute_ranks: &[0, 2],
+            actions: &actions,
+        };
+        let planned =
+            sgd_maker_project_core::lcf_lossless::append_database_enemy(&ldb, &new_enemy).unwrap();
+        preview.source_file = "RPG_RT.ldb".to_owned();
+        preview.project_revision = sgd_maker_project_core::ProjectSession::open(&project.0)
+            .unwrap()
+            .project_revision()
+            .to_owned();
+        preview.before_sha256 = sha256(&ldb);
+        preview.after_sha256 = sha256(&planned);
+        preview.planned_bytes = planned;
+        preview.operation = serde_json::json!({
+            "operation": "database.enemy.create",
+            "new_enemy_id": 2,
+            "name": "DrakeQA",
+            "encoding": "ascii",
+            "battler_name": "Dragon1",
+            "battler_hue": 30,
+            "max_hp": 240,
+            "max_sp": 40,
+            "attack": 35,
+            "defense": 22,
+            "spirit": 30,
+            "agility": 25,
+            "transparent": false,
+            "exp": 90,
+            "gold": 60,
+            "drop_id": 0,
+            "drop_prob": 100,
+            "critical_hit": true,
+            "critical_hit_chance": 20,
+            "miss": false,
+            "levitate": true,
+            "state_ranks": [1, 2],
+            "attribute_ranks": [0, 2],
+            "actions": [
+                {
+                    "kind": 1,
+                    "basic": 0,
+                    "skill_id": 1,
+                    "enemy_id": 1,
+                    "condition_type": 0,
+                    "condition_param1": 0,
+                    "condition_param2": 0,
+                    "switch_id": 1,
+                    "switch_on": false,
+                    "switch_on_id": 1,
+                    "switch_off": false,
+                    "switch_off_id": 1,
+                    "rating": 60
+                }
+            ],
+            "default_profile": "rpgmaker2003-steam-1.1.2.1-enemy-v1",
+            "existing_enemy_count": 1,
+            "preservation_verified": true
+        });
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &staged).unwrap();
+        let mut review = approval_review(&project, &verified);
+        review.connection_name = "sgd-maker-r03-qa".to_owned();
+        let auth =
+            record_qa_automatic_authorization(&project.0, &staging.0, &verified, &review).unwrap();
+        let applied = apply_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &verified,
+            &review,
+            &auth.authorization_sha256,
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
+        assert!(
+            apply_qa_automatic_preview(
+                &project.0,
+                &staging.0,
+                &project.0,
+                &verified,
+                &review,
+                &auth.authorization_sha256,
+            )
+            .is_err()
+        );
+        let rec = recover_qa_automatic_transaction_cancellable(
+            &project.0,
+            &staging.0,
+            &review,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(!rec.project_files_modified);
+        let undone = undo_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &review,
+            &auth.authorization_sha256,
+            &applied.applied_revision,
+            &review.connection_name,
+        )
+        .unwrap();
+        assert_eq!(undone.state, "undone");
+        assert_eq!(fs::read(project.0.join("RPG_RT.ldb")).unwrap(), ldb);
+    }
 }

@@ -12,15 +12,18 @@ pub mod lmu;
 
 pub use codec::LosslessEditError;
 pub use database::{
-    ATTRIBUTE_DEFAULT_PROFILE, DEFAULT_WEAPON_HIT, EquipmentStats, MAX_ATTRIBUTE_COUNT,
-    MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE, MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT,
+    ATTRIBUTE_DEFAULT_PROFILE, DEFAULT_WEAPON_HIT, ENEMY_DEFAULT_PROFILE, EquipmentStats,
+    MAX_ATTRIBUTE_COUNT, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE, MAX_ENEMY_BATTLER_HUE,
+    MAX_ENEMY_BATTLER_NAME_BYTES, MAX_ENEMY_COUNT, MAX_ENEMY_HP, MAX_ENEMY_NAME_BYTES,
+    MAX_ENEMY_REWARD, MAX_ENEMY_SP, MAX_ENEMY_STAT, MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT,
     MAX_ITEM_DESCRIPTION_BYTES, MAX_ITEM_NAME_BYTES, MAX_ITEM_PRICE, MAX_ITEM_RECOVER_HP,
     MAX_ITEM_RECOVER_HP_RATE, MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES,
     MAX_PERCENT_RATE, MAX_RANGED_TARGET, MAX_RANGED_TRAJECTORY, MAX_STATE_COUNT,
     MAX_STATE_MESSAGE_BYTES, MAX_STATE_NAME_BYTES, MAX_WEAPON_SP_COST, MIN_EQUIPMENT_STAT,
-    NewDatabaseAttribute, NewDatabaseItem, NewDatabaseItemKind, NewDatabaseSkill, NewDatabaseState,
-    ProtectiveSlot, STATE_DEFAULT_PROFILE, append_database_attribute, append_database_item,
-    append_database_skill, append_database_state, database_attribute_record_count,
+    NewDatabaseAttribute, NewDatabaseEnemy, NewDatabaseEnemyAction, NewDatabaseItem,
+    NewDatabaseItemKind, NewDatabaseSkill, NewDatabaseState, ProtectiveSlot, STATE_DEFAULT_PROFILE,
+    append_database_attribute, append_database_enemy, append_database_item, append_database_skill,
+    append_database_state, database_attribute_record_count, database_enemy_record_count,
     database_item_record_count, database_skill_record_count, database_state_record_count,
 };
 pub use ldb::{

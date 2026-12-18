@@ -8,18 +8,21 @@ pub mod preview;
 
 use crate::lcf_lossless::{
     ATTRIBUTE_DEFAULT_PROFILE, ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning,
-    DatabaseActorGraphic, LosslessEditError, NewDatabaseActor, NewDatabaseSkill, NewNpcEvent,
-    NpcCommand, NpcMovement, NpcPageCondition, NpcPageSpec, STATE_DEFAULT_PROFILE,
-    append_database_actor, append_database_attribute, append_database_item, append_database_skill,
-    append_database_state, append_npc_event, append_npc_event_with_pages,
-    database_actor_record_count, database_attribute_record_count, database_item_record_count,
-    database_skill_record_count, database_state_record_count, replace_actor_name_windows_1252,
-    replace_event_message_line,
+    DatabaseActorGraphic, ENEMY_DEFAULT_PROFILE, LosslessEditError, NewDatabaseActor,
+    NewDatabaseSkill, NewNpcEvent, NpcCommand, NpcMovement, NpcPageCondition, NpcPageSpec,
+    STATE_DEFAULT_PROFILE, append_database_actor, append_database_attribute, append_database_enemy,
+    append_database_item, append_database_skill, append_database_state, append_npc_event,
+    append_npc_event_with_pages, database_actor_record_count, database_attribute_record_count,
+    database_enemy_record_count, database_item_record_count, database_skill_record_count,
+    database_state_record_count, replace_actor_name_windows_1252, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
 use database::attribute::{
     CreateAttributeOperation, build_new_database_attribute, validate_attribute_creation_linkage,
+};
+use database::enemy::{
+    CreateEnemyOperation, build_new_database_enemy, validate_enemy_creation_linkage,
 };
 use database::item::{
     CreateItemOperation, ITEM_DEFAULT_PROFILE, ItemKindPayload, build_new_database_item,
@@ -169,6 +172,8 @@ pub enum ExecutableOperation {
     CreateState(CreateStateOperation),
     #[serde(rename = "database.attribute.create")]
     CreateAttribute(CreateAttributeOperation),
+    #[serde(rename = "database.enemy.create")]
+    CreateEnemy(CreateEnemyOperation),
     #[serde(rename = "event.message_line.replace")]
     ReplaceEventMessageLine {
         map_id: u32,
@@ -346,7 +351,8 @@ pub fn plan_change_set(
         | ExecutableOperation::CreateSkill { .. }
         | ExecutableOperation::CreateItem(_)
         | ExecutableOperation::CreateState(_)
-        | ExecutableOperation::CreateAttribute(_) => None,
+        | ExecutableOperation::CreateAttribute(_)
+        | ExecutableOperation::CreateEnemy(_) => None,
     };
     if operation_map_id.is_some_and(|map_id| context.map_id != map_id) {
         return Err(error(
@@ -360,7 +366,8 @@ pub fn plan_change_set(
         | ExecutableOperation::CreateSkill { .. }
         | ExecutableOperation::CreateItem(_)
         | ExecutableOperation::CreateState(_)
-        | ExecutableOperation::CreateAttribute(_) => "RPG_RT.ldb".to_owned(),
+        | ExecutableOperation::CreateAttribute(_)
+        | ExecutableOperation::CreateEnemy(_) => "RPG_RT.ldb".to_owned(),
         _ => operation_map_id
             .map(|map_id| format!("Map{map_id:04}.lmu"))
             .unwrap_or_default(),
@@ -935,6 +942,42 @@ pub fn plan_change_set(
             }
             (planned, summary)
         }
+        ExecutableOperation::CreateEnemy(op) => {
+            validate_enemy_creation_linkage(context.proposal, &op)?;
+            let name_bytes = encode_item_text_bytes(
+                &op.name,
+                &op.encoding,
+                context.effective_encoding,
+                context.effective_encoding_source,
+            )?;
+            let battler_name_bytes = encode_item_text_bytes(
+                &op.battler_name,
+                &op.encoding,
+                context.effective_encoding,
+                context.effective_encoding_source,
+            )?;
+            let existing_enemy_count = database_enemy_record_count(context.source_lmu)?;
+            let mut actions_buf = Vec::new();
+            let new_enemy =
+                build_new_database_enemy(&op, &name_bytes, &battler_name_bytes, &mut actions_buf);
+            let planned = append_database_enemy(context.source_lmu, &new_enemy)?;
+            let mut summary = serde_json::to_value(&op).map_err(|_| {
+                error(
+                    "enemy_serialization_failed",
+                    "Failed to serialize enemy summary.",
+                )
+            })?;
+            if let Some(obj) = summary.as_object_mut() {
+                obj.insert("operation".to_owned(), json!("database.enemy.create"));
+                obj.insert("default_profile".to_owned(), json!(ENEMY_DEFAULT_PROFILE));
+                obj.insert(
+                    "existing_enemy_count".to_owned(),
+                    json!(existing_enemy_count),
+                );
+                obj.insert("preservation_verified".to_owned(), json!(true));
+            }
+            (planned, summary)
+        }
         ExecutableOperation::ReplaceEventMessageLine {
             map_id,
             event_id,
@@ -1264,7 +1307,8 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
             | ExecutableOperation::CreateSkill { .. }
             | ExecutableOperation::CreateItem(_)
             | ExecutableOperation::CreateState(_)
-            | ExecutableOperation::CreateAttribute(_),
+            | ExecutableOperation::CreateAttribute(_)
+            | ExecutableOperation::CreateEnemy(_),
         ) => Err(error(
             "operation_target_not_map",
             "The database operation targets RPG_RT.ldb, not a map.",
