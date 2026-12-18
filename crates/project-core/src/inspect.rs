@@ -30,6 +30,7 @@ struct InspectReport {
     items: Vec<ItemInfo>,
     enemies: Vec<EnemyInfo>,
     troops: Vec<TroopInfo>,
+    attributes: Vec<AttributeInfo>,
     states: Vec<StateInfo>,
     animations: Vec<AnimationInfo>,
     battler_animations: Vec<BattlerAnimationInfo>,
@@ -255,6 +256,18 @@ struct TroopInfo {
     name: String,
     member_count: usize,
     page_count: usize,
+}
+
+#[derive(Serialize)]
+struct AttributeInfo {
+    id: u32,
+    name: String,
+    attribute_type: Option<i32>,
+    a_rate: Option<i32>,
+    b_rate: Option<i32>,
+    c_rate: Option<i32>,
+    d_rate: Option<i32>,
+    e_rate: Option<i32>,
 }
 
 #[derive(Serialize)]
@@ -1320,6 +1333,25 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
                 .descendants()
                 .filter(|child| child.has_tag_name("TroopPage"))
                 .count(),
+        });
+    }
+
+    for node in document
+        .descendants()
+        .filter(|node| node.has_tag_name("Attribute"))
+    {
+        let Some(id) = database_record_id(node, "attribute", report) else {
+            continue;
+        };
+        report.attributes.push(AttributeInfo {
+            id,
+            name: child_text(node, "name").unwrap_or_default(),
+            attribute_type: child_i32(node, "type"),
+            a_rate: child_i32(node, "a_rate"),
+            b_rate: child_i32(node, "b_rate"),
+            c_rate: child_i32(node, "c_rate"),
+            d_rate: child_i32(node, "d_rate"),
+            e_rate: child_i32(node, "e_rate"),
         });
     }
 

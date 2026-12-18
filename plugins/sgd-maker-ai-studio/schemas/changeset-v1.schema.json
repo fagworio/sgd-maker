@@ -126,6 +126,10 @@
                 "type": "array",
                 "items": { "type": "integer", "minimum": 1 }
               },
+              "attribute_effects": {
+                "type": "array",
+                "items": { "type": "integer", "minimum": 1 }
+              },
               "battler_animation_id": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
               "encoding": { "const": "ascii" }
             }
@@ -391,6 +395,23 @@
               "sp_change_val": { "type": "integer", "minimum": 0, "maximum": 999 },
               "sp_change_map_steps": { "type": "integer", "minimum": 0, "maximum": 100 },
               "sp_change_map_val": { "type": "integer", "minimum": 0, "maximum": 999 }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operation", "new_attribute_id", "name", "encoding", "attribute_type"],
+            "properties": {
+              "operation": { "const": "database.attribute.create" },
+              "new_attribute_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+              "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+              "encoding": { "enum": ["ascii", "windows-1252"] },
+              "attribute_type": { "oneOf": [{ "enum": ["physical", "magical"] }, { "type": "integer", "minimum": 0, "maximum": 1 }] },
+              "a_rate": { "type": "integer", "minimum": 0, "maximum": 1000 },
+              "b_rate": { "type": "integer", "minimum": 0, "maximum": 1000 },
+              "c_rate": { "type": "integer", "minimum": 0, "maximum": 1000 },
+              "d_rate": { "type": "integer", "minimum": 0, "maximum": 1000 },
+              "e_rate": { "type": "integer", "minimum": 0, "maximum": 1000 }
             }
           },
           {

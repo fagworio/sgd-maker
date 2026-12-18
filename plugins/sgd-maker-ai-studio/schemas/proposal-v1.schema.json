@@ -22,7 +22,7 @@
     "contract_version": { "const": "1.0" },
     "project_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
     "project_revision": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-    "kind": { "enum": ["npc", "character", "event", "skill", "item", "state"] },
+    "kind": { "enum": ["npc", "character", "event", "skill", "item", "state", "attribute"] },
     "title": { "type": "string", "minLength": 1, "maxLength": 120 },
     "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
     "evidence": {
@@ -337,6 +337,10 @@
                   "absorb_damage": { "type": "boolean" },
                   "ignore_defense": { "type": "boolean" },
                   "state_effects": {
+                    "type": "array",
+                    "items": { "type": "integer", "minimum": 1 }
+                  },
+                  "attribute_effects": {
                     "type": "array",
                     "items": { "type": "integer", "minimum": 1 }
                   },
@@ -680,6 +684,45 @@
                     "id": { "type": "integer", "minimum": 1, "maximum": 5000 }
                   }
                 }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": { "kind": { "const": "attribute" } }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "type": "object",
+            "required": ["action", "creation"],
+            "properties": {
+              "action": { "const": "create" },
+              "creation": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["new_attribute_id", "name", "encoding", "attribute_type", "default_profile"],
+                "properties": {
+                  "new_attribute_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+                  "encoding": { "enum": ["ascii", "windows-1252"] },
+                  "attribute_type": { "oneOf": [{ "enum": ["physical", "magical"] }, { "type": "integer", "minimum": 0, "maximum": 1 }] },
+                  "a_rate": { "type": "integer", "minimum": 0, "maximum": 1000 },
+                  "b_rate": { "type": "integer", "minimum": 0, "maximum": 1000 },
+                  "c_rate": { "type": "integer", "minimum": 0, "maximum": 1000 },
+                  "d_rate": { "type": "integer", "minimum": 0, "maximum": 1000 },
+                  "e_rate": { "type": "integer", "minimum": 0, "maximum": 1000 },
+                  "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-attribute-v1" }
+                }
+              },
+              "database_references": {
+                "type": "array",
+                "maxItems": 0
               }
             },
             "additionalProperties": false

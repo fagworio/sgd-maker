@@ -94,6 +94,19 @@ def xml_item(node: ET.Element) -> dict:
     }
 
 
+def xml_attribute(node: ET.Element) -> dict:
+    return {
+        "id": int(node.attrib["id"]),
+        "name": child_text(node, "name") or "",
+        "attribute_type": child_int(node, "type"),
+        "a_rate": child_int(node, "a_rate"),
+        "b_rate": child_int(node, "b_rate"),
+        "c_rate": child_int(node, "c_rate"),
+        "d_rate": child_int(node, "d_rate"),
+        "e_rate": child_int(node, "e_rate"),
+    }
+
+
 def xml_state(node: ET.Element) -> dict:
     return {
         "id": int(node.attrib["id"]),
@@ -314,6 +327,7 @@ def compare_report_semantics(
     expected_events: dict[tuple[int, int], dict],
     expected_items: list[dict] | None = None,
     expected_states: list[dict] | None = None,
+    expected_attributes: list[dict] | None = None,
 ) -> tuple[int, dict[str, int]]:
     mismatches: dict[str, int] = {}
     compared = 0
@@ -411,6 +425,15 @@ def compare_report_semantics(
             for field in expected:
                 if field != "id":
                     check(f"states.{field}", expected[field], actual.get(field))
+    if expected_attributes is not None:
+        actual_attrs = report.get("attributes", [])
+        check("attributes.count", len(expected_attributes), len(actual_attrs))
+        actual_attr_by_id = {attr["id"]: attr for attr in actual_attrs}
+        for expected in expected_attributes:
+            actual = actual_attr_by_id.get(expected["id"], {})
+            for field in expected:
+                if field != "id":
+                    check(f"attributes.{field}", expected[field], actual.get(field))
     return compared, mismatches
 
 
@@ -485,6 +508,9 @@ def run(project: pathlib.Path) -> int:
         expected_states = [
             xml_state(state) for state in database.iter("State") if state.attrib.get("id", "").isdigit()
         ]
+        expected_attributes = [
+            xml_attribute(attr) for attr in database.iter("Attribute") if attr.attrib.get("id", "").isdigit()
+        ]
 
         expected_events = {}
         for map_file in sorted(project.glob("Map*.lmu")):
@@ -505,6 +531,7 @@ def run(project: pathlib.Path) -> int:
             expected_events,
             expected_items=expected_items,
             expected_states=expected_states,
+            expected_attributes=expected_attributes,
         )
 
     after = file_hashes(project)
@@ -518,6 +545,7 @@ def run(project: pathlib.Path) -> int:
         "inspected_variables": len(report.get("variables", [])),
         "inspected_items": len(report.get("items", [])),
         "inspected_states": len(report.get("states", [])),
+        "inspected_attributes": len(report.get("attributes", [])),
         "inspected_events": len(report.get("events", [])),
         "compared_values": compared,
         "mismatch_counts": mismatches,

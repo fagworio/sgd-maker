@@ -4491,6 +4491,7 @@ mod tests {
             absorb_damage: false,
             ignore_defense: false,
             state_effects: Vec::new(),
+            attribute_effects: Vec::new(),
             battler_animation_id: None,
         };
         let planned_bytes =
@@ -4767,6 +4768,106 @@ mod tests {
         .unwrap();
         assert_eq!(applied.state, "applied");
         // Stale staging / revision mismatch must be rejected
+        assert!(
+            apply_qa_automatic_preview(
+                &project.0,
+                &staging.0,
+                &project.0,
+                &verified,
+                &review,
+                &auth.authorization_sha256,
+            )
+            .is_err()
+        );
+        let rec = recover_qa_automatic_transaction_cancellable(
+            &project.0,
+            &staging.0,
+            &review,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(!rec.project_files_modified);
+        let undone = undo_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &review,
+            &auth.authorization_sha256,
+            &applied.applied_revision,
+            &review.connection_name,
+        )
+        .unwrap();
+        assert_eq!(undone.state, "undone");
+        assert_eq!(fs::read(project.0.join("RPG_RT.ldb")).unwrap(), ldb);
+    }
+
+    #[test]
+    fn attribute_create_recompute_stale_staging_and_recovery() {
+        let (project, staging, mut preview) = skill_create_project();
+        let mut ldb = b"\x0bLcfDataBase".to_vec();
+        let mut a1 = vec![0x01, 0x01, 0x05];
+        a1.extend(b"Sword");
+        a1.push(0x00);
+        let mut attrs_payload = vec![0x01];
+        attrs_payload.extend(a1);
+        ldb.push(0x11);
+        ldb.push(attrs_payload.len() as u8);
+        ldb.extend(attrs_payload);
+        ldb.push(0x00);
+        fs::write(project.0.join("RPG_RT.ldb"), &ldb).unwrap();
+
+        let new_attr = sgd_maker_project_core::lcf_lossless::NewDatabaseAttribute {
+            id: 2,
+            name: b"Arcane",
+            attribute_type: 1,
+            a_rate: 250,
+            b_rate: 175,
+            c_rate: 120,
+            d_rate: 60,
+            e_rate: 10,
+        };
+        let planned =
+            sgd_maker_project_core::lcf_lossless::append_database_attribute(&ldb, &new_attr)
+                .unwrap();
+        preview.source_file = "RPG_RT.ldb".to_owned();
+        preview.project_revision = sgd_maker_project_core::ProjectSession::open(&project.0)
+            .unwrap()
+            .project_revision()
+            .to_owned();
+        preview.before_sha256 = sha256(&ldb);
+        preview.after_sha256 = sha256(&planned);
+        preview.planned_bytes = planned;
+        preview.operation = serde_json::json!({
+            "operation": "database.attribute.create",
+            "new_attribute_id": 2,
+            "name": "Arcane",
+            "encoding": "ascii",
+            "attribute_type": "magical",
+            "a_rate": 250,
+            "b_rate": 175,
+            "c_rate": 120,
+            "d_rate": 60,
+            "e_rate": 10,
+            "default_profile": "rpgmaker2003-steam-1.1.2.1-attribute-v1",
+            "existing_attribute_count": 1,
+            "preservation_verified": true
+        });
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &staged).unwrap();
+        let mut review = approval_review(&project, &verified);
+        review.connection_name = "sgd-maker-r03-qa".to_owned();
+        let auth =
+            record_qa_automatic_authorization(&project.0, &staging.0, &verified, &review).unwrap();
+        let applied = apply_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &verified,
+            &review,
+            &auth.authorization_sha256,
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
         assert!(
             apply_qa_automatic_preview(
                 &project.0,

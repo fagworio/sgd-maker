@@ -1,5 +1,19 @@
 # Diário de desenvolvimento
 
+## 2026-12-18 — R10.09.5 (`database.attribute.create` — Atributos `0x11`, ADR 0025, plugin `0.3.48`) — PASS
+
+- **R10.09.5.01 (`ADR 0025` — Auditoria LCF `0x11`):**
+  - Schema `Attributes` (`0x11`) auditado via `lcf_audit_schema.tsv`, `lcf2xml` (17 atributos na fixture QA) e hex dump real (`Sword` `#1`, `Fire` `#5`), documentado em `docs/adr/0025-database-attribute-creation.md` (`0x01` `name`, `0x02` `type` `0=physical/1=magical`, `0x0b..0x0f` `a_rate..e_rate` com defaults omitidos comprovados `300/200/100/50/0` e faixa `0..=1000`).
+- **R10.09.5.02–R10.09.5.04 (Core, Codec, Inspect, Transaction Store, MCP, Schemas e Plugin `0.3.48`):**
+  - Implementados `crates/project-core/src/lcf_lossless/database/attribute.rs` (`NewDatabaseAttribute`, `append_database_attribute`, `database_attribute_record_count`), `crates/project-core/src/change_set/database/attribute.rs` (`CreateAttributeOperation` com desserialização `"physical"`/`"magical"` e `0`/`1`, validação multi-erro centralizada), `AttributeInfo` em `crates/project-core/src/inspect.rs`, extensão opcional `attribute_effects` (`0x2b`/`0x2c`) em `database.skill.create`, `crates/transaction-store/src/recompute.rs` e `crates/mcp-server/src/handlers/database/attribute.rs`.
+  - Atualizados `proposal-v1.schema.json`, `changeset-v1.schema.json`, `SKILL.md`, `plugin.json` (`0.3.48`), `crates/mcp-server/src/main.rs` (`0.3.48`) e allowlist de `AGENTS.md` (`database.attribute.create`).
+- **R10.09.5.05–R10.09.5.07 (Homologação Transacional e Runtime `RPG_RT.exe`):**
+  - Atributo físico (`PiercingQA #18`, `tx-085cf8bce6be48c49ba424ad`): `before = sha256:f5a4d9cc...30885cde`, `after = sha256:2b93463d...1988d5a`, `restored = before`.
+  - Atributo mágico (`ArcaneQA #18`, `tx-45d15192173de8e0e22c2dfa`): `before = sha256:f5a4d9cc...30885cde`, `after = sha256:492cf48c...c317efa`, `restored = before`.
+  - Integração cruzada (`CROSS_ATTR_TXS`: `tx-5185379f30d6c454e7e13917`, `tx-db1cd070e608f7b2c793b814`, `tx-e13137de7da0997d8f65c6c8`, `tx-850f2b39157f4e78dc2fbeae`, `tx-117d1cec8663d2f5295bc3b0`): `PiercingQA #18` + `ArcaneQA #19` + `Skill #135 ArcaneBolt` (`attribute_effects: [19]`) + `Weapon #85 PiercingLance` (`attribute_ids: [18]`) + `Accessory #86 ArcaneWard` (`attribute_ids: [19]`, `applied = sha256:557d5191...eeffc81`), com `recover` + `undo` reverso restaurando `sha256:f5a4d9cc...30885cde`. No `RPG_RT.exe`, `PiercingLance` eliminou `2` Slimes (`3 -> 1`) em combate (`03_piercing_weapon.png`).
+- **R10.09.5.08 (CI Fixture, Auditor Semântico e Matriz de Testes):**
+  - `fixtures/ci/minimal-lcf/RPG_RT.ldb` expandido com chunk sintético `0x11` (`Slash #1`, `Arcane #2`); `scripts/qa_lcf_semantics.py` (`xml_attribute`, `expected_attributes`) e `scripts/test_qa_lcf_semantics.py` (`test_attribute_semantics_and_negative_mismatches`) atualizados; cobertura ampliada em `lcf_lossless/mod.rs`, `transaction-store/src/lib.rs` e `scripts/test_state_schemas.py` (`AttributeSchemaTests`).
+
 ## 2026-12-18 — R10.09.5.00 (Fechamento Definitivo de R10.08-C/D e R10.09) — PASS
 
 - **Fechamento da Homologação Funcional de `State` (`R10.09.07`):**

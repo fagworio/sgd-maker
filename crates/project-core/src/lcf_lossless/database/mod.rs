@@ -1,6 +1,12 @@
+pub mod attribute;
 pub mod item;
 pub mod skill;
 pub mod state;
+
+pub use attribute::{
+    ATTRIBUTE_DEFAULT_PROFILE, MAX_ATTRIBUTE_COUNT, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE,
+    NewDatabaseAttribute, append_database_attribute, database_attribute_record_count,
+};
 
 pub use item::{
     DEFAULT_WEAPON_HIT, EquipmentStats, MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT,

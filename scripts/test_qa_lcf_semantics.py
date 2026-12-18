@@ -2,7 +2,7 @@ import copy
 import unittest
 import xml.etree.ElementTree as ET
 
-from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_item, xml_page, xml_state
+from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_attribute, xml_item, xml_page, xml_state
 
 
 def _sample_xml_page(switch_a: str = "F", tile_id: str | None = None) -> ET.Element:
@@ -730,6 +730,65 @@ class ApprovalPolicyTests(unittest.TestCase):
                 tampered, maps, actors, switches, variables, events, expected_states=expected_states
             )
             self.assertEqual(bad_mismatches, {f"states.{field}": 1})
+
+    def test_attribute_semantics_and_negative_mismatches(self) -> None:
+        report = {
+            "actors": [],
+            "switches": [],
+            "variables": [],
+            "maps": [],
+            "items": [],
+            "states": [],
+            "attributes": [],
+        }
+        maps = []
+        actors = []
+        switches = []
+        variables = []
+        events = {}
+        attr_xml = ET.fromstring(
+            """
+            <Attribute id="0001">
+              <name>Slash</name>
+              <type>0</type>
+              <a_rate>150</a_rate>
+              <b_rate>125</b_rate>
+              <c_rate>100</c_rate>
+              <d_rate>75</d_rate>
+              <e_rate>50</e_rate>
+            </Attribute>
+            """
+        )
+        expected_attributes = [xml_attribute(attr_xml)]
+        report["attributes"] = [
+            {
+                "id": 1,
+                "name": "Slash",
+                "attribute_type": 0,
+                "a_rate": 150,
+                "b_rate": 125,
+                "c_rate": 100,
+                "d_rate": 75,
+                "e_rate": 50,
+            }
+        ]
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events, expected_attributes=expected_attributes
+        )
+        self.assertEqual(mismatches, {})
+
+        for field, bad_value in (
+            ("attribute_type", 1),
+            ("a_rate", 300),
+            ("c_rate", 200),
+            ("e_rate", 10),
+        ):
+            tampered = copy.deepcopy(report)
+            tampered["attributes"][0][field] = bad_value
+            _, bad_mismatches = compare_report_semantics(
+                tampered, maps, actors, switches, variables, events, expected_attributes=expected_attributes
+            )
+            self.assertEqual(bad_mismatches, {f"attributes.{field}": 1})
 
 
 if __name__ == "__main__":

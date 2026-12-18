@@ -12,13 +12,15 @@ pub mod lmu;
 
 pub use codec::LosslessEditError;
 pub use database::{
-    DEFAULT_WEAPON_HIT, EquipmentStats, MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT,
+    ATTRIBUTE_DEFAULT_PROFILE, DEFAULT_WEAPON_HIT, EquipmentStats, MAX_ATTRIBUTE_COUNT,
+    MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE, MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT,
     MAX_ITEM_DESCRIPTION_BYTES, MAX_ITEM_NAME_BYTES, MAX_ITEM_PRICE, MAX_ITEM_RECOVER_HP,
     MAX_ITEM_RECOVER_HP_RATE, MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES,
     MAX_PERCENT_RATE, MAX_RANGED_TARGET, MAX_RANGED_TRAJECTORY, MAX_STATE_COUNT,
     MAX_STATE_MESSAGE_BYTES, MAX_STATE_NAME_BYTES, MAX_WEAPON_SP_COST, MIN_EQUIPMENT_STAT,
-    NewDatabaseItem, NewDatabaseItemKind, NewDatabaseSkill, NewDatabaseState, ProtectiveSlot,
-    STATE_DEFAULT_PROFILE, append_database_item, append_database_skill, append_database_state,
+    NewDatabaseAttribute, NewDatabaseItem, NewDatabaseItemKind, NewDatabaseSkill, NewDatabaseState,
+    ProtectiveSlot, STATE_DEFAULT_PROFILE, append_database_attribute, append_database_item,
+    append_database_skill, append_database_state, database_attribute_record_count,
     database_item_record_count, database_skill_record_count, database_state_record_count,
 };
 pub use ldb::{
@@ -2864,6 +2866,7 @@ pub(crate) mod tests {
             absorb_damage: false,
             ignore_defense: false,
             state_effects: Vec::new(),
+            attribute_effects: Vec::new(),
             battler_animation_id: Some(13),
         }
     }
@@ -2923,6 +2926,7 @@ pub(crate) mod tests {
             absorb_damage: false,
             ignore_defense: false,
             state_effects: Vec::new(),
+            attribute_effects: Vec::new(),
             battler_animation_id: Some(13),
         };
         let after_recovery = append_database_skill(&after_offensive, &recovery).unwrap();
@@ -3163,6 +3167,58 @@ pub(crate) mod tests {
                 .chunks
                 .iter()
                 .any(|c| c.logical_path == "Database.states[id=2].State.sp_change_map_val")
+        );
+    }
+
+    #[test]
+    fn append_database_attribute_roundtrip_and_preserves_unknown_chunks() {
+        let mut a1_rec = Vec::new();
+        a1_rec.extend(crate::lcf_binary::encode_varint(1));
+        push_chunk(&mut a1_rec, 0x01, b"Sword");
+        push_chunk(&mut a1_rec, 0x7e, b"unknown_attr_field");
+        a1_rec.extend(crate::lcf_binary::encode_varint(0));
+        let mut attrs_payload = crate::lcf_binary::encode_varint(1);
+        attrs_payload.extend(a1_rec);
+
+        let mut ldb = Vec::new();
+        let header = b"LcfDataBase";
+        ldb.extend(crate::lcf_binary::encode_varint(header.len() as u32));
+        ldb.extend(header);
+        push_chunk(&mut ldb, 0x11, &attrs_payload);
+        push_chunk(&mut ldb, 0x7d, b"unknown_root_chunk");
+        ldb.extend(crate::lcf_binary::encode_varint(0));
+
+        let new_attr = crate::lcf_lossless::NewDatabaseAttribute {
+            id: 2,
+            name: b"Arcane",
+            attribute_type: 1,
+            a_rate: 250,
+            b_rate: 175,
+            c_rate: 120,
+            d_rate: 60,
+            e_rate: 10,
+        };
+        let out = crate::lcf_lossless::append_database_attribute(&ldb, &new_attr).unwrap();
+        assert_eq!(
+            crate::lcf_lossless::database_attribute_record_count(&out).unwrap(),
+            2
+        );
+        let audit = lcf_audit::audit_bytes(&out);
+        assert_eq!(audit.status, "ok");
+        assert!(audit.chunks.iter().any(|c| c.logical_path
+            == "Database.attributes[id=1].Attribute.unknown_0x7e"
+            && !c.recognized));
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| c.logical_path == "Database.unknown_0x7d" && !c.recognized)
+        );
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| c.logical_path == "Database.attributes[id=2].Attribute.e_rate")
         );
     }
 }

@@ -1,3 +1,4 @@
+pub mod attribute;
 pub mod item;
 pub mod skill;
 pub mod state;

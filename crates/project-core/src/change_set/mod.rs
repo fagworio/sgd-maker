@@ -7,16 +7,20 @@ pub mod database;
 pub mod preview;
 
 use crate::lcf_lossless::{
-    ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
-    LosslessEditError, NewDatabaseActor, NewDatabaseSkill, NewNpcEvent, NpcCommand, NpcMovement,
-    NpcPageCondition, NpcPageSpec, STATE_DEFAULT_PROFILE, append_database_actor,
-    append_database_item, append_database_skill, append_database_state, append_npc_event,
-    append_npc_event_with_pages, database_actor_record_count, database_item_record_count,
+    ATTRIBUTE_DEFAULT_PROFILE, ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning,
+    DatabaseActorGraphic, LosslessEditError, NewDatabaseActor, NewDatabaseSkill, NewNpcEvent,
+    NpcCommand, NpcMovement, NpcPageCondition, NpcPageSpec, STATE_DEFAULT_PROFILE,
+    append_database_actor, append_database_attribute, append_database_item, append_database_skill,
+    append_database_state, append_npc_event, append_npc_event_with_pages,
+    database_actor_record_count, database_attribute_record_count, database_item_record_count,
     database_skill_record_count, database_state_record_count, replace_actor_name_windows_1252,
     replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
+use database::attribute::{
+    CreateAttributeOperation, build_new_database_attribute, validate_attribute_creation_linkage,
+};
 use database::item::{
     CreateItemOperation, ITEM_DEFAULT_PROFILE, ItemKindPayload, build_new_database_item,
     encode_item_text_bytes, validate_item_creation_linkage,
@@ -154,6 +158,8 @@ pub enum ExecutableOperation {
         #[serde(default)]
         state_effects: Vec<u32>,
         #[serde(default)]
+        attribute_effects: Vec<u32>,
+        #[serde(default)]
         battler_animation_id: Option<u32>,
         encoding: String,
     },
@@ -161,6 +167,8 @@ pub enum ExecutableOperation {
     CreateItem(CreateItemOperation),
     #[serde(rename = "database.state.create")]
     CreateState(CreateStateOperation),
+    #[serde(rename = "database.attribute.create")]
+    CreateAttribute(CreateAttributeOperation),
     #[serde(rename = "event.message_line.replace")]
     ReplaceEventMessageLine {
         map_id: u32,
@@ -337,7 +345,8 @@ pub fn plan_change_set(
         | ExecutableOperation::CreateActor { .. }
         | ExecutableOperation::CreateSkill { .. }
         | ExecutableOperation::CreateItem(_)
-        | ExecutableOperation::CreateState(_) => None,
+        | ExecutableOperation::CreateState(_)
+        | ExecutableOperation::CreateAttribute(_) => None,
     };
     if operation_map_id.is_some_and(|map_id| context.map_id != map_id) {
         return Err(error(
@@ -350,7 +359,8 @@ pub fn plan_change_set(
         | ExecutableOperation::CreateActor { .. }
         | ExecutableOperation::CreateSkill { .. }
         | ExecutableOperation::CreateItem(_)
-        | ExecutableOperation::CreateState(_) => "RPG_RT.ldb".to_owned(),
+        | ExecutableOperation::CreateState(_)
+        | ExecutableOperation::CreateAttribute(_) => "RPG_RT.ldb".to_owned(),
         _ => operation_map_id
             .map(|map_id| format!("Map{map_id:04}.lmu"))
             .unwrap_or_default(),
@@ -556,6 +566,7 @@ pub fn plan_change_set(
             absorb_damage,
             ignore_defense,
             state_effects,
+            attribute_effects,
             battler_animation_id,
             encoding,
         } => {
@@ -608,6 +619,7 @@ pub fn plan_change_set(
                     absorb_damage,
                     ignore_defense,
                     state_effects: state_effects.clone(),
+                    attribute_effects: attribute_effects.clone(),
                     battler_animation_id,
                 },
             )?;
@@ -648,6 +660,9 @@ pub fn plan_change_set(
             });
             if !state_effects.is_empty() {
                 summary["state_effects"] = json!(state_effects);
+            }
+            if !attribute_effects.is_empty() {
+                summary["attribute_effects"] = json!(attribute_effects);
             }
             if let Some(battler_animation_id) = battler_animation_id {
                 summary["battler_animation_id"] = json!(battler_animation_id);
@@ -884,6 +899,37 @@ pub fn plan_change_set(
                 obj.insert(
                     "existing_state_count".to_owned(),
                     json!(existing_state_count),
+                );
+                obj.insert("preservation_verified".to_owned(), json!(true));
+            }
+            (planned, summary)
+        }
+        ExecutableOperation::CreateAttribute(op) => {
+            validate_attribute_creation_linkage(context.proposal, &op)?;
+            let name_bytes = encode_item_text_bytes(
+                &op.name,
+                &op.encoding,
+                context.effective_encoding,
+                context.effective_encoding_source,
+            )?;
+            let existing_attribute_count = database_attribute_record_count(context.source_lmu)?;
+            let new_attr = build_new_database_attribute(&op, &name_bytes);
+            let planned = append_database_attribute(context.source_lmu, &new_attr)?;
+            let mut summary = serde_json::to_value(&op).map_err(|_| {
+                error(
+                    "attribute_serialization_failed",
+                    "Failed to serialize attribute summary.",
+                )
+            })?;
+            if let Some(obj) = summary.as_object_mut() {
+                obj.insert("operation".to_owned(), json!("database.attribute.create"));
+                obj.insert(
+                    "default_profile".to_owned(),
+                    json!(ATTRIBUTE_DEFAULT_PROFILE),
+                );
+                obj.insert(
+                    "existing_attribute_count".to_owned(),
+                    json!(existing_attribute_count),
                 );
                 obj.insert("preservation_verified".to_owned(), json!(true));
             }
@@ -1217,7 +1263,8 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
             | ExecutableOperation::CreateActor { .. }
             | ExecutableOperation::CreateSkill { .. }
             | ExecutableOperation::CreateItem(_)
-            | ExecutableOperation::CreateState(_),
+            | ExecutableOperation::CreateState(_)
+            | ExecutableOperation::CreateAttribute(_),
         ) => Err(error(
             "operation_target_not_map",
             "The database operation targets RPG_RT.ldb, not a map.",

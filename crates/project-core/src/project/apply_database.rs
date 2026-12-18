@@ -385,6 +385,10 @@ pub(super) fn bind_proposal_to_change_set(
         ExecutableOperation::CreateState(op) => {
             change_set::database::state::validate_state_creation_linkage(proposal, op).is_ok()
         }
+        ExecutableOperation::CreateAttribute(op) => {
+            change_set::database::attribute::validate_attribute_creation_linkage(proposal, op)
+                .is_ok()
+        }
     };
 
     if !matches {

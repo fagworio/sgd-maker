@@ -285,6 +285,7 @@ pub(super) fn ensure_supported_operation(
                             | "absorb_damage"
                             | "ignore_defense"
                             | "state_effects"
+                            | "attribute_effects"
                             | "battler_animation_id"
                             | "encoding"
                             | "default_profile"
@@ -371,6 +372,34 @@ pub(super) fn ensure_supported_operation(
                 return Err(error(
                     "operation_invalid",
                     "The state creation operation is malformed or missing preservation metadata.",
+                ));
+            }
+            Ok(())
+        }
+        Some("database.attribute.create") => {
+            sgd_maker_project_core::change_set::database::attribute::parse_create_attribute_operation(
+                operation,
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+            let existing_attribute_count = operation
+                .get("existing_attribute_count")
+                .and_then(serde_json::Value::as_u64);
+            if operation
+                .get("default_profile")
+                .and_then(serde_json::Value::as_str)
+                != Some(sgd_maker_project_core::lcf_lossless::ATTRIBUTE_DEFAULT_PROFILE)
+                || existing_attribute_count.is_none()
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The attribute creation operation is malformed or missing preservation metadata.",
                 ));
             }
             Ok(())
@@ -547,7 +576,8 @@ pub(super) fn validate_operation_source_binding(
             | "database.actor.create"
             | "database.skill.create"
             | "database.item.create"
-            | "database.state.create",
+            | "database.state.create"
+            | "database.attribute.create",
         ) => Some("RPG_RT.ldb".to_owned()),
         _ => None,
     };
@@ -928,6 +958,60 @@ pub(super) fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the state creation operation recomputed from the original bytes or reports an incorrect preservation count.",
+            ));
+        }
+    } else if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.attribute.create")
+    {
+        let op = sgd_maker_project_core::change_set::database::attribute::parse_create_attribute_operation(
+            operation,
+        )
+        .map_err(|err| StagingError {
+            code: err.code,
+            message: err.message,
+        })?;
+        let name_bytes =
+            sgd_maker_project_core::change_set::database::item::encode_item_text_bytes(
+                &op.name,
+                &op.encoding,
+                Some(&op.encoding),
+                "editor_runtime_evidence",
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+        let new_attr =
+            sgd_maker_project_core::change_set::database::attribute::build_new_database_attribute(
+                &op,
+                &name_bytes,
+            );
+        let recomputed = sgd_maker_project_core::lcf_lossless::append_database_attribute(
+            before_bytes,
+            &new_attr,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The attribute creation bytes could not be independently recomputed from the original LDB.",
+            )
+        })?;
+        let attr_count =
+            sgd_maker_project_core::lcf_lossless::database_attribute_record_count(before_bytes)
+                .map_err(|_| {
+                    error(
+                        "planned_operation_readback_failed",
+                        "The existing attribute count could not be independently read from the original LDB.",
+                    )
+                })?;
+        if operation["existing_attribute_count"].as_u64() != Some(u64::from(attr_count))
+            || recomputed != after_bytes
+        {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the attribute creation operation recomputed from the original bytes or reports an incorrect preservation count.",
             ));
         }
     }

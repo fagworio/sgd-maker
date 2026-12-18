@@ -109,5 +109,86 @@ class StateSchemaTests(unittest.TestCase):
             jsonschema.validate(missing_cs, self.changeset_schema)
 
 
+class AttributeSchemaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.proposal_schema = json.loads(
+            (SCHEMAS_DIR / "proposal-v1.schema.json").read_text(encoding="utf-8")
+        )
+        cls.changeset_schema = json.loads(
+            (SCHEMAS_DIR / "changeset-v1.schema.json").read_text(encoding="utf-8")
+        )
+
+    def _valid_proposal(self) -> dict:
+        return {
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "kind": "attribute",
+            "title": "Create Arcane attribute",
+            "summary": "Create Arcane attribute",
+            "evidence": [],
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": True,
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_attribute_id": 18,
+                    "name": "Arcane",
+                    "encoding": "ascii",
+                    "attribute_type": "magical",
+                    "a_rate": 250,
+                    "b_rate": 175,
+                    "c_rate": 120,
+                    "d_rate": 60,
+                    "e_rate": 10,
+                    "default_profile": "rpgmaker2003-steam-1.1.2.1-attribute-v1",
+                },
+                "database_references": [],
+            },
+        }
+
+    def _valid_changeset(self) -> dict:
+        return {
+            "contract_version": "1.0",
+            "project_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "project_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "proposal_sha256": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "human_approval_required": True,
+            "operations": [
+                {
+                    "operation": "database.attribute.create",
+                    "new_attribute_id": 18,
+                    "name": "Arcane",
+                    "encoding": "ascii",
+                    "attribute_type": "magical",
+                    "a_rate": 250,
+                }
+            ],
+        }
+
+    def test_valid_attribute_proposal_and_changeset_pass(self) -> None:
+        jsonschema.validate(self._valid_proposal(), self.proposal_schema)
+        jsonschema.validate(self._valid_changeset(), self.changeset_schema)
+
+    def test_attribute_schemas_reject_invalid_types_unknown_props_and_missing_required(self) -> None:
+        bad_prop = self._valid_proposal()
+        bad_prop["proposal"]["creation"]["a_rate"] = 1001
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(bad_prop, self.proposal_schema)
+
+        extra_cs = self._valid_changeset()
+        extra_cs["operations"][0]["unexpected_field"] = 1
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(extra_cs, self.changeset_schema)
+
+        missing_cs = self._valid_changeset()
+        del missing_cs["operations"][0]["attribute_type"]
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(missing_cs, self.changeset_schema)
+
+
 if __name__ == "__main__":
     unittest.main()
