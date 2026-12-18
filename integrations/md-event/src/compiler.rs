@@ -103,7 +103,15 @@ impl StringInterner {
         if let Some(&id) = self.map.get(s) {
             return Ok(id);
         }
-        let clean = s.replace('\0', " ");
+        for (idx, ch) in s.chars().enumerate() {
+            if ch != '\n' && !(0x20..=0x7E).contains(&(ch as u32)) {
+                return Err(format!(
+                    "character '{ch}' (U+{:04X}) at index {idx} outside supported ASCII font charset",
+                    ch as u32
+                ));
+            }
+        }
+        let clean = s;
         let off = self.blob.len();
         if off + clean.len() + 1 > MAX_STRING_BYTES {
             return Err(format!(

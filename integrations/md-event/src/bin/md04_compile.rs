@@ -20,8 +20,19 @@ use std::fs;
 use std::path::Path;
 
 #[derive(Serialize)]
+struct VdpWindowAndFontBudget {
+    window_nametable_vram_bytes: usize,
+    sgdk_font_tiles: usize,
+    sgdk_font_vram_bytes: usize,
+    sat_table_vram_bytes: usize,
+    hscroll_table_vram_bytes: usize,
+    total_vram_with_window_and_font_bytes: usize,
+}
+
+#[derive(Serialize)]
 struct Md04CombinedBudgetReport {
     map_budget: MapBudgetReport,
+    vdp_window_font: VdpWindowAndFontBudget,
     event_budget: EventBudgetReport,
 }
 
@@ -533,8 +544,29 @@ fn main() -> Result<(), String> {
     let events_header_str = emit_sgdk_events_header(&compiled_events);
 
     let map_budget = evaluate_map_budget(&compiled_maps, 8);
+    // SGDK default: WINDOW plane 64x32x2 = 4096 B, 96 ASCII font tiles * 32 B = 3072 B,
+    // SAT 80*8 = 640 B, HScroll 1024 B.
+    let window_nametable_vram_bytes = 4096;
+    let sgdk_font_tiles = 96;
+    let sgdk_font_vram_bytes = sgdk_font_tiles * 32;
+    let sat_table_vram_bytes = 640;
+    let hscroll_table_vram_bytes = 1024;
+    let total_vram_with_window_and_font_bytes = map_budget.total_vram_bytes
+        + window_nametable_vram_bytes
+        + sgdk_font_vram_bytes
+        + sat_table_vram_bytes
+        + hscroll_table_vram_bytes;
+    let vdp_window_font = VdpWindowAndFontBudget {
+        window_nametable_vram_bytes,
+        sgdk_font_tiles,
+        sgdk_font_vram_bytes,
+        sat_table_vram_bytes,
+        hscroll_table_vram_bytes,
+        total_vram_with_window_and_font_bytes,
+    };
     let combined = Md04CombinedBudgetReport {
         map_budget,
+        vdp_window_font,
         event_budget: compiled_events.budget,
     };
 
