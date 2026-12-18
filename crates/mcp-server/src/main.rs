@@ -6750,7 +6750,7 @@ mod tests {
             &fs::read_to_string(repo_root.join("plugins/sgd-maker-ai-studio/plugin.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(plugin_json["version"].as_str(), Some("0.3.43"));
+        assert_eq!(plugin_json["version"].as_str(), Some("0.3.44"));
 
         let proposal_schema: Value = serde_json::from_str(
             &fs::read_to_string(

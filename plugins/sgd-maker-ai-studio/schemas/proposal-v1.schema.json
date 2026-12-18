@@ -471,6 +471,37 @@
                       "ranged_target": { "type": "integer", "minimum": 0, "maximum": 3 },
                       "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-item-v1" }
                     }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["new_item_id", "item_type", "name", "default_profile"],
+                    "properties": {
+                      "new_item_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                      "item_type": { "enum": ["shield", "armor", "helmet", "accessory"] },
+                      "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+                      "description": { "type": "string", "maxLength": 50 },
+                      "price": { "type": "integer", "minimum": 0, "maximum": 999999 },
+                      "encoding": { "enum": ["ascii", "windows-1252"] },
+                      "atk": { "type": "integer", "minimum": -500, "maximum": 500 },
+                      "def": { "type": "integer", "minimum": -500, "maximum": 500 },
+                      "spi": { "type": "integer", "minimum": -500, "maximum": 500 },
+                      "agi": { "type": "integer", "minimum": -500, "maximum": 500 },
+                      "prevent_critical": { "type": "boolean" },
+                      "raise_evasion": { "type": "boolean" },
+                      "half_sp_cost": { "type": "boolean" },
+                      "no_terrain_damage": { "type": "boolean" },
+                      "cursed": { "type": "boolean" },
+                      "use_skill": { "type": "boolean" },
+                      "skill_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                      "state_chance": { "type": "integer", "minimum": 0, "maximum": 100 },
+                      "reverse_state_effect": { "type": "boolean" },
+                      "state_ids": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 5000 } },
+                      "attribute_ids": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 5000 } },
+                      "usable_actor_ids": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 5000 } },
+                      "usable_class_ids": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 5000 } },
+                      "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-item-v1" }
+                    }
                   }
                 ]
               },

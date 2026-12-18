@@ -70,9 +70,16 @@ def xml_item(node: ET.Element) -> dict:
         "critical_hit": child_int(node, "critical_hit"),
         "animation_id": child_int(node, "animation_id"),
         "state_chance": child_int(node, "state_chance"),
+        "prevent_critical": child_bool(node, "prevent_critical"),
+        "raise_evasion": child_bool(node, "raise_evasion"),
+        "half_sp_cost": child_bool(node, "half_sp_cost"),
+        "no_terrain_damage": child_bool(node, "no_terrain_damage"),
+        "cursed": child_bool(node, "cursed"),
+        "reverse_state_effect": child_bool(node, "reverse_state_effect"),
         "actor_set": child_bitset(node, "actor_set"),
         "class_set": child_bitset(node, "class_set"),
         "state_set": child_bitset(node, "state_set"),
+        "attribute_set": child_bitset(node, "attribute_set"),
     }
 
 

@@ -753,6 +753,24 @@ pub fn plan_change_set(
                 }
                 summary["ranged_trajectory"] = json!(ranged_trajectory);
                 summary["ranged_target"] = json!(ranged_target);
+            } else if let Some((_, fields)) = op.kind.protective_parts() {
+                summary["atk"] = json!(fields.atk);
+                summary["def"] = json!(fields.def);
+                summary["spi"] = json!(fields.spi);
+                summary["agi"] = json!(fields.agi);
+                summary["prevent_critical"] = json!(fields.prevent_critical);
+                summary["raise_evasion"] = json!(fields.raise_evasion);
+                summary["half_sp_cost"] = json!(fields.half_sp_cost);
+                summary["no_terrain_damage"] = json!(fields.no_terrain_damage);
+                summary["cursed"] = json!(fields.cursed);
+                summary["use_skill"] = json!(fields.use_skill);
+                summary["skill_id"] = json!(fields.skill_id);
+                summary["state_chance"] = json!(fields.state_chance);
+                summary["reverse_state_effect"] = json!(fields.reverse_state_effect);
+                summary["state_ids"] = json!(fields.state_ids);
+                summary["attribute_ids"] = json!(fields.attribute_ids);
+                summary["usable_actor_ids"] = json!(fields.usable_actor_ids);
+                summary["usable_class_ids"] = json!(fields.usable_class_ids);
             }
             (planned, summary)
         }

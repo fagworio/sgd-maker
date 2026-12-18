@@ -30,6 +30,26 @@ pub struct EquipmentStats {
     pub agi: i16,
 }
 
+/// Protective equipment slot (`type = 2..=5`) sharing the same LDB chunk structure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProtectiveSlot {
+    Shield,
+    Armor,
+    Helmet,
+    Accessory,
+}
+
+impl ProtectiveSlot {
+    pub const fn type_code(self) -> u32 {
+        match self {
+            Self::Shield => 2,
+            Self::Armor => 3,
+            Self::Helmet => 4,
+            Self::Accessory => 5,
+        }
+    }
+}
+
 /// Type-specific payload for creating a new RPG Maker 2003 `Item` record (`R10.08-A/B1`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewDatabaseItemKind<'a> {
@@ -69,6 +89,23 @@ pub enum NewDatabaseItemKind<'a> {
         weapon_animation: Option<u32>,
         ranged_trajectory: u8,
         ranged_target: u8,
+    },
+    ProtectiveEquipment {
+        slot: ProtectiveSlot,
+        stats: EquipmentStats,
+        prevent_critical: bool,
+        raise_evasion: bool,
+        half_sp_cost: bool,
+        no_terrain_damage: bool,
+        cursed: bool,
+        use_skill: bool,
+        skill_id: u32,
+        state_chance: u8,
+        reverse_state_effect: bool,
+        state_ids: &'a [u32],
+        attribute_ids: &'a [u32],
+        usable_actor_ids: &'a [u32],
+        usable_class_ids: &'a [u32],
     },
 }
 
@@ -251,19 +288,17 @@ fn validate_new_item_fields(item: &NewDatabaseItem<'_>) -> Result<(), LosslessEd
             ranged_target,
             ..
         } => {
-            for (val, code) in [
-                (stats.atk, "weapon_atk_out_of_range"),
-                (stats.def, "weapon_def_out_of_range"),
-                (stats.spi, "weapon_spi_out_of_range"),
-                (stats.agi, "weapon_agi_out_of_range"),
-            ] {
-                if !(MIN_EQUIPMENT_STAT..=MAX_EQUIPMENT_STAT).contains(&val) {
-                    return Err(error(
-                        code,
-                        "Equipment stat modifiers must be within -500..=500.",
-                    ));
-                }
-            }
+            validate_equipment_common(
+                stats,
+                *state_chance,
+                *use_skill,
+                *skill_id,
+                state_ids,
+                attribute_ids,
+                usable_actor_ids,
+                usable_class_ids,
+                true,
+            )?;
             if *sp_cost > MAX_WEAPON_SP_COST {
                 return Err(error(
                     "weapon_sp_cost_out_of_range",
@@ -282,22 +317,10 @@ fn validate_new_item_fields(item: &NewDatabaseItem<'_>) -> Result<(), LosslessEd
                     "Weapon critical_hit must be within 0..=100.",
                 ));
             }
-            if *state_chance > MAX_PERCENT_RATE {
-                return Err(error(
-                    "weapon_state_chance_out_of_range",
-                    "Weapon state_chance must be within 0..=100.",
-                ));
-            }
             if *animation_id == 0 {
                 return Err(error(
                     "weapon_animation_id_invalid",
                     "Weapon animation_id must be greater than zero.",
-                ));
-            }
-            if *use_skill && *skill_id == 0 {
-                return Err(error(
-                    "weapon_skill_id_invalid",
-                    "Weapon skill_id must be greater than zero when use_skill is enabled.",
                 ));
             }
             if *ranged_trajectory > MAX_RANGED_TRAJECTORY {
@@ -312,12 +335,93 @@ fn validate_new_item_fields(item: &NewDatabaseItem<'_>) -> Result<(), LosslessEd
                     "Weapon ranged_target must be within 0..=3.",
                 ));
             }
-            validate_id_list(state_ids, "item_state_id_invalid")?;
-            validate_id_list(attribute_ids, "item_attribute_id_invalid")?;
-            validate_id_list(usable_actor_ids, "item_actor_id_invalid")?;
-            validate_id_list(usable_class_ids, "item_class_id_invalid")?;
+        }
+        NewDatabaseItemKind::ProtectiveEquipment {
+            stats,
+            use_skill,
+            skill_id,
+            state_chance,
+            state_ids,
+            attribute_ids,
+            usable_actor_ids,
+            usable_class_ids,
+            ..
+        } => {
+            validate_equipment_common(
+                stats,
+                *state_chance,
+                *use_skill,
+                *skill_id,
+                state_ids,
+                attribute_ids,
+                usable_actor_ids,
+                usable_class_ids,
+                false,
+            )?;
         }
     }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_equipment_common(
+    stats: &EquipmentStats,
+    state_chance: u8,
+    use_skill: bool,
+    skill_id: u32,
+    state_ids: &[u32],
+    attribute_ids: &[u32],
+    usable_actor_ids: &[u32],
+    usable_class_ids: &[u32],
+    is_weapon: bool,
+) -> Result<(), LosslessEditError> {
+    let stat_codes = if is_weapon {
+        [
+            (stats.atk, "weapon_atk_out_of_range"),
+            (stats.def, "weapon_def_out_of_range"),
+            (stats.spi, "weapon_spi_out_of_range"),
+            (stats.agi, "weapon_agi_out_of_range"),
+        ]
+    } else {
+        [
+            (stats.atk, "equipment_atk_out_of_range"),
+            (stats.def, "equipment_def_out_of_range"),
+            (stats.spi, "equipment_spi_out_of_range"),
+            (stats.agi, "equipment_agi_out_of_range"),
+        ]
+    };
+    for (val, code) in stat_codes {
+        if !(MIN_EQUIPMENT_STAT..=MAX_EQUIPMENT_STAT).contains(&val) {
+            return Err(error(
+                code,
+                "Equipment stat modifiers must be within -500..=500.",
+            ));
+        }
+    }
+    if state_chance > MAX_PERCENT_RATE {
+        return Err(error(
+            if is_weapon {
+                "weapon_state_chance_out_of_range"
+            } else {
+                "equipment_state_chance_out_of_range"
+            },
+            "Equipment state_chance must be within 0..=100.",
+        ));
+    }
+    if use_skill && skill_id == 0 {
+        return Err(error(
+            if is_weapon {
+                "weapon_skill_id_invalid"
+            } else {
+                "equipment_skill_id_invalid"
+            },
+            "Equipment skill_id must be greater than zero when use_skill is enabled.",
+        ));
+    }
+    validate_id_list(state_ids, "item_state_id_invalid")?;
+    validate_id_list(attribute_ids, "item_attribute_id_invalid")?;
+    validate_id_list(usable_actor_ids, "item_actor_id_invalid")?;
+    validate_id_list(usable_class_ids, "item_class_id_invalid")?;
     Ok(())
 }
 
@@ -368,6 +472,7 @@ fn encode_database_item(item: &NewDatabaseItem<'_>) -> Vec<u8> {
         NewDatabaseItemKind::Common => 0u32,
         NewDatabaseItemKind::Medicine { .. } => 6u32,
         NewDatabaseItemKind::Weapon { .. } => 1u32,
+        NewDatabaseItemKind::ProtectiveEquipment { slot, .. } => slot.type_code(),
     };
     push_chunk(&mut record, 0x03, &encode_varint(item_type));
     if item.price > 0 {
@@ -516,6 +621,59 @@ fn encode_database_item(item: &NewDatabaseItem<'_>) -> Vec<u8> {
             if *ranged_target > 0 {
                 push_chunk(&mut record, 0x4c, &encode_varint(u32::from(*ranged_target)));
             }
+        }
+        NewDatabaseItemKind::ProtectiveEquipment {
+            stats,
+            prevent_critical,
+            raise_evasion,
+            half_sp_cost,
+            no_terrain_damage,
+            cursed,
+            use_skill,
+            skill_id,
+            state_chance,
+            reverse_state_effect,
+            state_ids,
+            attribute_ids,
+            usable_actor_ids,
+            usable_class_ids,
+            ..
+        } => {
+            push_equipment_stats_chunks(&mut record, stats);
+            if *prevent_critical {
+                push_chunk(&mut record, 0x19, &[0x01]);
+            }
+            if *raise_evasion {
+                push_chunk(&mut record, 0x1a, &[0x01]);
+            }
+            if *half_sp_cost {
+                push_chunk(&mut record, 0x1b, &[0x01]);
+            }
+            if *no_terrain_damage {
+                push_chunk(&mut record, 0x1c, &[0x01]);
+            }
+            if *cursed {
+                push_chunk(&mut record, 0x1d, &[0x01]);
+            }
+            push_chunk(&mut record, 0x1f, &[0x00]); // entire_party
+            push_chunk(&mut record, 0x33, &[0x00]); // using_message
+            if *use_skill {
+                push_chunk(&mut record, 0x35, &encode_varint(*skill_id));
+            }
+            push_bool_bitset(&mut record, 0x3d, 0x3e, Some(usable_actor_ids));
+            push_bool_bitset(&mut record, 0x3f, 0x40, Some(state_ids));
+            push_bool_bitset(&mut record, 0x41, 0x42, Some(attribute_ids));
+            if *state_chance > 0 {
+                push_chunk(&mut record, 0x43, &encode_varint(u32::from(*state_chance)));
+            }
+            if *reverse_state_effect {
+                push_chunk(&mut record, 0x44, &[0x01]);
+            }
+            push_chunk(&mut record, 0x46, &[0x01, 0x01, 0x00]); // animation_data
+            if *use_skill {
+                push_chunk(&mut record, 0x47, &[0x01]);
+            }
+            push_bool_bitset(&mut record, 0x48, 0x49, Some(usable_class_ids));
         }
     }
     record.push(0x00);
@@ -764,5 +922,102 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(bad_stat.code, "weapon_atk_out_of_range");
+    }
+
+    #[test]
+    fn append_protective_equipment_roundtrips_all_slots_and_flags() {
+        let base = minimal_ldb_with_one_item();
+        let mut ldb = base.clone();
+        for (idx, (slot, _expected_type)) in [
+            (ProtectiveSlot::Shield, 2u32),
+            (ProtectiveSlot::Armor, 3u32),
+            (ProtectiveSlot::Helmet, 4u32),
+            (ProtectiveSlot::Accessory, 5u32),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = (idx + 2) as u32;
+            ldb = append_database_item(
+                &ldb,
+                &NewDatabaseItem {
+                    id,
+                    name: b"Guard Gear",
+                    description: b"Protective slot",
+                    price: 500,
+                    kind: NewDatabaseItemKind::ProtectiveEquipment {
+                        slot,
+                        stats: EquipmentStats {
+                            atk: -500,
+                            def: 500,
+                            spi: -1,
+                            agi: 1,
+                        },
+                        prevent_critical: true,
+                        raise_evasion: true,
+                        half_sp_cost: true,
+                        no_terrain_damage: true,
+                        cursed: true,
+                        use_skill: true,
+                        skill_id: 1,
+                        state_chance: 50,
+                        reverse_state_effect: true,
+                        state_ids: &[2],
+                        attribute_ids: &[1],
+                        usable_actor_ids: &[1],
+                        usable_class_ids: &[1],
+                    },
+                },
+            )
+            .expect("protective item append should succeed");
+
+            let audit = lcf_audit::audit_bytes(&ldb);
+            assert_eq!(audit.status, "ok");
+            assert!(audit.chunks.iter().any(|c| {
+                c.logical_path == format!("Database.items[id={id}].Item.type") && c.size == 1
+            }));
+            assert!(audit.chunks.iter().any(|c| {
+                c.logical_path == format!("Database.items[id={id}].Item.prevent_critical")
+            }));
+            assert!(audit.chunks.iter().any(|c| {
+                c.logical_path == format!("Database.items[id={id}].Item.reverse_state_effect")
+            }));
+        }
+
+        for bad_val in [-501i16, 501i16] {
+            let err = append_database_item(
+                &base,
+                &NewDatabaseItem {
+                    id: 2,
+                    name: b"Bad Shield",
+                    description: b"",
+                    price: 10,
+                    kind: NewDatabaseItemKind::ProtectiveEquipment {
+                        slot: ProtectiveSlot::Shield,
+                        stats: EquipmentStats {
+                            atk: 0,
+                            def: bad_val,
+                            spi: 0,
+                            agi: 0,
+                        },
+                        prevent_critical: false,
+                        raise_evasion: false,
+                        half_sp_cost: false,
+                        no_terrain_damage: false,
+                        cursed: false,
+                        use_skill: false,
+                        skill_id: 1,
+                        state_chance: 0,
+                        reverse_state_effect: false,
+                        state_ids: &[],
+                        attribute_ids: &[],
+                        usable_actor_ids: &[],
+                        usable_class_ids: &[],
+                    },
+                },
+            )
+            .unwrap_err();
+            assert_eq!(err.code, "equipment_def_out_of_range");
+        }
     }
 }

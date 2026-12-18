@@ -210,6 +210,12 @@ struct ItemInfo {
     critical_hit: Option<i32>,
     animation_id: Option<u32>,
     state_chance: Option<i32>,
+    prevent_critical: Option<bool>,
+    raise_evasion: Option<bool>,
+    half_sp_cost: Option<bool>,
+    no_terrain_damage: Option<bool>,
+    cursed: Option<bool>,
+    reverse_state_effect: Option<bool>,
     skill_id: Option<u32>,
     switch_id: Option<u32>,
     occasion_field: Option<bool>,
@@ -217,6 +223,7 @@ struct ItemInfo {
     actor_set: Option<Vec<bool>>,
     class_set: Option<Vec<bool>>,
     state_set: Option<Vec<bool>>,
+    attribute_set: Option<Vec<bool>>,
 }
 
 #[derive(Serialize)]
@@ -1171,6 +1178,7 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
         let actor_set = child_bitset(node, "actor_set");
         let class_set = child_bitset(node, "class_set");
         let state_set = child_bitset(node, "state_set");
+        let attribute_set = child_bitset(node, "attribute_set");
         for (field, parsed) in [("actor_set", &actor_set), ("class_set", &class_set)] {
             if raw_child_text(node, field).is_some_and(|value| !value.trim().is_empty())
                 && parsed.is_none()
@@ -1200,6 +1208,12 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             animation_id: child_i32(node, "animation_id")
                 .and_then(|value| u32::try_from(value).ok()),
             state_chance: child_i32(node, "state_chance"),
+            prevent_critical: child_bool(node, "prevent_critical"),
+            raise_evasion: child_bool(node, "raise_evasion"),
+            half_sp_cost: child_bool(node, "half_sp_cost"),
+            no_terrain_damage: child_bool(node, "no_terrain_damage"),
+            cursed: child_bool(node, "cursed"),
+            reverse_state_effect: child_bool(node, "reverse_state_effect"),
             skill_id: child_i32(node, "skill_id").and_then(|value| u32::try_from(value).ok()),
             switch_id: child_i32(node, "switch_id").and_then(|value| u32::try_from(value).ok()),
             occasion_field: child_bool(node, "occasion_field2"),
@@ -1207,6 +1221,7 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             actor_set,
             class_set,
             state_set,
+            attribute_set,
         });
     }
 

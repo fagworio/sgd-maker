@@ -255,9 +255,16 @@ class ApprovalPolicyTests(unittest.TestCase):
                 "critical_hit": 10,
                 "animation_id": 1,
                 "state_chance": 0,
+                "prevent_critical": None,
+                "raise_evasion": None,
+                "half_sp_cost": None,
+                "no_terrain_damage": None,
+                "cursed": None,
+                "reverse_state_effect": None,
                 "actor_set": [True, False],
                 "class_set": [True],
                 "state_set": [False],
+                "attribute_set": None,
             }
         ]
         _, mismatches = compare_report_semantics(
@@ -270,6 +277,87 @@ class ApprovalPolicyTests(unittest.TestCase):
             ("two_handed", False),
             ("animation_id", 2),
             ("actor_set", [False, True]),
+        ):
+            tampered = copy.deepcopy(report)
+            tampered["items"][0][field] = bad_value
+            _, bad_mismatches = compare_report_semantics(
+                tampered, maps, actors, switches, variables, events, expected_items=expected_items
+            )
+            self.assertEqual(bad_mismatches, {f"items.{field}": 1})
+
+    def test_protective_equipment_semantics_and_negative_mismatches(self):
+        report, maps, actors, switches, variables, events = _baseline_fixture_data()
+        armor_xml = ET.fromstring(
+            """
+            <Item id="0003">
+              <name>Steel Plate</name>
+              <type>3</type>
+              <price>450</price>
+              <atk_points1>0</atk_points1>
+              <def_points1>22</def_points1>
+              <spi_points1>4</spi_points1>
+              <agi_points1>-4</agi_points1>
+              <two_handed>F</two_handed>
+              <sp_cost>0</sp_cost>
+              <hit>90</hit>
+              <critical_hit>0</critical_hit>
+              <animation_id>1</animation_id>
+              <state_chance>50</state_chance>
+              <prevent_critical>T</prevent_critical>
+              <raise_evasion>F</raise_evasion>
+              <half_sp_cost>T</half_sp_cost>
+              <no_terrain_damage>T</no_terrain_damage>
+              <cursed>F</cursed>
+              <reverse_state_effect>T</reverse_state_effect>
+              <actor_set>T</actor_set>
+              <class_set></class_set>
+              <state_set>F T</state_set>
+              <attribute_set>T</attribute_set>
+            </Item>
+            """
+        )
+        expected_items = [xml_item(armor_xml)]
+        report["items"] = [
+            {
+                "id": 3,
+                "name": "Steel Plate",
+                "item_type": 3,
+                "price": 450,
+                "atk_points1": 0,
+                "def_points1": 22,
+                "spi_points1": 4,
+                "agi_points1": -4,
+                "two_handed": False,
+                "sp_cost": 0,
+                "hit": 90,
+                "critical_hit": 0,
+                "animation_id": 1,
+                "state_chance": 50,
+                "prevent_critical": True,
+                "raise_evasion": False,
+                "half_sp_cost": True,
+                "no_terrain_damage": True,
+                "cursed": False,
+                "reverse_state_effect": True,
+                "actor_set": [True],
+                "class_set": None,
+                "state_set": [False, True],
+                "attribute_set": [True],
+            }
+        ]
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events, expected_items=expected_items
+        )
+        self.assertEqual(mismatches, {})
+
+        for field, bad_value in (
+            ("def_points1", 10),
+            ("prevent_critical", False),
+            ("half_sp_cost", False),
+            ("no_terrain_damage", False),
+            ("reverse_state_effect", False),
+            ("state_set", [True, False]),
+            ("attribute_set", [False]),
         ):
             tampered = copy.deepcopy(report)
             tampered["items"][0][field] = bad_value

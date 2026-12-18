@@ -6,7 +6,7 @@ use crate::lcf_lossless::{
     MAX_ITEM_DESCRIPTION_BYTES, MAX_ITEM_NAME_BYTES, MAX_ITEM_PRICE, MAX_ITEM_RECOVER_HP,
     MAX_ITEM_RECOVER_HP_RATE, MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES,
     MAX_PERCENT_RATE, MAX_RANGED_TARGET, MAX_RANGED_TRAJECTORY, MAX_WEAPON_SP_COST,
-    MIN_EQUIPMENT_STAT, NewDatabaseItem, NewDatabaseItemKind,
+    MIN_EQUIPMENT_STAT, NewDatabaseItem, NewDatabaseItemKind, ProtectiveSlot,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -28,6 +28,45 @@ fn default_weapon_animation_id() -> u32 {
 
 fn default_weapon_skill_id() -> u32 {
     1
+}
+
+/// Shared fields for protective equipment (`Shield`, `Armor`, `Helmet`, `Accessory`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtectiveEquipmentFields {
+    #[serde(default)]
+    pub atk: i16,
+    #[serde(default)]
+    pub def: i16,
+    #[serde(default)]
+    pub spi: i16,
+    #[serde(default)]
+    pub agi: i16,
+    #[serde(default)]
+    pub prevent_critical: bool,
+    #[serde(default)]
+    pub raise_evasion: bool,
+    #[serde(default)]
+    pub half_sp_cost: bool,
+    #[serde(default)]
+    pub no_terrain_damage: bool,
+    #[serde(default)]
+    pub cursed: bool,
+    #[serde(default)]
+    pub use_skill: bool,
+    #[serde(default = "default_weapon_skill_id")]
+    pub skill_id: u32,
+    #[serde(default)]
+    pub state_chance: u8,
+    #[serde(default)]
+    pub reverse_state_effect: bool,
+    #[serde(default)]
+    pub state_ids: Vec<u32>,
+    #[serde(default)]
+    pub attribute_ids: Vec<u32>,
+    #[serde(default)]
+    pub usable_actor_ids: Vec<u32>,
+    #[serde(default)]
+    pub usable_class_ids: Vec<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +147,10 @@ pub enum ItemKindPayload {
         #[serde(default)]
         ranged_target: u8,
     },
+    Shield(ProtectiveEquipmentFields),
+    Armor(ProtectiveEquipmentFields),
+    Helmet(ProtectiveEquipmentFields),
+    Accessory(ProtectiveEquipmentFields),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +172,20 @@ impl ItemKindPayload {
             Self::Common => "common",
             Self::Medicine { .. } => "medicine",
             Self::Weapon { .. } => "weapon",
+            Self::Shield(_) => "shield",
+            Self::Armor(_) => "armor",
+            Self::Helmet(_) => "helmet",
+            Self::Accessory(_) => "accessory",
+        }
+    }
+
+    pub fn protective_parts(&self) -> Option<(ProtectiveSlot, &ProtectiveEquipmentFields)> {
+        match self {
+            Self::Shield(fields) => Some((ProtectiveSlot::Shield, fields)),
+            Self::Armor(fields) => Some((ProtectiveSlot::Armor, fields)),
+            Self::Helmet(fields) => Some((ProtectiveSlot::Helmet, fields)),
+            Self::Accessory(fields) => Some((ProtectiveSlot::Accessory, fields)),
+            _ => None,
         }
     }
 }
@@ -255,6 +312,33 @@ pub fn build_new_database_item<'a>(
             ranged_trajectory: *ranged_trajectory,
             ranged_target: *ranged_target,
         },
+        other => {
+            let (slot, fields) = other
+                .protective_parts()
+                .expect("protective item variant must map to ProtectiveSlot");
+            NewDatabaseItemKind::ProtectiveEquipment {
+                slot,
+                stats: EquipmentStats {
+                    atk: fields.atk,
+                    def: fields.def,
+                    spi: fields.spi,
+                    agi: fields.agi,
+                },
+                prevent_critical: fields.prevent_critical,
+                raise_evasion: fields.raise_evasion,
+                half_sp_cost: fields.half_sp_cost,
+                no_terrain_damage: fields.no_terrain_damage,
+                cursed: fields.cursed,
+                use_skill: fields.use_skill,
+                skill_id: fields.skill_id,
+                state_chance: fields.state_chance,
+                reverse_state_effect: fields.reverse_state_effect,
+                state_ids: fields.state_ids.as_slice(),
+                attribute_ids: fields.attribute_ids.as_slice(),
+                usable_actor_ids: fields.usable_actor_ids.as_slice(),
+                usable_class_ids: fields.usable_class_ids.as_slice(),
+            }
+        }
     };
     NewDatabaseItem {
         id: op.new_item_id,
@@ -358,6 +442,22 @@ pub(crate) fn validate_item_creation_linkage(
             }
             for id in usable_class_ids {
                 expected_refs.insert(("classes", *id));
+            }
+        }
+        other => {
+            if let Some((_, fields)) = other.protective_parts() {
+                if fields.use_skill {
+                    expected_refs.insert(("skills", fields.skill_id));
+                }
+                for id in &fields.state_ids {
+                    expected_refs.insert(("states", *id));
+                }
+                for id in &fields.usable_actor_ids {
+                    expected_refs.insert(("actors", *id));
+                }
+                for id in &fields.usable_class_ids {
+                    expected_refs.insert(("classes", *id));
+                }
             }
         }
     }
@@ -600,6 +700,80 @@ pub(crate) fn validate_item_creation_linkage(
                     .unwrap_or(0)
                     == u64::from(*ranged_target)
         }
+        other => {
+            if let Some((_, fields)) = other.protective_parts() {
+                let u32_vec_matches = |field: &str, expected: &[u32]| {
+                    creation
+                        .get(field)
+                        .and_then(Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()))
+                                .collect::<Vec<_>>()
+                                == expected
+                        })
+                        .unwrap_or(expected.is_empty())
+                };
+                creation.get("atk").and_then(Value::as_i64).unwrap_or(0) == i64::from(fields.atk)
+                    && creation.get("def").and_then(Value::as_i64).unwrap_or(0)
+                        == i64::from(fields.def)
+                    && creation.get("spi").and_then(Value::as_i64).unwrap_or(0)
+                        == i64::from(fields.spi)
+                    && creation.get("agi").and_then(Value::as_i64).unwrap_or(0)
+                        == i64::from(fields.agi)
+                    && creation
+                        .get("prevent_critical")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                        == fields.prevent_critical
+                    && creation
+                        .get("raise_evasion")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                        == fields.raise_evasion
+                    && creation
+                        .get("half_sp_cost")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                        == fields.half_sp_cost
+                    && creation
+                        .get("no_terrain_damage")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                        == fields.no_terrain_damage
+                    && creation
+                        .get("cursed")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                        == fields.cursed
+                    && creation
+                        .get("use_skill")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                        == fields.use_skill
+                    && creation
+                        .get("skill_id")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(1)
+                        == u64::from(fields.skill_id)
+                    && creation
+                        .get("state_chance")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                        == u64::from(fields.state_chance)
+                    && creation
+                        .get("reverse_state_effect")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                        == fields.reverse_state_effect
+                    && u32_vec_matches("state_ids", &fields.state_ids)
+                    && u32_vec_matches("attribute_ids", &fields.attribute_ids)
+                    && u32_vec_matches("usable_actor_ids", &fields.usable_actor_ids)
+                    && u32_vec_matches("usable_class_ids", &fields.usable_class_ids)
+            } else {
+                false
+            }
+        }
     };
 
     if !creation_matches || !kind_matches || !refs_match {
@@ -609,6 +783,200 @@ pub(crate) fn validate_item_creation_linkage(
         ));
     }
     Ok(())
+}
+
+fn validate_protective_equipment_creation(
+    context: &ProposalContextIndex,
+    creation: &serde_json::Map<String, Value>,
+    item_type: &str,
+    expected_refs: &mut BTreeSet<(&'static str, u32)>,
+    errors: &mut Vec<Value>,
+) {
+    let allowed_keys = [
+        "new_item_id",
+        "item_type",
+        "name",
+        "description",
+        "price",
+        "encoding",
+        "default_profile",
+        "atk",
+        "def",
+        "spi",
+        "agi",
+        "prevent_critical",
+        "raise_evasion",
+        "half_sp_cost",
+        "no_terrain_damage",
+        "cursed",
+        "use_skill",
+        "skill_id",
+        "state_chance",
+        "reverse_state_effect",
+        "state_ids",
+        "attribute_ids",
+        "usable_actor_ids",
+        "usable_class_ids",
+    ];
+    for key in creation.keys() {
+        if !allowed_keys.contains(&key.as_str()) {
+            errors.push(json!({
+                "code": "item_equipment_unexpected_field",
+                "field": format!("creation.{key}"),
+                "message": format!("O campo '{key}' não é permitido para item_type '{item_type}'."),
+            }));
+        }
+    }
+    for (stat, code) in [
+        ("atk", "equipment_atk_out_of_range"),
+        ("def", "equipment_def_out_of_range"),
+        ("spi", "equipment_spi_out_of_range"),
+        ("agi", "equipment_agi_out_of_range"),
+    ] {
+        if let Some(val) = creation.get(stat) {
+            let ok = val.as_i64().is_some_and(|v| {
+                v >= i64::from(MIN_EQUIPMENT_STAT) && v <= i64::from(MAX_EQUIPMENT_STAT)
+            });
+            if !ok {
+                errors.push(json!({
+                    "code": code,
+                    "field": format!("creation.{stat}"),
+                    "message": format!("{stat} deve estar entre -500 e 500."),
+                }));
+            }
+        }
+    }
+    if let Some(val) = creation.get("state_chance")
+        && !val
+            .as_u64()
+            .is_some_and(|v| v <= u64::from(MAX_PERCENT_RATE))
+    {
+        errors.push(json!({
+            "code": "equipment_state_chance_out_of_range",
+            "field": "creation.state_chance",
+            "message": "state_chance deve estar entre 0 e 100.",
+        }));
+    }
+    if creation
+        .get("use_skill")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        let skill_id = creation
+            .get("skill_id")
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(0);
+        if skill_id == 0
+            || !context
+                .database_record_ids
+                .get("skills")
+                .is_some_and(|ids| ids.contains(&skill_id))
+        {
+            errors.push(json!({
+                "code": "equipment_skill_not_found",
+                "field": "creation.skill_id",
+                "id": skill_id,
+                "message": "A habilidade vinculada ao equipamento não existe no snapshot autorizado.",
+            }));
+        } else {
+            expected_refs.insert(("skills", skill_id));
+        }
+    }
+    for (field, category) in [
+        ("state_ids", "states"),
+        ("usable_actor_ids", "actors"),
+        ("usable_class_ids", "classes"),
+    ] {
+        let Some(val) = creation.get(field) else {
+            continue;
+        };
+        let Some(arr) = val.as_array() else {
+            errors.push(json!({
+                "code": "item_reference_list_invalid",
+                "field": format!("creation.{field}"),
+                "message": format!("{field} deve ser uma lista de IDs positivos."),
+            }));
+            continue;
+        };
+        let mut seen = BTreeSet::new();
+        for entry in arr {
+            let Some(id) = entry.as_u64().and_then(|v| u32::try_from(v).ok()) else {
+                errors.push(json!({
+                    "code": "item_reference_id_invalid",
+                    "field": format!("creation.{field}"),
+                    "message": format!("{field} contém um ID inválido."),
+                }));
+                continue;
+            };
+            if id == 0 || id > MAX_ITEM_COUNT {
+                errors.push(json!({
+                    "code": "item_reference_id_invalid",
+                    "field": format!("creation.{field}"),
+                    "id": id,
+                    "message": "IDs referenciados devem estar entre 1 e 5000.",
+                }));
+                continue;
+            }
+            if !seen.insert(id) {
+                errors.push(json!({
+                    "code": "item_reference_duplicate",
+                    "field": format!("creation.{field}"),
+                    "id": id,
+                    "message": format!("ID {id} duplicado em {field}."),
+                }));
+                continue;
+            }
+            let exists = if category == "actors" {
+                context.actor_ids.contains(&id)
+            } else {
+                context
+                    .database_record_ids
+                    .get(category)
+                    .is_some_and(|ids| ids.contains(&id))
+            };
+            if !exists {
+                errors.push(json!({
+                    "code": "item_reference_not_found",
+                    "field": format!("creation.{field}"),
+                    "category": category,
+                    "id": id,
+                    "message": format!("O registro {category}:{id} não existe no snapshot autorizado."),
+                }));
+            } else {
+                expected_refs.insert((category, id));
+            }
+        }
+    }
+    if let Some(attr_val) = creation.get("attribute_ids") {
+        if let Some(arr) = attr_val.as_array() {
+            let mut seen = BTreeSet::new();
+            for entry in arr {
+                let Some(id) = entry.as_u64().and_then(|v| u32::try_from(v).ok()) else {
+                    errors.push(json!({
+                        "code": "item_reference_id_invalid",
+                        "field": "creation.attribute_ids",
+                        "message": "attribute_ids contém um ID inválido.",
+                    }));
+                    continue;
+                };
+                if id == 0 || id > MAX_ITEM_COUNT || !seen.insert(id) {
+                    errors.push(json!({
+                        "code": "item_attribute_id_invalid",
+                        "field": "creation.attribute_ids",
+                        "id": id,
+                        "message": "attribute_ids deve conter IDs únicos entre 1 e 5000.",
+                    }));
+                }
+            }
+        } else {
+            errors.push(json!({
+                "code": "item_reference_list_invalid",
+                "field": "creation.attribute_ids",
+                "message": "attribute_ids deve ser uma lista de IDs positivos.",
+            }));
+        }
+    }
 }
 
 /// Canonical single-source multi-error validator for `kind: "item"` (`R10.08-A`).
@@ -1213,12 +1581,21 @@ pub fn validate_item_creation(
                 }
             }
         }
+        Some(slot @ ("shield" | "armor" | "helmet" | "accessory")) => {
+            validate_protective_equipment_creation(
+                context,
+                creation,
+                slot,
+                &mut expected_refs,
+                &mut errors,
+            );
+        }
         Some(other) => {
             errors.push(json!({
                 "code": "item_type_unsupported",
                 "field": "creation.item_type",
                 "item_type": other,
-                "message": format!("item_type '{other}' não é suportado na subfase R10.08-B1 (permitidos: 'common', 'medicine', 'weapon')."),
+                "message": format!("item_type '{other}' não é suportado na subfase R10.08-B2 (permitidos: 'common', 'medicine', 'weapon', 'shield')."),
             }));
         }
         None => {
@@ -1413,19 +1790,19 @@ mod tests {
     #[test]
     fn validate_item_creation_rejects_unsupported_item_type_and_medicine_without_effect() {
         let ctx = sample_context();
-        let shield = json!({
+        let book = json!({
             "kind": "item",
             "proposal": {
                 "action": "create",
                 "creation": {
                     "new_item_id": 3,
-                    "item_type": "shield",
-                    "name": "Wooden Shield",
+                    "item_type": "book",
+                    "name": "Tome of Fire",
                     "default_profile": ITEM_DEFAULT_PROFILE
                 }
             }
         });
-        let err = validate_item_creation(&ctx, &shield, None, "none");
+        let err = validate_item_creation(&ctx, &book, None, "none");
         assert!(
             err.iter()
                 .any(|e| e.get("code").and_then(Value::as_str) == Some("item_type_unsupported"))
@@ -1524,5 +1901,104 @@ mod tests {
         assert!(codes.contains("weapon_animation_not_found"));
         assert!(codes.contains("weapon_skill_not_found"));
         assert!(codes.contains("item_reference_not_found"));
+    }
+
+    #[test]
+    fn validate_item_creation_protective_boundaries_and_invalid_references() {
+        let mut ctx = sample_context();
+        ctx.database_record_ids
+            .insert("skills".to_owned(), BTreeSet::from([1]));
+
+        // Valid boundaries: -500, -1, 0, 1, 500 across all 4 protective slots
+        for (item_type, atk, def, spi, agi) in [
+            ("shield", -500, 500, -1, 1),
+            ("armor", 0, 500, -500, 0),
+            ("helmet", 1, -1, 500, -500),
+            ("accessory", 500, -500, 0, 1),
+        ] {
+            let valid = json!({
+                "kind": "item",
+                "proposal": {
+                    "action": "create",
+                    "creation": {
+                        "new_item_id": 3,
+                        "item_type": item_type,
+                        "name": "Boundary Gear",
+                        "description": "Valid boundaries",
+                        "price": 100,
+                        "encoding": "ascii",
+                        "atk": atk,
+                        "def": def,
+                        "spi": spi,
+                        "agi": agi,
+                        "prevent_critical": true,
+                        "raise_evasion": true,
+                        "half_sp_cost": true,
+                        "no_terrain_damage": true,
+                        "cursed": true,
+                        "use_skill": true,
+                        "skill_id": 1,
+                        "state_chance": 100,
+                        "reverse_state_effect": true,
+                        "state_ids": [2],
+                        "attribute_ids": [1, 2],
+                        "usable_actor_ids": [1],
+                        "usable_class_ids": [1],
+                        "default_profile": ITEM_DEFAULT_PROFILE
+                    },
+                    "database_references": [
+                        {"category": "skills", "id": 1},
+                        {"category": "states", "id": 2},
+                        {"category": "actors", "id": 1},
+                        {"category": "classes", "id": 1}
+                    ]
+                }
+            });
+            let errs = validate_item_creation(&ctx, &valid, None, "none");
+            assert!(
+                errs.is_empty(),
+                "expected no errors for {item_type}: {errs:?}"
+            );
+        }
+
+        // Out-of-range boundaries (-501, 501) and invalid IDs across all reference lists
+        for bad_stat in [-501, 501] {
+            let bad = json!({
+                "kind": "item",
+                "proposal": {
+                    "action": "create",
+                    "creation": {
+                        "new_item_id": 3,
+                        "item_type": "accessory",
+                        "name": "Invalid Gear",
+                        "atk": bad_stat,
+                        "def": bad_stat,
+                        "spi": bad_stat,
+                        "agi": bad_stat,
+                        "state_chance": 101,
+                        "use_skill": true,
+                        "skill_id": 999,
+                        "usable_actor_ids": [999],
+                        "usable_class_ids": [999],
+                        "state_ids": [999],
+                        "attribute_ids": [0, 5001],
+                        "default_profile": ITEM_DEFAULT_PROFILE
+                    }
+                }
+            });
+            let errs = validate_item_creation(&ctx, &bad, None, "none");
+            let codes: BTreeSet<&str> = errs
+                .iter()
+                .filter_map(|e| e.get("code").and_then(Value::as_str))
+                .collect();
+            assert!(codes.contains("equipment_atk_out_of_range"));
+            assert!(codes.contains("equipment_def_out_of_range"));
+            assert!(codes.contains("equipment_spi_out_of_range"));
+            assert!(codes.contains("equipment_agi_out_of_range"));
+            assert!(codes.contains("equipment_state_chance_out_of_range"));
+            assert!(codes.contains("equipment_skill_not_found"));
+            assert!(codes.contains("item_reference_not_found"));
+            assert!(codes.contains("item_attribute_id_invalid"));
+        }
     }
 }

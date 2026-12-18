@@ -1,5 +1,21 @@
 # Diário de desenvolvimento
 
+## 2026-12-17 — R10.08-B2: Fechamento de `Weapon` + `Shield`, `Armor`, `Helmet`, `Accessory` — PASS
+
+- **Reclassificação e fechamento de `R10.08-B1` (`B2.01`):**
+  - `R10.08-B1` reclassificada para `PARTIAL` até o fechamento funcional e encerrada como **`PASS`** após evidência real no `RPG_RT.exe` para `Runeblade` (1H, `tx-cafd35773c6b54c8c947b6e9`: `ATK 88 > 64`, `DEF 56 > 59`, `INT 50 > 45`, `AGI 45 > 43`, ataque em combate com `MP 43 -> 39`, `undo_verified: true`) e `Greatsword` (2H, `two_handed: true`, `ATK 104`, `AGI 38`, slot `Shield` bloqueado/vazio).
+- **Implementação e homologação individual (`B2.02`–`B2.05`):**
+  - `ProtectiveSlot::{Shield, Armor, Helmet, Accessory}` em `crates/project-core/src/lcf_lossless/database/item.rs`, `ItemKindPayload` em `crates/project-core/src/change_set/database/item.rs`, exposição de flags defensivas (`prevent_critical`, `raise_evasion`, `half_sp_cost`, `no_terrain_damage`, `cursed`, `reverse_state_effect`, `attribute_set`) em `inspect.rs` e plugin **`0.3.44`** (`proposal-v1.schema.json`, `changeset-v1.schema.json`, `SKILL.md`).
+  - **B2.02 (`Shield` — `Iron Buckler`, `ID 85`, `tx-5dd4d9469a69dde7cf8aaed7`):** `def=14`, `agi=-2`, `raise_evasion=true`, `lcf2xml`, `RPG_RT.exe` (`DEF 73 > 59`, `AGI 41 > 43`), `recover`/`undo` (`undo_verified: true`).
+  - **B2.03 (`Armor` — `Steel Plate`, `ID 85`, `tx-ce155b0b4b7171a55f7e00e1`):** `def=22`, `spi=4`, `agi=-4`, `prevent_critical=true`, `no_terrain_damage=true`, `reverse_state_effect=true`, `state_chance=50`, `lcf2xml`, `RPG_RT.exe` (`DEF 75 > 53`, `INT 49 > 45`, `AGI 39 > 43`), `recover`/`undo` (`undo_verified: true`).
+  - **B2.04 (`Helmet` — `Iron Helm`, `ID 85`, `tx-04fefb07368deb2b505261f8`):** `def=10`, `spi=6`, `half_sp_cost=true`, `lcf2xml`, `RPG_RT.exe` (`DEF 69 > 59`, `INT 51 > 45`), `recover`/`undo` (`undo_verified: true`).
+  - **B2.05 (`Accessory` — `Swift Ring`, `ID 85`, `tx-3aee530fbb826b9c1691ac50`):** `atk=-2`, `agi=15`, `cursed=true`, `prevent_critical=true`, `lcf2xml`, `RPG_RT.exe` (`ATK 67`, `AGI 58`), `recover`/`undo` (`undo_verified: true`).
+- **Integração dos 5 slots (`B2.06`), limites (`B2.07`) e semântica (`B2.08`):**
+  - **B2.06:** criação sequencial de `85..89` via MCP e equipamento simultâneo dos 5 slots em `Brian` no `RPG_RT.exe`, resultando na soma líquida exata `ATK 86`, `DEF 96`, `INT 60`, `AGI 54`.
+  - **B2.07:** `validate_item_creation_protective_boundaries_and_invalid_references` cobrindo `-501, -500, -1, 0, 1, 500, 501`, flags e IDs inválidos.
+  - **B2.08:** `fixtures/ci/minimal-lcf/RPG_RT.ldb` expandida com `5` equipamentos (`157` valores comparados, `mismatch_counts: {}`, `status: "pass"`); fixture QA local com `3672` valores comparados e `0` divergências; `20` testes Python OK em `scripts/`.
+- **Isolamento Wine/Xephyr (`B2.09`):** `ZERO_RESIDUAL_PROCESSES` confirmado após `QaDisplaySession.close_managed_processes()` e `GateReport` (`database_equipment`) em `PASS`.
+
 ## 2026-12-17 — R10.08-B1: Auditoria de Equipamentos + `database.item.create` para `Weapon` — PASS
 
 - **Auditoria binária e documental (`ditems.htm`, `liblcf 0.8.1`, `RPG_RT.ldb`):**
