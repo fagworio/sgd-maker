@@ -5,14 +5,17 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn database_record_ids(report: &Value) -> BTreeMap<String, BTreeSet<u32>> {
     let mut ids = BTreeMap::new();
     for (category, field) in [
+        ("actors", "actors"),
         ("classes", "classes"),
         ("skills", "skills"),
         ("items", "items"),
         ("enemies", "enemies"),
         ("troops", "troops"),
+        ("terrains", "terrains"),
         ("attributes", "attributes"),
         ("states", "states"),
         ("switches", "switches"),
+        ("variables", "variables"),
         ("animations", "animations"),
         ("battler_animations", "battler_animations"),
     ] {

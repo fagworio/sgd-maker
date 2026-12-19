@@ -392,6 +392,9 @@ pub(super) fn bind_proposal_to_change_set(
         ExecutableOperation::CreateEnemy(op) => {
             change_set::database::enemy::validate_enemy_creation_linkage(proposal, op).is_ok()
         }
+        ExecutableOperation::CreateTroop(op) => {
+            change_set::database::troop::validate_troop_creation_linkage(proposal, op).is_ok()
+        }
     };
 
     if !matches {

@@ -1026,7 +1026,8 @@ impl ProjectSession {
                 | ExecutableOperation::CreateItem(_)
                 | ExecutableOperation::CreateState(_)
                 | ExecutableOperation::CreateAttribute(_)
-                | ExecutableOperation::CreateEnemy(_)]
+                | ExecutableOperation::CreateEnemy(_)
+                | ExecutableOperation::CreateTroop(_)]
         ) {
             const SOURCE_FILE: &str = "RPG_RT.ldb";
             let source = self
@@ -1115,6 +1116,31 @@ impl ProjectSession {
             }
             if matches!(
                 change_set.operations.as_slice(),
+                [ExecutableOperation::CreateTroop(_)]
+            ) {
+                let errors = change_set::database::troop::validate_troop_creation(
+                    &self.proposal_context_index()?,
+                    proposal,
+                    self.effective_encoding.as_deref(),
+                    &self.encoding_source,
+                );
+                if let Some(first) = errors.first() {
+                    let code = first
+                        .get("code")
+                        .and_then(Value::as_str)
+                        .unwrap_or("troop_validation_failed");
+                    let message = first
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("A criação da tropa falhou na validação.");
+                    return Err(CoreError::new(
+                        Box::leak(code.to_owned().into_boxed_str()),
+                        message,
+                    ));
+                }
+            }
+            if matches!(
+                change_set.operations.as_slice(),
                 [ExecutableOperation::CreateEnemy(_)]
             ) {
                 let errors = change_set::database::enemy::validate_enemy_creation(
@@ -1182,6 +1208,31 @@ impl ProjectSession {
                         .get("message")
                         .and_then(Value::as_str)
                         .unwrap_or("A criação do estado falhou na validação.");
+                    return Err(CoreError::new(
+                        Box::leak(code.to_owned().into_boxed_str()),
+                        message,
+                    ));
+                }
+            }
+            if matches!(
+                change_set.operations.as_slice(),
+                [ExecutableOperation::CreateTroop(_)]
+            ) {
+                let errors = change_set::database::troop::validate_troop_creation(
+                    &self.proposal_context_index()?,
+                    proposal,
+                    self.effective_encoding.as_deref(),
+                    &self.encoding_source,
+                );
+                if let Some(first) = errors.first() {
+                    let code = first
+                        .get("code")
+                        .and_then(Value::as_str)
+                        .unwrap_or("troop_validation_failed");
+                    let message = first
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("A criação da tropa falhou na validação.");
                     return Err(CoreError::new(
                         Box::leak(code.to_owned().into_boxed_str()),
                         message,

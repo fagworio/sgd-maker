@@ -3,6 +3,7 @@ pub mod enemy;
 pub mod item;
 pub mod skill;
 pub mod state;
+pub mod troop;
 
 use super::{ActorGraphicReference, ChangeSetError, error};
 use crate::lcf_lossless::{ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning};

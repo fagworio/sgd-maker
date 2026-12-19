@@ -30,6 +30,7 @@ struct InspectReport {
     items: Vec<ItemInfo>,
     enemies: Vec<EnemyInfo>,
     troops: Vec<TroopInfo>,
+    terrains: Vec<TerrainInfo>,
     attributes: Vec<AttributeInfo>,
     states: Vec<StateInfo>,
     animations: Vec<AnimationInfo>,
@@ -279,11 +280,83 @@ struct EnemyInfo {
 }
 
 #[derive(Serialize)]
+struct TerrainInfo {
+    id: u32,
+    name: String,
+}
+
+#[derive(Serialize)]
+struct TroopMemberInfo {
+    id: u32,
+    enemy_id: Option<i32>,
+    x: Option<i32>,
+    y: Option<i32>,
+    invisible: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct TroopPageConditionInfo {
+    switch_a: bool,
+    switch_b: bool,
+    variable: bool,
+    turn: bool,
+    fatigue: bool,
+    enemy_hp: bool,
+    actor_hp: bool,
+    turn_enemy: bool,
+    turn_actor: bool,
+    command_actor: bool,
+    switch_a_id: Option<i32>,
+    switch_b_id: Option<i32>,
+    variable_id: Option<i32>,
+    variable_value: Option<i32>,
+    turn_a: Option<i32>,
+    turn_b: Option<i32>,
+    fatigue_min: Option<i32>,
+    fatigue_max: Option<i32>,
+    enemy_id: Option<i32>,
+    enemy_hp_min: Option<i32>,
+    enemy_hp_max: Option<i32>,
+    actor_id: Option<i32>,
+    actor_hp_min: Option<i32>,
+    actor_hp_max: Option<i32>,
+    turn_enemy_id: Option<i32>,
+    turn_enemy_a: Option<i32>,
+    turn_enemy_b: Option<i32>,
+    turn_actor_id: Option<i32>,
+    turn_actor_a: Option<i32>,
+    turn_actor_b: Option<i32>,
+    command_actor_id: Option<i32>,
+    command_id: Option<i32>,
+}
+
+#[derive(Serialize)]
+struct TroopPageCommandInfo {
+    code: i32,
+    indent: i32,
+    string: String,
+    parameters: Vec<i32>,
+}
+
+#[derive(Serialize)]
+struct TroopPageInfo {
+    id: u32,
+    condition: Option<TroopPageConditionInfo>,
+    command_count: usize,
+    commands: Vec<TroopPageCommandInfo>,
+}
+
+#[derive(Serialize)]
 struct TroopInfo {
     id: u32,
     name: String,
+    auto_alignment: Option<bool>,
+    appear_randomly: Option<bool>,
+    terrain_set: Vec<bool>,
     member_count: usize,
+    members: Vec<TroopMemberInfo>,
     page_count: usize,
+    pages: Vec<TroopPageInfo>,
 }
 
 #[derive(Serialize)]
@@ -1379,22 +1452,118 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
 
     for node in document
         .descendants()
+        .filter(|node| node.has_tag_name("Terrain"))
+    {
+        if let Some(id) = database_record_id(node, "terrain", report) {
+            report.terrains.push(TerrainInfo {
+                id,
+                name: child_text(node, "name").unwrap_or_default(),
+            });
+        }
+    }
+
+    for node in document
+        .descendants()
         .filter(|node| node.has_tag_name("Troop"))
     {
         let Some(id) = database_record_id(node, "troop", report) else {
             continue;
         };
+        let members: Vec<TroopMemberInfo> = node
+            .descendants()
+            .filter(|child| child.has_tag_name("TroopMember"))
+            .enumerate()
+            .map(|(idx, member)| TroopMemberInfo {
+                id: member
+                    .attribute("id")
+                    .and_then(|raw| raw.parse::<u32>().ok())
+                    .unwrap_or((idx + 1) as u32),
+                enemy_id: child_i32(member, "enemy_id"),
+                x: child_i32(member, "x"),
+                y: child_i32(member, "y"),
+                invisible: child_bool(member, "invisible"),
+            })
+            .collect();
+        let pages: Vec<TroopPageInfo> = node
+            .descendants()
+            .filter(|child| child.has_tag_name("TroopPage"))
+            .enumerate()
+            .map(|(idx, page)| {
+                let condition = page
+                    .descendants()
+                    .find(|child| child.has_tag_name("TroopPageCondition"))
+                    .map(|cond| {
+                        let flags = cond
+                            .descendants()
+                            .find(|child| child.has_tag_name("TroopPageCondition_Flags"));
+                        let flag =
+                            |tag: &str| flags.and_then(|f| child_bool(f, tag)).unwrap_or(false);
+                        TroopPageConditionInfo {
+                            switch_a: flag("switch_a"),
+                            switch_b: flag("switch_b"),
+                            variable: flag("variable"),
+                            turn: flag("turn"),
+                            fatigue: flag("fatigue"),
+                            enemy_hp: flag("enemy_hp"),
+                            actor_hp: flag("actor_hp"),
+                            turn_enemy: flag("turn_enemy"),
+                            turn_actor: flag("turn_actor"),
+                            command_actor: flag("command_actor"),
+                            switch_a_id: child_i32(cond, "switch_a_id"),
+                            switch_b_id: child_i32(cond, "switch_b_id"),
+                            variable_id: child_i32(cond, "variable_id"),
+                            variable_value: child_i32(cond, "variable_value"),
+                            turn_a: child_i32(cond, "turn_a"),
+                            turn_b: child_i32(cond, "turn_b"),
+                            fatigue_min: child_i32(cond, "fatigue_min"),
+                            fatigue_max: child_i32(cond, "fatigue_max"),
+                            enemy_id: child_i32(cond, "enemy_id"),
+                            enemy_hp_min: child_i32(cond, "enemy_hp_min"),
+                            enemy_hp_max: child_i32(cond, "enemy_hp_max"),
+                            actor_id: child_i32(cond, "actor_id"),
+                            actor_hp_min: child_i32(cond, "actor_hp_min"),
+                            actor_hp_max: child_i32(cond, "actor_hp_max"),
+                            turn_enemy_id: child_i32(cond, "turn_enemy_id"),
+                            turn_enemy_a: child_i32(cond, "turn_enemy_a"),
+                            turn_enemy_b: child_i32(cond, "turn_enemy_b"),
+                            turn_actor_id: child_i32(cond, "turn_actor_id"),
+                            turn_actor_a: child_i32(cond, "turn_actor_a"),
+                            turn_actor_b: child_i32(cond, "turn_actor_b"),
+                            command_actor_id: child_i32(cond, "command_actor_id"),
+                            command_id: child_i32(cond, "command_id"),
+                        }
+                    });
+                let commands: Vec<TroopPageCommandInfo> = page
+                    .descendants()
+                    .filter(|child| child.has_tag_name("EventCommand"))
+                    .map(|cmd| TroopPageCommandInfo {
+                        code: child_i32(cmd, "code").unwrap_or(0),
+                        indent: child_i32(cmd, "indent").unwrap_or(0),
+                        string: child_text(cmd, "string").unwrap_or_default(),
+                        parameters: child_i32_list(cmd, "parameters").unwrap_or_default(),
+                    })
+                    .collect();
+                TroopPageInfo {
+                    id: page
+                        .attribute("id")
+                        .and_then(|raw| raw.parse::<u32>().ok())
+                        .unwrap_or((idx + 1) as u32),
+                    condition,
+                    command_count: commands.len(),
+                    commands,
+                }
+            })
+            .collect();
         report.troops.push(TroopInfo {
             id,
             name: child_text(node, "name").unwrap_or_default(),
-            member_count: node
-                .descendants()
-                .filter(|child| child.has_tag_name("TroopMember"))
-                .count(),
-            page_count: node
-                .descendants()
-                .filter(|child| child.has_tag_name("TroopPage"))
-                .count(),
+            auto_alignment: child_bool(node, "auto_alignment"),
+            appear_randomly: child_bool(node, "appear_randomly"),
+            terrain_set: child_bitset(node, "terrain_set").unwrap_or_default(),
+            member_count: members.len(),
+            members,
+            page_count: pages.len(),
+            pages,
         });
     }
 

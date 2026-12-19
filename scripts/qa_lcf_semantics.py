@@ -167,6 +167,94 @@ def xml_enemy(node: ET.Element) -> dict:
     }
 
 
+def _child_bool_list(node: ET.Element, tag: str) -> list[bool]:
+    txt = child_text(node, tag)
+    if not txt:
+        return []
+    return [tok == "T" for tok in txt.split()]
+
+
+def xml_troop(node: ET.Element) -> dict:
+    members = []
+    for idx, m in enumerate(node.findall(".//TroopMember")):
+        raw_id = m.attrib.get("id", "")
+        members.append({
+            "id": int(raw_id) if raw_id.isdigit() else idx + 1,
+            "enemy_id": child_int(m, "enemy_id"),
+            "x": child_int(m, "x"),
+            "y": child_int(m, "y"),
+            "invisible": child_bool(m, "invisible"),
+        })
+    pages = []
+    for idx, p in enumerate(node.findall(".//TroopPage")):
+        raw_id = p.attrib.get("id", "")
+        cond_node = p.find(".//TroopPageCondition")
+        cond = None
+        if cond_node is not None:
+            flags_node = cond_node.find(".//TroopPageCondition_Flags")
+            def flag(tag: str) -> bool:
+                return bool(flags_node is not None and child_bool(flags_node, tag) is True)
+            cond = {
+                "switch_a": flag("switch_a"),
+                "switch_b": flag("switch_b"),
+                "variable": flag("variable"),
+                "turn": flag("turn"),
+                "fatigue": flag("fatigue"),
+                "enemy_hp": flag("enemy_hp"),
+                "actor_hp": flag("actor_hp"),
+                "turn_enemy": flag("turn_enemy"),
+                "turn_actor": flag("turn_actor"),
+                "command_actor": flag("command_actor"),
+                "switch_a_id": child_int(cond_node, "switch_a_id"),
+                "switch_b_id": child_int(cond_node, "switch_b_id"),
+                "variable_id": child_int(cond_node, "variable_id"),
+                "variable_value": child_int(cond_node, "variable_value"),
+                "turn_a": child_int(cond_node, "turn_a"),
+                "turn_b": child_int(cond_node, "turn_b"),
+                "fatigue_min": child_int(cond_node, "fatigue_min"),
+                "fatigue_max": child_int(cond_node, "fatigue_max"),
+                "enemy_id": child_int(cond_node, "enemy_id"),
+                "enemy_hp_min": child_int(cond_node, "enemy_hp_min"),
+                "enemy_hp_max": child_int(cond_node, "enemy_hp_max"),
+                "actor_id": child_int(cond_node, "actor_id"),
+                "actor_hp_min": child_int(cond_node, "actor_hp_min"),
+                "actor_hp_max": child_int(cond_node, "actor_hp_max"),
+                "turn_enemy_id": child_int(cond_node, "turn_enemy_id"),
+                "turn_enemy_a": child_int(cond_node, "turn_enemy_a"),
+                "turn_enemy_b": child_int(cond_node, "turn_enemy_b"),
+                "turn_actor_id": child_int(cond_node, "turn_actor_id"),
+                "turn_actor_a": child_int(cond_node, "turn_actor_a"),
+                "turn_actor_b": child_int(cond_node, "turn_actor_b"),
+                "command_actor_id": child_int(cond_node, "command_actor_id"),
+                "command_id": child_int(cond_node, "command_id"),
+            }
+        cmds = []
+        for cmd in p.findall(".//EventCommand"):
+            cmds.append({
+                "code": child_int(cmd, "code") or 0,
+                "indent": child_int(cmd, "indent") or 0,
+                "string": child_text(cmd, "string") or "",
+                "parameters": _child_int_list(cmd, "parameters"),
+            })
+        pages.append({
+            "id": int(raw_id) if raw_id.isdigit() else idx + 1,
+            "condition": cond,
+            "command_count": len(cmds),
+            "commands": cmds,
+        })
+    return {
+        "id": int(node.attrib["id"]),
+        "name": child_text(node, "name") or "",
+        "auto_alignment": child_bool(node, "auto_alignment"),
+        "appear_randomly": child_bool(node, "appear_randomly"),
+        "terrain_set": _child_bool_list(node, "terrain_set"),
+        "member_count": len(members),
+        "members": members,
+        "page_count": len(pages),
+        "pages": pages,
+    }
+
+
 def xml_state(node: ET.Element) -> dict:
     return {
         "id": int(node.attrib["id"]),
@@ -389,6 +477,7 @@ def compare_report_semantics(
     expected_states: list[dict] | None = None,
     expected_attributes: list[dict] | None = None,
     expected_enemies: list[dict] | None = None,
+    expected_troops: list[dict] | None = None,
 ) -> tuple[int, dict[str, int]]:
     mismatches: dict[str, int] = {}
     compared = 0
@@ -504,6 +593,15 @@ def compare_report_semantics(
             for field in expected:
                 if field != "id":
                     check(f"enemies.{field}", expected[field], actual.get(field))
+    if expected_troops is not None:
+        actual_troops = report.get("troops", [])
+        check("troops.count", len(expected_troops), len(actual_troops))
+        actual_troop_by_id = {troop["id"]: troop for troop in actual_troops}
+        for expected in expected_troops:
+            actual = actual_troop_by_id.get(expected["id"], {})
+            for field in expected:
+                if field != "id":
+                    check(f"troops.{field}", expected[field], actual.get(field))
     return compared, mismatches
 
 
@@ -584,6 +682,9 @@ def run(project: pathlib.Path) -> int:
         expected_enemies = [
             xml_enemy(enemy) for enemy in database.iter("Enemy") if enemy.attrib.get("id", "").isdigit()
         ]
+        expected_troops = [
+            xml_troop(troop) for troop in database.iter("Troop") if troop.attrib.get("id", "").isdigit()
+        ]
 
         expected_events = {}
         for map_file in sorted(project.glob("Map*.lmu")):
@@ -606,6 +707,7 @@ def run(project: pathlib.Path) -> int:
             expected_states=expected_states,
             expected_attributes=expected_attributes,
             expected_enemies=expected_enemies,
+            expected_troops=expected_troops,
         )
 
     after = file_hashes(project)

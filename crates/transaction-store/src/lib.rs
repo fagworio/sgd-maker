@@ -5060,4 +5060,126 @@ mod tests {
         assert_eq!(undone.state, "undone");
         assert_eq!(fs::read(project.0.join("RPG_RT.ldb")).unwrap(), ldb);
     }
+
+    #[test]
+    fn troop_create_recompute_stale_staging_and_recovery() {
+        let (project, staging, mut preview) = skill_create_project();
+        let mut ldb = b"\x0bLcfDataBase".to_vec();
+        let mut t1 = vec![0x01, 0x05];
+        t1.extend(b"Test1");
+        t1.push(0x00);
+        let mut troops_payload = vec![0x01, 0x01];
+        troops_payload.extend(t1);
+        ldb.push(0x0f);
+        ldb.push(troops_payload.len() as u8);
+        ldb.extend(troops_payload);
+        ldb.push(0x00);
+        fs::write(project.0.join("RPG_RT.ldb"), &ldb).unwrap();
+
+        let members = [
+            sgd_maker_project_core::lcf_lossless::NewDatabaseTroopMember {
+                enemy_id: 1,
+                x: 120,
+                y: 100,
+                invisible: false,
+            },
+        ];
+        let pages = [sgd_maker_project_core::lcf_lossless::NewDatabaseTroopPage {
+            condition: sgd_maker_project_core::lcf_lossless::NewDatabaseTroopPageCondition {
+                turn: true,
+                turn_a: 1,
+                ..Default::default()
+            },
+            commands: vec![
+                sgd_maker_project_core::lcf_lossless::NewDatabaseTroopCommand::ShowMessage {
+                    lines: vec![b"Ambush!".to_vec()],
+                },
+            ],
+        }];
+        let new_troop = sgd_maker_project_core::lcf_lossless::NewDatabaseTroop {
+            id: 2,
+            name: b"TroopQA",
+            members: &members,
+            auto_alignment: false,
+            terrain_set: &[true, false],
+            appear_randomly: false,
+            pages: &pages,
+        };
+        let planned =
+            sgd_maker_project_core::lcf_lossless::append_database_troop(&ldb, &new_troop).unwrap();
+        preview.source_file = "RPG_RT.ldb".to_owned();
+        preview.project_revision = sgd_maker_project_core::ProjectSession::open(&project.0)
+            .unwrap()
+            .project_revision()
+            .to_owned();
+        preview.before_sha256 = sha256(&ldb);
+        preview.after_sha256 = sha256(&planned);
+        preview.planned_bytes = planned;
+        preview.operation = serde_json::json!({
+            "operation": "database.troop.create",
+            "new_troop_id": 2,
+            "name": "TroopQA",
+            "encoding": "ascii",
+            "members": [{"enemy_id": 1, "x": 120, "y": 100, "invisible": false}],
+            "auto_alignment": false,
+            "terrain_set": [true, false],
+            "appear_randomly": false,
+            "pages": [
+                {
+                    "condition": {"turn": true, "turn_a": 1},
+                    "commands": [{"kind": "show_message", "lines": ["Ambush!"]}]
+                }
+            ],
+            "default_profile": "rpgmaker2003-steam-1.1.2.1-troop-v1",
+            "existing_troop_count": 1,
+            "preservation_verified": true
+        });
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &staged).unwrap();
+        let mut review = approval_review(&project, &verified);
+        review.connection_name = "sgd-maker-r03-qa".to_owned();
+        let auth =
+            record_qa_automatic_authorization(&project.0, &staging.0, &verified, &review).unwrap();
+        let applied = apply_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &verified,
+            &review,
+            &auth.authorization_sha256,
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
+        assert!(
+            apply_qa_automatic_preview(
+                &project.0,
+                &staging.0,
+                &project.0,
+                &verified,
+                &review,
+                &auth.authorization_sha256,
+            )
+            .is_err()
+        );
+        let rec = recover_qa_automatic_transaction_cancellable(
+            &project.0,
+            &staging.0,
+            &review,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(!rec.project_files_modified);
+        let undone = undo_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &review,
+            &auth.authorization_sha256,
+            &applied.applied_revision,
+            &review.connection_name,
+        )
+        .unwrap();
+        assert_eq!(undone.state, "undone");
+        assert_eq!(fs::read(project.0.join("RPG_RT.ldb")).unwrap(), ldb);
+    }
 }

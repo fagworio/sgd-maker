@@ -1,7 +1,7 @@
 use crate::handlers::database::{
     validate_attribute_creation_candidate, validate_enemy_creation_candidate,
     validate_item_creation_candidate, validate_skill_creation_candidate,
-    validate_state_creation_candidate,
+    validate_state_creation_candidate, validate_troop_creation_candidate,
 };
 use crate::*;
 use crate::{
@@ -277,6 +277,9 @@ pub(crate) fn validate_proposal_project_context(
     }
     if kind == "enemy" {
         return validate_enemy_creation_candidate(context, proposal);
+    }
+    if kind == "troop" {
+        return validate_troop_creation_candidate(context, proposal);
     }
     if !matches!(kind, "npc" | "event") {
         return Vec::new();

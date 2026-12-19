@@ -2,7 +2,7 @@ import copy
 import unittest
 import xml.etree.ElementTree as ET
 
-from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_attribute, xml_enemy, xml_item, xml_page, xml_state
+from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_attribute, xml_enemy, xml_item, xml_page, xml_state, xml_troop
 
 
 def _sample_xml_page(switch_a: str = "F", tile_id: str | None = None) -> ET.Element:
@@ -911,6 +911,121 @@ class ApprovalPolicyTests(unittest.TestCase):
                 tampered, maps, actors, switches, variables, events, expected_enemies=expected_enemies
             )
             self.assertEqual(bad_mismatches, {f"enemies.{field}": 1})
+
+    def test_troop_semantics_and_negative_mismatches(self) -> None:
+        report = {
+            "actors": [],
+            "switches": [],
+            "variables": [],
+            "maps": [],
+            "items": [],
+            "states": [],
+            "attributes": [],
+            "enemies": [],
+            "troops": [],
+        }
+        maps = []
+        actors = []
+        switches = []
+        variables = []
+        events = {}
+        troop_xml = ET.fromstring(
+            """
+            <Troop id="0001">
+              <name>SynthTroop1</name>
+              <auto_alignment>F</auto_alignment>
+              <appear_randomly>F</appear_randomly>
+              <terrain_set>T F</terrain_set>
+              <members>
+                <TroopMember id="0001">
+                  <enemy_id>1</enemy_id>
+                  <x>120</x>
+                  <y>100</y>
+                  <invisible>F</invisible>
+                </TroopMember>
+              </members>
+              <pages>
+                <TroopPage id="0001">
+                  <condition>
+                    <TroopPageCondition>
+                      <flags>
+                        <TroopPageCondition_Flags>
+                          <switch_a>F</switch_a><switch_b>F</switch_b><variable>F</variable>
+                          <turn>T</turn><fatigue>F</fatigue><enemy_hp>F</enemy_hp>
+                          <actor_hp>F</actor_hp><turn_enemy>F</turn_enemy><turn_actor>F</turn_actor>
+                          <command_actor>F</command_actor>
+                        </TroopPageCondition_Flags>
+                      </flags>
+                      <switch_a_id>1</switch_a_id><switch_b_id>1</switch_b_id>
+                      <variable_id>1</variable_id><variable_value>0</variable_value>
+                      <turn_a>0</turn_a><turn_b>0</turn_b>
+                      <fatigue_min>0</fatigue_min><fatigue_max>100</fatigue_max>
+                      <enemy_id>0</enemy_id><enemy_hp_min>0</enemy_hp_min><enemy_hp_max>100</enemy_hp_max>
+                      <actor_id>1</actor_id><actor_hp_min>0</actor_hp_min><actor_hp_max>100</actor_hp_max>
+                      <turn_enemy_id>0</turn_enemy_id><turn_enemy_a>0</turn_enemy_a><turn_enemy_b>0</turn_enemy_b>
+                      <turn_actor_id>1</turn_actor_id><turn_actor_a>0</turn_actor_a><turn_actor_b>0</turn_actor_b>
+                      <command_actor_id>1</command_actor_id><command_id>1</command_id>
+                    </TroopPageCondition>
+                  </condition>
+                  <event_commands>
+                    <EventCommand><code >0</code><indent>0</indent><string></string><parameters></parameters></EventCommand>
+                  </event_commands>
+                </TroopPage>
+              </pages>
+            </Troop>
+            """
+        )
+        expected_troops = [xml_troop(troop_xml)]
+        report["troops"] = [
+            {
+                "id": 1,
+                "name": "SynthTroop1",
+                "auto_alignment": False,
+                "appear_randomly": False,
+                "terrain_set": [True, False],
+                "member_count": 1,
+                "members": [{"id": 1, "enemy_id": 1, "x": 120, "y": 100, "invisible": False}],
+                "page_count": 1,
+                "pages": [
+                    {
+                        "id": 1,
+                        "condition": {
+                            "switch_a": False, "switch_b": False, "variable": False,
+                            "turn": True, "fatigue": False, "enemy_hp": False,
+                            "actor_hp": False, "turn_enemy": False, "turn_actor": False,
+                            "command_actor": False,
+                            "switch_a_id": 1, "switch_b_id": 1,
+                            "variable_id": 1, "variable_value": 0,
+                            "turn_a": 0, "turn_b": 0,
+                            "fatigue_min": 0, "fatigue_max": 100,
+                            "enemy_id": 0, "enemy_hp_min": 0, "enemy_hp_max": 100,
+                            "actor_id": 1, "actor_hp_min": 0, "actor_hp_max": 100,
+                            "turn_enemy_id": 0, "turn_enemy_a": 0, "turn_enemy_b": 0,
+                            "turn_actor_id": 1, "turn_actor_a": 0, "turn_actor_b": 0,
+                            "command_actor_id": 1, "command_id": 1,
+                        },
+                        "command_count": 1,
+                        "commands": [{"code": 0, "indent": 0, "string": "", "parameters": []}],
+                    }
+                ],
+            }
+        ]
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events, expected_troops=expected_troops
+        )
+        self.assertEqual(mismatches, {})
+
+        for field, bad_value in (
+            ("name", "WrongTroop"),
+            ("terrain_set", [False, False]),
+            ("members", [{"id": 1, "enemy_id": 1, "x": 99, "y": 100, "invisible": False}]),
+        ):
+            tampered = copy.deepcopy(report)
+            tampered["troops"][0][field] = bad_value
+            _, bad_mismatches = compare_report_semantics(
+                tampered, maps, actors, switches, variables, events, expected_troops=expected_troops
+            )
+            self.assertEqual(bad_mismatches, {f"troops.{field}": 1})
 
 
 if __name__ == "__main__":

@@ -6750,7 +6750,7 @@ mod tests {
             &fs::read_to_string(repo_root.join("plugins/sgd-maker-ai-studio/plugin.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(plugin_json["version"].as_str(), Some("0.3.49"));
+        assert_eq!(plugin_json["version"].as_str(), Some("0.3.50"));
 
         let proposal_schema: Value = serde_json::from_str(
             &fs::read_to_string(
@@ -7001,6 +7001,78 @@ mod tests {
                         "name": "SlimeQA",
                         "encoding": "ascii",
                         "default_profile": "rpgmaker2003-steam-1.1.2.1-enemy-v1"
+                    },
+                    "database_references": []
+                }
+            }
+        });
+        let wrong_res = dispatch(&project, "proposal_validate", wrong_proj)
+            .structured_content
+            .unwrap();
+        assert!(wrong_res.get("error").is_some() || wrong_res["data"]["valid"] == json!(false));
+    }
+
+    #[test]
+    fn troop_create_mcp_rejects_invalid_payload_and_wrong_project() {
+        let project = temporary_project();
+        let project_id = project.project_id().to_owned();
+        let project_revision = project.project_revision().to_owned();
+
+        let bad_proposal = json!({
+            "proposal": {
+                "contract_version": "1.0",
+                "project_id": project_id,
+                "project_revision": project_revision,
+                "kind": "troop",
+                "title": "Bad troop",
+                "summary": "Bad troop",
+                "evidence": [],
+                "assumptions": [],
+                "open_questions": [],
+                "status": "draft",
+                "human_review_required": true,
+                "proposal": {
+                    "action": "create",
+                    "creation": {
+                        "new_troop_id": 1,
+                        "name": "BadTroop",
+                        "encoding": "ascii",
+                        "members": [{"enemy_id": 1, "x": 321, "y": 241}],
+                        "default_profile": "rpgmaker2003-steam-1.1.2.1-troop-v1"
+                    },
+                    "database_references": []
+                }
+            }
+        });
+        let res = dispatch(&project, "proposal_validate", bad_proposal)
+            .structured_content
+            .unwrap();
+        assert!(
+            res.get("error").is_some() || res["data"]["valid"] == json!(false),
+            "{res}"
+        );
+
+        let wrong_proj = json!({
+            "proposal": {
+                "contract_version": "1.0",
+                "project_id": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                "project_revision": project_revision,
+                "kind": "troop",
+                "title": "Wrong proj",
+                "summary": "Wrong proj",
+                "evidence": [],
+                "assumptions": [],
+                "open_questions": [],
+                "status": "draft",
+                "human_review_required": true,
+                "proposal": {
+                    "action": "create",
+                    "creation": {
+                        "new_troop_id": 1,
+                        "name": "TroopQA",
+                        "encoding": "ascii",
+                        "members": [{"enemy_id": 1, "x": 120, "y": 100}],
+                        "default_profile": "rpgmaker2003-steam-1.1.2.1-troop-v1"
                     },
                     "database_references": []
                 }

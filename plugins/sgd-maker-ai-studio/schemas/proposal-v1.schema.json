@@ -22,7 +22,7 @@
     "contract_version": { "const": "1.0" },
     "project_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
     "project_revision": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-    "kind": { "enum": ["npc", "character", "event", "skill", "item", "state", "attribute", "enemy"] },
+    "kind": { "enum": ["npc", "character", "event", "skill", "item", "state", "attribute", "enemy", "troop"] },
     "title": { "type": "string", "minLength": 1, "maxLength": 120 },
     "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
     "evidence": {
@@ -788,9 +788,159 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": { "kind": { "const": "troop" } }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "type": "object",
+            "required": ["action", "creation"],
+            "properties": {
+              "action": { "const": "create" },
+              "creation": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["new_troop_id", "name", "encoding", "members", "default_profile"],
+                "properties": {
+                  "new_troop_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+                  "encoding": { "enum": ["ascii", "windows-1252"] },
+                  "members": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "items": { "$ref": "#/$defs/troop_member" }
+                  },
+                  "auto_alignment": { "type": "boolean" },
+                  "terrain_set": { "type": "array", "items": { "type": "boolean" } },
+                  "appear_randomly": { "type": "boolean" },
+                  "pages": {
+                    "type": "array",
+                    "maxItems": 99,
+                    "items": { "$ref": "#/$defs/troop_page" }
+                  },
+                  "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-troop-v1" }
+                }
+              },
+              "database_references": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["category", "id", "purpose"]
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
     }
   ],
   "$defs": {
+    "troop_member": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enemy_id", "x", "y"],
+      "properties": {
+        "enemy_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "x": { "type": "integer", "minimum": 0, "maximum": 320 },
+        "y": { "type": "integer", "minimum": 0, "maximum": 240 },
+        "invisible": { "type": "boolean" }
+      }
+    },
+    "troop_page_condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "switch_a": { "type": "boolean" },
+        "switch_b": { "type": "boolean" },
+        "variable": { "type": "boolean" },
+        "turn": { "type": "boolean" },
+        "fatigue": { "type": "boolean" },
+        "enemy_hp": { "type": "boolean" },
+        "actor_hp": { "type": "boolean" },
+        "turn_enemy": { "type": "boolean" },
+        "turn_actor": { "type": "boolean" },
+        "command_actor": { "type": "boolean" },
+        "switch_a_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "switch_b_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "variable_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "variable_value": { "type": "integer" },
+        "turn_a": { "type": "integer", "minimum": 0 },
+        "turn_b": { "type": "integer", "minimum": 0 },
+        "fatigue_min": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "fatigue_max": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "enemy_id": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "enemy_hp_min": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "enemy_hp_max": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "actor_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "actor_hp_min": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "actor_hp_max": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "turn_enemy_id": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "turn_enemy_a": { "type": "integer", "minimum": 0 },
+        "turn_enemy_b": { "type": "integer", "minimum": 0 },
+        "turn_actor_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "turn_actor_a": { "type": "integer", "minimum": 0 },
+        "turn_actor_b": { "type": "integer", "minimum": 0 },
+        "command_actor_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "command_id": { "type": "integer", "minimum": 1, "maximum": 5000 }
+      }
+    },
+    "troop_command": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "lines"],
+          "properties": {
+            "kind": { "const": "show_message" },
+            "lines": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "type": "string", "minLength": 1, "maxLength": 50 } }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "switch_id", "value"],
+          "properties": {
+            "kind": { "const": "control_switches" },
+            "switch_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+            "value": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "variable_id", "operation", "value"],
+          "properties": {
+            "kind": { "const": "control_variables" },
+            "variable_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+            "operation": { "type": "integer", "minimum": 0, "maximum": 4 },
+            "value": { "type": "integer" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "member_index"],
+          "properties": {
+            "kind": { "const": "enemy_appear" },
+            "member_index": { "type": "integer", "minimum": 0, "maximum": 7 }
+          }
+        }
+      ]
+    },
+    "troop_page": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "condition": { "$ref": "#/$defs/troop_page_condition" },
+        "commands": { "type": "array", "items": { "$ref": "#/$defs/troop_command" } }
+      }
+    },
     "enemy_action": {
       "type": "object",
       "additionalProperties": false,

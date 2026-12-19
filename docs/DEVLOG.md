@@ -502,3 +502,17 @@
   - Em `RPG_RT.exe`, `HexWraithQA #116` executou `ShadowHexQA #135`, foi derrotado (`You won!`), e `Save01.lsd` comprovou `EXP 0 -> 85 (+85)`, `Gold 0 -> 60 (+60)` e drop `Item #85 (HexShardQA): 1`.
   - `change_set_recover` (`recovery_status: "complete"`) e `change_set_undo` reverso restauraram `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`.
 - **Status final `R10.10`:** promovida a **PASS definitivo**.
+
+---
+
+## R10.11 — Criação Tipada de Grupos de Monstros (`database.troop.create`) — PASS (2026-12-19)
+
+- **Escopo implementado (`R10.11.01`–`R10.11.08`):**
+  - `docs/adr/0027-database-troop-creation.md` documentando chunks LCF `0x0f` (`Troop`), `TroopMember` (`0x02`), `terrain_set` (`0x04`/`0x05`), `appear_randomly` (`0x06`), `TroopPage` (`0x0b`), `TroopPageCondition` (flags 16-bit LE) e escopo homologado de `EventCommand` de batalha (`show_message`, `control_switches`, `control_variables`, `enemy_appear`).
+  - Codec lossless em `crates/project-core/src/lcf_lossless/database/troop.rs`, expansão de `inspect::TroopInfo` + `terrains` em `inspect.rs` e `refs.rs`, validação multi-erro centralizada em `crates/project-core/src/change_set/database/troop.rs`, integração em `change_set/mod.rs`, `project/mod.rs`, `apply_database.rs`, `transaction-store/src/recompute.rs`, `mcp-server/src/handlers/database/troop.rs`, `proposal-v1.schema.json`, `changeset-v1.schema.json`, `SKILL.md`, `AGENTS.md` allowlist e plugin `0.3.50`.
+- **Homologação transacional e runtime (`R10.11.09`):**
+  - **Multi-membro (`MultiSlimesQA #89`, `tx-9f76172d4ba23c3227fc7399`):** `before_sha256: sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`, `after_sha256: sha256:e5bade70672709ddb0eda5fe2f53686a3a6541b0b9ecfe49518641e756ebf553`, `lcf2xml` + `recover` + `undo` restaurando `before_sha256`.
+  - **Página condicionada (`AmbushEventQA #89`, `tx-34108910501446f6944429f9`):** `after_sha256: sha256:30b62af1da5ab283633ea6b24fa6040c929420797f0ff70a60726e5dd78f57e1`, `lcf2xml` + `recover` + `undo` restaurando `before_sha256`. Em `RPG_RT.exe` (`:100`), evento de Turno 0 disparou `"TroopQA Ambush!"`, ativou `Switch #1 = T` e revelou o membro 2 (`invisible: true`).
+- **Cobertura e CI (`R10.11.10`):**
+  - Matriz 6 camadas completa (`project-core`, `lcf_lossless`, `mcp-server`, `transaction-store`, `test_state_schemas.py` `TroopSchemaTests`, `qa_lcf_semantics.py` + `test_qa_lcf_semantics.py` e runtime `RPG_RT.exe`).
+  - `fixtures/ci/minimal-lcf/RPG_RT.ldb` expandido com 2 tropas sintéticas (`SynthTroop1` e `SynthAmbush`); `qa_lcf_semantics.py` com `552` valores em `minimal-lcf` e `8373` valores na fixture QA completa (`0` mismatches).
