@@ -1,0 +1,71 @@
+#ifndef MD05_BATTLE_FSM_H
+#define MD05_BATTLE_FSM_H
+
+#include <genesis.h>
+#include "../build/md06_assets.h"
+
+typedef enum {
+    BATTLE_INIT = 0,
+    BATTLE_ATB_TICK = 1,
+    BATTLE_PLAYER_MENU = 2,
+    BATTLE_TARGET_SELECT = 3,
+    BATTLE_EXECUTE_ACTION = 4,
+    BATTLE_TURN_TICK = 5,
+    BATTLE_VICTORY = 6,
+    BATTLE_DEFEAT = 7,
+    BATTLE_EXIT = 8
+} BattleFsmState;
+
+typedef enum {
+    ACT_ATTACK = 0,
+    ACT_SKILL = 1,
+    ACT_DEFEND = 2
+} BattleActionKind;
+
+typedef struct {
+    u8 active;
+    u8 is_enemy;
+    u16 spec_index;
+    const char *name;
+    s16 hp;
+    u16 max_hp;
+    s16 mp;
+    u16 max_mp;
+    u16 atk;
+    u16 def;
+    u16 spi;
+    u16 agi;
+    u8 hit_rate;
+    u8 crit_rate;
+    u8 super_guard;
+    u8 defending;
+    u8 dead;
+    u8 poison_turns;
+    u16 atb_gauge;
+} BattlerSlot;
+
+typedef struct {
+    BattleFsmState state;
+    u8 troop_index;
+    u8 active_slot; // 0..3 = party, 4..7 = enemy
+    u8 menu_cursor; // 0=Attack, 1=Skill, 2=Defend
+    u8 skill_cursor;
+    u8 target_cursor;
+    BattleActionKind chosen_action;
+    u16 chosen_skill_idx;
+    u16 timer_frames;
+    u32 rng_state;
+    u32 total_exp;
+    u32 total_gold;
+    u8 ui_dirty;
+    char log_line[38];
+    BattlerSlot party[MD05_MAX_PARTY];
+    BattlerSlot enemies[MD05_MAX_ENEMIES];
+} BattleContext;
+
+void battle_start(BattleContext *bc, u8 troop_index, u32 rng_seed);
+void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy);
+u16 battle_calc_attack_damage(const BattlerSlot *atk, const BattlerSlot *def, u32 *rng, u8 *out_crit);
+u16 battle_calc_skill_amount(const BattlerSlot *caster, const BattlerSlot *target, const Md05SkillSpec *sk, u32 *rng);
+
+#endif
