@@ -31,8 +31,9 @@
 
 ## 4. Orçamento de Hardware e Reprodutibilidade
 
-- **Builds limpos bit-a-bit idênticos (`experiments/md05-battle-demo` com `QA_AUTODEMO=1`):**
-  - `ROM_SHA256`: `79d24e77548ef6c96df0fd44598bade6e44e044e96ae4c09d498a2f5d2587c66` (`131.072` bytes).
+- **Builds limpos bit-a-bit idênticos (`experiments/md05-battle-demo`):**
+  - **ROM jogável manual (SEM `-DQA_AUTODEMO`):** `ROM_SHA256 = eab79ef48bb1b21412b078a5ca6664d6f5d7386159e9f995466179aa385e5248` (`131.072` bytes, confirmada em 2 builds limpos).
+  - **ROM QA (`-DQA_AUTODEMO`):** `ROM_SHA256 = 79d24e77548ef6c96df0fd44598bade6e44e044e96ae4c09d498a2f5d2587c66` (`131.072` bytes).
   - `m68k-elf-size out/rom.out`: `.text = 82.772` B, `.data = 68` B, `.bss = 1.840` B (`dec = 84.680` B).
   - RAM estática total medida no ELF (`_bend - 0xe0ff0000`): **`1.908` bytes** (`2.91%` dos `65.536` bytes), deixando **`63.628` bytes livres** para heap/pilha até `__stack = 0xe1000000`.
   - VRAM total VDP (`vdp_full_vram.total_vram_bytes` em `md05_battle_report.json`): **`17.792 / 65.536` bytes (`27.15%`)** incluindo `BG_A`/`BG_B` (`8.192` B), `WINDOW` (`4.096` B), fonte SGDK (`3.072` B), tiles (`128` B), sprites (`640` B), SAT (`640` B) e HScroll (`1.024` B).
@@ -44,5 +45,5 @@
 - `integrations/md-gfx`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (`5/5` PASS).
 - `integrations/md-map`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (`12/12` PASS).
 - `integrations/md-event`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (`13/13` PASS).
-- `integrations/md-battle`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (`3/3` PASS).
+- `integrations/md-battle`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (`6/6` PASS, incluindo `md06_00_battle_matrix.rs`: limites numéricos, cancelamento de menu/alvo, vitória, derrota e paridade de fórmula RM2K3).
 - Isolamento (`git diff --name-only $(git merge-base main HEAD)..HEAD`): zero alterações em `crates/`, `plugins/`, `scripts/` ou `main`.
