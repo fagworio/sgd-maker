@@ -487,3 +487,18 @@
 - **Cobertura (`R10.10.08`):**
   - Testes adicionados nas 6 camadas (`project-core` codec + validation, `mcp-server`, `transaction-store`, `test_state_schemas.py`, `qa_lcf_semantics.py`, `test_qa_lcf_semantics.py`).
   - `fixtures/ci/minimal-lcf/RPG_RT.ldb` expandido com 2 inimigos sintéticos (`SynthSlime #1` e `SynthCaster #2`); `qa_lcf_semantics.py` com `535` valores comparados em `minimal-lcf` e `7668` valores na fixture QA completa (`0` mismatches).
+
+---
+
+## R10.11.00 — Fechamento Definitivo Runtime da R10.10 (PASS) (2026-12-19)
+
+- **3.1 `IronSlimeQA #116` (`tx-eef30babfe79256a2502b7b3`) — Derrota, EXP, Gold e Drop:**
+  - Combate real no `RPG_RT.exe` (`:100`) até derrota completa e gravação em `Save01.lsd` (`lcf2xml` readback): `EXP 0 -> 40 (+40)`, `Gold 0 -> 25 (+25)`, `Item #1: 0 -> 1` (`drop_id=1`, `drop_prob=100`). `recover` e `undo` restauraram `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`.
+- **3.2 `ArcaneDrakeQA #116` (`tx-0344979db41f8aca91bb64fe` / `tx-1027aa0109135ff6c7c5c1df`) — IA, `attribute_ranks` e `state_ranks`:**
+  - IA executou `skill_id=15` (`Pollen (Provoke)`) em combate real no `RPG_RT.exe`.
+  - Controle ofensivo com `FireHexTest` (`Attr #5 Fire` + `State #2 Poison`, `power=50, variance=0, hit=100%`): contra `ArcaneDrakeVuln` (`Fire Rank A=200%`, `Poison Rank A=90%`) causou **`46`** de dano; contra `ArcaneDrakeRes` (`Fire Rank E=0%`, `Poison Rank E=0%`) resultou em **`Miss`** (`0` dano e `0` estado).
+- **3.3 Cadeia de 5 Entidades (`ShadowQA #18 -> HexQA #11 -> HexShardQA #85 -> ShadowHexQA #135 -> HexWraithQA #116`):**
+  - TXs `tx-07bf36f68bce6c5856f891a1`, `tx-a23694138d9d412fc5d22763`, `tx-5bb306084d4e85034ad378cb`, `tx-4b230cf653142f74f2edca20`, `tx-4af739596186da1d960e09b5`.
+  - Em `RPG_RT.exe`, `HexWraithQA #116` executou `ShadowHexQA #135`, foi derrotado (`You won!`), e `Save01.lsd` comprovou `EXP 0 -> 85 (+85)`, `Gold 0 -> 60 (+60)` e drop `Item #85 (HexShardQA): 1`.
+  - `change_set_recover` (`recovery_status: "complete"`) e `change_set_undo` reverso restauraram `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`.
+- **Status final `R10.10`:** promovida a **PASS definitivo**.
