@@ -3790,8 +3790,11 @@ mod tests {
 
         let reached = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if marker.exists() {
-                    return;
+                match fs::read_to_string(&marker) {
+                    Ok(contents) if contents == failpoint => return,
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => panic!("failed reading failpoint marker: {error}"),
                 }
                 if let Some(status) = child.try_wait().unwrap() {
                     panic!("transaction worker exited before failpoint: {status}");
