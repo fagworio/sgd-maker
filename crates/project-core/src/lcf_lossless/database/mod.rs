@@ -1,4 +1,5 @@
 pub mod attribute;
+pub mod class;
 pub mod enemy;
 pub mod item;
 pub mod skill;
@@ -8,6 +9,11 @@ pub mod troop;
 pub use attribute::{
     ATTRIBUTE_DEFAULT_PROFILE, MAX_ATTRIBUTE_COUNT, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE,
     NewDatabaseAttribute, append_database_attribute, database_attribute_record_count,
+};
+pub use class::{
+    CLASS_BATTLE_COMMAND_SLOTS, CLASS_DEFAULT_BATTLE_COMMANDS, CLASS_DEFAULT_PROFILE,
+    MAX_CLASS_COUNT, MAX_CLASS_EXP_VALUE, MAX_CLASS_NAME_BYTES, NewDatabaseClass,
+    append_database_class, database_class_record_count, validate_class_parameter_curves,
 };
 pub use enemy::{
     ENEMY_DEFAULT_PROFILE, MAX_ENEMY_BATTLER_HUE, MAX_ENEMY_BATTLER_NAME_BYTES, MAX_ENEMY_COUNT,

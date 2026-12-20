@@ -389,6 +389,9 @@ pub(super) fn bind_proposal_to_change_set(
             change_set::database::attribute::validate_attribute_creation_linkage(proposal, op)
                 .is_ok()
         }
+        ExecutableOperation::CreateClass(op) => {
+            change_set::database::class::validate_class_creation_linkage(proposal, op).is_ok()
+        }
         ExecutableOperation::CreateEnemy(op) => {
             change_set::database::enemy::validate_enemy_creation_linkage(proposal, op).is_ok()
         }
@@ -527,6 +530,19 @@ pub(super) fn validate_actor_equipment_compatibility(
                 ));
             }
         }
+    }
+    if let Some(weapon_id) = equipment.weapon_id
+        && equipment.shield_id.is_some()
+        && context
+            .equipment_permissions
+            .get(&weapon_id)
+            .and_then(|permissions| permissions.two_handed)
+            == Some(true)
+    {
+        return Err(CoreError::new(
+            "actor_equipment_two_handed_conflict",
+            "Uma arma de duas mãos não pode ser equipada junto com um escudo.",
+        ));
     }
     Ok(())
 }

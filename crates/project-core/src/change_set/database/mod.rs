@@ -1,4 +1,5 @@
 pub mod attribute;
+pub mod class;
 pub mod enemy;
 pub mod item;
 pub mod skill;

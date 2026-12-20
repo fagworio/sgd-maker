@@ -29,7 +29,7 @@ pub(crate) struct AuditReport {
 #[derive(Serialize)]
 pub(crate) struct ChunkRecord {
     pub(crate) logical_path: String,
-    structure: String,
+    pub(crate) structure: String,
     field_name: Option<String>,
     pub(crate) id: u32,
     pub(crate) offset: usize,

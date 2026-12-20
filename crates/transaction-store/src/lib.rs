@@ -4902,6 +4902,126 @@ mod tests {
     }
 
     #[test]
+    fn class_create_qa_transaction_stages_applies_recovers_and_undoes_exact_ldb() {
+        let (project, staging, mut preview) = skill_create_project();
+        let mut original_ldb = fs::read(project.0.join("RPG_RT.ldb")).unwrap();
+        // Add an empty native classes array to this tiny database fixture.
+        let terminator = original_ldb.pop().unwrap();
+        original_ldb.extend([0x1e, 0x01, 0x00, terminator]);
+        fs::write(project.0.join("RPG_RT.ldb"), &original_ldb).unwrap();
+        let curves = sgd_maker_project_core::lcf_lossless::ActorParameterCurves {
+            max_hp: vec![100; 99],
+            max_sp: vec![0; 99],
+            attack: vec![20; 99],
+            defense: vec![20; 99],
+            spirit: vec![30; 99],
+            agility: vec![40; 99],
+        };
+        let learnings = [sgd_maker_project_core::lcf_lossless::ActorSkillLearning {
+            level: 5,
+            skill_id: 1,
+        }];
+        let class = sgd_maker_project_core::lcf_lossless::NewDatabaseClass {
+            id: 1,
+            name: b"ScoutQA",
+            two_weapon: false,
+            lock_equipment: false,
+            auto_battle: false,
+            super_guard: true,
+            parameter_curves: &curves,
+            exp_base: 1,
+            exp_inflation: 677,
+            exp_correction: -5,
+            battler_animation_id: None,
+            skill_learnings: &learnings,
+            state_ranks: &[2],
+            attribute_ranks: &[1],
+            battle_commands: sgd_maker_project_core::lcf_lossless::CLASS_DEFAULT_BATTLE_COMMANDS,
+        };
+        let planned =
+            sgd_maker_project_core::lcf_lossless::append_database_class(&original_ldb, &class)
+                .unwrap();
+        preview.source_file = "RPG_RT.ldb".to_owned();
+        preview.project_revision = ProjectSession::open(&project.0)
+            .unwrap()
+            .project_revision()
+            .to_owned();
+        preview.before_sha256 = sha256(&original_ldb);
+        preview.after_sha256 = sha256(&planned);
+        preview.planned_bytes = planned;
+        preview.operation = serde_json::json!({
+            "operation": "database.class.create",
+            "new_class_id": 1,
+            "name": "ScoutQA",
+            "encoding": "ascii",
+            "two_weapon": false,
+            "lock_equipment": false,
+            "auto_battle": false,
+            "super_guard": true,
+            "parameter_curves": {
+                "max_hp": vec![100; 99], "max_sp": vec![0; 99], "attack": vec![20; 99],
+                "defense": vec![20; 99], "spirit": vec![30; 99], "agility": vec![40; 99]
+            },
+            "exp_base": 1,
+            "exp_inflation": 677,
+            "exp_correction": -5,
+            "skill_learnings": [{"level": 5, "skill_id": 1}],
+            "state_ranks": [2],
+            "attribute_ranks": [1],
+            "battle_commands": [1, 3, 4, 5, 0, -1, 0],
+            "default_profile": "rpgmaker2003-steam-1.1.2.1-class-v1",
+            "existing_class_count": 0,
+            "preservation_verified": true
+        });
+        let staged = stage_preview(&project.0, &staging.0, &preview).unwrap();
+        let verified = verify_staged_preview(&project.0, &staging.0, &staged).unwrap();
+        let mut review = approval_review(&project, &verified);
+        review.connection_name = "sgd-maker-r03-qa".to_owned();
+        let auth =
+            record_qa_automatic_authorization(&project.0, &staging.0, &verified, &review).unwrap();
+        let applied = apply_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &verified,
+            &review,
+            &auth.authorization_sha256,
+        )
+        .unwrap();
+        assert_eq!(applied.state, "applied");
+        assert_eq!(
+            sgd_maker_project_core::lcf_lossless::database_class_record_count(
+                &fs::read(project.0.join("RPG_RT.ldb")).unwrap()
+            )
+            .unwrap(),
+            1
+        );
+        let recovery = recover_qa_automatic_transaction_cancellable(
+            &project.0,
+            &staging.0,
+            &review,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(!recovery.project_files_modified);
+        let undone = undo_qa_automatic_preview(
+            &project.0,
+            &staging.0,
+            &project.0,
+            &review,
+            &auth.authorization_sha256,
+            &applied.applied_revision,
+            &review.connection_name,
+        )
+        .unwrap();
+        assert_eq!(undone.state, "undone");
+        assert_eq!(
+            fs::read(project.0.join("RPG_RT.ldb")).unwrap(),
+            original_ldb
+        );
+    }
+
+    #[test]
     fn enemy_create_recompute_stale_staging_and_recovery() {
         let (project, staging, mut preview) = skill_create_project();
         let mut ldb = b"\x0bLcfDataBase".to_vec();

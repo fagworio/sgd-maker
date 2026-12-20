@@ -78,6 +78,7 @@ pub(super) fn append_database_record(
             match label {
                 "skill" => "skill_id_not_next",
                 "item" => "item_id_not_next",
+                "class" => "class_id_not_next",
                 _ => "actor_id_not_next",
             },
             "A new record must use the next sequential ID reported by the database.",

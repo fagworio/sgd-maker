@@ -91,6 +91,7 @@ pub(super) fn equipment_permissions(report: &Value) -> BTreeMap<u32, EquipmentPe
                 EquipmentPermissions {
                     actors: parse_bits("actor_set"),
                     classes: parse_bits("class_set"),
+                    two_handed: item.get("two_handed").and_then(Value::as_bool),
                 },
             ))
         })

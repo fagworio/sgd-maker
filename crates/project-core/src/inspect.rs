@@ -177,7 +177,16 @@ struct ClassInfo {
     lock_equipment: Option<bool>,
     auto_battle: Option<bool>,
     super_guard: Option<bool>,
+    parameters: Option<serde_json::Value>,
+    exp_base: Option<i32>,
+    exp_inflation: Option<i32>,
+    exp_correction: Option<i32>,
+    battler_animation_id: Option<u32>,
+    state_ranks: Option<Vec<i32>>,
+    attribute_ranks: Option<Vec<i32>>,
+    battle_commands: Option<Vec<i32>>,
     skill_count: usize,
+    skills: Vec<ActorSkillInfo>,
 }
 
 #[derive(Serialize)]
@@ -1291,6 +1300,47 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
         let Some(id) = database_record_id(node, "class", report) else {
             continue;
         };
+        let parse_list = |field: &str| {
+            child_text(node, field).map(|text| {
+                text.split_whitespace()
+                    .filter_map(|token| token.parse::<i32>().ok())
+                    .collect::<Vec<_>>()
+            })
+        };
+        let mut curves = serde_json::Map::new();
+        if let Some(parameters) = node
+            .descendants()
+            .find(|child| child.has_tag_name("Parameters"))
+        {
+            for (field, tag) in [
+                ("max_hp", "maxhp"),
+                ("max_sp", "maxsp"),
+                ("attack", "attack"),
+                ("defense", "defense"),
+                ("spirit", "spirit"),
+                ("agility", "agility"),
+            ] {
+                if let Some(text) = child_text(parameters, tag) {
+                    let values = text
+                        .split_whitespace()
+                        .filter_map(|token| token.parse::<i32>().ok())
+                        .collect::<Vec<_>>();
+                    if values.len() == 99 {
+                        curves.insert(field.to_owned(), serde_json::json!(values));
+                    } else {
+                        report.diagnostics.push(Diagnostic {
+                            severity: "error",
+                            code: "class_parameter_curve_invalid",
+                            message: format!(
+                                "A curva {field} da classe {id} contém {} valores; são esperados 99.",
+                                values.len()
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+        let parameters = (curves.len() == 6).then_some(serde_json::Value::Object(curves));
         report.classes.push(ClassInfo {
             id,
             name: child_text(node, "name").unwrap_or_default(),
@@ -1298,10 +1348,24 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             lock_equipment: child_bool(node, "lock_equipment"),
             auto_battle: child_bool(node, "auto_battle"),
             super_guard: child_bool(node, "super_guard"),
+            parameters,
+            exp_base: child_i32(node, "exp_base"),
+            exp_inflation: child_i32(node, "exp_inflation"),
+            exp_correction: child_i32(node, "exp_correction"),
+            battler_animation_id: child_i32(node, "battler_animation")
+                .and_then(|value| u32::try_from(value).ok()),
+            state_ranks: parse_list("state_ranks"),
+            attribute_ranks: parse_list("attribute_ranks"),
+            battle_commands: parse_list("battle_commands"),
             skill_count: node
                 .descendants()
                 .filter(|child| child.has_tag_name("Learning"))
                 .count(),
+            skills: node
+                .descendants()
+                .filter(|child| child.has_tag_name("Learning"))
+                .map(parse_actor_skill)
+                .collect(),
         });
     }
 
@@ -3404,8 +3468,13 @@ mod tests {
 
     #[test]
     fn parses_whitelisted_rpg2003_database_catalog_fields_and_nested_counts() {
-        let xml = r#"<LDB><Database>
+        let curve = std::iter::repeat_n("100", 99).collect::<Vec<_>>().join(" ");
+        let xml = format!(
+            r#"<LDB><Database>
             <classes><Class id="0002"><name>Explorador</name><two_weapon>F</two_weapon><auto_battle>T</auto_battle>
+                <parameters><Parameters><maxhp>{curve}</maxhp><maxsp>{curve}</maxsp><attack>{curve}</attack><defense>{curve}</defense><spirit>{curve}</spirit><agility>{curve}</agility></Parameters></parameters>
+                <exp_base>1</exp_base><exp_inflation>677</exp_inflation><exp_correction>-2</exp_correction><battler_animation>7</battler_animation>
+                <state_ranks>0 2</state_ranks><attribute_ranks>4</attribute_ranks><battle_commands>1 8 3 4 5 0 0</battle_commands>
                 <skills><Learning id="0001"><level>2</level><skill_id>7</skill_id></Learning></skills>
             </Class></classes>
             <skills><Skill id="0007"><name>Primeiros socorros</name><description>Recupera HP</description><type>0</type><scope>3</scope><sp_cost>2</sp_cost><switch_id>4</switch_id><animation_id>3</animation_id><power>10</power><hit>95</hit></Skill></skills>
@@ -3415,13 +3484,31 @@ mod tests {
             <states><State id="0005"><name>Atordoado</name><type>1</type><priority>80</priority><restriction>1</restriction><persistence>0</persistence></State></states>
             <animations><Animation id="0006"><name>Cura</name><animation_name>Magic1</animation_name><large>F</large><scope>0</scope><position>2</position><frames><AnimationFrame/><AnimationFrame/></frames><timings><AnimationTiming/></timings></Animation></animations>
             <battleranimations><BattlerAnimation id="0007"><name>Hero classic</name><speed>6</speed><poses><BattlerAnimationPose id="0001"><name>Idle</name><battler_name>Hero1</battler_name></BattlerAnimationPose><BattlerAnimationPose id="0002"><name>Attack</name></BattlerAnimationPose></poses><weapons><BattlerAnimationWeapon id="0001"/></weapons></BattlerAnimation></battleranimations>
-        </Database></LDB>"#;
-        let document = roxmltree::Document::parse(xml).unwrap();
+        </Database></LDB>"#
+        );
+        let document = roxmltree::Document::parse(&xml).unwrap();
         let mut report = InspectReport::default();
         parse_database_document(&document, &mut report);
 
         assert_eq!(report.classes[0].id, 2);
         assert_eq!(report.classes[0].skill_count, 1);
+        assert_eq!(
+            report.classes[0].parameters.as_ref().unwrap()["max_hp"]
+                .as_array()
+                .unwrap()
+                .len(),
+            99
+        );
+        assert_eq!(report.classes[0].exp_inflation, Some(677));
+        assert_eq!(report.classes[0].exp_correction, Some(-2));
+        assert_eq!(report.classes[0].battler_animation_id, Some(7));
+        assert_eq!(report.classes[0].state_ranks, Some(vec![0, 2]));
+        assert_eq!(report.classes[0].attribute_ranks, Some(vec![4]));
+        assert_eq!(
+            report.classes[0].battle_commands,
+            Some(vec![1, 8, 3, 4, 5, 0, 0])
+        );
+        assert_eq!(report.classes[0].skills[0].skill_id, Some(7));
         assert_eq!(report.skills[0].switch_id, Some(4));
         assert_eq!(report.skills[0].scope, Some(3));
         assert_eq!(report.items[0].item_type, Some(6));

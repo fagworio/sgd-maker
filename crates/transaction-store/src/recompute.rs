@@ -404,6 +404,34 @@ pub(super) fn ensure_supported_operation(
             }
             Ok(())
         }
+        Some("database.class.create") => {
+            sgd_maker_project_core::change_set::database::class::parse_create_class_operation(
+                operation,
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+            let existing_class_count = operation
+                .get("existing_class_count")
+                .and_then(serde_json::Value::as_u64);
+            if operation
+                .get("default_profile")
+                .and_then(serde_json::Value::as_str)
+                != Some(sgd_maker_project_core::lcf_lossless::CLASS_DEFAULT_PROFILE)
+                || existing_class_count.is_none()
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The class creation operation is malformed or missing preservation metadata.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.enemy.create") => {
             sgd_maker_project_core::change_set::database::enemy::parse_create_enemy_operation(
                 operation,
@@ -634,6 +662,7 @@ pub(super) fn validate_operation_source_binding(
             | "database.item.create"
             | "database.state.create"
             | "database.attribute.create"
+            | "database.class.create"
             | "database.enemy.create"
             | "database.troop.create",
         ) => Some("RPG_RT.ldb".to_owned()),
@@ -1070,6 +1099,59 @@ pub(super) fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the attribute creation operation recomputed from the original bytes or reports an incorrect preservation count.",
+            ));
+        }
+    } else if operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        == Some("database.class.create")
+    {
+        let op = sgd_maker_project_core::change_set::database::class::parse_create_class_operation(
+            operation,
+        )
+        .map_err(|err| StagingError {
+            code: err.code,
+            message: err.message,
+        })?;
+        let name_bytes =
+            sgd_maker_project_core::change_set::database::item::encode_item_text_bytes(
+                &op.name,
+                &op.encoding,
+                Some(&op.encoding),
+                "editor_runtime_evidence",
+            )
+            .map_err(|err| StagingError {
+                code: err.code,
+                message: err.message,
+            })?;
+        let new_class =
+            sgd_maker_project_core::change_set::database::class::build_new_database_class(
+                &op,
+                &name_bytes,
+            );
+        let recomputed =
+            sgd_maker_project_core::lcf_lossless::append_database_class(before_bytes, &new_class)
+                .map_err(|_| {
+                    error(
+                        "planned_operation_readback_failed",
+                        "The class creation bytes could not be independently recomputed from the original LDB.",
+                    )
+                })?;
+        let class_count = sgd_maker_project_core::lcf_lossless::database_class_record_count(
+            before_bytes,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The existing class count could not be independently read from the original LDB.",
+            )
+        })?;
+        if operation["existing_class_count"].as_u64() != Some(u64::from(class_count))
+            || recomputed != after_bytes
+        {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the class creation operation recomputed from the original bytes or reports an incorrect preservation count.",
             ));
         }
     } else if operation

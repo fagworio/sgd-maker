@@ -1,7 +1,8 @@
 use crate::handlers::database::{
-    validate_attribute_creation_candidate, validate_enemy_creation_candidate,
-    validate_item_creation_candidate, validate_skill_creation_candidate,
-    validate_state_creation_candidate, validate_troop_creation_candidate,
+    validate_attribute_creation_candidate, validate_class_creation_candidate,
+    validate_enemy_creation_candidate, validate_item_creation_candidate,
+    validate_skill_creation_candidate, validate_state_creation_candidate,
+    validate_troop_creation_candidate,
 };
 use crate::*;
 use crate::{
@@ -275,6 +276,9 @@ pub(crate) fn validate_proposal_project_context(
     if kind == "attribute" {
         return validate_attribute_creation_candidate(context, proposal);
     }
+    if kind == "class" {
+        return validate_class_creation_candidate(context, proposal);
+    }
     if kind == "enemy" {
         return validate_enemy_creation_candidate(context, proposal);
     }
@@ -438,18 +442,17 @@ pub(crate) fn validate_actor_creation_candidate(
                 .and_then(|index| bits.get(index as usize))
                 == Some(&true)
         };
-        match permissions
+        let actor_allowed = permissions
+            .actors
+            .as_deref()
+            .filter(|bits| !bits.is_empty())
+            .is_none_or(|actor_permissions| allowed(actor_permissions, Some(actor_id)));
+        let class_allowed = permissions
             .classes
             .as_deref()
             .filter(|bits| !bits.is_empty())
-        {
-            Some(class_permissions) => allowed(class_permissions, class_id),
-            None => permissions
-                .actors
-                .as_deref()
-                .filter(|bits| !bits.is_empty())
-                .is_none_or(|actor_permissions| allowed(actor_permissions, Some(actor_id))),
-        }
+            .is_none_or(|class_permissions| allowed(class_permissions, class_id));
+        actor_allowed && class_allowed
     };
     let initial_equipment_valid = initial_equipment.is_none_or(|equipment| {
         let Some(equipment) = equipment.as_object() else {
@@ -457,6 +460,18 @@ pub(crate) fn validate_actor_creation_candidate(
         };
         !equipment.is_empty()
             && equipment.len() <= equipment_fields.len()
+            && !(equipment
+                .get("weapon_id")
+                .and_then(Value::as_u64)
+                .and_then(|id| u32::try_from(id).ok())
+                .is_some_and(|weapon_id| {
+                    equipment.contains_key("shield_id")
+                        && context
+                            .equipment_permissions
+                            .get(&weapon_id)
+                            .and_then(|permissions| permissions.two_handed)
+                            == Some(true)
+                }))
             && equipment.iter().all(|(slot, value)| {
                 let Some((_, expected_type)) =
                     equipment_fields.iter().find(|(name, _)| name == slot)

@@ -150,7 +150,7 @@ impl ActorParameterCurves {
         Ok(())
     }
 
-    fn encode_lcf_payload(&self) -> Vec<u8> {
+    pub(in crate::lcf_lossless) fn encode_lcf_payload(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(Self::LEVEL_COUNT * 6 * 2);
         for values in [
             &self.max_hp,

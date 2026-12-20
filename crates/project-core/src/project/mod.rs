@@ -74,6 +74,8 @@ pub struct EquipmentPermissions {
     pub actors: Option<Vec<bool>>,
     /// Bit index zero corresponds to database class ID 1.
     pub classes: Option<Vec<bool>>,
+    /// Native weapon flag used to reject simultaneous shield equipment.
+    pub two_handed: Option<bool>,
 }
 
 impl CoreError {
@@ -1026,6 +1028,7 @@ impl ProjectSession {
                 | ExecutableOperation::CreateItem(_)
                 | ExecutableOperation::CreateState(_)
                 | ExecutableOperation::CreateAttribute(_)
+                | ExecutableOperation::CreateClass(_)
                 | ExecutableOperation::CreateEnemy(_)
                 | ExecutableOperation::CreateTroop(_)]
         ) {
@@ -1141,6 +1144,31 @@ impl ProjectSession {
             }
             if matches!(
                 change_set.operations.as_slice(),
+                [ExecutableOperation::CreateClass(_)]
+            ) {
+                let errors = change_set::database::class::validate_class_creation(
+                    &self.proposal_context_index()?,
+                    proposal,
+                    self.effective_encoding.as_deref(),
+                    &self.encoding_source,
+                );
+                if let Some(first) = errors.first() {
+                    let code = first
+                        .get("code")
+                        .and_then(Value::as_str)
+                        .unwrap_or("class_validation_failed");
+                    let message = first
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("A criação da classe falhou na validação.");
+                    return Err(CoreError::new(
+                        Box::leak(code.to_owned().into_boxed_str()),
+                        message,
+                    ));
+                }
+            }
+            if matches!(
+                change_set.operations.as_slice(),
                 [ExecutableOperation::CreateEnemy(_)]
             ) {
                 let errors = change_set::database::enemy::validate_enemy_creation(
@@ -1233,6 +1261,31 @@ impl ProjectSession {
                         .get("message")
                         .and_then(Value::as_str)
                         .unwrap_or("A criação da tropa falhou na validação.");
+                    return Err(CoreError::new(
+                        Box::leak(code.to_owned().into_boxed_str()),
+                        message,
+                    ));
+                }
+            }
+            if matches!(
+                change_set.operations.as_slice(),
+                [ExecutableOperation::CreateClass(_)]
+            ) {
+                let errors = change_set::database::class::validate_class_creation(
+                    &self.proposal_context_index()?,
+                    proposal,
+                    self.effective_encoding.as_deref(),
+                    &self.encoding_source,
+                );
+                if let Some(first) = errors.first() {
+                    let code = first
+                        .get("code")
+                        .and_then(Value::as_str)
+                        .unwrap_or("class_validation_failed");
+                    let message = first
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("A criação da classe falhou na validação.");
                     return Err(CoreError::new(
                         Box::leak(code.to_owned().into_boxed_str()),
                         message,
@@ -1935,6 +1988,7 @@ mod tests {
             Some(&EquipmentPermissions {
                 actors: Some(vec![true, false]),
                 classes: Some(vec![false, true]),
+                two_handed: None,
             })
         );
     }
@@ -1972,6 +2026,7 @@ mod tests {
                 EquipmentPermissions {
                     actors: Some(vec![true, true]),
                     classes: Some(vec![true; 17]),
+                    two_handed: None,
                 },
             ),
             (
@@ -1979,6 +2034,7 @@ mod tests {
                 EquipmentPermissions {
                     actors: Some(vec![true, false]),
                     classes: Some(vec![true; 17]),
+                    two_handed: None,
                 },
             ),
             (
@@ -1986,6 +2042,7 @@ mod tests {
                 EquipmentPermissions {
                     actors: Some(vec![true, true]),
                     classes: Some(vec![true; 17]),
+                    two_handed: None,
                 },
             ),
             (
@@ -1993,6 +2050,7 @@ mod tests {
                 EquipmentPermissions {
                     actors: Some(vec![true, true]),
                     classes: Some(vec![true; 17]),
+                    two_handed: None,
                 },
             ),
         ]);
@@ -2031,6 +2089,7 @@ mod tests {
                 EquipmentPermissions {
                     actors: Some(vec![true, true]),
                     classes: Some(vec![true; 17]),
+                    two_handed: None,
                 },
             ),
             (
@@ -2038,6 +2097,7 @@ mod tests {
                 EquipmentPermissions {
                     actors: Some(vec![true, true]),
                     classes: Some(vec![true; 17]),
+                    two_handed: None,
                 },
             ),
             (
@@ -2045,6 +2105,7 @@ mod tests {
                 EquipmentPermissions {
                     actors: Some(vec![true, true]),
                     classes: Some(vec![true; 17]),
+                    two_handed: None,
                 },
             ),
             (
@@ -2052,6 +2113,7 @@ mod tests {
                 EquipmentPermissions {
                     actors: Some(vec![true, true]),
                     classes: Some(vec![true; 17]),
+                    two_handed: None,
                 },
             ),
         ]);
@@ -2062,6 +2124,17 @@ mod tests {
             &context(types.clone(), fully_allowed.clone()),
         )
         .unwrap();
+
+        let mut two_handed = fully_allowed.clone();
+        two_handed.get_mut(&17).unwrap().two_handed = Some(true);
+        let error = validate_actor_equipment_compatibility(
+            2,
+            Some(17),
+            equipment,
+            &context(types.clone(), two_handed),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "actor_equipment_two_handed_conflict");
 
         let error = validate_actor_equipment_compatibility(
             2,

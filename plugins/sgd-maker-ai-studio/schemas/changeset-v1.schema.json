@@ -520,6 +520,43 @@
           {
             "type": "object",
             "additionalProperties": false,
+            "required": ["operation", "new_class_id", "name", "encoding", "parameter_curves"],
+            "properties": {
+              "operation": { "const": "database.class.create" },
+              "new_class_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+              "name": { "type": "string", "minLength": 1, "maxLength": 20 },
+              "encoding": { "enum": ["ascii", "windows-1252"] },
+              "two_weapon": { "type": "boolean" },
+              "lock_equipment": { "type": "boolean" },
+              "auto_battle": { "type": "boolean" },
+              "super_guard": { "type": "boolean" },
+              "parameter_curves": { "$ref": "#/$defs/class_parameter_curves" },
+              "exp_base": { "type": "integer", "minimum": 1, "maximum": 999 },
+              "exp_inflation": { "type": "integer", "minimum": 1, "maximum": 999 },
+              "exp_correction": { "type": "integer", "minimum": -999, "maximum": 999 },
+              "battler_animation_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+              "skill_learnings": {
+                "type": "array", "maxItems": 256,
+                "items": {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["level", "skill_id"],
+                  "properties": {
+                    "level": { "type": "integer", "minimum": 1, "maximum": 99 },
+                    "skill_id": { "type": "integer", "minimum": 1, "maximum": 2147483647 }
+                  }
+                }
+              },
+              "state_ranks": { "type": "array", "maxItems": 5000, "items": { "type": "integer", "minimum": 0, "maximum": 4 } },
+              "attribute_ranks": { "type": "array", "maxItems": 5000, "items": { "type": "integer", "minimum": 0, "maximum": 4 } },
+              "battle_commands": { "type": "array", "minItems": 7, "maxItems": 7, "items": { "type": "integer", "minimum": -1, "maximum": 5000 } },
+              "default_profile": { "const": "rpgmaker2003-steam-1.1.2.1-class-v1" },
+              "existing_class_count": { "type": "integer", "minimum": 0 },
+              "preservation_verified": { "const": true }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
             "required": ["operation", "map_id", "event_id", "page_id", "command_index", "text", "encoding"],
             "properties": {
               "operation": { "const": "event.message_line.replace" },
@@ -564,6 +601,19 @@
     }
   },
   "$defs": {
+    "class_parameter_curves": {
+      "type": "object",
+      "required": ["max_hp", "max_sp", "attack", "defense", "spirit", "agility"],
+      "properties": {
+        "max_hp": { "type": "array", "minItems": 99, "maxItems": 99, "items": { "type": "integer", "minimum": 1, "maximum": 9999 } },
+        "max_sp": { "type": "array", "minItems": 99, "maxItems": 99, "items": { "type": "integer", "minimum": 0, "maximum": 9999 } },
+        "attack": { "type": "array", "minItems": 99, "maxItems": 99, "items": { "type": "integer", "minimum": 1, "maximum": 9999 } },
+        "defense": { "type": "array", "minItems": 99, "maxItems": 99, "items": { "type": "integer", "minimum": 1, "maximum": 9999 } },
+        "spirit": { "type": "array", "minItems": 99, "maxItems": 99, "items": { "type": "integer", "minimum": 1, "maximum": 9999 } },
+        "agility": { "type": "array", "minItems": 99, "maxItems": 99, "items": { "type": "integer", "minimum": 1, "maximum": 9999 } }
+      },
+      "additionalProperties": false
+    },
     "actor_parameter_curve": {
       "type": "array",
       "minItems": 99,

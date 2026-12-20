@@ -3776,7 +3776,7 @@ mod tests {
             .env("SGD_MAKER_TRANSACTION_TEST_MARKER", &marker)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::inherit())
             .kill_on_drop(true)
             .spawn()
             .unwrap();
@@ -4461,6 +4461,7 @@ mod tests {
                     EquipmentPermissions {
                         actors: None,
                         classes: None,
+                        two_handed: None,
                     },
                 ),
                 (
@@ -4468,6 +4469,7 @@ mod tests {
                     EquipmentPermissions {
                         actors: None,
                         classes: None,
+                        two_handed: None,
                     },
                 ),
                 (
@@ -4475,6 +4477,7 @@ mod tests {
                     EquipmentPermissions {
                         actors: None,
                         classes: None,
+                        two_handed: None,
                     },
                 ),
                 (
@@ -4482,6 +4485,7 @@ mod tests {
                     EquipmentPermissions {
                         actors: None,
                         classes: None,
+                        two_handed: None,
                     },
                 ),
                 (
@@ -4489,6 +4493,7 @@ mod tests {
                     EquipmentPermissions {
                         actors: None,
                         classes: None,
+                        two_handed: None,
                     },
                 ),
             ]),
@@ -4557,6 +4562,7 @@ mod tests {
                     EquipmentPermissions {
                         actors: None,
                         classes: None,
+                        two_handed: None,
                     },
                 ),
                 (
@@ -4564,6 +4570,7 @@ mod tests {
                     EquipmentPermissions {
                         actors: None,
                         classes: None,
+                        two_handed: None,
                     },
                 ),
                 (
@@ -4571,6 +4578,7 @@ mod tests {
                     EquipmentPermissions {
                         actors: None,
                         classes: None,
+                        two_handed: None,
                     },
                 ),
                 (
@@ -4578,6 +4586,7 @@ mod tests {
                     EquipmentPermissions {
                         actors: None,
                         classes: None,
+                        two_handed: None,
                     },
                 ),
                 (
@@ -4585,6 +4594,7 @@ mod tests {
                     EquipmentPermissions {
                         actors: None,
                         classes: None,
+                        two_handed: None,
                     },
                 ),
             ]),
@@ -4783,6 +4793,7 @@ mod tests {
                 EquipmentPermissions {
                     actors: Some(vec![false, false, false, false, false]),
                     classes: Some(vec![true, false]),
+                    two_handed: None,
                 },
             )]),
             events: Vec::new(),
@@ -4806,8 +4817,19 @@ mod tests {
 
         let errors = validate_actor_creation_candidate(&context, &proposal);
         assert!(
-            errors.is_empty(),
-            "the class allowlist supersedes legacy actor bits"
+            errors
+                .iter()
+                .any(|error| error["code"] == "actor_creation_initial_equipment_invalid"),
+            "both actor and class allowlists must permit the equipment"
+        );
+        let mut compatible_actor_and_class = context.clone();
+        compatible_actor_and_class
+            .equipment_permissions
+            .get_mut(&17)
+            .unwrap()
+            .actors = Some(vec![true; 5]);
+        assert!(
+            validate_actor_creation_candidate(&compatible_actor_and_class, &proposal).is_empty()
         );
 
         let incompatible_class = json!({
@@ -6750,7 +6772,7 @@ mod tests {
             &fs::read_to_string(repo_root.join("plugins/sgd-maker-ai-studio/plugin.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(plugin_json["version"].as_str(), Some("0.3.50"));
+        assert_eq!(plugin_json["version"].as_str(), Some("0.3.51"));
 
         let proposal_schema: Value = serde_json::from_str(
             &fs::read_to_string(

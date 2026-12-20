@@ -12,23 +12,26 @@ pub mod lmu;
 
 pub use codec::LosslessEditError;
 pub use database::{
-    ATTRIBUTE_DEFAULT_PROFILE, DEFAULT_WEAPON_HIT, ENEMY_DEFAULT_PROFILE, EquipmentStats,
-    MAX_ATTRIBUTE_COUNT, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE, MAX_ENEMY_BATTLER_HUE,
-    MAX_ENEMY_BATTLER_NAME_BYTES, MAX_ENEMY_COUNT, MAX_ENEMY_HP, MAX_ENEMY_NAME_BYTES,
-    MAX_ENEMY_REWARD, MAX_ENEMY_SP, MAX_ENEMY_STAT, MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT,
-    MAX_ITEM_DESCRIPTION_BYTES, MAX_ITEM_NAME_BYTES, MAX_ITEM_PRICE, MAX_ITEM_RECOVER_HP,
-    MAX_ITEM_RECOVER_HP_RATE, MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES,
-    MAX_PERCENT_RATE, MAX_RANGED_TARGET, MAX_RANGED_TRAJECTORY, MAX_STATE_COUNT,
-    MAX_STATE_MESSAGE_BYTES, MAX_STATE_NAME_BYTES, MAX_TROOP_COUNT, MAX_TROOP_MEMBERS,
-    MAX_TROOP_MESSAGE_LINE_BYTES, MAX_TROOP_NAME_BYTES, MAX_TROOP_PAGES, MAX_TROOP_X, MAX_TROOP_Y,
-    MAX_WEAPON_SP_COST, MIN_EQUIPMENT_STAT, NewDatabaseAttribute, NewDatabaseEnemy,
+    ATTRIBUTE_DEFAULT_PROFILE, CLASS_BATTLE_COMMAND_SLOTS, CLASS_DEFAULT_BATTLE_COMMANDS,
+    CLASS_DEFAULT_PROFILE, DEFAULT_WEAPON_HIT, ENEMY_DEFAULT_PROFILE, EquipmentStats,
+    MAX_ATTRIBUTE_COUNT, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE, MAX_CLASS_COUNT,
+    MAX_CLASS_EXP_VALUE, MAX_CLASS_NAME_BYTES, MAX_ENEMY_BATTLER_HUE, MAX_ENEMY_BATTLER_NAME_BYTES,
+    MAX_ENEMY_COUNT, MAX_ENEMY_HP, MAX_ENEMY_NAME_BYTES, MAX_ENEMY_REWARD, MAX_ENEMY_SP,
+    MAX_ENEMY_STAT, MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT, MAX_ITEM_DESCRIPTION_BYTES,
+    MAX_ITEM_NAME_BYTES, MAX_ITEM_PRICE, MAX_ITEM_RECOVER_HP, MAX_ITEM_RECOVER_HP_RATE,
+    MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES, MAX_PERCENT_RATE,
+    MAX_RANGED_TARGET, MAX_RANGED_TRAJECTORY, MAX_STATE_COUNT, MAX_STATE_MESSAGE_BYTES,
+    MAX_STATE_NAME_BYTES, MAX_TROOP_COUNT, MAX_TROOP_MEMBERS, MAX_TROOP_MESSAGE_LINE_BYTES,
+    MAX_TROOP_NAME_BYTES, MAX_TROOP_PAGES, MAX_TROOP_X, MAX_TROOP_Y, MAX_WEAPON_SP_COST,
+    MIN_EQUIPMENT_STAT, NewDatabaseAttribute, NewDatabaseClass, NewDatabaseEnemy,
     NewDatabaseEnemyAction, NewDatabaseItem, NewDatabaseItemKind, NewDatabaseSkill,
     NewDatabaseState, NewDatabaseTroop, NewDatabaseTroopCommand, NewDatabaseTroopMember,
     NewDatabaseTroopPage, NewDatabaseTroopPageCondition, ProtectiveSlot, STATE_DEFAULT_PROFILE,
-    TROOP_DEFAULT_PROFILE, append_database_attribute, append_database_enemy, append_database_item,
-    append_database_skill, append_database_state, append_database_troop,
-    database_attribute_record_count, database_enemy_record_count, database_item_record_count,
-    database_skill_record_count, database_state_record_count, database_troop_record_count,
+    TROOP_DEFAULT_PROFILE, append_database_attribute, append_database_class, append_database_enemy,
+    append_database_item, append_database_skill, append_database_state, append_database_troop,
+    database_attribute_record_count, database_class_record_count, database_enemy_record_count,
+    database_item_record_count, database_skill_record_count, database_state_record_count,
+    database_troop_record_count, validate_class_parameter_curves,
 };
 pub use ldb::{
     ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
@@ -3227,5 +3230,191 @@ pub(crate) mod tests {
                 .iter()
                 .any(|c| c.logical_path == "Database.attributes[id=2].Attribute.e_rate")
         );
+    }
+
+    fn class_test_ldb() -> Vec<u8> {
+        let mut c1 = Vec::new();
+        c1.extend(crate::lcf_binary::encode_varint(1));
+        push_chunk(&mut c1, 0x01, b"Hero A");
+        push_chunk(&mut c1, 0x7e, b"unknown_class_field");
+        c1.extend(crate::lcf_binary::encode_varint(0));
+        let mut payload = crate::lcf_binary::encode_varint(1);
+        payload.extend(c1);
+        let mut ldb = Vec::new();
+        let header = b"LcfDataBase";
+        ldb.extend(crate::lcf_binary::encode_varint(header.len() as u32));
+        ldb.extend(header);
+        push_chunk(&mut ldb, 0x1e, &payload);
+        push_chunk(&mut ldb, 0x7d, b"unknown_root_chunk");
+        ldb.extend(crate::lcf_binary::encode_varint(0));
+        ldb
+    }
+
+    fn class_test_curves() -> ActorParameterCurves {
+        let curve = |base: i16| (0..99).map(|i| base + i as i16).collect::<Vec<_>>();
+        ActorParameterCurves {
+            max_hp: curve(100),
+            max_sp: vec![0; 99],
+            attack: curve(10),
+            defense: curve(10),
+            spirit: curve(10),
+            agility: curve(10),
+        }
+    }
+
+    fn class_test_value<'a>(
+        curves: &'a ActorParameterCurves,
+        learnings: &'a [ActorSkillLearning],
+    ) -> crate::lcf_lossless::NewDatabaseClass<'a> {
+        crate::lcf_lossless::NewDatabaseClass {
+            id: 2,
+            name: b"Guardian",
+            two_weapon: true,
+            lock_equipment: false,
+            auto_battle: false,
+            super_guard: true,
+            parameter_curves: curves,
+            exp_base: 30,
+            exp_inflation: 40,
+            exp_correction: -20,
+            battler_animation_id: Some(3),
+            skill_learnings: learnings,
+            state_ranks: &[2, 0],
+            attribute_ranks: &[2, 2, 4],
+            battle_commands: crate::lcf_lossless::CLASS_DEFAULT_BATTLE_COMMANDS,
+        }
+    }
+
+    #[test]
+    fn append_database_class_roundtrip_and_preserves_unknown_chunks() {
+        let ldb = class_test_ldb();
+        let curves = class_test_curves();
+        let learnings = [
+            ActorSkillLearning {
+                level: 1,
+                skill_id: 1,
+            },
+            ActorSkillLearning {
+                level: 5,
+                skill_id: 2,
+            },
+        ];
+        let out = crate::lcf_lossless::append_database_class(
+            &ldb,
+            &class_test_value(&curves, &learnings),
+        )
+        .unwrap();
+        assert_eq!(
+            crate::lcf_lossless::database_class_record_count(&out).unwrap(),
+            2
+        );
+        let audit = lcf_audit::audit_bytes(&out);
+        assert_eq!(audit.status, "ok");
+        for path in [
+            "Database.classes[id=2].Class.name",
+            "Database.classes[id=2].Class.super_guard",
+            "Database.classes[id=2].Class.parameters",
+            "Database.classes[id=2].Class.exp_correction",
+            "Database.classes[id=2].Class.skills",
+            "Database.classes[id=2].Class.battle_commands",
+        ] {
+            assert!(
+                audit.chunks.iter().any(|c| c.logical_path == path),
+                "{path}"
+            );
+        }
+        assert!(audit.chunks.iter().any(|c| c.logical_path
+            == "Database.classes[id=1].Class.unknown_0x7e"
+            && !c.recognized));
+        assert!(
+            audit
+                .chunks
+                .iter()
+                .any(|c| c.logical_path == "Database.unknown_0x7d" && !c.recognized)
+        );
+        // The original prefix before the classes array is untouched.
+        assert_eq!(&out[..12], &ldb[..12]);
+    }
+
+    #[test]
+    fn append_database_class_initializes_missing_empty_collection_losslessly() {
+        let fixture = include_bytes!("../../../../fixtures/ci/minimal-lcf/RPG_RT.ldb");
+        let fixture_audit = lcf_audit::audit_bytes(fixture);
+        let collection = fixture_audit
+            .chunks
+            .iter()
+            .find(|chunk| chunk.logical_path == "Database.classes")
+            .unwrap();
+        let collection_end = collection.payload_offset + collection.size;
+        let mut ldb = fixture[..collection.offset].to_vec();
+        ldb.extend_from_slice(&fixture[collection_end..]);
+        let curves = class_test_curves();
+        let learnings: [ActorSkillLearning; 0] = [];
+        let mut class = class_test_value(&curves, &learnings);
+        class.id = 1;
+        let before = lcf_audit::audit_bytes(&ldb);
+        assert!(
+            before
+                .chunks
+                .iter()
+                .all(|chunk| chunk.logical_path != "Database.classes")
+        );
+        let after_bytes = crate::lcf_lossless::append_database_class(&ldb, &class).unwrap();
+        let after = lcf_audit::audit_bytes(&after_bytes);
+        assert_eq!(after.status, "ok");
+        assert_eq!(
+            crate::lcf_lossless::database_class_record_count(&after_bytes).unwrap(),
+            1
+        );
+        for original in before.chunks {
+            let preserved = after
+                .chunks
+                .iter()
+                .find(|chunk| chunk.logical_path == original.logical_path)
+                .unwrap_or_else(|| panic!("lost {}", original.logical_path));
+            assert_eq!(
+                preserved.payload_sha256, original.payload_sha256,
+                "changed {}",
+                original.logical_path
+            );
+        }
+    }
+
+    #[test]
+    fn append_database_class_rejects_invalid_inputs() {
+        let ldb = class_test_ldb();
+        let curves = class_test_curves();
+        let learnings: [ActorSkillLearning; 0] = [];
+        let check = |mutate: &dyn Fn(&mut crate::lcf_lossless::NewDatabaseClass<'_>),
+                     code: &str| {
+            let mut class = class_test_value(&curves, &learnings);
+            mutate(&mut class);
+            let err = crate::lcf_lossless::append_database_class(&ldb, &class).unwrap_err();
+            assert_eq!(err.code, code);
+        };
+        check(&|c| c.id = 3, "class_id_not_next");
+        check(&|c| c.id = 0, "class_id_out_of_range");
+        check(&|c| c.name = b"", "class_name_invalid");
+        check(&|c| c.name = b"tab\there", "class_name_invalid");
+        check(&|c| c.exp_base = 0, "class_exp_curve_out_of_range");
+        check(&|c| c.state_ranks = &[5], "class_state_rank_out_of_range");
+        check(
+            &|c| c.attribute_ranks = &[9],
+            "class_attribute_rank_out_of_range",
+        );
+        check(
+            &|c| c.battler_animation_id = Some(0),
+            "class_battler_animation_out_of_range",
+        );
+        check(
+            &|c| c.battle_commands[0] = -2,
+            "class_battle_command_out_of_range",
+        );
+        let mut short = class_test_curves();
+        short.attack.pop();
+        let mut class = class_test_value(&short, &learnings);
+        class.id = 2;
+        let err = crate::lcf_lossless::append_database_class(&ldb, &class).unwrap_err();
+        assert_eq!(err.code, "class_parameter_curve_invalid");
     }
 }

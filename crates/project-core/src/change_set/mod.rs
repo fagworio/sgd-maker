@@ -8,19 +8,23 @@ pub mod preview;
 
 use crate::lcf_lossless::{
     ATTRIBUTE_DEFAULT_PROFILE, ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning,
-    DatabaseActorGraphic, ENEMY_DEFAULT_PROFILE, LosslessEditError, NewDatabaseActor,
-    NewDatabaseSkill, NewNpcEvent, NpcCommand, NpcMovement, NpcPageCondition, NpcPageSpec,
-    STATE_DEFAULT_PROFILE, TROOP_DEFAULT_PROFILE, append_database_actor, append_database_attribute,
-    append_database_enemy, append_database_item, append_database_skill, append_database_state,
-    append_database_troop, append_npc_event, append_npc_event_with_pages,
-    database_actor_record_count, database_attribute_record_count, database_enemy_record_count,
-    database_item_record_count, database_skill_record_count, database_state_record_count,
-    database_troop_record_count, replace_actor_name_windows_1252, replace_event_message_line,
+    CLASS_DEFAULT_PROFILE, DatabaseActorGraphic, ENEMY_DEFAULT_PROFILE, LosslessEditError,
+    NewDatabaseActor, NewDatabaseSkill, NewNpcEvent, NpcCommand, NpcMovement, NpcPageCondition,
+    NpcPageSpec, STATE_DEFAULT_PROFILE, TROOP_DEFAULT_PROFILE, append_database_actor,
+    append_database_attribute, append_database_class, append_database_enemy, append_database_item,
+    append_database_skill, append_database_state, append_database_troop, append_npc_event,
+    append_npc_event_with_pages, database_actor_record_count, database_attribute_record_count,
+    database_class_record_count, database_enemy_record_count, database_item_record_count,
+    database_skill_record_count, database_state_record_count, database_troop_record_count,
+    replace_actor_name_windows_1252, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
 use database::attribute::{
     CreateAttributeOperation, build_new_database_attribute, validate_attribute_creation_linkage,
+};
+use database::class::{
+    CreateClassOperation, build_new_database_class, validate_class_creation_linkage,
 };
 use database::enemy::{
     CreateEnemyOperation, build_new_database_enemy, validate_enemy_creation_linkage,
@@ -176,6 +180,8 @@ pub enum ExecutableOperation {
     CreateState(CreateStateOperation),
     #[serde(rename = "database.attribute.create")]
     CreateAttribute(CreateAttributeOperation),
+    #[serde(rename = "database.class.create")]
+    CreateClass(CreateClassOperation),
     #[serde(rename = "database.enemy.create")]
     CreateEnemy(CreateEnemyOperation),
     #[serde(rename = "database.troop.create")]
@@ -358,6 +364,7 @@ pub fn plan_change_set(
         | ExecutableOperation::CreateItem(_)
         | ExecutableOperation::CreateState(_)
         | ExecutableOperation::CreateAttribute(_)
+        | ExecutableOperation::CreateClass(_)
         | ExecutableOperation::CreateEnemy(_)
         | ExecutableOperation::CreateTroop(_) => None,
     };
@@ -374,6 +381,7 @@ pub fn plan_change_set(
         | ExecutableOperation::CreateItem(_)
         | ExecutableOperation::CreateState(_)
         | ExecutableOperation::CreateAttribute(_)
+        | ExecutableOperation::CreateClass(_)
         | ExecutableOperation::CreateEnemy(_)
         | ExecutableOperation::CreateTroop(_) => "RPG_RT.ldb".to_owned(),
         _ => operation_map_id
@@ -950,6 +958,34 @@ pub fn plan_change_set(
             }
             (planned, summary)
         }
+        ExecutableOperation::CreateClass(op) => {
+            validate_class_creation_linkage(context.proposal, &op)?;
+            let name_bytes = encode_item_text_bytes(
+                &op.name,
+                &op.encoding,
+                context.effective_encoding,
+                context.effective_encoding_source,
+            )?;
+            let existing_class_count = database_class_record_count(context.source_lmu)?;
+            let new_class = build_new_database_class(&op, &name_bytes);
+            let planned = append_database_class(context.source_lmu, &new_class)?;
+            let mut summary = serde_json::to_value(&op).map_err(|_| {
+                error(
+                    "class_serialization_failed",
+                    "Failed to serialize class summary.",
+                )
+            })?;
+            if let Some(obj) = summary.as_object_mut() {
+                obj.insert("operation".to_owned(), json!("database.class.create"));
+                obj.insert("default_profile".to_owned(), json!(CLASS_DEFAULT_PROFILE));
+                obj.insert(
+                    "existing_class_count".to_owned(),
+                    json!(existing_class_count),
+                );
+                obj.insert("preservation_verified".to_owned(), json!(true));
+            }
+            (planned, summary)
+        }
         ExecutableOperation::CreateEnemy(op) => {
             validate_enemy_creation_linkage(context.proposal, &op)?;
             let name_bytes = encode_item_text_bytes(
@@ -1353,6 +1389,7 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
             | ExecutableOperation::CreateItem(_)
             | ExecutableOperation::CreateState(_)
             | ExecutableOperation::CreateAttribute(_)
+            | ExecutableOperation::CreateClass(_)
             | ExecutableOperation::CreateEnemy(_)
             | ExecutableOperation::CreateTroop(_),
         ) => Err(error(
