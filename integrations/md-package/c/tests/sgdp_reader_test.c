@@ -119,7 +119,10 @@ int main(int argc, char **argv) {
     presentation_bytes[33] = presentation_bytes[13]; /* Duplicate component id. */
     assert(sgdp_presentation_v1_open(&section, &presentation) == SGDP_ERR_PRESENTATION);
     memcpy(presentation_bytes, valid_presentation_bytes, section.length);
-    presentation_bytes[14] = 9; /* Unknown component kind. */
+    presentation_bytes[14] = 6; /* V1 rejects component kinds introduced in V2. */
+    assert(sgdp_presentation_v1_open(&section, &presentation) == SGDP_ERR_PRESENTATION);
+    memcpy(presentation_bytes, valid_presentation_bytes, section.length);
+    presentation_bytes[14] = 12; /* Unknown component kind. */
     assert(sgdp_presentation_v1_open(&section, &presentation) == SGDP_ERR_PRESENTATION);
     memcpy(presentation_bytes, valid_presentation_bytes, section.length);
     presentation_bytes[15] = 3; /* Unknown content alignment. */
@@ -127,12 +130,24 @@ int main(int argc, char **argv) {
     section.bytes = valid_presentation_bytes;
     free(presentation_bytes);
     assert(sgdp_find(&package, (const uint8_t *)"PRES", 1, &section) == SGDP_OK);
-    assert(sgdp_presentation_v1_open(&section, &presentation) == SGDP_OK);
-    assert(presentation.component_count == 2);
+    assert(sgdp_presentation_v2_open(&section, &presentation) == SGDP_OK);
+    assert(presentation.component_count == 8);
     assert(sgdp_presentation_v1_component_at(&presentation, 0, &component) == SGDP_OK);
     assert(component.kind == 5 && component.content_id == 200);
     assert(sgdp_presentation_v1_component_at(&presentation, 1, &component) == SGDP_OK);
     assert(component.kind == 4 && component.binding_id == 3);
+    assert(sgdp_presentation_v1_component_at(&presentation, 2, &component) == SGDP_OK);
+    assert(component.kind == 6); /* Cursor. */
+    assert(sgdp_presentation_v1_component_at(&presentation, 3, &component) == SGDP_OK);
+    assert(component.kind == 7); /* Portrait. */
+    assert(sgdp_presentation_v1_component_at(&presentation, 4, &component) == SGDP_OK);
+    assert(component.kind == 8); /* Menu. */
+    assert(sgdp_presentation_v1_component_at(&presentation, 5, &component) == SGDP_OK);
+    assert(component.kind == 9); /* Dialogue. */
+    assert(sgdp_presentation_v1_component_at(&presentation, 6, &component) == SGDP_OK);
+    assert(component.kind == 10); /* Indicator. */
+    assert(sgdp_presentation_v1_component_at(&presentation, 7, &component) == SGDP_OK);
+    assert(component.kind == 11); /* Animation. */
     assert(sgdp_find(&package, (const uint8_t *)"PRES", 0, &section) == SGDP_OK);
     bytes[section.offset + 24] = 0;
     bytes[section.offset + 25] = 99; /* Unknown style reference. */

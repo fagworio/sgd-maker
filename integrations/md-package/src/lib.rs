@@ -24,6 +24,8 @@ pub const PRESENTATION_BINDING_TYPE: [u8; 4] = *b"BIND";
 pub const PRESENTATION_STRING_TYPE: [u8; 4] = *b"STRS";
 pub const PRESENTATION_MAGIC: &[u8; 4] = b"PUI1";
 pub const PRESENTATION_SCHEMA_VERSION: u16 = 1;
+pub const PRESENTATION_MAGIC_V2: &[u8; 4] = b"PUI2";
+pub const PRESENTATION_SCHEMA_VERSION_V2: u16 = 2;
 pub const PRESENTATION_HEADER_SIZE: usize = 12;
 pub const PRESENTATION_COMPONENT_SIZE: usize = 20;
 pub const PRESENTATION_MAX_COMPONENTS: usize = 64;
@@ -66,6 +68,12 @@ pub enum PresentationKind {
     Sprite = 3,
     Gauge = 4,
     List = 5,
+    Cursor = 6,
+    Portrait = 7,
+    Menu = 8,
+    Dialogue = 9,
+    Indicator = 10,
+    Animation = 11,
 }
 
 impl TryFrom<u8> for PresentationKind {
@@ -78,6 +86,12 @@ impl TryFrom<u8> for PresentationKind {
             3 => Ok(Self::Sprite),
             4 => Ok(Self::Gauge),
             5 => Ok(Self::List),
+            6 => Ok(Self::Cursor),
+            7 => Ok(Self::Portrait),
+            8 => Ok(Self::Menu),
+            9 => Ok(Self::Dialogue),
+            10 => Ok(Self::Indicator),
+            11 => Ok(Self::Animation),
             _ => Err(PackageError::InvalidPresentation),
         }
     }
@@ -243,17 +257,31 @@ impl PresentationSceneV1View<'_> {
 }
 
 pub fn encode_presentation_v1(scene: &PresentationSceneV1) -> Result<Vec<u8>, PackageError> {
+    encode_presentation_version(scene, 1)
+}
+
+pub fn encode_presentation_v2(scene: &PresentationSceneV1) -> Result<Vec<u8>, PackageError> {
+    encode_presentation_version(scene, PRESENTATION_SCHEMA_VERSION_V2)
+}
+
+fn encode_presentation_version(
+    scene: &PresentationSceneV1,
+    schema_version: u16,
+) -> Result<Vec<u8>, PackageError> {
     if scene.canvas_width == 0
         || scene.canvas_height == 0
         || scene.components.len() > PRESENTATION_MAX_COMPONENTS
         || scene.components.len() > u16::MAX as usize
+        || (schema_version != 1 && schema_version != PRESENTATION_SCHEMA_VERSION_V2)
     {
         return Err(PackageError::InvalidPresentation);
     }
+    let max_kind = if schema_version == 1 { 5 } else { 11 };
     let mut ids = std::collections::BTreeSet::new();
     for component in &scene.components {
         if component.width == 0
             || component.height == 0
+            || component.kind as u8 > max_kind
             || u32::from(component.x) + u32::from(component.width) > u32::from(scene.canvas_width)
             || u32::from(component.y) + u32::from(component.height) > u32::from(scene.canvas_height)
             || !ids.insert(component.id)
@@ -271,8 +299,12 @@ pub fn encode_presentation_v1(scene: &PresentationSceneV1) -> Result<Vec<u8>, Pa
         )
         .ok_or(PackageError::SizeOverflow)?;
     let mut out = vec![0u8; length];
-    out[..4].copy_from_slice(PRESENTATION_MAGIC);
-    put_u16(&mut out, 4, PRESENTATION_SCHEMA_VERSION);
+    out[..4].copy_from_slice(if schema_version == 1 {
+        PRESENTATION_MAGIC
+    } else {
+        PRESENTATION_MAGIC_V2
+    });
+    put_u16(&mut out, 4, schema_version);
     put_u16(&mut out, 6, scene.canvas_width);
     put_u16(&mut out, 8, scene.canvas_height);
     put_u16(&mut out, 10, scene.components.len() as u16);
@@ -293,9 +325,26 @@ pub fn encode_presentation_v1(scene: &PresentationSceneV1) -> Result<Vec<u8>, Pa
 }
 
 pub fn decode_presentation_v1(bytes: &[u8]) -> Result<PresentationSceneV1View<'_>, PackageError> {
+    decode_presentation_version(bytes, 1)
+}
+
+pub fn decode_presentation_v2(bytes: &[u8]) -> Result<PresentationSceneV1View<'_>, PackageError> {
+    decode_presentation_version(bytes, PRESENTATION_SCHEMA_VERSION_V2)
+}
+
+fn decode_presentation_version(
+    bytes: &[u8],
+    schema_version: u16,
+) -> Result<PresentationSceneV1View<'_>, PackageError> {
+    let expected_magic = if schema_version == 1 {
+        PRESENTATION_MAGIC
+    } else {
+        PRESENTATION_MAGIC_V2
+    };
     if bytes.len() < PRESENTATION_HEADER_SIZE
-        || &bytes[..4] != PRESENTATION_MAGIC
-        || get_u16(bytes, 4)? != PRESENTATION_SCHEMA_VERSION
+        || (schema_version != 1 && schema_version != PRESENTATION_SCHEMA_VERSION_V2)
+        || &bytes[..4] != expected_magic
+        || get_u16(bytes, 4)? != schema_version
     {
         return Err(PackageError::InvalidPresentation);
     }
@@ -322,6 +371,7 @@ pub fn decode_presentation_v1(bytes: &[u8]) -> Result<PresentationSceneV1View<'_
         let component = view.component_at(index)?;
         if component.width == 0
             || component.height == 0
+            || component.kind as u8 > if schema_version == 1 { 5 } else { 11 }
             || u32::from(component.x) + u32::from(component.width) > u32::from(canvas_width)
             || u32::from(component.y) + u32::from(component.height) > u32::from(canvas_height)
             || !ids.insert(component.id)
@@ -585,10 +635,17 @@ impl PackageView<'_> {
             .transpose()?
             .unwrap_or_default();
         for section in scenes {
-            if !section.required || section.schema_version != 1 {
+            if !section.required
+                || (section.schema_version != 1
+                    && section.schema_version != PRESENTATION_SCHEMA_VERSION_V2)
+            {
                 return Err(PackageError::InvalidPresentation);
             }
-            let scene = decode_presentation_v1(section.bytes)?;
+            let scene = if section.schema_version == 1 {
+                decode_presentation_v1(section.bytes)?
+            } else {
+                decode_presentation_v2(section.bytes)?
+            };
             for index in 0..scene.component_count as usize {
                 let component = scene.component_at(index)?;
                 if (component.style_id != 0 && !styles.contains(&component.style_id))
@@ -1250,6 +1307,57 @@ mod tests {
         assert_eq!(view.component_at(0).unwrap(), scene.components[0]);
         assert_eq!(view.component_at(1).unwrap(), scene.components[1]);
         assert_eq!(view.component_at(2), Err(PackageError::InvalidPresentation));
+    }
+
+    #[test]
+    fn presentation_v2_roundtrips_all_component_kinds_and_v1_rejects_them() {
+        let kinds = [
+            PresentationKind::Window,
+            PresentationKind::Text,
+            PresentationKind::Sprite,
+            PresentationKind::Gauge,
+            PresentationKind::List,
+            PresentationKind::Cursor,
+            PresentationKind::Portrait,
+            PresentationKind::Menu,
+            PresentationKind::Dialogue,
+            PresentationKind::Indicator,
+            PresentationKind::Animation,
+        ];
+        let scene = PresentationSceneV1 {
+            canvas_width: 64,
+            canvas_height: 64,
+            components: kinds
+                .into_iter()
+                .enumerate()
+                .map(|(index, kind)| PresentationComponentV1 {
+                    id: index as u16 + 1,
+                    kind,
+                    alignment: PresentationAlignment::Center,
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                    style_id: 0,
+                    binding_id: 0,
+                    content_id: 0,
+                })
+                .collect(),
+        };
+        assert_eq!(
+            encode_presentation_v1(&scene),
+            Err(PackageError::InvalidPresentation)
+        );
+        let bytes = encode_presentation_v2(&scene).unwrap();
+        assert!(matches!(
+            decode_presentation_v1(&bytes),
+            Err(PackageError::InvalidPresentation)
+        ));
+        let view = decode_presentation_v2(&bytes).unwrap();
+        assert_eq!(view.component_count, 11);
+        for (index, expected) in scene.components.iter().enumerate() {
+            assert_eq!(&view.component_at(index).unwrap(), expected);
+        }
     }
 
     #[test]

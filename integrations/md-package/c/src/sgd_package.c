@@ -267,15 +267,18 @@ SgdpStatus sgdp_presentation_v1_component_at(
     return SGDP_OK;
 }
 
-SgdpStatus sgdp_presentation_v1_open(const SgdpSection *section,
-                                      SgdpPresentationV1 *out) {
+static SgdpStatus presentation_open_version(const SgdpSection *section,
+                                             SgdpPresentationV1 *out,
+                                             uint16_t schema_version,
+                                             uint8_t max_kind) {
     uint16_t index;
+    const char *magic = schema_version == 1 ? "PUI1" : "PUI2";
     if (section == NULL || out == NULL || section->bytes == NULL
         || memcmp(section->type, "PRES", 4) != 0
         || (section->flags & SGDP_FLAG_REQUIRED) == 0
-        || section->schema_version != 1 || section->length < 12u
-        || memcmp(section->bytes, "PUI1", 4) != 0
-        || read_u16be(section->bytes + 4) != 1) return SGDP_ERR_PRESENTATION;
+        || section->schema_version != schema_version || section->length < 12u
+        || memcmp(section->bytes, magic, 4) != 0
+        || read_u16be(section->bytes + 4) != schema_version) return SGDP_ERR_PRESENTATION;
     out->bytes = section->bytes;
     out->length = section->length;
     out->canvas_width = read_u16be(section->bytes + 6);
@@ -289,7 +292,7 @@ SgdpStatus sgdp_presentation_v1_open(const SgdpSection *section,
         SgdpPresentationComponentV1 component;
         uint16_t previous;
         if (sgdp_presentation_v1_component_at(out, index, &component) != SGDP_OK
-            || component.kind < 1 || component.kind > 5
+            || component.kind < 1 || component.kind > max_kind
             || component.alignment > 2 || component.width == 0 || component.height == 0
             || (uint32_t)component.x + component.width > out->canvas_width
             || (uint32_t)component.y + component.height > out->canvas_height)
@@ -301,6 +304,16 @@ SgdpStatus sgdp_presentation_v1_open(const SgdpSection *section,
         }
     }
     return SGDP_OK;
+}
+
+SgdpStatus sgdp_presentation_v1_open(const SgdpSection *section,
+                                      SgdpPresentationV1 *out) {
+    return presentation_open_version(section, out, 1, 5);
+}
+
+SgdpStatus sgdp_presentation_v2_open(const SgdpSection *section,
+                                      SgdpPresentationV1 *out) {
+    return presentation_open_version(section, out, 2, 11);
 }
 
 static int presentation_binding_valid(uint8_t source, uint8_t field,
@@ -474,7 +487,11 @@ SgdpStatus sgdp_validate_presentation_references(const SgdpPackage *package) {
         uint16_t component_index;
         if (status != SGDP_OK) return status;
         if (memcmp(section.type, "PRES", 4) != 0) continue;
-        status = sgdp_presentation_v1_open(&section, &scene);
+        status = section.schema_version == 1
+            ? sgdp_presentation_v1_open(&section, &scene)
+            : (section.schema_version == 2
+                ? sgdp_presentation_v2_open(&section, &scene)
+                : SGDP_ERR_PRESENTATION);
         if (status != SGDP_OK) return status;
         for (component_index = 0; component_index < scene.component_count; ++component_index) {
             SgdpPresentationComponentV1 component;

@@ -95,11 +95,11 @@ Artefatos mínimos: manifests legíveis de cada fixture, pacote binário e dump 
 | Primeira prova AOT de duas fixtures | `NOT_RUN` | ROMs reproduzíveis, alteração de dado observável, hashes e Test Play no BlastEm. |
 | Métricas do hardware | Parcial/incompleto | Medição real por fixture e relatório com método e ferramenta. |
 
-### Presentation payload v1
+### Presentation payload schemas v1 and v2
 
-O envelope SGDP agora tem um payload `PRES` v1 mínimo e independente do backend: cabeçalho `PUI1`, canvas lógico e lista de componentes `Window`, `Text`, `Sprite`, `Gauge` e `List`. Cada componente tem ID único, alinhamento do conteúdo dentro do retângulo, retângulo lógico, `style_id`, `binding_id` e `content_id`. O produtor Rust e o leitor C validam versão, contagem máxima, IDs duplicados, tipo/alinhamento e retângulos fora do canvas. O C usa views sobre bytes validados e não depende de layout de struct Rust.
+O pacote SGDP tem descritores `PRES` versionados. Schema 1 (`PUI1`) aceita `Window`, `Text`, `Sprite`, `Gauge` e `List`; schema 2 (`PUI2`) mantém o layout fixo do descritor e acrescenta `Cursor`, `Portrait`, `Menu`, `Dialogue`, `Indicator` e `Animation`. O produtor Rust e o leitor C despacham pelo schema da seção; leitor v1 rejeita os tipos introduzidos em v2. Cada componente carrega ID, alinhamento, retângulo lógico, `style_id`, `binding_id` e `content_id`. O C lê views sobre bytes validados e não depende de layout de struct Rust.
 
-O fixture de wire agora carrega duas cenas diferentes (`PRES` IDs 0 e 1). O teste C abre ambas pelo mesmo decoder e verifica que a primeira descreve janela/texto e a segunda lista/medidor; testes Rust exercitam round-trip e rejeitam IDs repetidos, geometria fora do canvas e versão inválida. Isso prova apenas o contrato de bytes e o decoder host. As tabelas host `STYL`, `BIND` e `STRS` agora têm codecs/validação de referências. Isso ainda não compila essas tabelas da Semantic IR nem resolve bindings em runtime; geração pela origem, lowering de hardware e desenho SGDK continuam ausentes. UI declarativa compilada permanece incompleta.
+O fixture de wire carrega duas cenas diferentes: `PRES` ID 0/schema 1 e ID 1/schema 2. Rust e C validam os 11 tipos em v2 e o limite de compatibilidade v1. Os schemas host `STYL`, `BIND` e `STRS` têm codecs e referências cruzadas validadas. Isso prova somente o contrato de bytes e o decoder host; não compila descritores a partir da Semantic IR, não calcula layout a partir de dados do jogo, não resolve bindings dinâmicos e não desenha com SGDK. A UI declarativa gerada segue incompleta.
 
 ### Gate de integração entre workspaces
 

@@ -108,6 +108,8 @@ SgdpStatus sgdp_validate_required_types(const SgdpPackage *package,
 SgdpStatus sgdp_manifest_v1_read(const SgdpSection *section, SgdpManifestV1 *out);
 SgdpStatus sgdp_presentation_v1_open(const SgdpSection *section,
                                       SgdpPresentationV1 *out);
+SgdpStatus sgdp_presentation_v2_open(const SgdpSection *section,
+                                      SgdpPresentationV1 *out);
 SgdpStatus sgdp_presentation_v1_component_at(
     const SgdpPresentationV1 *presentation, uint16_t index,
     SgdpPresentationComponentV1 *out);
