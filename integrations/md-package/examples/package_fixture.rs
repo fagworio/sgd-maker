@@ -1,7 +1,10 @@
 use sgd_md_package::{
-    MANIFEST_ID, MANIFEST_TYPE, ManifestV1, PRESENTATION_TYPE, PresentationAlignment,
-    PresentationComponentV1, PresentationKind, PresentationSceneV1, SectionInput, encode,
-    encode_manifest_v1, encode_presentation_v1,
+    MANIFEST_ID, MANIFEST_TYPE, ManifestV1, PRESENTATION_BINDING_TYPE, PRESENTATION_STRING_TYPE,
+    PRESENTATION_STYLE_TYPE, PRESENTATION_TYPE, PresentationAlignment, PresentationBindingFieldV1,
+    PresentationBindingSourceV1, PresentationBindingV1, PresentationComponentV1, PresentationKind,
+    PresentationSceneV1, PresentationStringV1, PresentationStyleV1, SectionInput, encode,
+    encode_manifest_v1, encode_presentation_bindings_v1, encode_presentation_strings_v1,
+    encode_presentation_styles_v1, encode_presentation_v1,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -18,6 +21,79 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let package = encode(
         0x2,
         &[
+            SectionInput {
+                section_type: PRESENTATION_STYLE_TYPE,
+                schema_version: 1,
+                required: true,
+                id: 0,
+                alignment: 4,
+                bytes: encode_presentation_styles_v1(&[
+                    PresentationStyleV1 {
+                        id: 1,
+                        foreground_rgba: 0xFFFFFFFF,
+                        background_rgba: 0x202030FF,
+                    },
+                    PresentationStyleV1 {
+                        id: 2,
+                        foreground_rgba: 0xE8E8FFFF,
+                        background_rgba: 0x101018FF,
+                    },
+                    PresentationStyleV1 {
+                        id: 3,
+                        foreground_rgba: 0xFFFFFFFF,
+                        background_rgba: 0x182840FF,
+                    },
+                    PresentationStyleV1 {
+                        id: 4,
+                        foreground_rgba: 0x40E080FF,
+                        background_rgba: 0x101018FF,
+                    },
+                ])?,
+            },
+            SectionInput {
+                section_type: PRESENTATION_BINDING_TYPE,
+                schema_version: 1,
+                required: true,
+                id: 0,
+                alignment: 4,
+                bytes: encode_presentation_bindings_v1(&[
+                    PresentationBindingV1 {
+                        id: 1,
+                        source: PresentationBindingSourceV1::Actor,
+                        field: PresentationBindingFieldV1::Name,
+                        entity_id: 1,
+                    },
+                    PresentationBindingV1 {
+                        id: 2,
+                        source: PresentationBindingSourceV1::Party,
+                        field: PresentationBindingFieldV1::Count,
+                        entity_id: 0,
+                    },
+                    PresentationBindingV1 {
+                        id: 3,
+                        source: PresentationBindingSourceV1::Actor,
+                        field: PresentationBindingFieldV1::CurrentHp,
+                        entity_id: 1,
+                    },
+                ])?,
+            },
+            SectionInput {
+                section_type: PRESENTATION_STRING_TYPE,
+                schema_version: 1,
+                required: true,
+                id: 0,
+                alignment: 4,
+                bytes: encode_presentation_strings_v1(&[
+                    PresentationStringV1 {
+                        id: 100,
+                        value: "Status".to_owned(),
+                    },
+                    PresentationStringV1 {
+                        id: 200,
+                        value: "Inventory".to_owned(),
+                    },
+                ])?,
+            },
             SectionInput {
                 section_type: PRESENTATION_TYPE,
                 schema_version: 1,
@@ -74,7 +150,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             width: 288,
                             height: 144,
                             style_id: 3,
-                            binding_id: 4,
+                            binding_id: 2,
                             content_id: 200,
                         },
                         PresentationComponentV1 {
@@ -86,7 +162,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             width: 128,
                             height: 12,
                             style_id: 4,
-                            binding_id: 5,
+                            binding_id: 3,
                             content_id: 0,
                         },
                     ],

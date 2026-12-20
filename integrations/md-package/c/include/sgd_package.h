@@ -77,6 +77,25 @@ typedef struct {
     uint32_t content_id;
 } SgdpPresentationComponentV1;
 
+typedef struct {
+    uint16_t id;
+    uint32_t foreground_rgba;
+    uint32_t background_rgba;
+} SgdpPresentationStyleV1;
+
+typedef struct {
+    uint16_t id;
+    uint8_t source;
+    uint8_t field;
+    uint32_t entity_id;
+} SgdpPresentationBindingV1;
+
+typedef struct {
+    uint32_t id;
+    const uint8_t *bytes;
+    uint16_t length;
+} SgdpPresentationStringV1;
+
 SgdpStatus sgdp_open(const uint8_t *bytes, size_t size,
                      uint32_t supported_capabilities, SgdpPackage *out);
 SgdpStatus sgdp_section_at(const SgdpPackage *package, uint16_t index,
@@ -92,6 +111,13 @@ SgdpStatus sgdp_presentation_v1_open(const SgdpSection *section,
 SgdpStatus sgdp_presentation_v1_component_at(
     const SgdpPresentationV1 *presentation, uint16_t index,
     SgdpPresentationComponentV1 *out);
+SgdpStatus sgdp_presentation_style_v1_find(
+    const SgdpPackage *package, uint16_t id, SgdpPresentationStyleV1 *out);
+SgdpStatus sgdp_presentation_binding_v1_find(
+    const SgdpPackage *package, uint16_t id, SgdpPresentationBindingV1 *out);
+SgdpStatus sgdp_presentation_string_v1_find(
+    const SgdpPackage *package, uint32_t id, SgdpPresentationStringV1 *out);
+SgdpStatus sgdp_validate_presentation_references(const SgdpPackage *package);
 uint32_t sgdp_crc32(const uint8_t *bytes, size_t size);
 
 #endif

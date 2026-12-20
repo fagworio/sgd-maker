@@ -19,11 +19,15 @@ pub const MANIFEST_MAGIC: &[u8; 4] = b"SGMF";
 pub const MANIFEST_FIXED_SIZE: usize = 26;
 pub const MANIFEST_MAX_TOKEN_BYTES: usize = 1024;
 pub const PRESENTATION_TYPE: [u8; 4] = *b"PRES";
+pub const PRESENTATION_STYLE_TYPE: [u8; 4] = *b"STYL";
+pub const PRESENTATION_BINDING_TYPE: [u8; 4] = *b"BIND";
+pub const PRESENTATION_STRING_TYPE: [u8; 4] = *b"STRS";
 pub const PRESENTATION_MAGIC: &[u8; 4] = b"PUI1";
 pub const PRESENTATION_SCHEMA_VERSION: u16 = 1;
 pub const PRESENTATION_HEADER_SIZE: usize = 12;
 pub const PRESENTATION_COMPONENT_SIZE: usize = 20;
 pub const PRESENTATION_MAX_COMPONENTS: usize = 64;
+pub const PRESENTATION_MAX_TABLE_ENTRIES: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackageError {
@@ -100,6 +104,72 @@ impl TryFrom<u8> for PresentationAlignment {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PresentationBindingSourceV1 {
+    Actor = 1,
+    Party = 2,
+    Target = 3,
+    Variable = 4,
+    Switch = 5,
+    Inventory = 6,
+}
+
+impl TryFrom<u8> for PresentationBindingSourceV1 {
+    type Error = PackageError;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            1 => Ok(Self::Actor),
+            2 => Ok(Self::Party),
+            3 => Ok(Self::Target),
+            4 => Ok(Self::Variable),
+            5 => Ok(Self::Switch),
+            6 => Ok(Self::Inventory),
+            _ => Err(PackageError::InvalidPresentation),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PresentationBindingFieldV1 {
+    Name = 1,
+    CurrentHp = 2,
+    MaxHp = 3,
+    CurrentMp = 4,
+    MaxMp = 5,
+    Atb = 6,
+    Level = 7,
+    Gold = 8,
+    Count = 9,
+    Value = 10,
+    Enabled = 11,
+    Visible = 12,
+}
+
+impl TryFrom<u8> for PresentationBindingFieldV1 {
+    type Error = PackageError;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            1 => Ok(Self::Name),
+            2 => Ok(Self::CurrentHp),
+            3 => Ok(Self::MaxHp),
+            4 => Ok(Self::CurrentMp),
+            5 => Ok(Self::MaxMp),
+            6 => Ok(Self::Atb),
+            7 => Ok(Self::Level),
+            8 => Ok(Self::Gold),
+            9 => Ok(Self::Count),
+            10 => Ok(Self::Value),
+            11 => Ok(Self::Enabled),
+            12 => Ok(Self::Visible),
+            _ => Err(PackageError::InvalidPresentation),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PresentationComponentV1 {
     pub id: u16,
@@ -119,6 +189,28 @@ pub struct PresentationSceneV1 {
     pub canvas_width: u16,
     pub canvas_height: u16,
     pub components: Vec<PresentationComponentV1>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresentationStyleV1 {
+    pub id: u16,
+    pub foreground_rgba: u32,
+    pub background_rgba: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresentationBindingV1 {
+    pub id: u16,
+    pub source: PresentationBindingSourceV1,
+    pub field: PresentationBindingFieldV1,
+    /// Actor/item/switch/variable ID; zero selects the current party or target.
+    pub entity_id: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresentationStringV1 {
+    pub id: u32,
+    pub value: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,6 +330,294 @@ pub fn decode_presentation_v1(bytes: &[u8]) -> Result<PresentationSceneV1View<'_
         }
     }
     Ok(view)
+}
+
+pub fn encode_presentation_styles_v1(
+    styles: &[PresentationStyleV1],
+) -> Result<Vec<u8>, PackageError> {
+    if styles.len() > PRESENTATION_MAX_TABLE_ENTRIES || styles.len() > u16::MAX as usize {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let mut sorted = styles.to_vec();
+    sorted.sort_by_key(|style| style.id);
+    if sorted.iter().any(|style| style.id == 0)
+        || sorted.windows(2).any(|pair| pair[0].id == pair[1].id)
+    {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let mut out = vec![0u8; 8 + sorted.len() * 10];
+    out[..4].copy_from_slice(b"STY1");
+    put_u16(&mut out, 4, 1);
+    put_u16(&mut out, 6, sorted.len() as u16);
+    for (index, style) in sorted.iter().enumerate() {
+        let offset = 8 + index * 10;
+        put_u16(&mut out, offset, style.id);
+        put_u32(&mut out, offset + 2, style.foreground_rgba);
+        put_u32(&mut out, offset + 6, style.background_rgba);
+    }
+    Ok(out)
+}
+
+pub fn decode_presentation_styles_v1(
+    bytes: &[u8],
+) -> Result<std::collections::BTreeSet<u16>, PackageError> {
+    if bytes.len() < 8 || &bytes[..4] != b"STY1" || get_u16(bytes, 4)? != 1 {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let count = get_u16(bytes, 6)? as usize;
+    if count > PRESENTATION_MAX_TABLE_ENTRIES || bytes.len() != 8 + count * 10 {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    let mut previous = 0;
+    for index in 0..count {
+        let id = get_u16(bytes, 8 + index * 10)?;
+        if id == 0 || id <= previous || !ids.insert(id) {
+            return Err(PackageError::InvalidPresentation);
+        }
+        previous = id;
+    }
+    Ok(ids)
+}
+
+pub fn encode_presentation_bindings_v1(
+    bindings: &[PresentationBindingV1],
+) -> Result<Vec<u8>, PackageError> {
+    if bindings.len() > PRESENTATION_MAX_TABLE_ENTRIES || bindings.len() > u16::MAX as usize {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let mut sorted = bindings.to_vec();
+    sorted.sort_by_key(|binding| binding.id);
+    if sorted
+        .iter()
+        .any(|binding| binding.id == 0 || !binding_is_valid(binding))
+        || sorted.windows(2).any(|pair| pair[0].id == pair[1].id)
+    {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let mut out = vec![0u8; 8 + sorted.len() * 8];
+    out[..4].copy_from_slice(b"BND1");
+    put_u16(&mut out, 4, 1);
+    put_u16(&mut out, 6, sorted.len() as u16);
+    for (index, binding) in sorted.iter().enumerate() {
+        let offset = 8 + index * 8;
+        put_u16(&mut out, offset, binding.id);
+        out[offset + 2] = binding.source as u8;
+        out[offset + 3] = binding.field as u8;
+        put_u32(&mut out, offset + 4, binding.entity_id);
+    }
+    Ok(out)
+}
+
+pub fn decode_presentation_bindings_v1(
+    bytes: &[u8],
+) -> Result<std::collections::BTreeSet<u16>, PackageError> {
+    if bytes.len() < 8 || &bytes[..4] != b"BND1" || get_u16(bytes, 4)? != 1 {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let count = get_u16(bytes, 6)? as usize;
+    if count > PRESENTATION_MAX_TABLE_ENTRIES || bytes.len() != 8 + count * 8 {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    let mut previous = 0;
+    for index in 0..count {
+        let offset = 8 + index * 8;
+        let binding = PresentationBindingV1 {
+            id: get_u16(bytes, offset)?,
+            source: bytes[offset + 2].try_into()?,
+            field: bytes[offset + 3].try_into()?,
+            entity_id: get_u32(bytes, offset + 4)?,
+        };
+        if binding.id == 0
+            || binding.id <= previous
+            || !binding_is_valid(&binding)
+            || !ids.insert(binding.id)
+        {
+            return Err(PackageError::InvalidPresentation);
+        }
+        previous = binding.id;
+    }
+    Ok(ids)
+}
+
+fn binding_is_valid(binding: &PresentationBindingV1) -> bool {
+    use PresentationBindingFieldV1 as Field;
+    use PresentationBindingSourceV1 as Source;
+    let valid_field = match binding.source {
+        Source::Actor => matches!(
+            binding.field,
+            Field::Name
+                | Field::CurrentHp
+                | Field::MaxHp
+                | Field::CurrentMp
+                | Field::MaxMp
+                | Field::Atb
+                | Field::Level
+                | Field::Enabled
+                | Field::Visible
+        ),
+        Source::Party => matches!(
+            binding.field,
+            Field::Count | Field::Gold | Field::Enabled | Field::Visible
+        ),
+        Source::Target => matches!(
+            binding.field,
+            Field::Name
+                | Field::CurrentHp
+                | Field::MaxHp
+                | Field::CurrentMp
+                | Field::MaxMp
+                | Field::Atb
+                | Field::Enabled
+                | Field::Visible
+        ),
+        Source::Variable | Source::Switch => {
+            matches!(
+                binding.field,
+                Field::Value | Field::Enabled | Field::Visible
+            )
+        }
+        Source::Inventory => matches!(
+            binding.field,
+            Field::Count | Field::Enabled | Field::Visible
+        ),
+    };
+    let valid_entity = match binding.source {
+        Source::Party | Source::Target => binding.entity_id == 0,
+        Source::Actor | Source::Variable | Source::Switch | Source::Inventory => {
+            binding.entity_id != 0
+        }
+    };
+    valid_field && valid_entity
+}
+
+pub fn encode_presentation_strings_v1(
+    strings: &[PresentationStringV1],
+) -> Result<Vec<u8>, PackageError> {
+    if strings.len() > PRESENTATION_MAX_TABLE_ENTRIES || strings.len() > u16::MAX as usize {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let mut sorted = strings.to_vec();
+    sorted.sort_by_key(|string| string.id);
+    if sorted
+        .iter()
+        .any(|string| string.id == 0 || string.value.len() > u16::MAX as usize)
+        || sorted.windows(2).any(|pair| pair[0].id == pair[1].id)
+    {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let payload_size = sorted
+        .iter()
+        .try_fold(8usize, |size, string| {
+            size.checked_add(6)?.checked_add(string.value.len())
+        })
+        .ok_or(PackageError::SizeOverflow)?;
+    u32::try_from(payload_size).map_err(|_| PackageError::SizeOverflow)?;
+    let mut out = vec![0u8; 8];
+    out[..4].copy_from_slice(b"STR1");
+    put_u16(&mut out, 4, 1);
+    put_u16(&mut out, 6, sorted.len() as u16);
+    for string in sorted {
+        out.extend_from_slice(&string.id.to_be_bytes());
+        out.extend_from_slice(&(string.value.len() as u16).to_be_bytes());
+        out.extend_from_slice(string.value.as_bytes());
+    }
+    Ok(out)
+}
+
+pub fn decode_presentation_strings_v1(
+    bytes: &[u8],
+) -> Result<std::collections::BTreeMap<u32, &str>, PackageError> {
+    if bytes.len() < 8 || &bytes[..4] != b"STR1" || get_u16(bytes, 4)? != 1 {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let count = get_u16(bytes, 6)? as usize;
+    if count > PRESENTATION_MAX_TABLE_ENTRIES {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let mut offset = 8;
+    let mut strings = std::collections::BTreeMap::new();
+    let mut previous = 0;
+    for _ in 0..count {
+        let id = get_u32(bytes, offset)?;
+        let length = get_u16(bytes, offset + 4)? as usize;
+        offset = offset.checked_add(6).ok_or(PackageError::SizeOverflow)?;
+        let end = offset
+            .checked_add(length)
+            .ok_or(PackageError::SizeOverflow)?;
+        let value = std::str::from_utf8(bytes.get(offset..end).ok_or(PackageError::Truncated)?)
+            .map_err(|_| PackageError::InvalidPresentation)?;
+        if id == 0 || id <= previous || strings.insert(id, value).is_some() {
+            return Err(PackageError::InvalidPresentation);
+        }
+        previous = id;
+        offset = end;
+    }
+    if offset != bytes.len() {
+        return Err(PackageError::InvalidPresentation);
+    }
+    Ok(strings)
+}
+
+impl PackageView<'_> {
+    /// Ensures every nonzero reference in required presentation scenes resolves
+    /// in the matching required style, binding, or string table.
+    pub fn validate_presentation_references(&self) -> Result<(), PackageError> {
+        let scenes = self
+            .sections
+            .iter()
+            .filter(|section| section.section_type == PRESENTATION_TYPE);
+        let mut scenes = scenes.peekable();
+        if scenes.peek().is_none() {
+            return Ok(());
+        }
+        let styles = required_table(self, PRESENTATION_STYLE_TYPE)?
+            .map(decode_presentation_styles_v1)
+            .transpose()?
+            .unwrap_or_default();
+        let bindings = required_table(self, PRESENTATION_BINDING_TYPE)?
+            .map(decode_presentation_bindings_v1)
+            .transpose()?
+            .unwrap_or_default();
+        let strings = required_table(self, PRESENTATION_STRING_TYPE)?
+            .map(decode_presentation_strings_v1)
+            .transpose()?
+            .unwrap_or_default();
+        for section in scenes {
+            if !section.required || section.schema_version != 1 {
+                return Err(PackageError::InvalidPresentation);
+            }
+            let scene = decode_presentation_v1(section.bytes)?;
+            for index in 0..scene.component_count as usize {
+                let component = scene.component_at(index)?;
+                if (component.style_id != 0 && !styles.contains(&component.style_id))
+                    || (component.binding_id != 0 && !bindings.contains(&component.binding_id))
+                    || (component.content_id != 0 && !strings.contains_key(&component.content_id))
+                {
+                    return Err(PackageError::InvalidPresentation);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn required_table<'a>(
+    package: &'a PackageView<'a>,
+    section_type: [u8; 4],
+) -> Result<Option<&'a [u8]>, PackageError> {
+    let mut matches = package
+        .sections
+        .iter()
+        .filter(|section| section.section_type == section_type && section.id == 0);
+    let Some(section) = matches.next() else {
+        return Ok(None);
+    };
+    if matches.next().is_some() || !section.required || section.schema_version != 1 {
+        return Err(PackageError::InvalidPresentation);
+    }
+    Ok(Some(section.bytes))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -906,6 +1286,194 @@ mod tests {
         bytes[2] = 99;
         assert_eq!(
             decode_presentation_v1(&bytes),
+            Err(PackageError::InvalidPresentation)
+        );
+    }
+
+    #[test]
+    fn presentation_reference_tables_roundtrip_and_reject_invalid_bindings() {
+        let styles = encode_presentation_styles_v1(&[
+            PresentationStyleV1 {
+                id: 2,
+                foreground_rgba: 0xFFFFFFFF,
+                background_rgba: 0x000000FF,
+            },
+            PresentationStyleV1 {
+                id: 1,
+                foreground_rgba: 0x80C0FFFF,
+                background_rgba: 0x102030FF,
+            },
+        ])
+        .unwrap();
+        assert_eq!(
+            decode_presentation_styles_v1(&styles).unwrap(),
+            [1, 2].into()
+        );
+
+        let bindings = encode_presentation_bindings_v1(&[
+            PresentationBindingV1 {
+                id: 1,
+                source: PresentationBindingSourceV1::Actor,
+                field: PresentationBindingFieldV1::CurrentHp,
+                entity_id: 7,
+            },
+            PresentationBindingV1 {
+                id: 2,
+                source: PresentationBindingSourceV1::Party,
+                field: PresentationBindingFieldV1::Count,
+                entity_id: 0,
+            },
+        ])
+        .unwrap();
+        assert_eq!(
+            decode_presentation_bindings_v1(&bindings).unwrap(),
+            [1, 2].into()
+        );
+        let invalid_binding = [PresentationBindingV1 {
+            id: 1,
+            source: PresentationBindingSourceV1::Actor,
+            field: PresentationBindingFieldV1::Count,
+            entity_id: 7,
+        }];
+        assert_eq!(
+            encode_presentation_bindings_v1(&invalid_binding),
+            Err(PackageError::InvalidPresentation)
+        );
+
+        let strings = encode_presentation_strings_v1(&[
+            PresentationStringV1 {
+                id: 20,
+                value: "Inventory".to_owned(),
+            },
+            PresentationStringV1 {
+                id: 10,
+                value: "Status".to_owned(),
+            },
+        ])
+        .unwrap();
+        let decoded_strings = decode_presentation_strings_v1(&strings).unwrap();
+        assert_eq!(decoded_strings.get(&10), Some(&"Status"));
+        assert_eq!(decoded_strings.get(&20), Some(&"Inventory"));
+
+        let mut invalid_utf8 = strings;
+        invalid_utf8[14] = 0xFF;
+        assert_eq!(
+            decode_presentation_strings_v1(&invalid_utf8),
+            Err(PackageError::InvalidPresentation)
+        );
+    }
+
+    #[test]
+    fn package_presentation_references_must_resolve() {
+        let manifest = encode_manifest_v1(&ManifestV1 {
+            source_engine: *b"RM23",
+            target_backend: *b"SGDK",
+            compiler_version: [0, 1, 0],
+            project_id: "sha256:fixture".to_owned(),
+            source_revision: "sha256:revision".to_owned(),
+        })
+        .unwrap();
+        let scene = encode_presentation_v1(&PresentationSceneV1 {
+            canvas_width: 32,
+            canvas_height: 32,
+            components: vec![PresentationComponentV1 {
+                id: 1,
+                kind: PresentationKind::Text,
+                alignment: PresentationAlignment::Start,
+                x: 0,
+                y: 0,
+                width: 32,
+                height: 16,
+                style_id: 1,
+                binding_id: 1,
+                content_id: 10,
+            }],
+        })
+        .unwrap();
+        let package = encode(
+            0,
+            &[
+                SectionInput {
+                    section_type: MANIFEST_TYPE,
+                    schema_version: 1,
+                    required: true,
+                    id: MANIFEST_ID,
+                    alignment: 4,
+                    bytes: manifest,
+                },
+                SectionInput {
+                    section_type: PRESENTATION_TYPE,
+                    schema_version: 1,
+                    required: true,
+                    id: 0,
+                    alignment: 4,
+                    bytes: scene,
+                },
+                SectionInput {
+                    section_type: PRESENTATION_STYLE_TYPE,
+                    schema_version: 1,
+                    required: true,
+                    id: 0,
+                    alignment: 4,
+                    bytes: encode_presentation_styles_v1(&[PresentationStyleV1 {
+                        id: 1,
+                        foreground_rgba: u32::MAX,
+                        background_rgba: 0,
+                    }])
+                    .unwrap(),
+                },
+                SectionInput {
+                    section_type: PRESENTATION_BINDING_TYPE,
+                    schema_version: 1,
+                    required: true,
+                    id: 0,
+                    alignment: 4,
+                    bytes: encode_presentation_bindings_v1(&[PresentationBindingV1 {
+                        id: 1,
+                        source: PresentationBindingSourceV1::Actor,
+                        field: PresentationBindingFieldV1::Name,
+                        entity_id: 1,
+                    }])
+                    .unwrap(),
+                },
+                SectionInput {
+                    section_type: PRESENTATION_STRING_TYPE,
+                    schema_version: 1,
+                    required: true,
+                    id: 0,
+                    alignment: 4,
+                    bytes: encode_presentation_strings_v1(&[PresentationStringV1 {
+                        id: 10,
+                        value: "Hero".to_owned(),
+                    }])
+                    .unwrap(),
+                },
+            ],
+        )
+        .unwrap();
+        let decoded = decode(&package, 0).unwrap();
+        decoded.validate_presentation_references().unwrap();
+
+        let mut dangling = package.clone();
+        let view = decode(&dangling, 0).unwrap();
+        let scene_index = view
+            .sections
+            .iter()
+            .position(|section| section.section_type == PRESENTATION_TYPE)
+            .unwrap();
+        let directory_entry = HEADER_SIZE + scene_index * DIRECTORY_ENTRY_SIZE;
+        let scene_offset = get_u32(&dangling, directory_entry + 12).unwrap() as usize;
+        put_u16(&mut dangling, scene_offset + 24, 2);
+        let scene_length = get_u32(&dangling, directory_entry + 16).unwrap() as usize;
+        let scene_crc = crc32(&dangling[scene_offset..scene_offset + scene_length]);
+        put_u32(&mut dangling, directory_entry + 24, scene_crc);
+        let payload_crc = crc32(&dangling[HEADER_SIZE..]);
+        put_u32(&mut dangling, 24, payload_crc);
+        let header_crc = crc32(&dangling[..28]);
+        put_u32(&mut dangling, 28, header_crc);
+        let decoded_dangling = decode(&dangling, 0).unwrap();
+        assert_eq!(
+            decoded_dangling.validate_presentation_references(),
             Err(PackageError::InvalidPresentation)
         );
     }

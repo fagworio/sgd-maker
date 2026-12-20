@@ -302,3 +302,200 @@ SgdpStatus sgdp_presentation_v1_open(const SgdpSection *section,
     }
     return SGDP_OK;
 }
+
+static int presentation_binding_valid(uint8_t source, uint8_t field,
+                                      uint32_t entity_id) {
+    int valid_field = 0;
+    if (source == 1 || source == 3) { /* Actor or current target. */
+        valid_field = (field >= 1 && field <= 7) || field == 11 || field == 12;
+    } else if (source == 2) { /* Party. */
+        valid_field = field == 9 || field == 8 || field == 11 || field == 12;
+    } else if (source == 4 || source == 5) { /* Variable or switch. */
+        valid_field = field == 10 || field == 11 || field == 12;
+    } else if (source == 6) { /* Inventory. */
+        valid_field = field == 9 || field == 11 || field == 12;
+    }
+    if (!valid_field || source < 1 || source > 6) return 0;
+    if (source == 2 || source == 3) return entity_id == 0;
+    return entity_id != 0;
+}
+
+static int presentation_utf8_valid(const uint8_t *bytes, size_t length) {
+    size_t i = 0;
+    while (i < length) {
+        uint8_t a = bytes[i++];
+        if (a <= 0x7F) continue;
+        if (a >= 0xC2 && a <= 0xDF) {
+            if (i >= length || (bytes[i] & 0xC0) != 0x80) return 0;
+            i++;
+        } else if (a >= 0xE0 && a <= 0xEF) {
+            uint8_t b;
+            uint8_t c;
+            if (length - i < 2) return 0;
+            b = bytes[i++];
+            c = bytes[i++];
+            if ((c & 0xC0) != 0x80 || (b & 0xC0) != 0x80
+                || (a == 0xE0 && b < 0xA0) || (a == 0xED && b >= 0xA0)) return 0;
+        } else if (a >= 0xF0 && a <= 0xF4) {
+            uint8_t b;
+            uint8_t c;
+            uint8_t d;
+            if (length - i < 3) return 0;
+            b = bytes[i++];
+            c = bytes[i++];
+            d = bytes[i++];
+            if ((b & 0xC0) != 0x80 || (c & 0xC0) != 0x80 || (d & 0xC0) != 0x80
+                || (a == 0xF0 && b < 0x90) || (a == 0xF4 && b >= 0x90)) return 0;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+SgdpStatus sgdp_presentation_style_v1_find(
+    const SgdpPackage *package, uint16_t id, SgdpPresentationStyleV1 *out) {
+    SgdpSection section;
+    uint16_t count;
+    uint16_t i;
+    uint16_t previous = 0;
+    int found = 0;
+    SgdpStatus status;
+    if (package == NULL || out == NULL || id == 0) return SGDP_ERR_PRESENTATION;
+    status = sgdp_find(package, (const uint8_t *)"STYL", 0, &section);
+    if (status != SGDP_OK) return status;
+    if ((section.flags & SGDP_FLAG_REQUIRED) == 0 || section.schema_version != 1
+        || section.length < 8 || memcmp(section.bytes, "STY1", 4) != 0
+        || read_u16be(section.bytes + 4) != 1) return SGDP_ERR_PRESENTATION;
+    count = read_u16be(section.bytes + 6);
+    if (count > 4096 || section.length != 8u + (size_t)count * 10u)
+        return SGDP_ERR_PRESENTATION;
+    for (i = 0; i < count; ++i) {
+        size_t offset = 8u + (size_t)i * 10u;
+        uint16_t current = read_u16be(section.bytes + offset);
+        if (current == 0 || current <= previous) return SGDP_ERR_PRESENTATION;
+        previous = current;
+        if (current == id) {
+            out->id = current;
+            out->foreground_rgba = read_u32be(section.bytes + offset + 2);
+            out->background_rgba = read_u32be(section.bytes + offset + 6);
+            found = 1;
+        }
+    }
+    return found ? SGDP_OK : SGDP_ERR_NOT_FOUND;
+}
+
+SgdpStatus sgdp_presentation_binding_v1_find(
+    const SgdpPackage *package, uint16_t id, SgdpPresentationBindingV1 *out) {
+    SgdpSection section;
+    uint16_t count;
+    uint16_t i;
+    uint16_t previous = 0;
+    int found = 0;
+    SgdpStatus status;
+    if (package == NULL || out == NULL || id == 0) return SGDP_ERR_PRESENTATION;
+    status = sgdp_find(package, (const uint8_t *)"BIND", 0, &section);
+    if (status != SGDP_OK) return status;
+    if ((section.flags & SGDP_FLAG_REQUIRED) == 0 || section.schema_version != 1
+        || section.length < 8 || memcmp(section.bytes, "BND1", 4) != 0
+        || read_u16be(section.bytes + 4) != 1) return SGDP_ERR_PRESENTATION;
+    count = read_u16be(section.bytes + 6);
+    if (count > 4096 || section.length != 8u + (size_t)count * 8u)
+        return SGDP_ERR_PRESENTATION;
+    for (i = 0; i < count; ++i) {
+        size_t offset = 8u + (size_t)i * 8u;
+        uint16_t current = read_u16be(section.bytes + offset);
+        uint8_t source = section.bytes[offset + 2];
+        uint8_t field = section.bytes[offset + 3];
+        uint32_t entity_id = read_u32be(section.bytes + offset + 4);
+        if (current == 0 || current <= previous
+            || !presentation_binding_valid(source, field, entity_id))
+            return SGDP_ERR_PRESENTATION;
+        previous = current;
+        if (current == id) {
+            out->id = current;
+            out->source = source;
+            out->field = field;
+            out->entity_id = entity_id;
+            found = 1;
+        }
+    }
+    return found ? SGDP_OK : SGDP_ERR_NOT_FOUND;
+}
+
+SgdpStatus sgdp_presentation_string_v1_find(
+    const SgdpPackage *package, uint32_t id, SgdpPresentationStringV1 *out) {
+    SgdpSection section;
+    uint16_t count;
+    uint16_t i;
+    uint32_t previous = 0;
+    size_t offset = 8;
+    int found = 0;
+    SgdpStatus status;
+    if (package == NULL || out == NULL || id == 0) return SGDP_ERR_PRESENTATION;
+    status = sgdp_find(package, (const uint8_t *)"STRS", 0, &section);
+    if (status != SGDP_OK) return status;
+    if ((section.flags & SGDP_FLAG_REQUIRED) == 0 || section.schema_version != 1
+        || section.length < 8 || memcmp(section.bytes, "STR1", 4) != 0
+        || read_u16be(section.bytes + 4) != 1) return SGDP_ERR_PRESENTATION;
+    count = read_u16be(section.bytes + 6);
+    if (count > 4096) return SGDP_ERR_PRESENTATION;
+    for (i = 0; i < count; ++i) {
+        uint32_t current;
+        uint16_t length;
+        if (offset > section.length || section.length - offset < 6)
+            return SGDP_ERR_PRESENTATION;
+        current = read_u32be(section.bytes + offset);
+        length = read_u16be(section.bytes + offset + 4);
+        offset += 6;
+        if (current == 0 || current <= previous || length > section.length - offset
+            || !presentation_utf8_valid(section.bytes + offset, length))
+            return SGDP_ERR_PRESENTATION;
+        previous = current;
+        if (current == id) {
+            out->id = current;
+            out->bytes = section.bytes + offset;
+            out->length = length;
+            found = 1;
+        }
+        offset += length;
+    }
+    if (offset != section.length) return SGDP_ERR_PRESENTATION;
+    return found ? SGDP_OK : SGDP_ERR_NOT_FOUND;
+}
+
+SgdpStatus sgdp_validate_presentation_references(const SgdpPackage *package) {
+    uint16_t section_index;
+    if (package == NULL) return SGDP_ERR_PRESENTATION;
+    for (section_index = 0; section_index < package->section_count; ++section_index) {
+        SgdpSection section;
+        SgdpPresentationV1 scene;
+        SgdpStatus status = sgdp_section_at(package, section_index, &section);
+        uint16_t component_index;
+        if (status != SGDP_OK) return status;
+        if (memcmp(section.type, "PRES", 4) != 0) continue;
+        status = sgdp_presentation_v1_open(&section, &scene);
+        if (status != SGDP_OK) return status;
+        for (component_index = 0; component_index < scene.component_count; ++component_index) {
+            SgdpPresentationComponentV1 component;
+            status = sgdp_presentation_v1_component_at(&scene, component_index, &component);
+            if (status != SGDP_OK) return status;
+            if (component.style_id != 0) {
+                SgdpPresentationStyleV1 style;
+                if (sgdp_presentation_style_v1_find(package, component.style_id, &style) != SGDP_OK)
+                    return SGDP_ERR_PRESENTATION;
+            }
+            if (component.binding_id != 0) {
+                SgdpPresentationBindingV1 binding;
+                if (sgdp_presentation_binding_v1_find(package, component.binding_id, &binding) != SGDP_OK)
+                    return SGDP_ERR_PRESENTATION;
+            }
+            if (component.content_id != 0) {
+                SgdpPresentationStringV1 string;
+                if (sgdp_presentation_string_v1_find(package, component.content_id, &string) != SGDP_OK)
+                    return SGDP_ERR_PRESENTATION;
+            }
+        }
+    }
+    return SGDP_OK;
+}

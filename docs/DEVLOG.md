@@ -2,7 +2,7 @@
 
 ## 2026-12-20 — Auditoria MD08 AOT orientada por dados — IN_PROGRESS
 
-- Adicionado o primeiro contrato `PRES`/Presentation payload v1 ao pacote SGDP. Rust serializa canvas lógico e componentes declarativos (`Window`, `Text`, `Sprite`, `Gauge`, `List`); Rust e C rejeitam versão/tipo/âncora inválidos, IDs de componente repetidos e retângulos fora do canvas. Dois IDs de cena no fixture compartilham o mesmo decoder C. Isso é um codec host, sem temas/string table, resolução de bindings, lowering de projeto ou desenho SGDK.
+- Estendido o payload host `PRES` v1 com tabelas `STYL`, `BIND` e `STRS`. Rust e C validam ordem/IDs, UTF-8, combinações de source/field e referências de estilo/binding/conteúdo entre seções. Fixture Rust traz duas cenas e bindings válidos; o consumidor C compartilha o decoder e rejeita referências dangling, campo de binding inválido e UTF-8 inválido. Isso não é geração da Semantic IR nem desenho/execução SGDK.
 - Verificações do incremento: `cargo fmt --manifest-path integrations/md-package/Cargo.toml`; `cargo clippy --manifest-path integrations/md-package/Cargo.toml --all-targets -- -D warnings`; `cargo test --manifest-path integrations/md-package/Cargo.toml` (7 testes Rust); `integrations/md-package/scripts/check-rust-c.sh` (Rust, C11 estrito, fixture golden, dois descriptors lidos pelo C, negativos de envelope e exportações repetidas); todas passaram. O fixture binário `package-v1.sgp` foi regenerado pelo produtor Rust.
 
 - Criada a worktree isolada `codex/md08-aot-runtime-audit` em `main@fcc2a371f25bbb38a3548ae7d23a2641129ed148`; o checkout principal e `RPG_RT.edb` foram preservados. A sessão MD08 continuava com lock `megadrive` ativo; seus arquivos foram lidos sem alteração.
