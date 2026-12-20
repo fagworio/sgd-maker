@@ -49,9 +49,6 @@ SgdpStatus sgdp_open(const uint8_t *bytes, size_t size,
     uint32_t directory_offset;
     uint32_t required_caps;
     size_t directory_end;
-    size_t range_offsets[SGDP_MAX_SECTIONS];
-    size_t range_lengths[SGDP_MAX_SECTIONS];
-    uint16_t range_order[SGDP_MAX_SECTIONS];
     uint16_t i;
     int manifest_found = 0;
     if (bytes == NULL || out == NULL || size < SGDP_HEADER_SIZE) return SGDP_ERR_TRUNCATED;
@@ -98,31 +95,49 @@ SgdpStatus sgdp_open(const uint8_t *bytes, size_t size,
         if (memcmp(entry, "MANF", 4) == 0 && id == 0 && (flags & SGDP_FLAG_REQUIRED) != 0) {
             manifest_found = 1;
         }
-        range_offsets[i] = offset;
-        range_lengths[i] = length;
-        range_order[i] = i;
     }
     if (!manifest_found) return SGDP_ERR_MANIFEST;
 
-    /* Stable insertion sort by payload offset; section count is capped at 256. */
-    for (i = 1; i < count; ++i) {
-        uint16_t key = range_order[i];
-        uint16_t j = i;
-        while (j > 0 && range_offsets[range_order[j - 1]] > range_offsets[key]) {
-            range_order[j] = range_order[j - 1];
-            --j;
-        }
-        range_order[j] = key;
-    }
+    /* Walk payload ranges in offset order without a section-count-sized stack buffer.
+     * When this reader is integrated on the 68000, scratch stack space is a
+     * significant constraint. The directory is capped at 256 entries, so this
+     * O(n^2) selection is limited to 65,536 comparisons. */
     {
         size_t cursor = directory_end;
-        for (i = 0; i < count; ++i) {
-            uint16_t index = range_order[i];
-            size_t start = range_offsets[index];
-            size_t end = start + range_lengths[index];
-            if (start < cursor) return SGDP_ERR_OVERLAP;
-            if (!is_zero(bytes, cursor, start)) return SGDP_ERR_PADDING;
-            cursor = end;
+        uint32_t previous_offset = 0;
+        uint16_t previous_index = 0;
+        int have_previous = 0;
+        uint16_t rank;
+        for (rank = 0; rank < count; ++rank) {
+            uint16_t index;
+            uint16_t selected = 0;
+            uint32_t selected_offset = 0;
+            int selected_found = 0;
+            for (index = 0; index < count; ++index) {
+                const uint8_t *entry = bytes + directory_offset + (size_t)index * entry_size;
+                uint32_t offset = read_u32be(entry + 12);
+                if (have_previous
+                    && (offset < previous_offset
+                        || (offset == previous_offset && index <= previous_index))) continue;
+                if (!selected_found || offset < selected_offset
+                    || (offset == selected_offset && index < selected)) {
+                    selected = index;
+                    selected_offset = offset;
+                    selected_found = 1;
+                }
+            }
+            if (!selected_found) return SGDP_ERR_SECTION;
+            {
+                const uint8_t *entry = bytes + directory_offset + (size_t)selected * entry_size;
+                size_t start = read_u32be(entry + 12);
+                size_t end = start + (size_t)read_u32be(entry + 16);
+                if (start < cursor) return SGDP_ERR_OVERLAP;
+                if (!is_zero(bytes, cursor, start)) return SGDP_ERR_PADDING;
+                cursor = end;
+            }
+            previous_offset = selected_offset;
+            previous_index = selected;
+            have_previous = 1;
         }
         if (!is_zero(bytes, cursor, size)) return SGDP_ERR_PADDING;
     }
