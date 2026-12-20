@@ -2,7 +2,17 @@ import copy
 import unittest
 import xml.etree.ElementTree as ET
 
-from qa_lcf_semantics import approval_failures, compare_report_semantics, xml_attribute, xml_enemy, xml_item, xml_page, xml_state, xml_troop
+from qa_lcf_semantics import (
+    approval_failures,
+    compare_report_semantics,
+    xml_attribute,
+    xml_class,
+    xml_enemy,
+    xml_item,
+    xml_page,
+    xml_state,
+    xml_troop,
+)
 
 
 def _sample_xml_page(switch_a: str = "F", tile_id: str | None = None) -> ET.Element:
@@ -213,6 +223,38 @@ class ApprovalPolicyTests(unittest.TestCase):
             report, maps, actors, switches, variables, events
         )
         self.assertEqual(mismatches, {"actors.name": 1})
+
+    def test_class_semantics_compare_parameters_flags_and_learning_records(self):
+        curve = " ".join(str(value) for value in range(1, 100))
+        class_node = ET.fromstring(
+            f"""
+            <Class id="0001"><name>ScoutQA</name><two_weapon>F</two_weapon>
+              <lock_equipment>F</lock_equipment><auto_battle>F</auto_battle>
+              <super_guard>T</super_guard>
+              <parameters><Parameters><maxhp>{curve}</maxhp><maxsp>{curve}</maxsp>
+                <attack>{curve}</attack><defense>{curve}</defense>
+                <spirit>{curve}</spirit><agility>{curve}</agility></Parameters></parameters>
+              <exp_base>1</exp_base><exp_inflation>677</exp_inflation><exp_correction>-5</exp_correction>
+              <skills><Learning id="0001"><level>5</level><skill_id>1</skill_id></Learning></skills>
+              <state_ranks>2</state_ranks><attribute_ranks>1</attribute_ranks>
+              <battle_commands>1 3 4 5 0 -1 0</battle_commands>
+            </Class>
+            """
+        )
+        expected_class = xml_class(class_node)
+        report, maps, actors, switches, variables, events = _baseline_fixture_data()
+        report["classes"] = [copy.deepcopy(expected_class)]
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events, expected_classes=[expected_class]
+        )
+        self.assertEqual(mismatches, {})
+
+        report["classes"][0]["super_guard"] = False
+        report["classes"][0]["skills"][0]["skill_id"] = 2
+        _, mismatches = compare_report_semantics(
+            report, maps, actors, switches, variables, events, expected_classes=[expected_class]
+        )
+        self.assertEqual(mismatches, {"classes.super_guard": 1, "classes.skills": 1})
 
     def test_weapon_semantics_pass_and_negative_mismatches_are_detected(self):
         report, maps, actors, switches, variables, events = _baseline_fixture_data()

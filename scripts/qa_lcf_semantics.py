@@ -107,6 +107,63 @@ def xml_attribute(node: ET.Element) -> dict:
     }
 
 
+def xml_class(node: ET.Element) -> dict:
+    parameters = node.find(".//Parameters")
+    curves = None
+    if parameters is not None:
+        curves = {
+            field: _child_int_list(parameters, tag)
+            for field, tag in (
+                ("max_hp", "maxhp"),
+                ("max_sp", "maxsp"),
+                ("attack", "attack"),
+                ("defense", "defense"),
+                ("spirit", "spirit"),
+                ("agility", "agility"),
+            )
+        }
+        if any(len(values) != 99 for values in curves.values()):
+            curves = None
+    learnings = []
+    for index, learning in enumerate(node.iter("Learning"), start=1):
+        raw_id = learning.attrib.get("id", "")
+        learnings.append(
+            {
+                "id": int(raw_id) if raw_id.isdigit() else index,
+                "level": child_int(learning, "level"),
+                "skill_id": child_int(learning, "skill_id"),
+            }
+        )
+    return {
+        "id": int(node.attrib["id"]),
+        "name": child_text(node, "name") or "",
+        "two_weapon": child_bool(node, "two_weapon"),
+        "lock_equipment": child_bool(node, "lock_equipment"),
+        "auto_battle": child_bool(node, "auto_battle"),
+        "super_guard": child_bool(node, "super_guard"),
+        "parameters": curves,
+        "exp_base": child_int(node, "exp_base"),
+        "exp_inflation": child_int(node, "exp_inflation"),
+        "exp_correction": child_int(node, "exp_correction"),
+        "battler_animation_id": child_int(node, "battler_animation"),
+        "state_ranks": (
+            _child_int_list(node, "state_ranks") if child_text(node, "state_ranks") is not None else None
+        ),
+        "attribute_ranks": (
+            _child_int_list(node, "attribute_ranks")
+            if child_text(node, "attribute_ranks") is not None
+            else None
+        ),
+        "battle_commands": (
+            _child_int_list(node, "battle_commands")
+            if child_text(node, "battle_commands") is not None
+            else None
+        ),
+        "skill_count": len(learnings),
+        "skills": learnings,
+    }
+
+
 def _child_int_list(node: ET.Element, tag: str) -> list[int]:
     txt = child_text(node, tag)
     if not txt:
@@ -478,6 +535,7 @@ def compare_report_semantics(
     expected_attributes: list[dict] | None = None,
     expected_enemies: list[dict] | None = None,
     expected_troops: list[dict] | None = None,
+    expected_classes: list[dict] | None = None,
 ) -> tuple[int, dict[str, int]]:
     mismatches: dict[str, int] = {}
     compared = 0
@@ -602,6 +660,15 @@ def compare_report_semantics(
             for field in expected:
                 if field != "id":
                     check(f"troops.{field}", expected[field], actual.get(field))
+    if expected_classes is not None:
+        actual_classes = report.get("classes", [])
+        check("classes.count", len(expected_classes), len(actual_classes))
+        actual_class_by_id = {klass["id"]: klass for klass in actual_classes}
+        for expected in expected_classes:
+            actual = actual_class_by_id.get(expected["id"], {})
+            for field in expected:
+                if field != "id":
+                    check(f"classes.{field}", expected[field], actual.get(field))
     return compared, mismatches
 
 
@@ -685,6 +752,9 @@ def run(project: pathlib.Path) -> int:
         expected_troops = [
             xml_troop(troop) for troop in database.iter("Troop") if troop.attrib.get("id", "").isdigit()
         ]
+        expected_classes = [
+            xml_class(klass) for klass in database.iter("Class") if klass.attrib.get("id", "").isdigit()
+        ]
 
         expected_events = {}
         for map_file in sorted(project.glob("Map*.lmu")):
@@ -708,6 +778,7 @@ def run(project: pathlib.Path) -> int:
             expected_attributes=expected_attributes,
             expected_enemies=expected_enemies,
             expected_troops=expected_troops,
+            expected_classes=expected_classes,
         )
 
     after = file_hashes(project)

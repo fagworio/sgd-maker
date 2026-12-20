@@ -73,6 +73,24 @@ REQUIRED_GATES_BY_PROFILE: dict[str, tuple[str, ...]] = {
         "recover",
         "undo_hashes",
     ),
+    "database_class": (
+        "preview",
+        "apply",
+        "liblcf_readback",
+        "editor_rm2k3",
+        "runtime_test",
+        "recover",
+        "undo_hashes",
+    ),
+    "database_actor_class": (
+        "preview",
+        "apply",
+        "liblcf_readback",
+        "editor_rm2k3",
+        "runtime_test",
+        "recover",
+        "undo_hashes",
+    ),
 }
 
 

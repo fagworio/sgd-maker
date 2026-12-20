@@ -145,6 +145,24 @@ class QaHelperTests(unittest.TestCase):
         self.assertEqual(passing.status, GATE_PASS)
         self.assertEqual(passing.missing_or_pending_gates, [])
 
+    def test_class_and_actor_class_profiles_require_runtime_and_binary_undo_gates(self):
+        for profile in ("database_class", "database_actor_class"):
+            with self.subTest(profile=profile):
+                report = GateReport("R10.12", operation_profile=profile)
+                self.assertEqual(report.status, GATE_INCOMPLETE)
+                self.assertEqual(
+                    report.missing_or_pending_gates,
+                    [
+                        "preview",
+                        "apply",
+                        "liblcf_readback",
+                        "editor_rm2k3",
+                        "runtime_test",
+                        "recover",
+                        "undo_hashes",
+                    ],
+                )
+
     def test_display_session_closes_only_managed_process_groups_without_killall(self):
         session = QaDisplaySession(display=":199")
         proc = session.launch_process([sys.executable, "-c", "import time; time.sleep(30)"])

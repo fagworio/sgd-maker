@@ -283,6 +283,90 @@ class EnemySchemaTests(unittest.TestCase):
             jsonschema.validate(missing_cs, self.changeset_schema)
 
 
+class ClassSchemaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.proposal_schema = json.loads(
+            (SCHEMAS_DIR / "proposal-v1.schema.json").read_text(encoding="utf-8")
+        )
+        cls.changeset_schema = json.loads(
+            (SCHEMAS_DIR / "changeset-v1.schema.json").read_text(encoding="utf-8")
+        )
+
+    def _valid_proposal(self) -> dict:
+        curve = [100] * 99
+        return {
+            "contract_version": "1.0",
+            "project_id": "sha256:" + "0" * 64,
+            "project_revision": "sha256:" + "1" * 64,
+            "kind": "class",
+            "title": "Create class",
+            "summary": "Create one test class",
+            "evidence": [],
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": True,
+            "proposal": {
+                "action": "create",
+                "creation": {
+                    "new_class_id": 19,
+                    "name": "ClassQA",
+                    "encoding": "ascii",
+                    "parameter_curves": {
+                        "max_hp": curve,
+                        "max_sp": [0] * 99,
+                        "attack": curve,
+                        "defense": curve,
+                        "spirit": curve,
+                        "agility": curve,
+                    },
+                    "default_profile": "rpgmaker2003-steam-1.1.2.1-class-v1",
+                },
+                "database_references": [],
+            },
+        }
+
+    def _valid_changeset(self) -> dict:
+        creation = self._valid_proposal()["proposal"]["creation"]
+        return {
+            "contract_version": "1.0",
+            "project_id": "sha256:" + "0" * 64,
+            "project_revision": "sha256:" + "1" * 64,
+            "proposal_sha256": "sha256:" + "2" * 64,
+            "human_approval_required": True,
+            "operations": [
+                {
+                    "operation": "database.class.create",
+                    **{k: v for k, v in creation.items() if k != "default_profile"},
+                    "default_profile": creation["default_profile"],
+                    "existing_class_count": 18,
+                    "preservation_verified": True,
+                }
+            ],
+        }
+
+    def test_valid_class_proposal_and_changeset_pass(self) -> None:
+        jsonschema.validate(self._valid_proposal(), self.proposal_schema)
+        jsonschema.validate(self._valid_changeset(), self.changeset_schema)
+
+    def test_class_schemas_reject_invalid_curves_unknown_fields_and_missing_fields(self) -> None:
+        bad_curve = self._valid_proposal()
+        bad_curve["proposal"]["creation"]["parameter_curves"]["attack"] = [0] * 98
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(bad_curve, self.proposal_schema)
+
+        extra_cs = self._valid_changeset()
+        extra_cs["operations"][0]["unexpected_field"] = True
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(extra_cs, self.changeset_schema)
+
+        missing_cs = self._valid_changeset()
+        del missing_cs["operations"][0]["parameter_curves"]
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(missing_cs, self.changeset_schema)
+
+
 class TroopSchemaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
