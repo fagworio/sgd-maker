@@ -112,10 +112,13 @@ class QaHelperTests(unittest.TestCase):
                 )
 
     def test_canonical_proposal_sha256_is_order_independent(self):
-        a = {"kind": "item", "proposal": {"b": 2, "a": 1}}
-        b = {"proposal": {"a": 1, "b": 2}, "kind": "item"}
+        a = {"kind": "item", "proposal": {"b": 2, "a": 1, "text": "ação"}}
+        b = {"proposal": {"text": "ação", "a": 1, "b": 2}, "kind": "item"}
         self.assertEqual(canonical_proposal_sha256(a), canonical_proposal_sha256(b))
-        self.assertTrue(canonical_proposal_sha256(a).startswith("sha256:"))
+        self.assertEqual(
+            canonical_proposal_sha256(a),
+            "sha256:90446013c3f20a202c769246f2310ba2001a01cf5625f895b86fabd33cbd94f5",
+        )
 
     def test_gate_report_states_incomplete_blocked_fail_and_pass(self):
         # Missing required gates -> INCOMPLETE (never PASS)

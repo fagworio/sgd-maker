@@ -99,7 +99,11 @@ def sha256_file(path: pathlib.Path) -> str:
 
 
 def canonical_proposal_sha256(proposal: dict) -> str:
-    payload = json.dumps(proposal, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    # Match serde_json::to_vec(Value): UTF-8 characters are emitted directly,
+    # rather than escaped as ASCII \uXXXX sequences.
+    payload = json.dumps(
+        proposal, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
     return "sha256:" + hashlib.sha256(payload).hexdigest()
 
 
