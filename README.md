@@ -2,7 +2,7 @@
 
 Base para desenvolver ferramentas que trabalhem com projetos do RPG Maker 2003 e investiguem a geração de jogos para Mega Drive. A arquitetura inicial e a ordem de desenvolvimento estão em [roadmap](docs/ROADMAP_RM2K3_AI_STUDIO.md); o estado e as evidências da implementação ficam no [DEVLOG](docs/DEVLOG.md).
 
-**R10.12 está em desenvolvimento.** Criação tipada de Classes e expansão opcional de Atores têm cobertura sintética em Rust/MCP/Transaction Store. A compatibilidade com o Editor RPG Maker 2003 e `RPG_RT.exe` ainda não foi homologada; consulte [ADR 0028](docs/adr/0028-database-class-creation-and-actor-expansion.md) antes de tratar esses campos como aptos para um projeto.
+**R10.12 está em desenvolvimento.** Criação tipada de Classes e expansão opcional de Atores têm cobertura sintética em Rust/MCP/Transaction Store. Em cópia QA, o Editor abriu e mostrou a classe e o ator criados, e o Test Play exibiu os dois membros do grupo; combate, curvas efetivas, resistências, aprendizados por nível e compatibilidade dos defaults ainda não foram homologados. A transação foi desfeita com restauração exata do LDB. Consulte [ADR 0028](docs/adr/0028-database-class-creation-and-actor-expansion.md) para evidências e gates restantes.
 
 ## Ambiente inicial
 

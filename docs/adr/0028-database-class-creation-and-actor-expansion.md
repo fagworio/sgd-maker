@@ -32,7 +32,9 @@ Nenhuma omissão de campo acima deve ser promovida como default comprovado sem u
 - A fixture CI `minimal-lcf` contém agora uma `Class` sintética gerada pelo codec; seus campos coincidem com `lcf2xml` na comparação semântica. Isso não é uma amostra criada pelo Editor.
 - Testes sintéticos verificam curvas, ranks, aprendizados, flags e readback estrutural.
 - O Transaction Store recompõe o LDB do original, rejeita diferença entre bytes planejados e recomputados, e tem teste de ciclo QA com aplicação, recovery sem replay e undo com hash exato.
-- Ainda não há amostra de classe criada no Editor RM2K3 nem Test Play desta classe. R10.12.05/06 permanecem bloqueadas para homologação funcional até esses registros visuais/runtime.
+- **Atualização QA (2026-12-20):** a classe 19 `Ranger QA` e o ator 2 `RangerQA` passaram por ChangeSet, QA authorization/apply e readback MCP/liblcf numa cópia marcada e independente. O Editor RM2K3 abriu um clone derivado dos bytes aplicados e exibiu a classe, suas curvas/Heal I no nível 2/rank Poison B, o ator, classe e equipamentos iniciais. O clone recebeu o ator na party pela aba System; o Test Play original abriu Brian's House e exibiu ambos os membros. Isso não é amostra de classe criada/salva pelo próprio Editor e não demonstra os efeitos das curvas, ranks, batalha ou aprendizado em runtime.
+- A raiz transacional foi fechada após recovery sem replay e undo reverso; o hash de `RPG_RT.ldb` voltou a `sha256:f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde` e os sete arquivos monitorados coincidem com a fixture-base. O editor/runtime rodaram somente na cópia de validação.
+- R10.12.05/06 permanecem bloqueadas para homologação funcional até haver amostra criada/salva pelo Editor e Test Play que verifique curvas/atributos, equipamentos e restrições, comandos de batalha, resistências e aprendizado por nível. O Test Play atual não mostrou o menu de status nem uma batalha da classe.
 - A matriz de cobertura de seis camadas não está completa: Project Core/Codec, MCP, Transaction Store, schemas e fixture/comparador CI têm testes direcionados; runtime real ainda está pendente.
 
 ## Consequências
