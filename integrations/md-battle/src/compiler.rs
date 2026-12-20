@@ -380,6 +380,14 @@ pub fn compile_battle_database(
                 tr.members.len()
             ));
         }
+        if tr.members.len() != tr.member_count {
+            return Err(format!(
+                "troop id={} declares {} members but IR contains {} decoded member records",
+                tr.id,
+                tr.member_count,
+                tr.members.len()
+            ));
+        }
         let mut members = Vec::new();
         for m in &tr.members {
             let eidx = *enemy_idx_by_id.get(&m.enemy_id).ok_or_else(|| {

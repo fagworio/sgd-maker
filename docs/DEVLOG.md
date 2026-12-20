@@ -1,5 +1,13 @@
 # Diário de desenvolvimento
 
+## 2026-12-20 — MD08.00-A gate de dados de formação — IN_PROGRESS
+
+- Revalidada a branch `feat/md08-real-rtp-graphics`: `HEAD` e `origin/feat/md08-real-rtp-graphics` coincidem em `3b47d3b236328f44c7a44b154a3bb81d19deb82d`; `origin/main` consultada remotamente está em `fcc2a371f25bbb38a3548ae7d23a2641129ed148`. A árvore estava limpa antes desta alteração. Checkout principal e `RPG_RT.edb` não foram tocados.
+- Releidos `AGENTS.md`, `docs/ENGINEERING_STANDARD.md`, ADR 0029 e roadmap. Aplicação efetiva: preservei a worktree da Trilha A e seus arquivos modificados, mantive diagnóstico explícito, usei `md-ir` como fonte existente sem criar parser LCF novo, adquiri os locks `megadrive` e `shared-architecture`, e mantive o gate como `IN_PROGRESS` sem alegar suporte que não foi executado.
+- Encontrada uma lacuna no contrato atual: `md-ir::parse_troops` preserva `member_count`, mas retorna `members: []`; `md-battle::compile_battle_database` ignorava a divergência e podia compilar uma tropa sem inimigos. `md-battle` agora rejeita explicitamente `member_count != members.len()` depois de preservar o erro específico para limites acima de quatro.
+- Adicionado teste negativo `rejects_troop_when_member_records_are_not_decoded`. Verificações: `cargo fmt --manifest-path integrations/md-battle/Cargo.toml -- --check`, `cargo clippy --manifest-path integrations/md-battle/Cargo.toml --all-targets -- -D warnings` e `cargo test --manifest-path integrations/md-battle/Cargo.toml` passaram; 7 testes de integração, 0 falhas. `git diff --check` passou.
+- A compilação de batalha real não foi ligada ao runtime porque o Core/IR ainda não entrega registros de `TroopMember`; ligá-la antes geraria formações vazias. A Trilha A tem alterações locais em `crates/project-core/src/inspect.rs`, então esse componente compartilhado foi preservado. Próximo gate coordenado: expor no contrato read-only do Project Core IDs de inimigo e coordenadas de cada membro, mapear para `IrTroop.members` e então conectar `md06_compile`/runtime sem dados sintéticos. Gráficos/assets, SRAM, áudio e segunda build ainda não foram re-homologados.
+
 ## 2026-12-20 — MD08.00-A — Gráficos RTP reais na ROM Mega Drive — baseline anterior; reauditoria MD08.02 em andamento
 
 - **Base e isolamento:** worktree `../sgd-maker-md08-gfx`, branch `feat/md08-real-rtp-graphics`, base `b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d`. O lock exclusivo `fcntl.flock` da trilha `megadrive` foi adquirido para a execução e liberado após a publicação e o readback final. `crates/`, `plugins/`, `scripts/` e `main` não têm mudanças no diff da branch; não há RTP proprietário entre arquivos Git rastreados.

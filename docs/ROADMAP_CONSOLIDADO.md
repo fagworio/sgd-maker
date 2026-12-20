@@ -1,8 +1,8 @@
 # Roadmap consolidado — SGD Maker
 
 **Atualização arquitetural:** 2026-12-20
-**Baseline da trilha AI Studio:** `main@644ca10`
-**Baseline da trilha Mega Drive:** `feat/md08-real-rtp-graphics@0a2b0e2` (worktree ativa, lock `megadrive` ocupado durante a auditoria).
+**Baseline da trilha AI Studio:** `main@fcc2a37` (P0 arquitetural integrada)
+**Baseline da trilha Mega Drive:** `feat/md08-real-rtp-graphics@3b47d3b` (confirmada contra origin em 2026-12-20; lock exclusivo ativo nesta continuação).
 
 ## Prioridades e estado verificável
 
@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | P0 | Auditoria arquitetural | `DONE` — inventário, ADR 0029 e verificações passaram | Mapa de módulos, contratos, dependências, ADRs, divergências e evidência publicados. |
 | P0 | Continuidade multiagente | `DONE` — AGENTS, padrão, checkpoint e CI publicados | `AGENTS.md`, padrão, checkpoint e CI permitem retomar por checkout/contratos/evidência sem histórico de modelo. |
-| P0 | MD08.00-A / MD08.02 | `IN_PROGRESS` — layout de batalha corrigido e verificado em BlastEm numa build; os gates completos continuam abertos | Manter o checkpoint MD08 sob lock da trilha: cinco estágios gráficos, assets reais e hashes, testes anti-placeholder, runtime completo, áudio XGM2 e builds reproduzíveis. |
+| P0 | MD08.00-A / MD08.02 | `IN_PROGRESS` — layout 1×1 validado e testes sintéticos de formação aprovados; 2026-12-20 foi adicionada rejeição explícita de `IrTroop.member_count` sem registros de membros decodificados. Formação real e demais gates seguem pendentes. | Manter o checkpoint MD08 sob lock da trilha: cinco estágios gráficos, assets reais e hashes, testes anti-placeholder, runtime completo, áudio XGM2 e builds reproduzíveis; completar dados de formação no contrato Project Core/IR antes de ligar o exporter. |
 | P1 | R10.12 — AI Studio | `IN_PROGRESS` | Fechar `database.class.create` e expansão retrocompatível de Actor em todas as camadas, inclusive Editor e runtime; manter os gates pendentes em DEVLOG. |
 | P1 | Consolidação do parser | `PLANNED` | Centralizar interpretação semântica e diagnósticos; migrar parsers duplicados somente com testes diferenciais. |
 | P1 | Consolidação da IR | `PLANNED` | Versionar a IR neutra, completar campos/diagnósticos e separar origem de destino. |

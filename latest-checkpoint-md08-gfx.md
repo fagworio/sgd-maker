@@ -98,3 +98,16 @@
 ## Próxima ação
 
 Reconciliar o contrato MD08 com o Engineering Standard/P0 sem merge indiscriminado de `main`; depois substituir seletores e cenas fixos por referências fornecidas por `md-ir`/`md-map`, mantendo os módulos existentes e o runtime de Trilha A.
+
+# Continuação — validação de formação incompleta (IN_PROGRESS)
+
+**Data:** 2026-12-20
+**Branch/HEAD remoto confirmado:** `feat/md08-real-rtp-graphics@3b47d3b236328f44c7a44b154a3bb81d19deb82d`. A consulta `git fetch origin feat/md08-real-rtp-graphics` confirmou o mesmo HEAD remoto. `origin/main` foi consultada e está em `fcc2a371f25bbb38a3548ae7d23a2641129ed148`.
+
+- `AGENTS.md`, `docs/ENGINEERING_STANDARD.md`, ADR 0029 e roadmap foram relidos nesta retomada. Os gates P0 aplicados foram lock exclusivo, testes direcionados, preservação de worktrees, diagnóstico explícito e não declarar PASS amplo.
+- Estado observado em `md-ir/src/reader.rs`: a conversão de `TroopInfo` só copia `member_count` e `page_count`; `IrTroop.members` fica vazio. `md-battle` anteriormente ignorava a divergência, portanto uma futura ligação do IR real ao `md06_compile` produziria tropa sem membros sem erro.
+- `integrations/md-battle/src/compiler.rs` agora retorna erro explícito quando `members.len() != member_count`, após checar primeiro o limite existente de quatro para preservar o diagnóstico anterior. Teste negativo em `integrations/md-battle/tests/md05_battle_compiler.rs` confirma o caso não decodificado.
+- Validação executada: `cargo fmt --manifest-path integrations/md-battle/Cargo.toml -- --check`; `cargo clippy --manifest-path integrations/md-battle/Cargo.toml --all-targets -- -D warnings`; `cargo test --manifest-path integrations/md-battle/Cargo.toml` (7 testes de integração passaram, 0 falhas); `git diff --check` passou.
+- A Trilha A tem alterações locais em `crates/project-core/src/inspect.rs` e outros arquivos; não foram lidos/escritos bytes do checkout dela nem alterados arquivos `crates/` nesta worktree MD08. O contrato read-only de `TroopMember` precisa ser coordenado com o trabalho ativo da Trilha A antes de compilar formações reais.
+- Lock oficial da sessão atual: `megadrive` (`codex-md08-formation-compile-20261220`) e `shared-architecture` (`codex-md08-troop-contract-20261220`) ativos até registrar este checkpoint; liberação em ordem inversa após validar o registro.
+- Estado continua `IN_PROGRESS`. Nenhuma ROM nova, BlastEm, comparação com RPG_RT.exe, medida de sprites por scanline, cold boot SRAM ou homologação auditiva foi executada nesta continuação. Nenhum commit/push desta alteração ainda.

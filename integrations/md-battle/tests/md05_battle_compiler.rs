@@ -201,6 +201,18 @@ fn md05_03_compiles_deterministic_battle_tables_and_equipment_stats() {
 }
 
 #[test]
+fn rejects_troop_when_member_records_are_not_decoded() {
+    let mut doc = sample_battle_doc();
+    doc.troops[0].members.clear();
+
+    let error = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject)
+        .expect_err("missing troop members must not compile as an empty formation");
+
+    assert!(error.contains("troop id=1 declares 2 members"));
+    assert!(error.contains("IR contains 0 decoded member records"));
+}
+
+#[test]
 fn md05_03_rejects_orphan_references_and_profile_limits() {
     let mut bad_eq = sample_battle_doc();
     bad_eq.actors[0]
