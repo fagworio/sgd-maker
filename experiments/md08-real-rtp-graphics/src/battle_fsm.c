@@ -187,6 +187,39 @@ static u8 first_living_party(const BattleContext *bc) {
     return 0;
 }
 
+static u8 step_living_target(const BattlerSlot *slots, u8 count, u8 cursor, s8 direction) {
+    if (count == 0) return 0;
+    for (u8 step = 0; step < count; step++) {
+        cursor = (direction < 0)
+            ? (u8)((cursor == 0) ? count - 1 : cursor - 1)
+            : (u8)((cursor + 1 == count) ? 0 : cursor + 1);
+        if (slots[cursor].active && !slots[cursor].dead) return cursor;
+    }
+    return cursor;
+}
+
+static u8 first_available_battle_item(const BattleContext *bc, u8 start, s8 direction) {
+    if (!bc->inv_qty_ptr) return 0xFF;
+    for (u8 step = 0; step < MD07_ITEM_COUNT; step++) {
+        u8 idx = (direction < 0)
+            ? (u8)((start + MD07_ITEM_COUNT - step) % MD07_ITEM_COUNT)
+            : (u8)((start + step) % MD07_ITEM_COUNT);
+        if (md07_items[idx].kind == ITEM_KIND_MEDICINE && bc->inv_qty_ptr[idx] > 0) return idx;
+    }
+    return 0xFF;
+}
+
+static u8 move_battle_item(const BattleContext *bc, u8 current, s8 direction) {
+    if (current >= MD07_ITEM_COUNT) current = 0;
+    for (u8 step = 1; step <= MD07_ITEM_COUNT; step++) {
+        u8 idx = (direction < 0)
+            ? (u8)((current + MD07_ITEM_COUNT - step) % MD07_ITEM_COUNT)
+            : (u8)((current + step) % MD07_ITEM_COUNT);
+        if (bc->inv_qty_ptr && md07_items[idx].kind == ITEM_KIND_MEDICINE && bc->inv_qty_ptr[idx] > 0) return idx;
+    }
+    return current;
+}
+
 static void apply_damage(BattlerSlot *target, u16 dmg) {
     target->hp -= (s16)dmg;
     if (target->hp <= 0) {
@@ -202,6 +235,8 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
     u16 cancel = (joy & ~prev_joy) & BUTTON_B;
     u16 up = (joy & ~prev_joy) & BUTTON_UP;
     u16 down = (joy & ~prev_joy) & BUTTON_DOWN;
+    u16 left = (joy & ~prev_joy) & BUTTON_LEFT;
+    u16 right = (joy & ~prev_joy) & BUTTON_RIGHT;
 
     switch (bc->state) {
         case BATTLE_INIT:
@@ -252,12 +287,20 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
         }
 
         case BATTLE_PLAYER_MENU:
-            if (up && bc->menu_cursor > 0) {
+            if (left && (bc->menu_cursor & 1)) {
                 bc->menu_cursor--;
                 bc->pending_sfx = BSFX_CURSOR;
                 bc->ui_dirty = 1;
-            } else if (down && bc->menu_cursor < 3) {
+            } else if (right && !(bc->menu_cursor & 1)) {
                 bc->menu_cursor++;
+                bc->pending_sfx = BSFX_CURSOR;
+                bc->ui_dirty = 1;
+            } else if (up && bc->menu_cursor >= 2) {
+                bc->menu_cursor -= 2;
+                bc->pending_sfx = BSFX_CURSOR;
+                bc->ui_dirty = 1;
+            } else if (down && bc->menu_cursor < 2) {
+                bc->menu_cursor += 2;
                 bc->pending_sfx = BSFX_CURSOR;
                 bc->ui_dirty = 1;
             } else if (confirm) {
@@ -269,29 +312,22 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                 } else if (bc->menu_cursor == 1) {
                     const Md05ActorSpec *a = &md05_actors[bc->party[bc->active_slot].spec_index];
                     if (a->skill_count > 0) {
-                        u16 sk_idx = a->skill_indices[0];
-                        const Md05SkillSpec *sk = &md05_skills[sk_idx];
-                        if (bc->party[bc->active_slot].mp >= (s16)sk->mp_cost) {
-                            bc->chosen_action = ACT_SKILL;
-                            bc->chosen_skill_idx = sk_idx;
-                            bc->target_cursor = sk->is_heal ? bc->active_slot : first_living_enemy(bc);
-                            bc->state = BATTLE_TARGET_SELECT;
-                            bc->pending_sfx = BSFX_CONFIRM;
-                        } else {
-                            sprintf(bc->log_line, "Not enough MP!");
-                            bc->pending_sfx = BSFX_ERROR;
-                        }
-                    }
-                } else if (bc->menu_cursor == 2) {
-                    if (bc->inv_qty_ptr && bc->inv_qty_ptr[0] > 0) {
-                        bc->chosen_action = ACT_ITEM;
-                        bc->chosen_item_idx = 0; // Potion
-                        bc->target_cursor = bc->active_slot;
-                        bc->state = BATTLE_EXECUTE_ACTION;
-                        bc->timer_frames = 0;
+                        bc->skill_cursor = 0;
+                        bc->state = BATTLE_SKILL_SELECT;
+                        sprintf(bc->log_line, "Choose a skill");
                         bc->pending_sfx = BSFX_CONFIRM;
                     } else {
-                        sprintf(bc->log_line, "No Potions left!");
+                        sprintf(bc->log_line, "No skills known!");
+                        bc->pending_sfx = BSFX_ERROR;
+                    }
+                } else if (bc->menu_cursor == 2) {
+                    bc->item_cursor = first_available_battle_item(bc, 0, 1);
+                    if (bc->item_cursor != 0xFF) {
+                        bc->state = BATTLE_ITEM_SELECT;
+                        sprintf(bc->log_line, "Choose an item");
+                        bc->pending_sfx = BSFX_CONFIRM;
+                    } else {
+                        sprintf(bc->log_line, "No battle items left!");
                         bc->pending_sfx = BSFX_ERROR;
                     }
                 } else {
@@ -304,11 +340,80 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
             }
             break;
 
+        case BATTLE_SKILL_SELECT: {
+            const Md05ActorSpec *a = &md05_actors[bc->party[bc->active_slot].spec_index];
+            if (cancel) {
+                bc->state = BATTLE_PLAYER_MENU;
+                bc->pending_sfx = BSFX_CANCEL;
+                bc->ui_dirty = 1;
+            } else if (a->skill_count > 0 && (up || left || down || right)) {
+                if (up || left) {
+                    bc->skill_cursor = (bc->skill_cursor == 0)
+                        ? (u8)(a->skill_count - 1) : (u8)(bc->skill_cursor - 1);
+                } else {
+                    bc->skill_cursor = (u8)((bc->skill_cursor + 1) % a->skill_count);
+                }
+                bc->pending_sfx = BSFX_CURSOR;
+                bc->ui_dirty = 1;
+            } else if (confirm && a->skill_count > 0) {
+                u16 sk_idx = a->skill_indices[bc->skill_cursor % a->skill_count];
+                const Md05SkillSpec *sk = &md05_skills[sk_idx];
+                BattlerSlot *caster = &bc->party[bc->active_slot];
+                if (caster->mp >= (s16)sk->mp_cost) {
+                    bc->chosen_action = ACT_SKILL;
+                    bc->chosen_skill_idx = sk_idx;
+                    bc->target_cursor = sk->is_heal ? first_living_party(bc) : first_living_enemy(bc);
+                    bc->state = BATTLE_TARGET_SELECT;
+                    bc->pending_sfx = BSFX_CONFIRM;
+                } else {
+                    sprintf(bc->log_line, "Not enough MP!");
+                    bc->pending_sfx = BSFX_ERROR;
+                }
+                bc->ui_dirty = 1;
+            }
+            break;
+        }
+
+        case BATTLE_ITEM_SELECT:
+            if (cancel) {
+                bc->state = BATTLE_PLAYER_MENU;
+                bc->pending_sfx = BSFX_CANCEL;
+                bc->ui_dirty = 1;
+            } else if (up || left || down || right) {
+                u8 next = move_battle_item(bc, bc->item_cursor, (up || left) ? -1 : 1);
+                if (next != bc->item_cursor) {
+                    bc->item_cursor = next;
+                    bc->pending_sfx = BSFX_CURSOR;
+                    bc->ui_dirty = 1;
+                }
+            } else if (confirm && bc->item_cursor < MD07_ITEM_COUNT
+                && bc->inv_qty_ptr && bc->inv_qty_ptr[bc->item_cursor] > 0) {
+                bc->chosen_action = ACT_ITEM;
+                bc->chosen_item_idx = bc->item_cursor;
+                bc->target_cursor = first_living_party(bc);
+                bc->state = BATTLE_TARGET_SELECT;
+                bc->pending_sfx = BSFX_CONFIRM;
+                bc->ui_dirty = 1;
+            }
+            break;
+
         case BATTLE_TARGET_SELECT:
             if (cancel) {
                 bc->state = BATTLE_PLAYER_MENU;
                 bc->pending_sfx = BSFX_CANCEL;
                 bc->ui_dirty = 1;
+            } else if (left || up || right || down) {
+                u8 targets_party = (u8)(bc->chosen_action == ACT_ITEM
+                    || (bc->chosen_action == ACT_SKILL && md05_skills[bc->chosen_skill_idx].is_heal));
+                const BattlerSlot *slots = targets_party ? bc->party : bc->enemies;
+                u8 count = targets_party ? MD05_MAX_PARTY : MD05_MAX_ENEMIES;
+                s8 direction = (left || up) ? -1 : 1;
+                u8 next = step_living_target(slots, count, bc->target_cursor, direction);
+                if (next != bc->target_cursor) {
+                    bc->target_cursor = next;
+                    bc->pending_sfx = BSFX_CURSOR;
+                    bc->ui_dirty = 1;
+                }
             } else if (confirm) {
                 bc->state = BATTLE_EXECUTE_ACTION;
                 bc->timer_frames = 0;
@@ -342,8 +447,11 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                     BattlerSlot *tgt = &bc->party[bc->target_cursor];
                     tgt->hp += (s16)it->hp_restore;
                     if (tgt->hp > (s16)tgt->max_hp) tgt->hp = (s16)tgt->max_hp;
+                    tgt->mp += (s16)it->mp_restore;
+                    if (tgt->mp > (s16)tgt->max_mp) tgt->mp = (s16)tgt->max_mp;
+                    if (it->cures_poison) tgt->poison_turns = 0;
                     bc->pending_sfx = BSFX_HEAL;
-                    sprintf(bc->log_line, "%s +%u HP", it->name, (unsigned)it->hp_restore);
+                    sprintf(bc->log_line, "%s used %s", actor->name, it->name);
                 } else if (bc->chosen_action == ACT_ATTACK) {
                     BattlerSlot *tgt = &bc->enemies[bc->target_cursor];
                     u8 crit = 0;

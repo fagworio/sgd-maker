@@ -1,0 +1,127 @@
+#include "battle_layout.h"
+
+static Md08U8 rects_overlap(const Md08BattleRect *a, const Md08BattleRect *b) {
+    return (Md08U8)(a->x < b->x + (Md08S16)b->width
+        && b->x < a->x + (Md08S16)a->width
+        && a->y < b->y + (Md08S16)b->height
+        && b->y < a->y + (Md08S16)a->height);
+}
+
+Md08U8 md08_layout_party(
+    const Md08U16 *widths,
+    const Md08U16 *heights,
+    Md08U8 count,
+    Md08U16 screen_width,
+    Md08U16 field_height,
+    Md08BattleRect *out
+) {
+    if (!widths || !heights || !out || count == 0 || count > MD08_LAYOUT_MAX_ENTITIES
+        || screen_width < 32 || screen_width > 32767 || field_height == 0 || field_height > 32767) return 0;
+
+    Md08U16 max_width = 0;
+    Md08U16 max_height = 0;
+    for (Md08U8 i = 0; i < count; i++) {
+        if (widths[i] == 0 || heights[i] == 0) return 0;
+        if (widths[i] > max_width) max_width = widths[i];
+        if (heights[i] > max_height) max_height = heights[i];
+    }
+
+    const Md08U16 gap = 8;
+    const Md08U16 right_edge = (Md08U16)(screen_width - 8);
+    const Md08U16 right_region_left = (Md08U16)(screen_width / 2 + 8);
+    Md08U8 columns = (Md08U8)(((right_edge - right_region_left + gap) / (max_width + gap)) > 2
+        ? 2 : ((right_edge - right_region_left + gap) / (max_width + gap)));
+    if (columns == 0) return 0;
+
+    Md08U8 rows = (Md08U8)((count + columns - 1) / columns);
+    Md08U16 group_height = (Md08U16)(rows * max_height + (rows - 1) * gap);
+    if (group_height > field_height) return 0;
+    Md08U16 start_y = (Md08U16)((field_height - group_height) / 2);
+
+    for (Md08U8 i = 0; i < count; i++) {
+        Md08U8 column = (Md08U8)(i % columns);
+        Md08U8 row = (Md08U8)(i / columns);
+        Md08U16 x_offset = (Md08U16)(column * (max_width + gap));
+        Md08U16 x = (Md08U16)(right_edge - widths[i] - x_offset);
+        Md08U16 y = (Md08U16)(start_y + row * (max_height + gap));
+        if (x < right_region_left || x + widths[i] > right_edge || y + heights[i] > field_height) return 0;
+        out[i] = (Md08BattleRect){ (Md08S16)x, (Md08S16)y, widths[i], heights[i] };
+    }
+
+    for (Md08U8 i = 0; i < count; i++) {
+        for (Md08U8 j = 0; j < i; j++) {
+            if (rects_overlap(&out[i], &out[j])) return 0;
+        }
+    }
+    return 1;
+}
+
+static Md08U8 enemy_candidates_fit(
+    const Md08S16 *troop_x,
+    const Md08S16 *troop_y,
+    const Md08U16 *widths,
+    const Md08U16 *heights,
+    Md08U8 count,
+    Md08U16 screen_width,
+    Md08U16 field_height,
+    Md08BattleRect *out
+) {
+    Md08S16 left_edge = (Md08S16)(screen_width / 2 - 8);
+    for (Md08U8 i = 0; i < count; i++) {
+        if (widths[i] == 0 || heights[i] == 0 || widths[i] > (Md08U16)(left_edge - 8)) return 0;
+        Md08S16 source_left = (Md08S16)(troop_x[i] - 8);
+        Md08S16 x = (Md08S16)(screen_width - source_left - (Md08S16)widths[i]);
+        Md08S16 y = (Md08S16)(troop_y[i] - 16);
+        if (x < 8 || x + (Md08S16)widths[i] > left_edge || y < 0 || y + (Md08S16)heights[i] > field_height) return 0;
+        out[i] = (Md08BattleRect){ x, y, widths[i], heights[i] };
+        for (Md08U8 j = 0; j < i; j++) {
+            if (rects_overlap(&out[i], &out[j])) return 0;
+        }
+    }
+    return 1;
+}
+
+Md08U8 md08_layout_enemies(
+    const Md08S16 *troop_x,
+    const Md08S16 *troop_y,
+    const Md08U16 *widths,
+    const Md08U16 *heights,
+    Md08U8 count,
+    Md08U16 screen_width,
+    Md08U16 field_height,
+    Md08BattleRect *out
+) {
+    if (!troop_x || !troop_y || !widths || !heights || !out || count == 0
+        || count > MD08_LAYOUT_MAX_ENTITIES || screen_width < 32 || screen_width > 32767
+        || field_height == 0 || field_height > 32767) return 0;
+
+    if (enemy_candidates_fit(troop_x, troop_y, widths, heights, count,
+                             screen_width, field_height, out)) return 1;
+
+    Md08S16 left_edge = (Md08S16)(screen_width / 2 - 8);
+    for (Md08U8 i = 0; i < count; i++) {
+        if (widths[i] == 0 || heights[i] == 0 || widths[i] > (Md08U16)(left_edge - 8)
+            || heights[i] > field_height) return 0;
+
+        Md08U8 placed = 0;
+        for (Md08S16 y = 0; y + (Md08S16)heights[i] <= field_height && !placed; y += 8) {
+            for (Md08S16 x = 8; x + (Md08S16)widths[i] <= left_edge; x += 8) {
+                Md08BattleRect candidate = { x, y, widths[i], heights[i] };
+                Md08U8 blocked = 0;
+                for (Md08U8 j = 0; j < i; j++) {
+                    if (rects_overlap(&candidate, &out[j])) {
+                        blocked = 1;
+                        break;
+                    }
+                }
+                if (!blocked) {
+                    out[i] = candidate;
+                    placed = 1;
+                    break;
+                }
+            }
+        }
+        if (!placed) return 0;
+    }
+    return 1;
+}

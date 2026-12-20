@@ -14,7 +14,9 @@ typedef enum {
     BATTLE_TURN_TICK = 5,
     BATTLE_VICTORY = 6,
     BATTLE_DEFEAT = 7,
-    BATTLE_EXIT = 8
+    BATTLE_EXIT = 8,
+    BATTLE_SKILL_SELECT = 9,
+    BATTLE_ITEM_SELECT = 10
 } BattleFsmState;
 
 typedef enum {
@@ -62,8 +64,10 @@ typedef struct {
     BattleFsmState state;
     u8 troop_index;
     u8 active_slot;
-    u8 menu_cursor; // 0=Attack, 1=Skill, 2=Item:Potion, 3=Defend
+    u8 menu_cursor; // 0=Attack, 1=Skill, 2=Item, 3=Defend
     u8 target_cursor;
+    u8 skill_cursor;
+    u8 item_cursor;
     BattleActionKind chosen_action;
     u16 chosen_skill_idx;
     u8 chosen_item_idx;

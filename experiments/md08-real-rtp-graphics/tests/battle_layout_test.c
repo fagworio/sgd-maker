@@ -1,0 +1,104 @@
+#include "../src/battle_layout.h"
+
+#include <assert.h>
+#include <stdio.h>
+
+static int overlaps(const Md08BattleRect *a, const Md08BattleRect *b) {
+    return a->x < b->x + (int)b->width && b->x < a->x + (int)a->width
+        && a->y < b->y + (int)b->height && b->y < a->y + (int)a->height;
+}
+
+static void assert_no_overlap(const Md08BattleRect *rects, unsigned count) {
+    for (unsigned i = 0; i < count; i++) {
+        for (unsigned j = 0; j < i; j++) {
+            if (overlaps(&rects[i], &rects[j])) {
+                fprintf(stderr, "overlap: %u (%d,%d %ux%u) with %u (%d,%d %ux%u)\n",
+                    i, rects[i].x, rects[i].y, rects[i].width, rects[i].height,
+                    j, rects[j].x, rects[j].y, rects[j].width, rects[j].height);
+                assert(0);
+            }
+        }
+    }
+}
+
+static void test_1v1_and_project_mirror(void) {
+    const Md08U16 hero_w[] = { 48 };
+    const Md08U16 hero_h[] = { 48 };
+    const Md08U16 enemy_w[] = { 48 };
+    const Md08U16 enemy_h[] = { 80 };
+    const Md08S16 troop_x[] = { 208 };
+    const Md08S16 troop_y[] = { 80 };
+    Md08BattleRect hero[1];
+    Md08BattleRect enemy[1];
+    assert(md08_layout_party(hero_w, hero_h, 1, 320, 160, hero));
+    assert(md08_layout_enemies(troop_x, troop_y, enemy_w, enemy_h, 1, 320, 160, enemy));
+    assert(hero[0].x == 264 && enemy[0].x == 72 && enemy[0].y == 64);
+    assert(enemy[0].x + enemy[0].width < hero[0].x);
+}
+
+static void test_3v2_dynamic_formation(void) {
+    const Md08U16 hero_w[] = { 48, 48, 48 };
+    const Md08U16 hero_h[] = { 48, 48, 48 };
+    const Md08U16 enemy_w[] = { 48, 48 };
+    const Md08U16 enemy_h[] = { 80, 80 };
+    const Md08S16 troop_x[] = { 208, 208 };
+    const Md08S16 troop_y[] = { 80, 80 };
+    Md08BattleRect heroes[3];
+    Md08BattleRect enemies[2];
+    assert(md08_layout_party(hero_w, hero_h, 3, 320, 160, heroes));
+    assert(md08_layout_enemies(troop_x, troop_y, enemy_w, enemy_h, 2, 320, 160, enemies));
+    assert_no_overlap(heroes, 3);
+    assert_no_overlap(enemies, 2);
+    for (unsigned i = 0; i < 3; i++) assert(heroes[i].x >= 168);
+    for (unsigned i = 0; i < 2; i++) assert(enemies[i].x + enemies[i].width <= 152);
+}
+
+static void test_4v4_and_mixed_enemy_dimensions(void) {
+    const Md08U16 hero_w[] = { 48, 48, 48, 48 };
+    const Md08U16 hero_h[] = { 48, 48, 48, 48 };
+    const Md08U16 enemy_w[] = { 48, 64, 32, 56 };
+    const Md08U16 enemy_h[] = { 80, 64, 48, 72 };
+    const Md08S16 troop_x[] = { 208, 208, 208, 208 };
+    const Md08S16 troop_y[] = { 80, 80, 80, 80 };
+    Md08BattleRect heroes[4];
+    Md08BattleRect enemies[4];
+    assert(md08_layout_party(hero_w, hero_h, 4, 320, 160, heroes));
+    assert(md08_layout_enemies(troop_x, troop_y, enemy_w, enemy_h, 4, 320, 160, enemies));
+    assert_no_overlap(heroes, 4);
+    assert_no_overlap(enemies, 4);
+    for (unsigned i = 0; i < 4; i++) {
+        assert(heroes[i].x >= 168 && heroes[i].x + heroes[i].width <= 312);
+        assert(enemies[i].x >= 8 && enemies[i].x + enemies[i].width <= 152);
+        assert(enemies[i].y >= 0 && enemies[i].y + enemies[i].height <= 160);
+    }
+    // Each 48px-wide composition uses at most two hardware sprites on a scanline;
+    // include a two-sprite cursor and remain below the H40 limit of 20.
+    assert((MD08_LAYOUT_MAX_ENTITIES * 2 * 2) + 2 <= 20);
+}
+
+static void test_invalid_layouts_are_rejected(void) {
+    const Md08U16 widths[] = { 48, 48, 48, 48 };
+    const Md08U16 heights[] = { 48, 48, 48, 48 };
+    const Md08S16 troop_x[] = { 208, 120, 208, 120 };
+    const Md08S16 troop_y[] = { 80, 96, 80, 96 };
+    Md08BattleRect out[MD08_LAYOUT_MAX_ENTITIES];
+    Md08U16 zero_widths[] = { 0 };
+
+    assert(!md08_layout_party(widths, heights, 0, 320, 160, out));
+    assert(!md08_layout_party(widths, heights, MD08_LAYOUT_MAX_ENTITIES + 1, 320, 160, out));
+    assert(!md08_layout_party(widths, heights, 1, 8, 160, out));
+    assert(!md08_layout_party(zero_widths, heights, 1, 320, 160, out));
+    assert(!md08_layout_party(widths, heights, 1, 320, 0, out));
+    assert(!md08_layout_enemies(troop_x, troop_y, widths, heights, 1, 16, 160, out));
+    assert(!md08_layout_enemies(troop_x, troop_y, zero_widths, heights, 1, 320, 160, out));
+    assert(!md08_layout_enemies(troop_x, troop_y, widths, heights, 1, 320, 32, out));
+}
+
+int main(void) {
+    test_1v1_and_project_mirror();
+    test_3v2_dynamic_formation();
+    test_4v4_and_mixed_enemy_dimensions();
+    test_invalid_layouts_are_rejected();
+    puts("battle layout: 1v1, 3v2, 4v4 and invalid geometry passed");
+    return 0;
+}

@@ -5,7 +5,7 @@ EXTRA_CFLAGS := $(if $(filter 1,$(QA_AUTODEMO)),-DQA_AUTODEMO,)
 RM2K3_PROJECT_DIR ?= $(HOME)/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture
 RM2K3_RTP_DIR ?= $(HOME)/.local/share/Steam/steamapps/common/RPG Maker 2003/RTP
 
-.PHONY: all assets build clean
+.PHONY: all assets build clean test-layout test-battle-fsm test
 
 all: assets build
 
@@ -26,6 +26,18 @@ build:
 	docker run --rm --user $(shell id -u):$(shell id -g) -v "$(CURDIR)":/src -w /src $(SGDK_IMAGE) \
 		release "EXTRA_FLAGS=$(EXTRA_CFLAGS)"
 	sha256sum out/rom.bin
+
+test-layout:
+	mkdir -p out
+	cc -std=c11 -Wall -Wextra -Werror -pedantic tests/battle_layout_test.c src/battle_layout.c -o out/battle_layout_test
+	./out/battle_layout_test
+
+test-battle-fsm:
+	mkdir -p out
+	cc -std=gnu11 -Wall -Wextra -Werror -Itests/stubs -Ibuild tests/battle_fsm_test.c src/battle_fsm.c -o out/battle_fsm_test
+	./out/battle_fsm_test
+
+test: test-layout test-battle-fsm
 
 clean:
 	rm -rf out build

@@ -6,12 +6,18 @@
 #include "../res/resources.h"
 #include "event_vm.h"
 #include "battle_fsm.h"
+#include "battle_layout.h"
 #include "save_sram.h"
 
 #define VIEW_W_PX 320
 #define VIEW_H_PX 224
 #define METATILE_PX 16
 #define MOVE_SPEED_PX 2
+#define BATTLE_FIELD_H_PX 160
+#define BATTLE_HERO_W_PX 48
+#define BATTLE_HERO_H_PX 48
+#define BATTLE_ENEMY_W_PX 48
+#define BATTLE_ENEMY_H_PX 80
 
 #define PASS_DOWN  0x01
 #define PASS_LEFT  0x02
@@ -288,6 +294,7 @@ static void enter_explore_scene(void) {
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
     VDP_setWindowVPos(FALSE, 6);
     VDP_setTextPalette(PAL3);
+    VDP_setTextPriority(FALSE);
 
     PAL_setPalette(PAL0, md08_explore_pal0, DMA);
     PAL_setPalette(PAL1, md08_explore_pal1, DMA);
@@ -677,6 +684,128 @@ static void step_menu_input(u16 edge) {
 }
 
 
+static const char *battle_state_code(const BattlerSlot *slot) {
+    if (slot->dead) return "X ";
+    if (slot->poison_turns) return "PS";
+    if (slot->defending) return "DF";
+    return "  ";
+}
+
+static u8 append_battle_monster(u8 spr_idx, s16 x, s16 y) {
+    const u16 left_tile = battle_enemy_vram_tile;
+    const u16 right_tile = battle_enemy_vram_tile;
+    // Swap the unequal 32px and 16px source columns, then flip each tile in hardware.
+    VDP_setSpriteFull(spr_idx, x, y, SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, right_tile + 16), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x + 16, y, SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, left_tile + 0), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x, y + 32, SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, right_tile + 40), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x + 16, y + 32, SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, left_tile + 24), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x, y + 64, SPRITE_SIZE(2, 2), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, right_tile + 56), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x + 16, y + 64, SPRITE_SIZE(4, 2), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, left_tile + 48), spr_idx + 1); spr_idx++;
+    return spr_idx;
+}
+
+static u8 append_battle_hero(u8 spr_idx, s16 x, s16 y) {
+    const u16 left_tile = battle_hero_vram_tile;
+    const u16 right_tile = battle_hero_vram_tile;
+    VDP_setSpriteFull(spr_idx, x, y, SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, TRUE, right_tile + 16), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x + 16, y, SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, TRUE, left_tile + 0), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x, y + 32, SPRITE_SIZE(2, 2), TILE_ATTR_FULL(PAL1, 0, FALSE, TRUE, right_tile + 32), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x + 16, y + 32, SPRITE_SIZE(4, 2), TILE_ATTR_FULL(PAL1, 0, FALSE, TRUE, left_tile + 24), spr_idx + 1); spr_idx++;
+    return spr_idx;
+}
+
+static u8 append_battle_target_cursor(u8 spr_idx, s16 x, s16 y) {
+    if (y < 1) y = 1;
+    VDP_setSpriteFull(spr_idx, x, y, SPRITE_SIZE(1, 1), TILE_ATTR_FULL(PAL3, 0, FALSE, FALSE, system2_vram_tile + 0), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x + 8, y, SPRITE_SIZE(1, 1), TILE_ATTR_FULL(PAL3, 0, FALSE, FALSE, system2_vram_tile + 1), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x, y + 8, SPRITE_SIZE(1, 1), TILE_ATTR_FULL(PAL3, 0, FALSE, FALSE, system2_vram_tile + 10), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x + 8, y + 8, SPRITE_SIZE(1, 1), TILE_ATTR_FULL(PAL3, 0, FALSE, FALSE, system2_vram_tile + 11), spr_idx + 1); spr_idx++;
+    return spr_idx;
+}
+
+static void render_battle_sprites(u8 desired_pose) {
+    u8 hero_slots[MD05_MAX_PARTY];
+    u8 enemy_slots[MD05_MAX_ENEMIES];
+    u16 hero_widths[MD05_MAX_PARTY];
+    u16 hero_heights[MD05_MAX_PARTY];
+    u16 enemy_widths[MD05_MAX_ENEMIES];
+    u16 enemy_heights[MD05_MAX_ENEMIES];
+    s16 troop_x[MD05_MAX_ENEMIES];
+    s16 troop_y[MD05_MAX_ENEMIES];
+    Md08BattleRect hero_rects[MD05_MAX_PARTY];
+    Md08BattleRect enemy_rects[MD05_MAX_ENEMIES];
+    Md08BattleRect hero_by_slot[MD05_MAX_PARTY] = { 0 };
+    Md08BattleRect enemy_by_slot[MD05_MAX_ENEMIES] = { 0 };
+    u8 hero_count = 0;
+    u8 enemy_count = 0;
+    u8 spr_idx = 0;
+    const Md05TroopSpec *tr = &md05_troops[battle.troop_index];
+
+    for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+        if (!battle.party[i].active || battle.party[i].dead) continue;
+        hero_slots[hero_count] = i;
+        hero_widths[hero_count] = BATTLE_HERO_W_PX;
+        hero_heights[hero_count] = BATTLE_HERO_H_PX;
+        hero_count++;
+    }
+    for (u8 i = 0; i < tr->member_count && i < MD05_MAX_ENEMIES; i++) {
+        if (!battle.enemies[i].active || battle.enemies[i].dead) continue;
+        enemy_slots[enemy_count] = i;
+        enemy_widths[enemy_count] = BATTLE_ENEMY_W_PX;
+        enemy_heights[enemy_count] = BATTLE_ENEMY_H_PX;
+        troop_x[enemy_count] = (s16)tr->members[i].x;
+        troop_y[enemy_count] = (s16)tr->members[i].y;
+        enemy_count++;
+    }
+
+    if (hero_count && md08_layout_party(hero_widths, hero_heights, hero_count,
+                                        VIEW_W_PX, BATTLE_FIELD_H_PX, hero_rects)) {
+        for (u8 i = 0; i < hero_count; i++) hero_by_slot[hero_slots[i]] = hero_rects[i];
+    }
+    if (enemy_count && md08_layout_enemies(troop_x, troop_y, enemy_widths, enemy_heights,
+                                           enemy_count, VIEW_W_PX, BATTLE_FIELD_H_PX, enemy_rects)) {
+        for (u8 i = 0; i < enemy_count; i++) enemy_by_slot[enemy_slots[i]] = enemy_rects[i];
+    }
+
+    for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
+        Md08BattleRect *r = &enemy_by_slot[i];
+        if (r->width == 0) continue;
+        s16 lunge = 0;
+        if (battle.state == BATTLE_EXECUTE_ACTION && battle.active_slot == MD05_MAX_PARTY + i
+            && battle.chosen_action == ACT_ATTACK && battle.timer_frames > 30) lunge = 16;
+        spr_idx = append_battle_monster(spr_idx, (s16)(r->x + lunge), r->y);
+    }
+    for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+        Md08BattleRect *r = &hero_by_slot[i];
+        if (r->width == 0) continue;
+        s16 lunge = 0;
+        if (battle.state == BATTLE_EXECUTE_ACTION && battle.active_slot == i && battle.timer_frames > 30) {
+            if (battle.chosen_action == ACT_ATTACK) lunge = -16;
+            else if (battle.chosen_action == ACT_SKILL) lunge = -8;
+        }
+        spr_idx = append_battle_hero(spr_idx, (s16)(r->x + lunge), r->y);
+    }
+
+    if (battle.state == BATTLE_TARGET_SELECT) {
+        u8 party_target = (u8)(battle.chosen_action == ACT_ITEM
+            || (battle.chosen_action == ACT_SKILL && md05_skills[battle.chosen_skill_idx].is_heal));
+        Md08BattleRect *target = party_target
+            ? &hero_by_slot[battle.target_cursor]
+            : &enemy_by_slot[battle.target_cursor];
+        if (target->width) {
+            s16 cx = (s16)(target->x + (target->width - 16) / 2);
+            s16 cy = (s16)(target->y - 18);
+            spr_idx = append_battle_target_cursor(spr_idx, cx, cy);
+        }
+    }
+    if (spr_idx > 0) VDP_setSpriteLink(spr_idx - 1, 0);
+    VDP_updateSprites(spr_idx, DMA);
+}
+
+static void draw_battle_command_cursor(u8 y) {
+    draw_ui_cursor(31, y);
+}
+
 static void render_battle_ui(void) {
     if (battle.pending_sfx != BSFX_NONE) {
         if (battle.pending_sfx == BSFX_VICTORY) {
@@ -707,72 +836,101 @@ static void render_battle_ui(void) {
         last_battle_pose = desired_pose;
     }
 
+    render_battle_sprites(desired_pose);
+
     if (!battle.ui_dirty) return;
     battle.ui_dirty = 0;
 
-    u8 spr_idx = 0;
-    const Md05TroopSpec *tr = &md05_troops[battle.troop_index];
-    for (u8 i = 0; i < tr->member_count && i < MD05_MAX_ENEMIES; i++) {
-        if (!battle.enemies[i].active || battle.enemies[i].dead) continue;
-        s16 ex = (s16)tr->members[i].x - 8;
-        s16 ey = (s16)tr->members[i].y - 16;
-        // 48x80 Monster rendered via 6 hardware sprites (32x32, 16x32, 32x32, 16x32, 32x16, 16x16)
-        VDP_setSpriteFull(spr_idx, ex,      ey,      SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, battle_enemy_vram_tile + 0),  spr_idx + 1); spr_idx++;
-        VDP_setSpriteFull(spr_idx, ex + 32, ey,      SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, battle_enemy_vram_tile + 16), spr_idx + 1); spr_idx++;
-        VDP_setSpriteFull(spr_idx, ex,      ey + 32, SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, battle_enemy_vram_tile + 24), spr_idx + 1); spr_idx++;
-        VDP_setSpriteFull(spr_idx, ex + 32, ey + 32, SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, battle_enemy_vram_tile + 40), spr_idx + 1); spr_idx++;
-        VDP_setSpriteFull(spr_idx, ex,      ey + 64, SPRITE_SIZE(4, 2), TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, battle_enemy_vram_tile + 48), spr_idx + 1); spr_idx++;
-        VDP_setSpriteFull(spr_idx, ex + 32, ey + 64, SPRITE_SIZE(2, 2), TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, battle_enemy_vram_tile + 56), spr_idx + 1); spr_idx++;
-    }
-    if (!battle.party[0].dead) {
-        s16 hx = (desired_pose == 1) ? 72 : 44;
-        s16 hy = 76;
-        // 48x48 BattleCharSet hero rendered via 4 hardware sprites
-        VDP_setSpriteFull(spr_idx, hx,      hy,      SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, battle_hero_vram_tile + 0),  spr_idx + 1); spr_idx++;
-        VDP_setSpriteFull(spr_idx, hx + 32, hy,      SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, battle_hero_vram_tile + 16), spr_idx + 1); spr_idx++;
-        VDP_setSpriteFull(spr_idx, hx,      hy + 32, SPRITE_SIZE(4, 2), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, battle_hero_vram_tile + 24), spr_idx + 1); spr_idx++;
-        VDP_setSpriteFull(spr_idx, hx + 32, hy + 32, SPRITE_SIZE(2, 2), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, battle_hero_vram_tile + 32), spr_idx + 1); spr_idx++;
-    }
-    if (spr_idx > 0) VDP_setSpriteLink(spr_idx - 1, 0);
-    VDP_updateSprites(spr_idx, DMA);
+    VDP_clearTextAreaBG(WINDOW, 0, 20, 40, 8);
+    draw_ui_box(1, 20, 38, 2);
+    draw_ui_box(1, 22, 12, 6);
+    draw_ui_box(13, 22, 17, 6);
+    draw_ui_box(30, 22, 9, 6);
 
-    char line[36];
-    VDP_clearTextAreaBG(WINDOW, 0, 17, 40, 11);
-    draw_ui_box(2, 17, 36, 9);
-    sprintf(line, "%-32s", battle.log_line);
-    VDP_drawTextBG(WINDOW, line, 4, 18);
+    char line[40];
+    sprintf(line, "%-36.36s", battle.log_line);
+    VDP_drawTextBG(WINDOW, line, 2, 20);
+    VDP_drawTextBG(WINDOW, "EN H A ST", 2, 22);
+    VDP_drawTextBG(WINDOW, "GROUP H M A S", 14, 22);
 
-    if (battle.enemies[0].active) {
-        sprintf(line, "%-7s HP:%03d/%03u%s",
-            battle.enemies[0].name, (int)battle.enemies[0].hp,
-            (unsigned)battle.enemies[0].max_hp,
-            battle.enemies[0].poison_turns ? " PSN" : "");
-        VDP_drawTextBG(WINDOW, line, 4, 19);
-        draw_ui_bar(24, 20, 6, (u16)(battle.enemies[0].hp > 0 ? battle.enemies[0].hp : 0), battle.enemies[0].max_hp, UI_TILE_BAR_HP);
-        draw_ui_bar(31, 20, 6, battle.enemies[0].atb_gauge, 1000, UI_TILE_BAR_ATB);
+    for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
+        BattlerSlot *enemy = &battle.enemies[i];
+        u8 y = (u8)(23 + i);
+        if (!enemy->active) continue;
+        u8 is_enemy_target = (u8)(battle.state == BATTLE_TARGET_SELECT
+            && battle.chosen_action != ACT_ITEM
+            && !(battle.chosen_action == ACT_SKILL && md05_skills[battle.chosen_skill_idx].is_heal)
+            && battle.target_cursor == i);
+        if (is_enemy_target) sprintf(line, ">%-3.3s", enemy->name);
+        else sprintf(line, " %-4.4s", enemy->name);
+        VDP_drawTextBG(WINDOW, line, 2, y);
+        draw_ui_bar(6, y, 2, (u16)(enemy->hp > 0 ? enemy->hp : 0), enemy->max_hp, UI_TILE_BAR_HP);
+        draw_ui_bar(8, y, 2, enemy->atb_gauge, 1000, UI_TILE_BAR_ATB);
+        VDP_drawTextBG(WINDOW, battle_state_code(enemy), 10, y);
     }
 
-    sprintf(line, "%-5s HP:%03d MP:%02d",
-        battle.party[0].name, (int)battle.party[0].hp, (int)battle.party[0].mp);
-    VDP_drawTextBG(WINDOW, line, 4, 20);
-    draw_ui_bar(24, 21, 4, (u16)(battle.party[0].hp > 0 ? battle.party[0].hp : 0), battle.party[0].max_hp, UI_TILE_BAR_HP);
-    draw_ui_bar(29, 21, 4, (u16)(battle.party[0].mp > 0 ? battle.party[0].mp : 0), battle.party[0].max_mp, UI_TILE_BAR_MP);
-    draw_ui_bar(33, 21, 4, battle.party[0].atb_gauge, 1000, UI_TILE_BAR_ATB);
+    for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+        BattlerSlot *actor = &battle.party[i];
+        u8 y = (u8)(23 + i);
+        if (!actor->active) continue;
+        sprintf(line, "%-4.4s", actor->name);
+        VDP_drawTextBG(WINDOW, line, 14, y);
+        draw_ui_bar(19, y, 3, (u16)(actor->hp > 0 ? actor->hp : 0), actor->max_hp, UI_TILE_BAR_HP);
+        draw_ui_bar(23, y, 2, (u16)(actor->mp > 0 ? actor->mp : 0), actor->max_mp, UI_TILE_BAR_MP);
+        draw_ui_bar(26, y, 2, actor->atb_gauge, 1000, UI_TILE_BAR_ATB);
+        VDP_drawTextBG(WINDOW, actor->dead ? "X" : actor->poison_turns ? "P" : actor->defending ? "D" : " ", 28, y);
+    }
 
     if (battle.state == BATTLE_PLAYER_MENU) {
-        char item_lbl[24];
-        sprintf(item_lbl, "ITEM:Potion (x%u)", (unsigned)party.inv_qty[0]);
-        const char *cmds[4] = { "ATTACK", "SKILL:PoisonStrike", item_lbl, "DEFEND" };
+        const char *cmds[4] = { "ATK", "SKILL", "ITEM", "DEFEND" };
+        VDP_drawTextBG(WINDOW, "COMMAND", 31, 22);
         for (u8 c = 0; c < 4; c++) {
-            VDP_drawTextBG(WINDOW, cmds[c], 5, 21 + c);
-            if (battle.menu_cursor == c) draw_ui_cursor(3, 21 + c);
+            u8 y = (u8)(23 + c);
+            VDP_drawTextBG(WINDOW, cmds[c], 32, y);
+            if (battle.menu_cursor == c) draw_battle_command_cursor(y);
+        }
+    } else if (battle.state == BATTLE_SKILL_SELECT) {
+        const Md05ActorSpec *actor = &md05_actors[battle.party[battle.active_slot].spec_index];
+        VDP_drawTextBG(WINDOW, "SKILLS", 31, 22);
+        u8 first = (battle.skill_cursor >= 4) ? (u8)(battle.skill_cursor - 3) : 0;
+        for (u8 row = 0; row < 4 && first + row < actor->skill_count; row++) {
+            u8 idx = (u8)(first + row);
+            u16 skill_id = actor->skill_indices[idx];
+            u8 y = (u8)(23 + row);
+            sprintf(line, "%.6s", md05_skills[skill_id].name);
+            VDP_drawTextBG(WINDOW, line, 32, y);
+            if (battle.skill_cursor == idx) draw_battle_command_cursor(y);
+        }
+    } else if (battle.state == BATTLE_ITEM_SELECT) {
+        u8 items[MD07_ITEM_COUNT];
+        u8 item_count = 0;
+        for (u8 i = 0; i < MD07_ITEM_COUNT; i++) {
+            u8 idx = (u8)((battle.item_cursor + i) % MD07_ITEM_COUNT);
+            if (party.inv_qty[idx] > 0 && md07_items[idx].kind == ITEM_KIND_MEDICINE) items[item_count++] = idx;
+        }
+        VDP_drawTextBG(WINDOW, "ITEMS", 31, 22);
+        for (u8 row = 0; row < item_count && row < 4; row++) {
+            u8 idx = items[row];
+            u8 y = (u8)(23 + row);
+            sprintf(line, "%.3s x%u", md07_items[idx].name, (unsigned)party.inv_qty[idx]);
+            VDP_drawTextBG(WINDOW, line, 32, y);
+            if (battle.item_cursor == idx) draw_battle_command_cursor(y);
         }
     } else if (battle.state == BATTLE_TARGET_SELECT) {
-        VDP_drawTextBG(WINDOW, "[A: CONFIRM TARGET]  [B: CANCEL]", 4, 22);
+        VDP_drawTextBG(WINDOW, "TARGET", 31, 22);
+        VDP_drawTextBG(WINDOW, "ARROWS", 32, 23);
+        VDP_drawTextBG(WINDOW, "A: OK", 32, 24);
+        VDP_drawTextBG(WINDOW, "B: BACK", 32, 25);
     } else if (battle.state == BATTLE_VICTORY) {
-        sprintf(line, "VICTORY! +%lu EXP  +%lu GOLD",
-            (unsigned long)battle.total_exp, (unsigned long)battle.total_gold);
-        VDP_drawTextBG(WINDOW, line, 4, 22);
+        VDP_drawTextBG(WINDOW, "VICTORY", 32, 23);
+        sprintf(line, "+%lu EXP", (unsigned long)battle.total_exp);
+        VDP_drawTextBG(WINDOW, line, 32, 24);
+        sprintf(line, "+%lu GOLD", (unsigned long)battle.total_gold);
+        VDP_drawTextBG(WINDOW, line, 32, 25);
+    } else if (battle.state == BATTLE_DEFEAT) {
+        VDP_drawTextBG(WINDOW, "DEFEAT", 32, 23);
+        VDP_drawTextBG(WINDOW, "PRESS A", 32, 24);
+        VDP_drawTextBG(WINDOW, "TO RETURN", 32, 25);
     }
 }
 
@@ -787,8 +945,9 @@ static void enter_battle_scene(void) {
     VDP_setHorizontalScroll(BG_B, 0);
     VDP_setVerticalScroll(BG_B, 0);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
-    VDP_setWindowVPos(TRUE, 17);
+    VDP_setWindowVPos(TRUE, 20);
     VDP_setTextPalette(PAL3);
+    VDP_setTextPriority(TRUE);
 
     PAL_setPalette(PAL0, md08_battle_pal0, DMA);
     PAL_setPalette(PAL1, md08_battle_pal1, DMA);
