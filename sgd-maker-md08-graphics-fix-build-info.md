@@ -7,6 +7,7 @@
 **State:** `IN_PROGRESS`
 
 **Implementation commit pushed:** `033d4f1e9c0cb9eb2e5c30fe730ab79d3222d89e`
+**Docs branch HEAD before final Drive readback:** `50459169d166027ecdfed618dd8dc72056b01350`
 
 ## Implementation
 
@@ -57,5 +58,6 @@ The MP4 is a 15-second visual capture with no audio stream. BlastEm used `SDL_AU
 - No equivalent-scene capture from `RPG_RT.exe` was made. The existing comparison board labels its non-equivalent RPG_RT/exterior BlastEm scenes.
 - SRAM cold-boot and real-audio checks were not repeated in this incremental battle session.
 - The eight root-level artifacts are named for in-place update under `Meu Drive / antigravity / sgdmaker`; the hashes above identify the local bytes.
+- Google Drive readback confirmed all eight existing file IDs in the flat folder, with remote SHA-256 and sizes matching the local table. Files were updated in place; no subfolders or duplicate Drive files were created.
 
 `MD08.02`, `MD08.05` and `MD08.07` remain `IN_PROGRESS`; the ROM build alone does not close them.

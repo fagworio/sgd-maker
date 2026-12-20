@@ -13,8 +13,9 @@
 - Base MD07: `b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d`.
 - Revisão no início deste complemento: `0a2b0e26d9c111a75bc43a868e9b57a139031ad4`.
 - Commit de implementação e documentação desta etapa: `033d4f1e9c0cb9eb2e5c30fe730ab79d3222d89e`, já enviado a `origin/feat/md08-real-rtp-graphics` e confirmado no readback GitHub.
+- Commit de registro Git subsequente: `50459169d166027ecdfed618dd8dc72056b01350`, confirmado como HEAD remoto antes do readback final do Drive.
 - Branch/worktree permanecem dedicadas a MD08. Nenhum arquivo de `crates/`, `plugins/`, `scripts/` ou do checkout `main` foi editado.
-- O lock `megadrive` foi readquirido por esta sessão (`md08-battle-continuation-20261220`) depois de não haver processo/metadado ativo do lock anterior. Ele será liberado depois de este checkpoint ser atualizado, commitado e enviado.
+- O lock da sessão `md08-battle-continuation-20261220` foi liberado e uma tentativa exclusiva não bloqueante confirmou a trilha livre. Para registrar o readback final do Drive, esta sessão readquiriu o lock `md08-drive-readback-20261220`; a liberação está vinculada ao fechamento deste sync de documentação.
 - `docs/DEVLOG.md` e `docs/ROADMAP_RM2K3_AI_STUDIO.md` já tinham alterações locais e foram mantidos. `docs/ENGINEERING_STANDARD.md`, `docs/ROADMAP_CONSOLIDADO.md` e `docs/adr/0029-architecture-boundaries-and-multiagent-continuity.md` já estavam sem rastreamento nesta branch; foram preservados sem staging.
 
 ## Alterações
@@ -42,7 +43,7 @@
 - Não foi capturada cena equivalente no `RPG_RT.exe`; a prancha avisa que a captura existente usa outra cena/câmera e não prova paridade.
 - SRAM/cold boot e XGM2 audível não foram repetidos neste complemento.
 - `MD08.02`, `MD08.05` e `MD08.07` seguem `IN_PROGRESS`; não declarar `PASS`.
-- Os oito artefatos locais estão nomeados para a pasta plana `Meu Drive / antigravity / sgdmaker`; o registro de hashes está em build-info. O checkpoint técnico mantém os gates abertos descritos acima.
+- Oito artefatos foram atualizados in-place na pasta plana [Meu Drive / antigravity / sgdmaker](https://drive.google.com/drive/folders/1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF), sem criar subpastas/cópias. Readback de metadados confirmou título, MIME, tamanho e SHA-256 de cada arquivo contra a cópia local; os mesmos oito IDs foram preservados. O build-info local registra os hashes. O checkpoint técnico mantém os gates abertos descritos acima.
 
 ---
 
