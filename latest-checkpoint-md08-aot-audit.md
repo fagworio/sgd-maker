@@ -3,7 +3,7 @@
 - **Goal/trilha:** MD08.12 — auditoria de arquitetura e preparação da prova vertical AOT.
 - **Branch/worktree:** `codex/md08-aot-runtime-audit`, `/home/joaofagner/.codex/worktrees/codex/md08-aot-runtime-audit/sgd-maker`.
 - **Baseline:** `main@fcc2a371f25bbb38a3548ae7d23a2641129ed148`; `git fetch origin main` confirmou remoto ainda em `fcc2a371f25bbb38a3548ae7d23a2641129ed148`.
-- **HEAD:** `45dae25` (`feat(md-package): validate presentation references`), commit local em `codex/md08-aot-runtime-audit`; commits anteriores do incremento: `90ec214`, `63b6055`, `9fe5e2d`, `b2250a1`, `5007da9`.
+- **HEAD:** `9199a2e` (`docs(md08): record branch publication status`), publicado em `codex/md08-aot-runtime-audit`; commits do incremento: `90ec214`, `63b6055`, `9fe5e2d`, `b2250a1`, `5007da9`, `45dae25`, `0fa1ba7`, `9199a2e`.
 - **Worktree MD08 preservada:** `feat/md08-real-rtp-graphics@129620dad25643f936c9b30cb00beb58410a6302`; o lock `megadrive` está ativo na sessão `md08-multiformation-parity-20261220`. Há alterações locais em `md06_compile.rs`, `resolver.rs`, `project_battle.rs` e documentação; esta sessão não as modificou.
 - **Arquivos desta branch:** `docs/MD08_AOT_DATA_DRIVEN_AUDIT.md`, `docs/ROADMAP_CONSOLIDADO.md`, `docs/DEVLOG.md`, `integrations/md-package/` e este checkpoint.
 - **Decisão de roadmap:** proposta reconciliada como `MD08.12`, depois dos identificadores .01–.11 que constam no checkpoint da Trilha B. `Presentation IR` completa, `Target IR` e UI gerada da origem seguem propostas; o payload `PRES` e suas tabelas auxiliares são protótipos host, não runtime integrado.
