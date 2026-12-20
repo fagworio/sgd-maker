@@ -117,6 +117,32 @@ expande o allowlist, não substitui confirmação nativa obrigatória do host,
 nem torna uma execução QA equivalente a aprovação humana ou homologação
 funcional. O escopo permanece revogável por instrução direta do proprietário.
 
+### Consolidação do escopo QA (2026-12-20)
+
+O proprietário autorizou autonomamente os ciclos técnicos em novas cópias QA
+descartáveis marcadas, incluindo preparação, escrita tipada, homologação,
+recovery e undo, sem perguntas conversacionais repetidas. Essa autorização
+abrange somente operações já implementadas e presentes no allowlist efetivo;
+ela não habilita uma operação MCP ausente, edição genérica de LDB, projeto
+principal, fixture-base ou instalação Steam. A matriz normativa e as
+precondições atualizadas ficam em `AGENTS.md`; o README resume os contratos
+visíveis ao usuário.
+
+O allowlist atual também inclui criações tipadas de classe, item, estado,
+atributo, inimigo e grupo de monstros, além de ator, habilidade, diálogo/NPC e
+renomeação ASCII de ator com evidência de encoding. A presença de uma operação
+no allowlist autoriza somente o recibo técnico `qa_automatic` content-bound
+para a chamada tipada validada pelo Project Core; não homologa campos,
+referências, serialização, editor ou runtime. O processo precisa continuar
+opt-in e validar caminho QA canônico, marcador, identidade/revisão, escopo,
+bundle e hashes; backup, journal, atomicidade, readback e recovery sem replay
+permanecem obrigatórios.
+
+Esta consolidação alinha a decisão de 2026-12-15 com a diretriz permanente e
+com as operações já implementadas. Não altera a política do host Codex, não
+fabrica aprovação humana ou narrativa e não muda o status de homologação de
+nenhuma operação.
+
 ### Extensão tipada para criação de ator (2026-12-17)
 
 O proprietário autorizou ciclos QA técnicos autônomos em cópias descartáveis.
