@@ -660,4 +660,4 @@ Readback semântico read-only após abrir o clone confirmou os mesmos defaults: 
 - Verificações: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --quiet` (`363 passed; 7 ignored`), `git diff --check`.
 - Publicação concluída: os oito artefatos solicitados estão na raiz `Meu Drive / antigravity / sgdmaker`, com metadados confirmados e sem subpasta. O checkpoint e o build-info foram publicados junto da ROM, vídeo e quatro imagens.
 - O update in-place do `roadmap-consolidado.md` no Drive retornou HTTP 403. O arquivo original de 10.048 bytes permanece intacto; a cópia baixada e preparada localmente não foi publicada como duplicata.
-- Gate funcional/visual/auditivo fechado com evidência real. Limites abertos: `Battle2` ausente nas origens e contadores de sprites/scanlines não amostrados. O lock exclusivo `megadrive` será liberado no fim do fechamento.
+- Gate funcional/visual/auditivo fechado com evidência real. Limites abertos: `Battle2` ausente nas origens e contadores de sprites/scanlines não amostrados. O lock exclusivo `megadrive` foi liberado após a publicação do pacote.
