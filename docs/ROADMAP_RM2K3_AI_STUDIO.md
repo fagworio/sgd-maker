@@ -6,6 +6,8 @@
 
 **Baseline histórica do roadmap:** `main@0a949d057feb1e60c1bbb1febc97b05271b255cf` (`chore: bootstrap project setup`). A evolução de integrações nativas parte de `main@a822370` (`feat: add scoped read-only MCP and loopback bridge`); decisões atuais estão registradas no [ADR 0004](adr/0004-native-desktop-integrations.md).
 
+Arquitetura transversal e prioridades compartilhadas com a trilha Mega Drive estão em [ROADMAP_CONSOLIDADO.md](ROADMAP_CONSOLIDADO.md), [ENGINEERING_STANDARD.md](ENGINEERING_STANDARD.md) e [ADR 0029](adr/0029-architecture-boundaries-and-multiagent-continuity.md).
+
 ## 1. Objetivo e baseline
 
 Construir uma extensão de autoria assistida por IA para o RPG Maker 2003 original da Steam, executado no Ubuntu via ambiente de compatibilidade Windows. O usuário continua a editar, salvar e testar no RPG Maker; a extensão acrescenta assistência contextual, propostas de alterações, geração de recursos e validação. O segundo produto, RM2K3 MD Compiler, consumirá o mesmo projeto salvo e o modelo semântico comum para gerar ROMs Mega Drive. O exportador não é requisito para liberar o primeiro plugin.

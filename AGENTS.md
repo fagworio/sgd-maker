@@ -11,6 +11,14 @@
 - Preserve arquivos não relacionados. Use `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace` ao validar alterações Rust.
 - Atualize `docs/DEVLOG.md` e o roadmap com comandos, resultados, evidência e gates ainda pendentes. Não marcar `PASS` sem evidência funcional real.
 
+## Padrão de engenharia e continuidade entre agentes
+
+- Siga [docs/ENGINEERING_STANDARD.md](docs/ENGINEERING_STANDARD.md) para arquitetura, erros, testes, locks e checkpoints; consulte o [roadmap consolidado](docs/ROADMAP_CONSOLIDADO.md) antes de cruzar trilhas.
+- No início, registre branch/HEAD, worktrees, locks e `git status`. Preserve alterações já existentes; faça cada trilha em worktree isolada e não edite worktrees de outra trilha.
+- Adquira lock da trilha com `scripts/session_lock.py`; para arquivos compartilhados entre trilhas, use também `shared-architecture`. Locks múltiplos são adquiridos em ordem lexical. Lock kernel ocupado bloqueia alterações naquela faixa, mesmo sem arquivo JSON de metadados.
+- O repositório, ADRs, goals/checkpoints e evidências verificadas mantêm a fonte técnica. ai-memory oferece contexto histórico auxiliar. Não declarar `PASS` sem o gate funcional e a evidência exigidos.
+- Checkpoints registram objetivo, trilha, baseline/branch/worktree, commits, arquivos, decisões, comandos/resultados, evidências/hashes, regressões, locks, pendências e próximos passos. Atualize DEVLOG e roadmap sem substituir registros de outras trilhas.
+
 <!-- ai-memory:start -->
 ## Long-term memory (ai-memory)
 

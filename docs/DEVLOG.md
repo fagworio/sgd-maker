@@ -1,5 +1,14 @@
 # Diário de desenvolvimento
 
+## 2026-12-20 — P0 Auditoria arquitetural e continuidade multiagente — DONE
+
+- Auditoria executada em worktree limpa `codex/p0-architecture-continuity`, baseline `644ca10`. As alterações locais R10.12/QA do checkout principal foram preservadas; a worktree MD08 permaneceu sem edição enquanto o lock `megadrive` estava ocupado.
+- O workspace raiz tem seis crates e dependências direcionais, com `project-core` sem dependências locais. Os crates `md-ir`, `md-gfx`, `md-map`, `md-event`, `md-battle`, `md-assets` e `md-audio` continuam em workspaces isolados e fora da CI raiz. A auditoria encontrou leitores de eventos LCF em `md-ir` e `md-map`, APIs MD que retornam `Result<_, String>` ao lado de erros tipados e ausência de um contrato integrado comum de backend/runtime. Esses pontos foram registrados como gates incrementais, sem refatoração ampla.
+- O Git não associa commits a agentes: os commits observados usam a mesma identidade. O branch MD08 avançou remotamente a `0a2b0e2`; suas alterações locais de documentação e lock ativo foram preservados. A pesquisa GitHub não encontrou PRs.
+- Publicados `docs/ENGINEERING_STANDARD.md`, `docs/ROADMAP_CONSOLIDADO.md` e ADR 0029; `AGENTS.md` referencia as regras e o CI chama `scripts/verify_architecture_contracts.py`.
+- Verificações executadas: `cargo fmt --all -- --check` (passou); `cargo clippy --workspace --all-targets -- -D warnings` (passou); `CARGO_TARGET_DIR=/tmp/sgd-maker-p0-target python3 scripts/cargo_test_summary.py` (392 aprovados, 0 falhas, 7 ignorados); `python3 -m unittest discover -s scripts -p 'test_*.py' -v` (47 aprovados); `python3 scripts/verify_architecture_contracts.py` (passou); auditoria `minimal-lcf` (568 valores, 0 divergências, hashes inalterados); `verify_lcf_unknown_roundtrip.py` (fixture técnica passou, mas liblcf descartou os dois chunks unknown ao converter, como o teste documenta); `git diff --check` (passou).
+- Não executados nesta P0: testes dos workspaces MD, Editor, `RPG_RT.exe`, emuladores ou hardware. A trilha MD08 conservou lock e gates próprios; P1–P3 continuam condicionadas à matriz do roadmap.
+
 ## 2026-12-18 — R10.09.5 (`database.attribute.create` — Atributos `0x11`, ADR 0025, plugin `0.3.48`) — PASS
 
 - **R10.09.5.01 (`ADR 0025` — Auditoria LCF `0x11`):**
