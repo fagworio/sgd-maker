@@ -788,6 +788,7 @@ def run(project: pathlib.Path) -> int:
         "liblcf_xml_conversion_exit": convert.returncode,
         "inspected_maps": len(report.get("maps", [])),
         "inspected_actors": len(report.get("actors", [])),
+        "inspected_classes": len(report.get("classes", [])),
         "inspected_switches": len(report.get("switches", [])),
         "inspected_variables": len(report.get("variables", [])),
         "inspected_items": len(report.get("items", [])),
