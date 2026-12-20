@@ -1,0 +1,7 @@
+/build
+/out
+/res
+src/boot
+*.o
+*.d
+*.rs

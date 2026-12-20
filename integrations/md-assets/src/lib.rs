@@ -9,8 +9,11 @@ pub use optimizer::{
 };
 pub use resolver::{
     AssetCategory, AssetOrigin, DecodedAssetImage, ResolvedAssetPath, ResourceResolver,
+    decode_xyz_indexed,
 };
 pub use sheets::{
-    ChipsetSheets, adapt_image_nearest, extract_battlecharset_pose_32x32,
-    extract_charset_frames_16x16, extract_chipset_sheets,
+    ChipsetSheets, SystemUiSlices, adapt_image_nearest, encode_sprite_rect_column_major,
+    extract_battlecharset_pose_32x32, extract_battlecharset_pose_48x48,
+    extract_charset_frames_16x16, extract_charset_frames_24x32, extract_chipset_sheets,
+    extract_system_ui_slices, pad_center_image,
 };

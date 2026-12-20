@@ -1,14 +1,15 @@
 use serde::Serialize;
 use sgd_maker_md_assets::{
-    AssetCategory, DecodedAssetImage, ResourceResolver, SpriteRectSpec, VdpSceneBudget,
-    adapt_image_nearest, evaluate_scene_budget, extract_battlecharset_pose_32x32,
-    extract_charset_frames_16x16, extract_chipset_sheets, quantize_to_md_palette15,
+    AssetCategory, DecodedAssetImage, ResourceResolver, VdpSceneBudget, adapt_image_nearest,
+    encode_sprite_rect_column_major, evaluate_scene_budget, extract_battlecharset_pose_48x48,
+    extract_charset_frames_24x32, extract_chipset_sheets, extract_system_ui_slices,
+    pad_center_image, quantize_to_md_palette15,
 };
 use sgd_maker_md_battle::{
     UnsupportedBattlePolicy, compile_battle_database, emit_sgdk_battle_header,
 };
 use sgd_maker_md_event::{UnsupportedOpcodePolicy, compile_events, emit_sgdk_events_header};
-use sgd_maker_md_gfx::{Tile8x8, deduplicate_tiles_with_flips, rgb_to_md_bgr9, slice_16x16_to_8x8};
+use sgd_maker_md_gfx::{MdPalette, Tile8x8, deduplicate_tiles_with_flips, rgb_to_md_bgr9};
 use sgd_maker_md_ir::{
     IR_SCHEMA_VERSION, IrActor, IrChoiceCancelMode, IrClass, IrDocument, IrEnemy, IrEquipmentStats,
     IrEventCommand, IrEventLayer, IrEventPage, IrEventTrigger, IrInitialEquipment, IrItem,
@@ -23,398 +24,1085 @@ use sgd_maker_md_map::{
 };
 use std::collections::BTreeMap;
 use std::env;
-use std::fmt::Write as _;
 use std::fs;
+use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize)]
-struct Md06FullBudgetReport {
-    explore_scene: VdpSceneBudget,
-    battle_scene: VdpSceneBudget,
-    event_rom_bytes: usize,
-    battle_rom_bytes: usize,
+struct AssetSourceProvenance {
+    category: String,
+    requested_name: String,
+    origin: String,
+    source_path: String,
+    source_sha256: String,
+    source_format: String,
+    width: usize,
+    height: usize,
+    transparency_index: u8,
+    palette_entries: usize,
+    used_palette_indices: usize,
 }
 
-fn build_synth_chipset_img() -> DecodedAssetImage {
-    let pal = vec![
-        [0, 0, 0],       // 0: transparent
-        [36, 144, 36],   // 1: grass
-        [72, 180, 72],   // 2: grass hi
-        [36, 108, 216],  // 3: water
-        [144, 216, 252], // 4: foam
-        [180, 144, 108], // 5: road
-        [108, 72, 36],   // 6: border
-        [108, 108, 144], // 7: shrine stone
-        [36, 108, 36],   // 8: dark canopy
-    ];
-    let w = 480usize;
-    let h = 256usize;
-    let mut indices = vec![1u8; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            let mx = x / 16;
-            let my = y / 16;
-            let px = x % 16;
-            let py = y % 16;
-            if (12..24).contains(&mx) {
-                // Lower static region: compute static index (0..143)
-                let idx = if mx < 18 {
-                    (mx - 12) * 16 + my
-                } else {
-                    96 + (mx - 18) * 8 + (my % 8)
-                };
-                indices[y * w + x] = match idx {
-                    0 => {
-                        if (px + py) % 4 == 0 {
-                            2
-                        } else {
-                            1
-                        }
-                    } // grass
-                    1 => {
-                        if py % 4 == 0 && (px + py) % 3 == 0 {
-                            4
-                        } else {
-                            3
-                        }
-                    } // water
-                    2 => {
-                        if px == 0 || py == 0 {
-                            6
-                        } else {
-                            5
-                        }
-                    } // road
-                    _ => {
-                        if (px + py) % 5 == 0 {
-                            6
-                        } else {
-                            7
-                        }
-                    } // stone
-                };
-            } else if mx >= 24 || (mx >= 18 && my >= 8) {
-                // Upper layer region
-                let u_idx = if mx < 24 {
-                    (mx - 18) * 8 + (my - 8)
-                } else {
-                    48 + (mx - 24) * 16 + my
-                };
-                indices[y * w + x] = match u_idx {
-                    0 => 0,
-                    1 => {
-                        if px == 0 || py == 0 {
-                            6
-                        } else {
-                            7
-                        }
-                    } // rock/wall
-                    2 => {
-                        let dx = (px as i32 - 8).abs();
-                        let dy = (py as i32 - 8).abs();
-                        if dx + dy <= 6 {
-                            if dx + dy >= 5 { 8 } else { 2 }
-                        } else {
-                            0
-                        }
-                    }
-                    _ => {
-                        if (3..13).contains(&px) {
-                            7
-                        } else {
-                            0
-                        }
-                    }
-                };
+#[derive(Serialize)]
+struct Md08AssetBuildReport {
+    real_assets_required: bool,
+    provenance: Vec<AssetSourceProvenance>,
+    explore_budget: VdpSceneBudget,
+    battle_budget: VdpSceneBudget,
+}
+
+struct CliConfig {
+    assets_h: PathBuf,
+    report_json: PathBuf,
+    project_dir: Option<PathBuf>,
+    rtp_dirs: Vec<PathBuf>,
+    require_real_assets: bool,
+    comparison_dir: Option<PathBuf>,
+}
+
+fn parse_cli() -> Result<CliConfig, String> {
+    let args: Vec<String> = env::args().collect();
+    let mut positional = Vec::new();
+    let mut project_dir = env::var("MD06_PROJECT_DIR").ok().map(PathBuf::from);
+    let mut rtp_dirs: Vec<PathBuf> = env::var("MD06_RTP_DIR")
+        .ok()
+        .map(|s| vec![PathBuf::from(s)])
+        .unwrap_or_default();
+    let mut require_real_assets = false;
+    let mut comparison_dir = None;
+
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--project-dir" => {
+                i += 1;
+                let v = args.get(i).ok_or("--project-dir requires a path")?;
+                project_dir = Some(PathBuf::from(v));
             }
+            "--rtp-dir" => {
+                i += 1;
+                let v = args.get(i).ok_or("--rtp-dir requires a path")?;
+                rtp_dirs.push(PathBuf::from(v));
+            }
+            "--require-real-assets" => {
+                require_real_assets = true;
+            }
+            "--comparison-dir" => {
+                i += 1;
+                let v = args.get(i).ok_or("--comparison-dir requires a path")?;
+                comparison_dir = Some(PathBuf::from(v));
+            }
+            "--out-h" => {
+                i += 1;
+                let v = args.get(i).ok_or("--out-h requires a path")?;
+                positional.insert(0, v.clone());
+            }
+            "--out-report" => {
+                i += 1;
+                let v = args.get(i).ok_or("--out-report requires a path")?;
+                if positional.is_empty() {
+                    positional.push("build/md06_assets.h".to_owned());
+                }
+                positional.push(v.clone());
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("unknown flag '{other}'"));
+            }
+            pos => positional.push(pos.to_owned()),
         }
+        i += 1;
     }
-    DecodedAssetImage {
-        category: AssetCategory::ChipSet,
-        name: "RealField".to_owned(),
-        width: w,
-        height: h,
-        palette_rgb: pal,
-        indices,
-        origin: sgd_maker_md_assets::AssetOrigin::ProjectLocal,
-        source_path: PathBuf::from("synthetic/ChipSet/RealField.png"),
+
+    let assets_h = PathBuf::from(
+        positional
+            .first()
+            .map(String::as_str)
+            .unwrap_or("build/md06_assets.h"),
+    );
+    let report_json = PathBuf::from(
+        positional
+            .get(1)
+            .map(String::as_str)
+            .unwrap_or("build/md06_budget_report.json"),
+    );
+
+    if require_real_assets && project_dir.is_none() && rtp_dirs.is_empty() {
+        return Err(
+            "--require-real-assets set, but neither --project-dir nor --rtp-dir was provided"
+                .to_owned(),
+        );
     }
+
+    Ok(CliConfig {
+        assets_h,
+        report_json,
+        project_dir,
+        rtp_dirs,
+        require_real_assets,
+        comparison_dir,
+    })
 }
 
-fn build_synth_charset_img(tunic_idx: u8, hair_idx: u8) -> DecodedAssetImage {
-    let pal = vec![
-        [0, 0, 0],
-        [36, 36, 72],    // 1: outline
-        [252, 216, 180], // 2: skin
-        [252, 216, 72],  // 3: blonde hair
-        [216, 36, 36],   // 4: hero red
-        [36, 72, 216],   // 5: pants
-        [144, 36, 216],  // 6: npc purple
-        [252, 252, 252], // 7: white hair
-    ];
-    let w = 288usize;
-    let h = 256usize;
-    let mut indices = vec![0u8; w * h];
-    for dir in 0..4 {
-        for pat in 0..3 {
-            let fx = pat * 24;
-            let fy = dir * 32;
-            let stride = match pat {
-                0 => 1isize,
-                2 => -1isize,
-                _ => 0,
-            };
-            for y in 4..28 {
-                for x in 5..19 {
-                    let border = y == 4 || y == 27 || x == 5 || x == 18;
-                    let foot_shift = y > 22 && ((x as isize + stride) % 3 == 0);
-                    indices[(fy + y) * w + (fx + x)] = if border {
-                        1
-                    } else if y < 10 {
-                        hair_idx
-                    } else if y < 16 {
-                        if y == 12 && (x == 9 || x == 14) { 1 } else { 2 }
-                    } else if y < 22 {
-                        tunic_idx
-                    } else if foot_shift {
-                        1
-                    } else {
-                        5
-                    };
-                }
-            }
-        }
-    }
-    DecodedAssetImage {
-        category: AssetCategory::CharSet,
-        name: "Char".to_owned(),
-        width: w,
-        height: h,
-        palette_rgb: pal,
-        indices,
-        origin: sgd_maker_md_assets::AssetOrigin::ProjectLocal,
-        source_path: PathBuf::from("synthetic/CharSet/Char.png"),
-    }
+fn bgr9_to_rgb8(bgr9: u16) -> [u8; 3] {
+    let r = (((bgr9 >> 1) & 0x07) * 255 / 7) as u8;
+    let g = (((bgr9 >> 5) & 0x07) * 255 / 7) as u8;
+    let b = (((bgr9 >> 9) & 0x07) * 255 / 7) as u8;
+    [r, g, b]
 }
 
-fn build_synth_battlecharset_img() -> DecodedAssetImage {
-    let pal = vec![
-        [0, 0, 0],
-        [36, 36, 72],
-        [252, 216, 180],
-        [252, 216, 72],
-        [216, 36, 36],
-        [36, 72, 216],
-        [216, 216, 252], // 6: sword silver
-    ];
-    let w = 144usize;
-    let h = 384usize;
-    let mut indices = vec![0u8; w * h];
-    // Pose 0: Idle, Pose 1: Attack (sword extended!), Pose 2: Defend, Pose 3: Cast, Pose 4: Hit, Pose 5: Defeat
-    for pose in 0..6 {
-        for frame in 0..3 {
-            let fx = frame * 48;
-            let fy = pose * 48;
-            for y in 12..36 {
-                for x in 14..30 {
-                    let border = y == 12 || y == 35 || x == 14 || x == 29;
-                    indices[(fy + y) * w + (fx + x)] = if border {
-                        1
-                    } else if y < 18 {
-                        3
-                    } else if y < 24 {
-                        2
-                    } else if y < 30 {
-                        4
-                    } else {
-                        5
-                    };
-                }
-            }
-            if pose == 1 {
-                // Extended sword slash
-                for y in 18..22 {
-                    for x in 30..42 {
-                        indices[(fy + y) * w + (fx + x)] = 6;
-                    }
-                }
-            } else if pose == 3 {
-                // Magic aura glow
-                for y in 10..14 {
-                    for x in 18..26 {
-                        indices[(fy + y) * w + (fx + x)] = 6;
-                    }
-                }
-            }
-        }
+fn write_png_rgb(path: &Path, width: usize, height: usize, rgb: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
     }
-    DecodedAssetImage {
-        category: AssetCategory::BattleCharSet,
-        name: "AlexBattle".to_owned(),
-        width: w,
-        height: h,
-        palette_rgb: pal,
-        indices,
-        origin: sgd_maker_md_assets::AssetOrigin::ProjectLocal,
-        source_path: PathBuf::from("synthetic/BattleCharSet/AlexBattle.png"),
-    }
+    let file =
+        fs::File::create(path).map_err(|e| format!("create {}: {e}", path.display()))?;
+    let mut encoder = png::Encoder::new(BufWriter::new(file), width as u32, height as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder
+        .write_header()
+        .map_err(|e| format!("png header {}: {e}", path.display()))?;
+    writer
+        .write_image_data(rgb)
+        .map_err(|e| format!("png data {}: {e}", path.display()))?;
+    Ok(())
 }
 
-fn build_synth_backdrop_img() -> DecodedAssetImage {
-    let pal = vec![
-        [0, 0, 0],
-        [36, 72, 144],  // 1: sky blue
-        [72, 108, 180], // 2: sky light
-        [36, 108, 36],  // 3: distant hills
-        [72, 144, 36],  // 4: field ground
-        [108, 72, 36],  // 5: ground detail
-    ];
-    let w = 320usize;
-    let h = 136usize;
-    let mut indices = vec![1u8; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            indices[y * w + x] = if y < 56 {
-                if (x + y) % 19 == 0 { 2 } else { 1 }
-            } else if y < 84 {
-                3
-            } else if (x + y) % 9 == 0 {
-                5
-            } else {
-                4
-            };
-        }
-    }
-    DecodedAssetImage {
-        category: AssetCategory::Backdrop,
-        name: "Plains".to_owned(),
-        width: w,
-        height: h,
-        palette_rgb: pal,
-        indices,
-        origin: sgd_maker_md_assets::AssetOrigin::ProjectLocal,
-        source_path: PathBuf::from("synthetic/Backdrop/Plains.png"),
-    }
-}
-
-fn encode_sprite_16x16_col_major(px: &[u8; 16 * 16]) -> [[u8; 32]; 4] {
-    let tiles = slice_16x16_to_8x8(16, 16, px).expect("16x16 slice");
-    [
-        tiles[0].bytes,
-        tiles[2].bytes,
-        tiles[1].bytes,
-        tiles[3].bytes,
-    ]
-}
-
-fn encode_sprite_32x32_col_major(px: &[u8; 32 * 32]) -> [[u8; 32]; 16] {
-    let mut out = [[0u8; 32]; 16];
-    let mut idx = 0usize;
-    for col in 0..4 {
-        for row in 0..4 {
-            let mut tile = [0u8; 32];
-            for py in 0..8 {
-                for px4 in 0..4 {
-                    let sx = col * 8 + px4 * 2;
-                    let sy = row * 8 + py;
-                    tile[py * 4 + px4] =
-                        ((px[sy * 32 + sx] & 0x0F) << 4) | (px[sy * 32 + sx + 1] & 0x0F);
-                }
-            }
-            out[idx] = tile;
-            idx += 1;
+fn indexed_to_rgb(width: usize, height: usize, palette: &[[u8; 3]], indices: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(width * height * 3);
+    for &idx in indices.iter().take(width * height) {
+        if idx == 0 {
+            out.extend_from_slice(&[24, 16, 40]); // dark magenta-slate backdrop for transparency preview
+        } else {
+            let c = palette.get(idx as usize).copied().unwrap_or([0, 0, 0]);
+            out.extend_from_slice(&c);
         }
     }
     out
 }
 
-fn main() -> Result<(), String> {
-    let args: Vec<String> = env::args().collect();
-    let assets_h = args
-        .get(1)
-        .map(String::as_str)
-        .unwrap_or("build/md06_assets.h");
-    let report_json = args
-        .get(2)
-        .map(String::as_str)
-        .unwrap_or("build/md06_budget_report.json");
+fn quantized_to_rgb(width: usize, height: usize, pal: &MdPalette, indices: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(width * height * 3);
+    for &idx in indices.iter().take(width * height) {
+        if idx == 0 {
+            out.extend_from_slice(&[24, 16, 40]);
+        } else {
+            let c = bgr9_to_rgb8(pal.colors[(idx & 0x0F) as usize]);
+            out.extend_from_slice(&c);
+        }
+    }
+    out
+}
 
-    // Optional external project dir via env var (zero RTP committed to repo)
-    let resolver = env::var("MD06_PROJECT_DIR")
-        .ok()
-        .map(|d| ResourceResolver::new(d, vec![]));
-
-    let chipset_img = match &resolver {
-        Some(r) => r
-            .load_indexed_image(AssetCategory::ChipSet, "ChipSet")
-            .unwrap_or_else(|_| build_synth_chipset_img()),
-        None => build_synth_chipset_img(),
-    };
-    let (map_pal, chipset_remapped) =
-        quantize_to_md_palette15(&chipset_img.palette_rgb, &chipset_img.indices);
-    let chipset_q = DecodedAssetImage {
-        indices: chipset_remapped,
-        ..chipset_img
-    };
-    let sheets = extract_chipset_sheets(&chipset_q)?;
-
-    let hero_char = build_synth_charset_img(4, 3);
-    let npc_char = build_synth_charset_img(6, 7);
-    let (spr_pal, hero_remapped) =
-        quantize_to_md_palette15(&hero_char.palette_rgb, &hero_char.indices);
-    let hero_frames = extract_charset_frames_16x16(
-        &DecodedAssetImage {
-            indices: hero_remapped,
-            ..hero_char
-        },
-        0,
-    )?;
-    let npc_frames = extract_charset_frames_16x16(&npc_char, 0)?;
-
-    let battle_char = build_synth_battlecharset_img();
-    let (_, bchar_remapped) =
-        quantize_to_md_palette15(&battle_char.palette_rgb, &battle_char.indices);
-    let bchar_q = DecodedAssetImage {
-        indices: bchar_remapped,
-        ..battle_char
-    };
-    let b_idle = extract_battlecharset_pose_32x32(&bchar_q, 0, 1)?;
-    let b_atk = extract_battlecharset_pose_32x32(&bchar_q, 1, 1)?;
-    let b_cast = extract_battlecharset_pose_32x32(&bchar_q, 3, 1)?;
-
-    let backdrop_img = build_synth_backdrop_img();
-    let (bg_pal, bg_remapped) =
-        quantize_to_md_palette15(&backdrop_img.palette_rgb, &backdrop_img.indices);
-    let bg_adapted = adapt_image_nearest(
-        &DecodedAssetImage {
-            indices: bg_remapped,
-            ..backdrop_img
-        },
-        320,
-        136,
-    );
-
-    // Slice 320x136 backdrop (40x17 tiles) and deduplicate with H/V flips
-    let mut bg_raw_tiles = vec![(Tile8x8 { bytes: [0u8; 32] }, 2u8)];
-    let mut bg_tile_indices = Vec::with_capacity(40 * 17);
-    for ty in 0..17 {
-        for tx in 0..40 {
-            let mut tile = [0u8; 32];
+fn decode_4bpp_tiles_grid_to_rgb(
+    tiles: &[[u8; 32]],
+    cols_tiles: usize,
+    rows_tiles: usize,
+    pal: &MdPalette,
+    column_major: bool,
+) -> Vec<u8> {
+    let w = cols_tiles * 8;
+    let h = rows_tiles * 8;
+    let mut rgb = vec![0u8; w * h * 3];
+    for ty in 0..rows_tiles {
+        for tx in 0..cols_tiles {
+            let tile_idx = if column_major {
+                tx * rows_tiles + ty
+            } else {
+                ty * cols_tiles + tx
+            };
+            let tile = tiles.get(tile_idx).copied().unwrap_or([0u8; 32]);
             for py in 0..8 {
                 for px4 in 0..4 {
-                    let sx = tx * 8 + px4 * 2;
-                    let sy = ty * 8 + py;
-                    tile[py * 4 + px4] = ((bg_adapted[sy * 320 + sx] & 0x0F) << 4)
-                        | (bg_adapted[sy * 320 + sx + 1] & 0x0F);
+                    let b = tile[py * 4 + px4];
+                    let p0 = (b >> 4) & 0x0F;
+                    let p1 = b & 0x0F;
+                    for (sub, p) in [(0, p0), (1, p1)] {
+                        let gx = tx * 8 + px4 * 2 + sub;
+                        let gy = ty * 8 + py;
+                        let off = (gy * w + gx) * 3;
+                        let c = if p == 0 {
+                            [24, 16, 40]
+                        } else {
+                            bgr9_to_rgb8(pal.colors[p as usize])
+                        };
+                        rgb[off..off + 3].copy_from_slice(&c);
+                    }
                 }
             }
-            bg_tile_indices.push(bg_raw_tiles.len());
-            bg_raw_tiles.push((Tile8x8 { bytes: tile }, 2u8));
+        }
+    }
+    rgb
+}
+
+fn tile_from_indices(indices: &[u8], stride_w: usize, x0: usize, y0: usize) -> [u8; 32] {
+    let mut tile = [0u8; 32];
+    for py in 0..8 {
+        for px4 in 0..4 {
+            let sx = x0 + px4 * 2;
+            let sy = y0 + py;
+            let p0 = indices[sy * stride_w + sx] & 0x0F;
+            let p1 = indices[sy * stride_w + sx + 1] & 0x0F;
+            tile[py * 4 + px4] = (p0 << 4) | p1;
+        }
+    }
+    tile
+}
+
+fn quantize_shared_palette15(images: &[&DecodedAssetImage]) -> (MdPalette, Vec<Vec<u8>>) {
+    let mut counts: BTreeMap<u16, usize> = BTreeMap::new();
+    for img in images {
+        for &idx in &img.indices {
+            if idx == 0 {
+                continue;
+            }
+            let rgb = img
+                .palette_rgb
+                .get(idx as usize)
+                .copied()
+                .unwrap_or([0, 0, 0]);
+            let bgr9 = rgb_to_md_bgr9(rgb[0], rgb[1], rgb[2]);
+            *counts.entry(bgr9).or_insert(0) += 1;
+        }
+    }
+    let mut ranked: Vec<(u16, usize)> = counts.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    let mut colors = [0u16; 16];
+    let mut used = 1usize;
+    for (bgr9, _) in ranked.into_iter().take(15) {
+        colors[used] = bgr9;
+        used += 1;
+    }
+    let pal = MdPalette {
+        colors,
+        used_colors: used,
+    };
+
+    let remapped_list = images
+        .iter()
+        .map(|img| {
+            let mut remap = [0u8; 256];
+            for (src_idx, rgb) in img.palette_rgb.iter().enumerate() {
+                if src_idx == 0 {
+                    remap[src_idx] = 0;
+                    continue;
+                }
+                let target = rgb_to_md_bgr9(rgb[0], rgb[1], rgb[2]);
+                let tr = ((target >> 1) & 7) as i32;
+                let tg = ((target >> 5) & 7) as i32;
+                let tb = ((target >> 9) & 7) as i32;
+                let mut best = 1u8;
+                let mut best_dist = i32::MAX;
+                for slot in 1..16 {
+                    let c = colors[slot];
+                    if c == 0 && slot >= used {
+                        continue;
+                    }
+                    let dr = (((c >> 1) & 7) as i32) - tr;
+                    let dg = (((c >> 5) & 7) as i32) - tg;
+                    let db = (((c >> 9) & 7) as i32) - tb;
+                    let dist = dr * dr + dg * dg + db * db;
+                    if dist < best_dist {
+                        best_dist = dist;
+                        best = slot as u8;
+                    }
+                }
+                remap[src_idx] = best;
+            }
+            img.indices.iter().map(|&idx| remap[idx as usize]).collect()
+        })
+        .collect();
+
+    (pal, remapped_list)
+}
+
+fn quantize_system_palette_with_text(img: &DecodedAssetImage) -> (MdPalette, Vec<u8>) {
+    // Reserve slot 15 for crisp white text (0x0EEE) used by SGDK VDP_drawTextBG.
+    // Quantize System.png into slots 1..14, keeping slot 0 transparent.
+    let mut counts: BTreeMap<u16, usize> = BTreeMap::new();
+    for &idx in &img.indices {
+        if idx == 0 {
+            continue;
+        }
+        let rgb = img
+            .palette_rgb
+            .get(idx as usize)
+            .copied()
+            .unwrap_or([0, 0, 0]);
+        let bgr9 = rgb_to_md_bgr9(rgb[0], rgb[1], rgb[2]);
+        *counts.entry(bgr9).or_insert(0) += 1;
+    }
+    let mut ranked: Vec<(u16, usize)> = counts.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    let mut colors = [0u16; 16];
+    let mut used = 1usize;
+    for (bgr9, _) in ranked.into_iter().take(14) {
+        colors[used] = bgr9;
+        used += 1;
+    }
+    colors[15] = 0x0EEE; // Crisp white for VDP text
+
+    let mut remap = [0u8; 256];
+    for (src_idx, rgb) in img.palette_rgb.iter().enumerate() {
+        if src_idx == 0 {
+            remap[src_idx] = 0;
+            continue;
+        }
+        let target = rgb_to_md_bgr9(rgb[0], rgb[1], rgb[2]);
+        let tr = ((target >> 1) & 7) as i32;
+        let tg = ((target >> 5) & 7) as i32;
+        let tb = ((target >> 9) & 7) as i32;
+        let mut best = 1u8;
+        let mut best_dist = i32::MAX;
+        for slot in 1..15 {
+            let c = colors[slot];
+            if c == 0 && slot >= used {
+                continue;
+            }
+            let dr = (((c >> 1) & 7) as i32) - tr;
+            let dg = (((c >> 5) & 7) as i32) - tg;
+            let db = (((c >> 9) & 7) as i32) - tb;
+            let dist = dr * dr + dg * dg + db * db;
+            if dist < best_dist {
+                best_dist = dist;
+                best = slot as u8;
+            }
+        }
+        remap[src_idx] = best;
+    }
+    let remapped = img.indices.iter().map(|&idx| remap[idx as usize]).collect();
+    (
+        MdPalette {
+            colors,
+            used_colors: used,
+        },
+        remapped,
+    )
+}
+
+fn remap_to_md_palette(img: &DecodedAssetImage, palette: &MdPalette) -> Vec<u8> {
+    img.indices
+        .iter()
+        .map(|&src_idx| {
+            if src_idx == 0 {
+                return 0;
+            }
+            let rgb = img
+                .palette_rgb
+                .get(src_idx as usize)
+                .copied()
+                .unwrap_or([0, 0, 0]);
+            let target = rgb_to_md_bgr9(rgb[0], rgb[1], rgb[2]);
+            let mut best_idx = 1usize;
+            let mut best_dist = i32::MAX;
+            for (slot, &candidate) in palette
+                .colors
+                .iter()
+                .enumerate()
+                .take(palette.used_colors)
+                .skip(1)
+            {
+                let dr = (((candidate >> 1) & 7) as i32) - (((target >> 1) & 7) as i32);
+                let dg = (((candidate >> 5) & 7) as i32) - (((target >> 5) & 7) as i32);
+                let db = (((candidate >> 9) & 7) as i32) - (((target >> 9) & 7) as i32);
+                let distance = dr * dr + dg * dg + db * db;
+                if distance < best_dist {
+                    best_dist = distance;
+                    best_idx = slot;
+                }
+            }
+            best_idx as u8
+        })
+        .collect()
+}
+
+fn encode_48x48_in_4_hw_sprites(pixels: &[u8]) -> Vec<[u8; 32]> {
+    // 48x48 split into 4 hardware sprites:
+    // (0,0) 32x32 (4x4), (32,0) 16x32 (2x4), (0,32) 32x16 (4x2), (32,32) 16x16 (2x2)
+    let mut out = Vec::with_capacity(36);
+    out.extend(encode_sprite_rect_column_major(pixels, 48, 0, 0, 4, 4));
+    out.extend(encode_sprite_rect_column_major(pixels, 48, 32, 0, 2, 4));
+    out.extend(encode_sprite_rect_column_major(pixels, 48, 0, 32, 4, 2));
+    out.extend(encode_sprite_rect_column_major(pixels, 48, 32, 32, 2, 2));
+    out
+}
+
+fn encode_48x80_in_6_hw_sprites(pixels: &[u8]) -> Vec<[u8; 32]> {
+    // 48x80 split into 6 hardware sprites:
+    // (0,0) 32x32, (32,0) 16x32, (0,32) 32x32, (32,32) 16x32, (0,64) 32x16, (32,64) 16x16
+    let mut out = Vec::with_capacity(60);
+    out.extend(encode_sprite_rect_column_major(pixels, 48, 0, 0, 4, 4));
+    out.extend(encode_sprite_rect_column_major(pixels, 48, 32, 0, 2, 4));
+    out.extend(encode_sprite_rect_column_major(pixels, 48, 0, 32, 4, 4));
+    out.extend(encode_sprite_rect_column_major(pixels, 48, 32, 32, 2, 4));
+    out.extend(encode_sprite_rect_column_major(pixels, 48, 0, 64, 4, 2));
+    out.extend(encode_sprite_rect_column_major(pixels, 48, 32, 64, 2, 2));
+    out
+}
+
+fn assert_non_trivial_tiles(label: &str, tiles: &[[u8; 32]]) -> Result<(), String> {
+    let non_zero_tiles = tiles
+        .iter()
+        .filter(|t| t.iter().any(|&b| b != 0))
+        .count();
+    if non_zero_tiles == 0 {
+        return Err(format!(
+            "anti-placeholder guard failed: '{label}' produced 0 non-zero tiles"
+        ));
+    }
+    let mut unique_bytes = std::collections::BTreeSet::new();
+    for t in tiles {
+        for &b in t {
+            unique_bytes.insert(b);
+        }
+    }
+    if unique_bytes.len() <= 2 {
+        return Err(format!(
+            "anti-placeholder guard failed: '{label}' has degenerate byte diversity ({})",
+            unique_bytes.len()
+        ));
+    }
+    Ok(())
+}
+
+fn build_real_map_layouts(
+    chipset: &DecodedAssetImage,
+) -> Result<(MdPalette, MdPalette, Vec<Tile8x8>, Vec<u16>, Vec<u16>, Vec<u16>, Vec<u16>), String>
+{
+    if chipset.width < 480 || chipset.height < 256 {
+        return Err(format!(
+            "ChipSet '{}' dimensions {}x{} smaller than RM2K3 480x256",
+            chipset.name, chipset.width, chipset.height
+        ));
+    }
+    // Direct 16x16 metatile coordinates (col,row) of the real RM2K3 Exterior ChipSet.
+    let meta_px = |c: usize, r: usize| -> Vec<u8> {
+        let mut out = Vec::with_capacity(256);
+        for py in 0..16 {
+            let off = (r * 16 + py) * chipset.width + c * 16;
+            out.extend_from_slice(&chipset.indices[off..off + 16]);
+        }
+        out
+    };
+    // PAL0 = ground/structure tiles; PAL1 = upper objects (bush/tree with transparency)
+    let ground_coords: [(usize, usize); 6] = [(0, 8), (1, 4), (15, 10), (7, 13), (12, 5), (14, 13)];
+    let upper_coords: [(usize, usize); 5] = [(19, 9), (22, 8), (23, 8), (22, 9), (23, 9)];
+    let quant_group = |coords: &[(usize, usize)]| -> (MdPalette, Vec<u8>) {
+        let mut idx = Vec::new();
+        for &(c, r) in coords {
+            idx.extend(meta_px(c, r));
+        }
+        let img = DecodedAssetImage {
+            width: 16,
+            height: 16 * coords.len(),
+            indices: idx,
+            ..chipset.clone()
+        };
+        let (pal, mut rem) = quantize_shared_palette15(&[&img]);
+        (pal, rem.remove(0))
+    };
+    let (pal0, ground_q) = quant_group(&ground_coords);
+    let (pal1, upper_q) = quant_group(&upper_coords);
+
+    // Tile pool: index 0 = empty transparent tile
+    let mut raw_tiles: Vec<(Tile8x8, u8)> = vec![(Tile8x8 { bytes: [0u8; 32] }, 0u8)];
+
+    let mut add_metatile_4 = |px_buf: &[u8], slot: usize, pal_id: u8| -> [usize; 4] {
+        let mut ids = [0usize; 4];
+        for sy in 0..2 {
+            for sx in 0..2 {
+                let bytes = tile_from_indices(px_buf, 16, sx * 8, slot * 16 + sy * 8);
+                let id = raw_tiles.len();
+                raw_tiles.push((Tile8x8 { bytes }, pal_id));
+                ids[sy * 2 + sx] = id;
+            }
+        }
+        ids
+    };
+
+    let mt_grass = add_metatile_4(&ground_q, 0, 0);
+    let mt_water = add_metatile_4(&ground_q, 1, 0);
+    let mt_road = add_metatile_4(&ground_q, 2, 0);
+    let mt_stone = add_metatile_4(&ground_q, 3, 0);
+    let mt_wall = add_metatile_4(&ground_q, 4, 0);
+    let mt_roof = add_metatile_4(&ground_q, 5, 0);
+    let mt_bush = add_metatile_4(&upper_q, 0, 1);
+    let mt_tree_tl = add_metatile_4(&upper_q, 1, 1);
+    let mt_tree_tr = add_metatile_4(&upper_q, 2, 1);
+    let mt_tree_bl = add_metatile_4(&upper_q, 3, 1);
+    let mt_tree_br = add_metatile_4(&upper_q, 4, 1);
+
+    let dedup = deduplicate_tiles_with_flips(&raw_tiles);
+
+    let make_attr = |raw_id: usize, pal_id: u8| -> u16 {
+        let m = &dedup.tile_refs[raw_id];
+        let mut attr = m.tile_index & 0x07FF;
+        attr |= ((pal_id as u16) & 0x03) << 13;
+        if m.h_flip {
+            attr |= 1 << 11;
+        }
+        if m.v_flip {
+            attr |= 1 << 12;
+        }
+        attr
+    };
+
+    let put_metatile = |plane: &mut [u16], pw: usize, mx: usize, my: usize, mt: [usize; 4], pal_id: u8| {
+        for sy in 0..2 {
+            for sx in 0..2 {
+                plane[(my * 2 + sy) * pw + (mx * 2 + sx)] = make_attr(mt[sy * 2 + sx], pal_id);
+            }
+        }
+    };
+
+    // Village: 24x18 metatiles -> 48x36 tiles 8x8
+    let vw = 48usize;
+    let vh = 36usize;
+    let mut v_bg_b = vec![0u16; vw * vh];
+    let mut v_bg_a = vec![0u16; vw * vh];
+    for my in 0..18 {
+        for mx in 0..24 {
+            let base = if my <= 1 || my >= 16 || mx == 0 || mx == 23 {
+                mt_water
+            } else if my == 8 || mx == 10 {
+                mt_road
+            } else {
+                mt_grass
+            };
+            put_metatile(&mut v_bg_b, vw, mx, my, base, 0);
+            if (mx >= 4 && mx <= 7 && my >= 3 && my <= 4) || (mx >= 15 && mx <= 18 && my >= 3 && my <= 4) {
+                put_metatile(&mut v_bg_a, vw, mx, my, mt_roof, 1);
+            } else if (mx >= 4 && mx <= 7 && my == 5) || (mx >= 15 && mx <= 18 && my == 5) {
+                put_metatile(&mut v_bg_a, vw, mx, my, mt_wall, 1);
+            } else if (mx == 2 || mx == 20) && my % 3 == 0 && my > 2 && my < 15 {
+                put_metatile(&mut v_bg_a, vw, mx, my, mt_tree_tl, 1);
+                put_metatile(&mut v_bg_a, vw, mx + 1, my, mt_tree_tr, 1);
+                put_metatile(&mut v_bg_a, vw, mx, my + 1, mt_tree_bl, 1);
+                put_metatile(&mut v_bg_a, vw, mx + 1, my + 1, mt_tree_br, 1);
+            } else if (mx == 12 || mx == 16) && my == 12 {
+                put_metatile(&mut v_bg_a, vw, mx, my, mt_bush, 1);
+            }
+        }
+    }
+
+    // Shrine: 20x15 metatiles -> 40x30 tiles 8x8
+    let sw = 40usize;
+    let sh = 30usize;
+    let mut s_bg_b = vec![0u16; sw * sh];
+    let mut s_bg_a = vec![0u16; sw * sh];
+    for my in 0..15 {
+        for mx in 0..20 {
+            put_metatile(&mut s_bg_b, sw, mx, my, mt_stone, 0);
+            if my == 0 || my == 14 || mx == 0 || mx == 19 {
+                put_metatile(&mut s_bg_a, sw, mx, my, mt_wall, 1);
+            }
+        }
+    }
+
+    Ok((pal0, pal1, dedup.unique_tiles, v_bg_b, v_bg_a, s_bg_b, s_bg_a))
+}
+
+fn write_palette_c(out: &mut String, name: &str, pal: &MdPalette) {
+    out.push_str(&format!("static const u16 {name}[16] = {{\n    "));
+    for (i, c) in pal.colors.iter().enumerate() {
+        out.push_str(&format!("0x{c:04X}"));
+        if i + 1 < 16 {
+            out.push_str(", ");
+        }
+    }
+    out.push_str("\n};\n\n");
+}
+
+fn write_tiles_c(out: &mut String, name: &str, tiles: &[[u8; 32]]) {
+    out.push_str(&format!("static const u32 {name}[{}][8] = {{\n", tiles.len()));
+    for t in tiles {
+        out.push_str("    {");
+        for w in 0..8 {
+            let v = u32::from_be_bytes([t[w * 4], t[w * 4 + 1], t[w * 4 + 2], t[w * 4 + 3]]);
+            out.push_str(&format!("0x{v:08X}"));
+            if w + 1 < 8 {
+                out.push_str(",");
+            }
+        }
+        out.push_str("},\n");
+    }
+    out.push_str("};\n\n");
+}
+
+fn write_u16_array_c(out: &mut String, name: &str, data: &[u16]) {
+    out.push_str(&format!("static const u16 {name}[{}] = {{\n", data.len()));
+    for (i, &v) in data.iter().enumerate() {
+        if i % 16 == 0 {
+            out.push_str("    ");
+        }
+        out.push_str(&format!("0x{v:04X}"));
+        if i + 1 < data.len() {
+            out.push(',');
+        }
+        if i % 16 == 15 || i + 1 == data.len() {
+            out.push('\n');
+        } else {
+            out.push(' ');
+        }
+    }
+    out.push_str("};\n\n");
+}
+
+fn main() -> Result<(), String> {
+    let cfg = parse_cli()?;
+    let project_dir = cfg.project_dir.clone().ok_or(
+        "missing --project-dir (real RM2K3 project directory is required; placeholder fallback disabled)",
+    )?;
+    let resolver = ResourceResolver::new(&project_dir, cfg.rtp_dirs.clone());
+
+    let chipset = resolver.load_indexed_image(AssetCategory::ChipSet, "Exterior")?;
+    let charset = resolver.load_indexed_image(AssetCategory::CharSet, "Actor1")?;
+    let battlechar = resolver.load_indexed_image(AssetCategory::BattleCharSet, "Male Hero A")?;
+    let monster = resolver.load_indexed_image(AssetCategory::Monster, "Goblin")?;
+    let backdrop = resolver.load_indexed_image(AssetCategory::Backdrop, "Grassland")?;
+    let system = resolver.load_indexed_image(AssetCategory::System, "System")?;
+    let system2 = resolver.load_indexed_image(AssetCategory::System2, "System2A")?;
+
+    let provenance = [
+        &chipset, &charset, &battlechar, &monster, &backdrop, &system, &system2,
+    ]
+        .iter()
+        .map(|img| AssetSourceProvenance {
+            category: img.category.folder_name().to_owned(),
+            requested_name: img.name.clone(),
+            origin: format!("{:?}", img.origin),
+            source_path: img.source_path.display().to_string(),
+            source_sha256: img.source_sha256.clone(),
+            source_format: img
+                .source_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_uppercase())
+                .unwrap_or_else(|| "UNKNOWN".to_owned()),
+            width: img.width,
+            height: img.height,
+            transparency_index: 0,
+            palette_entries: img.palette_rgb.len(),
+            used_palette_indices: img.indices.iter().copied().collect::<std::collections::BTreeSet<_>>().len(),
+        })
+        .collect::<Vec<_>>();
+
+    // 1. ChipSet -> Explore PAL0/PAL1 + Map tiles + Village/Shrine planes
+    let (exp_pal0, exp_pal1, map_tiles, v_bg_b, v_bg_a, s_bg_b, s_bg_a) =
+        build_real_map_layouts(&chipset)?;
+    let map_tiles_raw: Vec<[u8; 32]> = map_tiles.iter().map(|t| t.bytes).collect();
+    assert_non_trivial_tiles("ChipSet/Exterior", &map_tiles_raw)?;
+
+    // 2. CharSet (Actor1) -> Explore PAL2 + 24x32 column-major frames for Hero (idx 0) & NPC (idx 4)
+    let (exp_pal2, char_remapped_list) = quantize_shared_palette15(&[&charset]);
+    let charset_q = DecodedAssetImage {
+        indices: char_remapped_list[0].clone(),
+        ..charset.clone()
+    };
+    let hero_frames = extract_charset_frames_24x32(&charset_q, 0)?;
+    let npc_frames = extract_charset_frames_24x32(&charset_q, 4)?;
+    let hero_frames_cm: Vec<Vec<[u8; 32]>> = hero_frames
+        .iter()
+        .map(|f| encode_sprite_rect_column_major(f, 24, 0, 0, 3, 4))
+        .collect();
+    let npc_frames_cm: Vec<Vec<[u8; 32]>> = npc_frames
+        .iter()
+        .map(|f| encode_sprite_rect_column_major(f, 24, 0, 0, 3, 4))
+        .collect();
+    assert_non_trivial_tiles("CharSet/Actor1/Hero", &hero_frames_cm[6])?;
+    assert_non_trivial_tiles("CharSet/Actor1/NPC", &npc_frames_cm[6])?;
+
+    // 3. BattleCharSet (Male Hero A) -> Battle PAL1 + 4 poses 48x48 (Idle, Attack, Cast, Victory/Hit)
+    let (bat_pal1, bchar_remapped) =
+        quantize_to_md_palette15(&battlechar.palette_rgb, &battlechar.indices);
+    let bchar_q = DecodedAssetImage {
+        indices: bchar_remapped,
+        ..battlechar.clone()
+    };
+    let pose_rows = [0usize, 1, 3, 5]; // Idle, Attack, Skill/Cast, Victory/Hurt
+    let mut battle_poses_tiles = Vec::with_capacity(4);
+    for &row in &pose_rows {
+        let pose_px = extract_battlecharset_pose_48x48(&bchar_q, row, 1)?;
+        let tiles = encode_48x48_in_4_hw_sprites(&pose_px);
+        assert_non_trivial_tiles("BattleCharSet/Male Hero A", &tiles)?;
+        battle_poses_tiles.push(tiles);
+    }
+
+    // 4. Monster (Goblin 46x73 -> centered 48x80) -> Battle PAL2 + 60 tiles (6 HW sprites)
+    let (bat_pal2, mon_remapped) =
+        quantize_to_md_palette15(&monster.palette_rgb, &monster.indices);
+    let mon_q = DecodedAssetImage {
+        indices: mon_remapped,
+        ..monster.clone()
+    };
+    let mon_48x80 = pad_center_image(&mon_q, 48, 80);
+    let mon_tiles = encode_48x80_in_6_hw_sprites(&mon_48x80);
+    assert_non_trivial_tiles("Monster/Goblin", &mon_tiles)?;
+
+    // 5. Backdrop (Grassland 320x240 -> 320x144) -> Battle PAL0 + deduplicated tiles
+    let (bat_pal0, bg_remapped) =
+        quantize_to_md_palette15(&backdrop.palette_rgb, &backdrop.indices);
+    let bg_q = DecodedAssetImage {
+        indices: bg_remapped,
+        ..backdrop.clone()
+    };
+    let bg_320x144 = adapt_image_nearest(&bg_q, 320, 144);
+    let mut bg_raw_tiles = vec![(Tile8x8 { bytes: [0u8; 32] }, 0u8)];
+    let mut bg_raw_indices = Vec::with_capacity(40 * 18);
+    for ty in 0..18 {
+        for tx in 0..40 {
+            let bytes = tile_from_indices(&bg_320x144, 320, tx * 8, ty * 8);
+            bg_raw_indices.push(bg_raw_tiles.len());
+            bg_raw_tiles.push((Tile8x8 { bytes }, 0u8));
         }
     }
     let bg_dedup = deduplicate_tiles_with_flips(&bg_raw_tiles);
+    let bg_tiles_raw: Vec<[u8; 32]> = bg_dedup.unique_tiles.iter().map(|t| t.bytes).collect();
+    assert_non_trivial_tiles("Backdrop/Grassland", &bg_tiles_raw)?;
+    let bg_map_u16: Vec<u16> = bg_raw_indices
+        .iter()
+        .map(|&raw_id| {
+            let m = &bg_dedup.tile_refs[raw_id];
+            let mut attr = m.tile_index & 0x07FF;
+            if m.h_flip {
+                attr |= 1 << 11;
+            }
+            if m.v_flip {
+                attr |= 1 << 12;
+            }
+            attr
+        })
+        .collect();
 
-    // Compile Map (Village 24x18 + Shrine 20x15)
+    // 6. System (System.png 160x80) -> PAL3 + window bg gradient + frame + cursor + gauge bars
+    let ui_slices = extract_system_ui_slices(&system)?;
+    let make_bar_raw = |fill_idx: u8| -> [u8; 64] {
+        let mut px = [0u8; 64];
+        for y in 0..8 {
+            for x in 0..8 {
+                px[y * 8 + x] = if y == 0 || y == 7 {
+                    ui_slices.gauge_border_idx
+                } else {
+                    fill_idx
+                };
+            }
+        }
+        px
+    };
+    let raw_ui: Vec<[u8; 64]> = vec![
+        ui_slices.bg_rows[0],
+        ui_slices.bg_rows[1],
+        ui_slices.bg_rows[2],
+        ui_slices.bg_rows[3],
+        ui_slices.frame_tl,
+        ui_slices.frame_t,
+        ui_slices.frame_tr,
+        ui_slices.frame_l,
+        ui_slices.frame_r,
+        ui_slices.frame_bl,
+        ui_slices.frame_b,
+        ui_slices.frame_br,
+        ui_slices.cursor_8x8,
+        make_bar_raw(ui_slices.gauge_bg_idx),
+        make_bar_raw(ui_slices.gauge_hp_idx),
+        make_bar_raw(ui_slices.gauge_mp_idx),
+        make_bar_raw(ui_slices.gauge_atb_idx),
+    ];
+    let ui_count = raw_ui.len();
+    let ui_strip_indices: Vec<u8> = raw_ui.iter().flat_map(|t| t.iter().copied()).collect();
+    let ui_strip_img = DecodedAssetImage {
+        width: 8,
+        height: 8 * ui_count,
+        indices: ui_strip_indices.clone(),
+        ..system.clone()
+    };
+    let (sys_pal, ui_strip_q) = quantize_system_palette_with_text(&ui_strip_img);
+    let system2_q = remap_to_md_palette(&system2, &sys_pal);
+    let mut system2_tiles = Vec::with_capacity((system2.width / 8) * (system2.height / 8));
+    for ty in 0..system2.height / 8 {
+        for tx in 0..system2.width / 8 {
+            system2_tiles.push(tile_from_indices(
+                &system2_q,
+                system2.width,
+                tx * 8,
+                ty * 8,
+            ));
+        }
+    }
+    assert_non_trivial_tiles("System2/System2A", &system2_tiles)?;
+    let ui_tiles: Vec<[u8; 32]> = (0..ui_count)
+        .map(|i| tile_from_indices(&ui_strip_q, 8, 0, i * 8))
+        .collect();
+    assert_non_trivial_tiles("System/UI", &ui_tiles)?;
+
+    // Optional: emit stages 1..4 PNGs for 5-stage visual proof board (MD08.00-A.04)
+    if let Some(cmp_dir) = &cfg.comparison_dir {
+        fs::create_dir_all(cmp_dir).map_err(|e| format!("mkdir {}: {e}", cmp_dir.display()))?;
+        // 1. ChipSet (96x64 crop of Lower sheet)
+        write_png_rgb(
+            &cmp_dir.join("chipset_1_orig.png"),
+            chipset.width,
+            chipset.height,
+            &indexed_to_rgb(chipset.width, chipset.height, &chipset.palette_rgb, &chipset.indices),
+        )?;
+        let exp_sheets = extract_chipset_sheets(&chipset)?;
+        write_png_rgb(
+            &cmp_dir.join("chipset_2_ext.png"),
+            96,
+            64,
+            &indexed_to_rgb(96, 64, &chipset.palette_rgb, &exp_sheets.lower_sheet_indices[..96 * 64]),
+        )?;
+        let (pal_c, q_c) = quantize_to_md_palette15(&chipset.palette_rgb, &exp_sheets.lower_sheet_indices);
+        write_png_rgb(
+            &cmp_dir.join("chipset_3_bgr9.png"),
+            96,
+            64,
+            &quantized_to_rgb(96, 64, &pal_c, &q_c[..96 * 64]),
+        )?;
+        let mut rebuilt_c = Vec::new();
+        for ty in 0..8 {
+            for tx in 0..12 {
+                rebuilt_c.push(tile_from_indices(&q_c, 96, tx * 8, ty * 8));
+            }
+        }
+        write_png_rgb(
+            &cmp_dir.join("chipset_4_tiles.png"),
+            96,
+            64,
+            &decode_4bpp_tiles_grid_to_rgb(&rebuilt_c, 12, 8, &pal_c, false),
+        )?;
+
+        // 2. CharSet Hero Down Walk Frame (24x32)
+        let hero_orig = extract_charset_frames_24x32(&charset, 0)?;
+        write_png_rgb(
+            &cmp_dir.join("charset_1_orig.png"),
+            charset.width,
+            charset.height,
+            &indexed_to_rgb(charset.width, charset.height, &charset.palette_rgb, &charset.indices),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("charset_2_ext.png"),
+            24,
+            32,
+            &indexed_to_rgb(24, 32, &charset.palette_rgb, &hero_orig[7]),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("charset_3_bgr9.png"),
+            24,
+            32,
+            &quantized_to_rgb(24, 32, &exp_pal2, &hero_frames[7]),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("charset_4_tiles.png"),
+            24,
+            32,
+            &decode_4bpp_tiles_grid_to_rgb(&hero_frames_cm[7], 3, 4, &exp_pal2, true),
+        )?;
+
+        // 3. BattleCharSet Hero Idle (48x48)
+        let bchar_orig_pose = extract_battlecharset_pose_48x48(&battlechar, 0, 1)?;
+        let bchar_q_pose = extract_battlecharset_pose_48x48(&bchar_q, 0, 1)?;
+        write_png_rgb(
+            &cmp_dir.join("battlechar_1_orig.png"),
+            battlechar.width,
+            battlechar.height,
+            &indexed_to_rgb(
+                battlechar.width,
+                battlechar.height,
+                &battlechar.palette_rgb,
+                &battlechar.indices,
+            ),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("battlechar_2_ext.png"),
+            48,
+            48,
+            &indexed_to_rgb(48, 48, &battlechar.palette_rgb, &bchar_orig_pose),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("battlechar_3_bgr9.png"),
+            48,
+            48,
+            &quantized_to_rgb(48, 48, &bat_pal1, &bchar_q_pose),
+        )?;
+        let bchar_cm = encode_sprite_rect_column_major(&bchar_q_pose, 48, 0, 0, 6, 6);
+        write_png_rgb(
+            &cmp_dir.join("battlechar_4_tiles.png"),
+            48,
+            48,
+            &decode_4bpp_tiles_grid_to_rgb(&bchar_cm, 6, 6, &bat_pal1, true),
+        )?;
+
+        // 4. Monster Goblin (46x73 -> 48x80)
+        let mon_orig_pad = pad_center_image(&monster, 48, 80);
+        write_png_rgb(
+            &cmp_dir.join("monster_1_orig.png"),
+            monster.width,
+            monster.height,
+            &indexed_to_rgb(monster.width, monster.height, &monster.palette_rgb, &monster.indices),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("monster_2_ext.png"),
+            48,
+            80,
+            &indexed_to_rgb(48, 80, &monster.palette_rgb, &mon_orig_pad),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("monster_3_bgr9.png"),
+            48,
+            80,
+            &quantized_to_rgb(48, 80, &bat_pal2, &mon_48x80),
+        )?;
+        let mon_cm = encode_sprite_rect_column_major(&mon_48x80, 48, 0, 0, 6, 10);
+        write_png_rgb(
+            &cmp_dir.join("monster_4_tiles.png"),
+            48,
+            80,
+            &decode_4bpp_tiles_grid_to_rgb(&mon_cm, 6, 10, &bat_pal2, true),
+        )?;
+
+        // 5. Backdrop Grassland (320x144)
+        let bg_orig_144 = adapt_image_nearest(&backdrop, 320, 144);
+        write_png_rgb(
+            &cmp_dir.join("backdrop_1_orig.png"),
+            backdrop.width,
+            backdrop.height,
+            &indexed_to_rgb(backdrop.width, backdrop.height, &backdrop.palette_rgb, &backdrop.indices),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("backdrop_2_ext.png"),
+            320,
+            144,
+            &indexed_to_rgb(320, 144, &backdrop.palette_rgb, &bg_orig_144),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("backdrop_3_bgr9.png"),
+            320,
+            144,
+            &quantized_to_rgb(320, 144, &bat_pal0, &bg_320x144),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("backdrop_4_tiles.png"),
+            320,
+            144,
+            &decode_4bpp_tiles_grid_to_rgb(
+                &bg_raw_tiles[1..].iter().map(|t| t.0.bytes).collect::<Vec<_>>(),
+                40,
+                18,
+                &bat_pal0,
+                false,
+            ),
+        )?;
+
+        // 6. System UI strip (17 tiles 8x8: bg rows, frame, cursor, gauges)
+        let strip_w = 8 * ui_count;
+        // lay tiles horizontally for readability
+        let mut orig_h = vec![0u8; strip_w * 8];
+        let mut q_h = vec![0u8; strip_w * 8];
+        for t in 0..ui_count {
+            for y in 0..8 {
+                for x in 0..8 {
+                    orig_h[y * strip_w + t * 8 + x] = ui_strip_indices[t * 64 + y * 8 + x];
+                    q_h[y * strip_w + t * 8 + x] = ui_strip_q[t * 64 + y * 8 + x];
+                }
+            }
+        }
+        write_png_rgb(
+            &cmp_dir.join("system_1_orig.png"),
+            system.width,
+            system.height,
+            &indexed_to_rgb(system.width, system.height, &system.palette_rgb, &system.indices),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("system_2_ext.png"),
+            strip_w,
+            8,
+            &indexed_to_rgb(strip_w, 8, &system.palette_rgb, &orig_h),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("system_3_bgr9.png"),
+            strip_w,
+            8,
+            &quantized_to_rgb(strip_w, 8, &sys_pal, &q_h),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("system_4_tiles.png"),
+            strip_w,
+            8,
+            &decode_4bpp_tiles_grid_to_rgb(&ui_tiles, ui_count, 1, &sys_pal, false),
+        )?;
+
+        // System2: extract its 16x16 right-arrow cursor, quantize it to PAL3,
+        // and reconstruct its exact 2x2 8x8 tile grid for the runtime.
+        write_png_rgb(
+            &cmp_dir.join("system2_1_orig.png"),
+            system2.width,
+            system2.height,
+            &indexed_to_rgb(
+                system2.width,
+                system2.height,
+                &system2.palette_rgb,
+                &system2.indices,
+            ),
+        )?;
+        let mut arrow_indices = Vec::with_capacity(16 * 16);
+        for y in 0..16 {
+            arrow_indices.extend_from_slice(&system2.indices[y * system2.width..y * system2.width + 16]);
+        }
+        let arrow = DecodedAssetImage {
+            width: 16,
+            height: 16,
+            indices: arrow_indices,
+            ..system2.clone()
+        };
+        write_png_rgb(
+            &cmp_dir.join("system2_2_ext.png"),
+            16,
+            16,
+            &indexed_to_rgb(16, 16, &arrow.palette_rgb, &arrow.indices),
+        )?;
+        let arrow_q = remap_to_md_palette(&arrow, &sys_pal);
+        write_png_rgb(
+            &cmp_dir.join("system2_3_bgr9.png"),
+            16,
+            16,
+            &quantized_to_rgb(16, 16, &sys_pal, &arrow_q),
+        )?;
+        let mut arrow_tiles = Vec::with_capacity(4);
+        for ty in 0..2 {
+            for tx in 0..2 {
+                arrow_tiles.push(tile_from_indices(&arrow_q, 16, tx * 8, ty * 8));
+            }
+        }
+        write_png_rgb(
+            &cmp_dir.join("system2_4_tiles.png"),
+            16,
+            16,
+            &decode_4bpp_tiles_grid_to_rgb(&arrow_tiles, 2, 2, &sys_pal, true),
+        )?;
+    }
+
+    // Evaluate VDP scene budgets (per-frame DMA: active sprite frame swap + SAT)
+    let explore_budget = evaluate_scene_budget(
+        "exploration",
+        map_tiles.len(),
+        24 + ui_tiles.len() + system2_tiles.len(),
+        128,
+        12 * 32 + 640,
+        &[],
+    )?;
+    let battle_budget = evaluate_scene_budget(
+        "battle",
+        bg_dedup.unique_tiles.len(),
+        36 + 60 + ui_tiles.len() + system2_tiles.len(),
+        128,
+        36 * 32 + 640,
+        &[],
+    )?;
+
+    // Compile logic data (maps collision, Event VM, Battle DB)
     let mut lower_masks = vec![0x0f; LOWER_PASSABILITY_COUNT];
     lower_masks[18 + 1] = 0x00;
     let mut upper_masks = vec![0x1f; UPPER_PASSABILITY_COUNT];
@@ -426,21 +1114,28 @@ fn main() -> Result<(), String> {
         1,
         ChipsetSpec {
             id: 1,
-            name: "RealField".to_owned(),
-            chipset_name: "RealField".to_owned(),
+            name: "Exterior".to_owned(),
+            chipset_name: "Exterior".to_owned(),
             lower_masks,
             upper_masks,
         },
     );
     let mut l1 = vec![5000u32; 24 * 18];
     let mut u1 = vec![10000u32; 24 * 18];
-    for x in 1..15 {
-        l1[5 * 24 + x] = 5002;
-    }
-    u1[5 * 24 + 9] = 10002; // Canopy PASS_ABOVE
-    for y in 7..10 {
-        for x in 2..6 {
-            l1[y * 24 + x] = 5001; // Water
+    for my in 0..18 {
+        for mx in 0..24 {
+            if my <= 1 || my >= 16 || mx == 0 || mx == 23 {
+                l1[my * 24 + mx] = 5001; // water impassable border
+            } else if (mx >= 4 && mx <= 7 && my >= 3 && my <= 5)
+                || (mx >= 15 && mx <= 18 && my >= 3 && my <= 5)
+            {
+                u1[my * 24 + mx] = 10001; // house walls/roof impassable
+            } else if ((mx == 2 || mx == 3 || mx == 20 || mx == 21)
+                && ((my % 3 == 0 && my > 2 && my < 15) || ((my - 1) % 3 == 0 && my > 3 && my < 16)))
+                || ((mx == 12 || mx == 16) && my == 12)
+            {
+                u1[my * 24 + mx] = 10001; // trees impassable
+            }
         }
     }
     let map1 = MapSource {
@@ -453,23 +1148,23 @@ fn main() -> Result<(), String> {
         lower_layer: l1,
         upper_layer: u1,
     };
+    let chipset_sheets = extract_chipset_sheets(&chipset)?;
     let compiled_maps = compile_maps(
         &[&map1],
         &chipsets,
         &TilesetInput {
-            lower_sheet_width: sheets.lower_sheet_width,
-            lower_sheet_height: sheets.lower_sheet_height,
-            lower_sheet_indices: &sheets.lower_sheet_indices,
-            upper_sheet_width: sheets.upper_sheet_width,
-            upper_sheet_height: sheets.upper_sheet_height,
-            upper_sheet_indices: &sheets.upper_sheet_indices,
-            autotile_blocks: &sheets.autotile_blocks,
+            lower_sheet_width: chipset_sheets.lower_sheet_width,
+            lower_sheet_height: chipset_sheets.lower_sheet_height,
+            lower_sheet_indices: &chipset_sheets.lower_sheet_indices,
+            upper_sheet_width: chipset_sheets.upper_sheet_width,
+            upper_sheet_height: chipset_sheets.upper_sheet_height,
+            upper_sheet_indices: &chipset_sheets.upper_sheet_indices,
+            autotile_blocks: &chipset_sheets.autotile_blocks,
             palette_id: 0,
         },
     )?;
     validate_portals(&compiled_maps, &[])?;
 
-    // Compile Events (Elder on Map 1)
     let ir_map = IrMap {
         id: 1,
         name: "Village".to_owned(),
@@ -481,13 +1176,13 @@ fn main() -> Result<(), String> {
             id: 1,
             name: "Elder".to_owned(),
             x: 5,
-            y: 5,
+            y: 6,
             pages: vec![IrEventPage {
                 id: 1,
                 condition: IrPageCondition::default(),
                 graphic: IrNpcGraphic {
-                    character_name: "Char".to_owned(),
-                    character_index: 0,
+                    character_name: "Actor1".to_owned(),
+                    character_index: 4,
                     direction: 2,
                     pattern: 1,
                     translucent: false,
@@ -497,7 +1192,7 @@ fn main() -> Result<(), String> {
                 overlap_forbidden: true,
                 commands: vec![
                     IrEventCommand::ShowMessage {
-                        lines: vec!["ELDER: Real graphics active!".to_owned()],
+                        lines: vec!["ELDER: Real RM2K3 graphics!".to_owned()],
                     },
                     IrEventCommand::ShowChoices {
                         options: vec!["Enter Battle".to_owned(), "Keep Exploring".to_owned()],
@@ -530,13 +1225,12 @@ fn main() -> Result<(), String> {
     };
     let compiled_events = compile_events(&[&ir_map], UnsupportedOpcodePolicy::Reject)?;
 
-    // Compile Battle DB
     let battle_doc = IrDocument {
         ir_version: IR_SCHEMA_VERSION.to_owned(),
         source: IrProjectMetadata {
-            project_id: "md06-adv".to_owned(),
+            project_id: "md08-gfx".to_owned(),
             project_revision: "1".to_owned(),
-            project_name: Some("MD06Adventure".to_owned()),
+            project_name: Some("MD08Adventure".to_owned()),
             source_engine: "rpg_maker_2003".to_owned(),
             player_start: None,
         },
@@ -648,213 +1342,159 @@ fn main() -> Result<(), String> {
     };
     let compiled_battle = compile_battle_database(&battle_doc, UnsupportedBattlePolicy::Reject)?;
 
-    // VDP Budgets per scene (Explore vs Battle)
-    let explore_scene = evaluate_scene_budget(
-        "explore",
-        compiled_maps.unique_tiles.len(),
-        12 * 4 * 2, // 12 frames * 4 tiles for hero + NPC
-        96,
-        256,
-        &[
-            SpriteRectSpec {
-                x: 48,
-                y: 80,
-                width_px: 16,
-                height_px: 16,
-            },
-            SpriteRectSpec {
-                x: 80,
-                y: 80,
-                width_px: 16,
-                height_px: 16,
-            },
-        ],
-    )?;
-    let battle_scene = evaluate_scene_budget(
-        "battle",
-        bg_dedup.unique_tiles.len(),
-        16 * 4, // battle hero poses + goblin 32x32
-        96,
-        1280,
-        &[
-            SpriteRectSpec {
-                x: 48,
-                y: 88,
-                width_px: 32,
-                height_px: 32,
-            },
-            SpriteRectSpec {
-                x: 216,
-                y: 84,
-                width_px: 32,
-                height_px: 32,
-            },
-        ],
-    )?;
-
-    // Emit unified C header combining maps, events, battle, animated charset frames, battle poses, and backdrop!
+    // Emit C header
     let mut out = String::new();
-    out.push_str("#ifndef MD06_ASSETS_H\n#define MD06_ASSETS_H\n\n");
-    out.push_str("#include <genesis.h>\n\n");
+    out.push_str("#ifndef MD06_ASSETS_H\n#define MD06_ASSETS_H\n\n#include <genesis.h>\n\n");
+    let dummy_spr = [[0u8; 32]; 4];
     out.push_str(&emit_sgdk_maps_header(
         &compiled_maps,
-        &map_pal,
-        &spr_pal,
-        &encode_sprite_16x16_col_major(&hero_frames[6]),
+        &exp_pal0,
+        &exp_pal2,
+        &dummy_spr,
         &[],
     ));
     out.push_str(&emit_sgdk_events_header(&compiled_events));
     out.push_str(&emit_sgdk_battle_header(&compiled_battle));
+    for p in &provenance {
+        out.push_str(&format!(
+            "/* ASSET {}: {} ({}) sha256={} */\n",
+            p.category, p.requested_name, p.origin, p.source_sha256
+        ));
+    }
+    out.push('\n');
 
-    // PAL2 (Backdrop) & PAL3 (RM2K3 System blue + white text)
-    out.push_str("static const u16 md06_backdrop_palette[16] = {\n    ");
-    for (i, c) in bg_pal.colors.iter().enumerate() {
-        let _ = write!(out, "0x{c:04X}{}", if i + 1 < 16 { ", " } else { "" });
-    }
-    out.push_str("\n};\n\nstatic const u16 md06_system_palette[16] = {\n    ");
-    let sys_pal = [
-        rgb_to_md_bgr9(0, 0, 0),
-        rgb_to_md_bgr9(16, 36, 108),
-        rgb_to_md_bgr9(36, 72, 144),
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        rgb_to_md_bgr9(72, 144, 216),
-        rgb_to_md_bgr9(252, 252, 252),
-    ];
-    for (i, c) in sys_pal.iter().enumerate() {
-        let _ = write!(out, "0x{c:04X}{}", if i + 1 < 16 { ", " } else { "" });
-    }
-    out.push_str("\n};\n\n");
+    write_palette_c(&mut out, "md08_explore_pal0", &exp_pal0);
+    write_palette_c(&mut out, "md08_explore_pal1", &exp_pal1);
+    write_palette_c(&mut out, "md08_explore_pal2", &exp_pal2);
+    write_palette_c(&mut out, "md08_battle_pal0", &bat_pal0);
+    write_palette_c(&mut out, "md08_battle_pal1", &bat_pal1);
+    write_palette_c(&mut out, "md08_battle_pal2", &bat_pal2);
+    write_palette_c(&mut out, "md08_system_palette", &sys_pal);
 
-    // 12 animated hero frames + 12 NPC frames (each 4x 8x8 tiles)
-    out.push_str("static const u32 md06_hero_anim_tiles[12][4 * 8] = {\n");
-    for fr in &hero_frames {
-        let enc = encode_sprite_16x16_col_major(fr);
-        out.push_str("    { ");
-        for t in &enc {
-            for r in 0..8 {
-                let w = u32::from_be_bytes([t[r * 4], t[r * 4 + 1], t[r * 4 + 2], t[r * 4 + 3]]);
-                let _ = write!(out, "0x{w:08X}, ");
+    out.push_str(&format!("#define MD08_MAP_TILE_COUNT {}\n", map_tiles_raw.len()));
+    write_tiles_c(&mut out, "md08_map_tiles_data", &map_tiles_raw);
+    write_u16_array_c(&mut out, "md08_village_bg_b", &v_bg_b);
+    write_u16_array_c(&mut out, "md08_village_bg_a", &v_bg_a);
+    write_u16_array_c(&mut out, "md08_shrine_bg_b", &s_bg_b);
+    write_u16_array_c(&mut out, "md08_shrine_bg_a", &s_bg_a);
+
+    out.push_str("static const u32 md08_hero_anim_tiles[12][12][8] = {\n");
+    for f in &hero_frames_cm {
+        out.push_str("    {\n");
+        for t in f {
+            out.push_str("        {");
+            for w in 0..8 {
+                let v = u32::from_be_bytes([t[w * 4], t[w * 4 + 1], t[w * 4 + 2], t[w * 4 + 3]]);
+                out.push_str(&format!("0x{v:08X}"));
+                if w + 1 < 8 {
+                    out.push(',');
+                }
             }
+            out.push_str("},\n");
         }
-        out.push_str("},\n");
-    }
-    out.push_str("};\n\nstatic const u32 md06_npc_anim_tiles[12][4 * 8] = {\n");
-    for fr in &npc_frames {
-        let enc = encode_sprite_16x16_col_major(fr);
-        out.push_str("    { ");
-        for t in &enc {
-            for r in 0..8 {
-                let w = u32::from_be_bytes([t[r * 4], t[r * 4 + 1], t[r * 4 + 2], t[r * 4 + 3]]);
-                let _ = write!(out, "0x{w:08X}, ");
-            }
-        }
-        out.push_str("},\n");
+        out.push_str("    },\n");
     }
     out.push_str("};\n\n");
 
-    // BattleCharSet poses (0=Idle, 1=Attack, 2=Cast) 32x32
-    out.push_str("static const u32 md06_hero_battle_poses[3][16 * 8] = {\n");
-    for pose in [&b_idle, &b_atk, &b_cast] {
-        let enc = encode_sprite_32x32_col_major(pose);
-        out.push_str("    { ");
-        for t in &enc {
-            for r in 0..8 {
-                let w = u32::from_be_bytes([t[r * 4], t[r * 4 + 1], t[r * 4 + 2], t[r * 4 + 3]]);
-                let _ = write!(out, "0x{w:08X}, ");
+    out.push_str("static const u32 md08_npc_anim_tiles[12][12][8] = {\n");
+    for f in &npc_frames_cm {
+        out.push_str("    {\n");
+        for t in f {
+            out.push_str("        {");
+            for w in 0..8 {
+                let v = u32::from_be_bytes([t[w * 4], t[w * 4 + 1], t[w * 4 + 2], t[w * 4 + 3]]);
+                out.push_str(&format!("0x{v:08X}"));
+                if w + 1 < 8 {
+                    out.push(',');
+                }
             }
+            out.push_str("},\n");
         }
-        out.push_str("},\n");
+        out.push_str("    },\n");
     }
     out.push_str("};\n\n");
 
-    // Goblin 32x32 sprite
-    let mut gob = [0u8; 32 * 32];
-    for y in 4..28 {
-        for x in 6..26 {
-            let ear = y < 10 && !(9..=22).contains(&x);
-            let body = y >= 8 && (8..24).contains(&x);
-            if ear || body {
-                let border = y == 4 || y == 27 || x == 6 || x == 25 || x == 8 || x == 23;
-                gob[y * 32 + x] = if border {
-                    1
-                } else if y == 11 && (x == 12 || x == 19) {
-                    4
-                } else if y < 16 {
-                    6
-                } else {
-                    7
-                };
+    out.push_str("static const u32 md08_battle_hero_poses[4][36][8] = {\n");
+    for p in &battle_poses_tiles {
+        out.push_str("    {\n");
+        for t in p {
+            out.push_str("        {");
+            for w in 0..8 {
+                let v = u32::from_be_bytes([t[w * 4], t[w * 4 + 1], t[w * 4 + 2], t[w * 4 + 3]]);
+                out.push_str(&format!("0x{v:08X}"));
+                if w + 1 < 8 {
+                    out.push(',');
+                }
             }
+            out.push_str("},\n");
         }
+        out.push_str("    },\n");
     }
-    let gob_enc = encode_sprite_32x32_col_major(&gob);
-    out.push_str("static const u32 md06_enemy_tiles[16 * 8] = {\n    ");
-    for t in &gob_enc {
-        for r in 0..8 {
-            let w = u32::from_be_bytes([t[r * 4], t[r * 4 + 1], t[r * 4 + 2], t[r * 4 + 3]]);
-            let _ = write!(out, "0x{w:08X}, ");
-        }
-    }
-    out.push_str("\n};\n\n");
+    out.push_str("};\n\n");
 
-    // Backdrop deduplicated tiles & 40x17 map
-    let _ = writeln!(
-        out,
-        "#define MD06_BG_TILE_COUNT {}",
-        bg_dedup.unique_tiles.len()
-    );
-    let _ = writeln!(
-        out,
-        "static const u32 md06_bg_tiles[MD06_BG_TILE_COUNT * 8] = {{"
-    );
-    for t in &bg_dedup.unique_tiles {
-        out.push_str("    ");
-        for r in 0..8 {
-            let w = u32::from_be_bytes([
-                t.bytes[r * 4],
-                t.bytes[r * 4 + 1],
-                t.bytes[r * 4 + 2],
-                t.bytes[r * 4 + 3],
-            ]);
-            let _ = write!(out, "0x{w:08X}, ");
-        }
-        out.push('\n');
-    }
-    out.push_str("};\n\nstatic const u16 md06_bg_map[40 * 17] = {\n    ");
-    for raw_idx in &bg_tile_indices {
-        let tref = &bg_dedup.tile_refs[*raw_idx];
-        let word = ((tref.palette_index & 3) as u16) << 13
-            | (u16::from(tref.v_flip) << 12)
-            | (u16::from(tref.h_flip) << 11)
-            | (tref.tile_index as u16 & 0x07FF);
-        let _ = write!(out, "0x{word:04X}, ");
-    }
-    out.push_str("\n};\n\n#endif\n");
+    write_tiles_c(&mut out, "md08_enemy_tiles", &mon_tiles);
 
-    let report = Md06FullBudgetReport {
-        explore_scene,
-        battle_scene,
-        event_rom_bytes: compiled_events.budget.total_rom_bytes,
-        battle_rom_bytes: compiled_battle.budget.rom_battle_tables_bytes,
+    out.push_str(&format!("#define MD08_BG_TILE_COUNT {}\n", bg_tiles_raw.len()));
+    write_tiles_c(&mut out, "md08_bg_tiles", &bg_tiles_raw);
+    write_u16_array_c(&mut out, "md08_bg_map", &bg_map_u16);
+
+    out.push_str(&format!("#define MD08_UI_TILE_COUNT {}\n", ui_tiles.len()));
+    write_tiles_c(&mut out, "md08_ui_tiles", &ui_tiles);
+    out.push_str(&format!(
+        "#define MD08_SYSTEM2_TILE_COUNT {}\n",
+        system2_tiles.len()
+    ));
+    write_tiles_c(&mut out, "md08_system2_tiles", &system2_tiles);
+
+    out.push_str("#endif\n");
+
+    if let Some(parent) = cfg.assets_h.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+    }
+    fs::write(&cfg.assets_h, out).map_err(|e| format!("write {}: {e}", cfg.assets_h.display()))?;
+
+    let report = Md08AssetBuildReport {
+        real_assets_required: cfg.require_real_assets,
+        provenance,
+        explore_budget,
+        battle_budget,
     };
-
-    for path in [assets_h, report_json] {
-        if let Some(p) = Path::new(path).parent() {
-            fs::create_dir_all(p).map_err(|e| format!("mkdir {}: {e}", p.display()))?;
-        }
+    if let Some(parent) = cfg.report_json.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
     }
-    fs::write(assets_h, out).map_err(|e| format!("write {assets_h}: {e}"))?;
-    fs::write(report_json, serde_json::to_string_pretty(&report).unwrap())
-        .map_err(|e| format!("write {report_json}: {e}"))?;
+    let json = serde_json::to_string_pretty(&report).map_err(|e| format!("json: {e}"))?;
+    fs::write(&cfg.report_json, json)
+        .map_err(|e| format!("write {}: {e}", cfg.report_json.display()))?;
+
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::assert_non_trivial_tiles;
+
+    #[test]
+    fn md08_anti_placeholder_guard_rejects_blank_and_geometric_byte_runs() {
+        let blank = [[0u8; 32]; 12];
+        let blank_error = assert_non_trivial_tiles("synthetic blank", &blank).unwrap_err();
+        assert!(blank_error.contains("0 non-zero tiles"));
+
+        let mut repeated = [[0u8; 32]; 12];
+        for tile in &mut repeated {
+            tile.fill(0x11);
+        }
+        let repeated_error = assert_non_trivial_tiles("synthetic bands", &repeated).unwrap_err();
+        assert!(repeated_error.contains("degenerate byte diversity"));
+    }
+
+    #[test]
+    fn md08_anti_placeholder_guard_accepts_palette_rich_asset_tiles() {
+        let mut tiles = [[0u8; 32]; 12];
+        for (tile_idx, tile) in tiles.iter_mut().enumerate() {
+            for (byte_idx, byte) in tile.iter_mut().enumerate() {
+                *byte = ((tile_idx * 17 + byte_idx * 11) & 0xFF) as u8;
+            }
+        }
+        assert_non_trivial_tiles("real asset sample", &tiles).unwrap();
+    }
 }

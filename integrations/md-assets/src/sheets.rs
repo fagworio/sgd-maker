@@ -177,3 +177,173 @@ pub fn adapt_image_nearest(img: &DecodedAssetImage, dst_w: usize, dst_h: usize) 
     }
     out
 }
+
+/// Extracts exact 24x32 character frames (3 frames x 4 directions) from an RM2K3 CharSet (288x256).
+pub fn extract_charset_frames_24x32(
+    img: &DecodedAssetImage,
+    char_index: usize,
+) -> Result<[[u8; 24 * 32]; 12], String> {
+    if img.width < 288 || img.height < 256 {
+        return Err(format!(
+            "CharSet '{}' dimensions {}x{} smaller than RM2K3 288x256",
+            img.name, img.width, img.height
+        ));
+    }
+    if char_index >= 8 {
+        return Err(format!("CharSet char_index {char_index} out of 0..8"));
+    }
+    let cx = (char_index % 4) * 72;
+    let cy = (char_index / 4) * 128;
+
+    let mut frames = [[0u8; 24 * 32]; 12];
+    for dir in 0..4 {
+        for pat in 0..3 {
+            let fx = cx + pat * 24;
+            let fy = cy + dir * 32;
+            let out = &mut frames[dir * 3 + pat];
+            for py in 0..32 {
+                let s_off = (fy + py) * img.width + fx;
+                out[py * 24..(py + 1) * 24].copy_from_slice(&img.indices[s_off..s_off + 24]);
+            }
+        }
+    }
+    Ok(frames)
+}
+
+/// Extracts an exact 48x48 pose frame from a BattleCharSet (144x384: 3 frames x 8 poses of 48x48).
+pub fn extract_battlecharset_pose_48x48(
+    img: &DecodedAssetImage,
+    pose_row: usize,
+    frame_col: usize,
+) -> Result<[u8; 48 * 48], String> {
+    if img.width < 144 || img.height < 48 * (pose_row + 1) {
+        return Err(format!(
+            "BattleCharSet '{}' dimensions {}x{} too small for pose {pose_row}",
+            img.name, img.width, img.height
+        ));
+    }
+    let fx = (frame_col % 3) * 48;
+    let fy = pose_row * 48;
+    let mut out = [0u8; 48 * 48];
+    for py in 0..48 {
+        let s_off = (fy + py) * img.width + fx;
+        out[py * 48..(py + 1) * 48].copy_from_slice(&img.indices[s_off..s_off + 48]);
+    }
+    Ok(out)
+}
+
+/// Centers an image onto a `dst_w x dst_h` transparent (0) canvas without distorting aspect ratio.
+pub fn pad_center_image(img: &DecodedAssetImage, dst_w: usize, dst_h: usize) -> Vec<u8> {
+    let mut out = vec![0u8; dst_w * dst_h];
+    let ox = dst_w.saturating_sub(img.width) / 2;
+    let oy = dst_h.saturating_sub(img.height) / 2;
+    let copy_w = img.width.min(dst_w);
+    let copy_h = img.height.min(dst_h);
+    for y in 0..copy_h {
+        let sy = y + img.height.saturating_sub(dst_h) / 2;
+        let sx = img.width.saturating_sub(dst_w) / 2;
+        let s_off = sy * img.width + sx;
+        let d_off = (oy + y) * dst_w + ox;
+        out[d_off..d_off + copy_w].copy_from_slice(&img.indices[s_off..s_off + copy_w]);
+    }
+    out
+}
+
+/// Encodes a sub-rectangle `(rx, ry, rw_tiles*8, rh_tiles*8)` into Mega Drive 4bpp 8x8 tiles
+/// in column-major order (required by Mega Drive VDP hardware sprites).
+pub fn encode_sprite_rect_column_major(
+    pixels: &[u8],
+    img_w: usize,
+    rx: usize,
+    ry: usize,
+    rw_tiles: usize,
+    rh_tiles: usize,
+) -> Vec<[u8; 32]> {
+    let mut tiles = Vec::with_capacity(rw_tiles * rh_tiles);
+    for tx in 0..rw_tiles {
+        for ty in 0..rh_tiles {
+            let mut tile = [0u8; 32];
+            for py in 0..8 {
+                let sy = ry + ty * 8 + py;
+                for px4 in 0..4 {
+                    let sx = rx + tx * 8 + px4 * 2;
+                    let p0 = pixels[sy * img_w + sx] & 0x0F;
+                    let p1 = pixels[sy * img_w + sx + 1] & 0x0F;
+                    tile[py * 4 + px4] = (p0 << 4) | p1;
+                }
+            }
+            tiles.push(tile);
+        }
+    }
+    tiles
+}
+
+/// UI pieces extracted from RM2K3 System (160x80): window background gradient rows (0,0 32x32),
+/// frame corners/edges (32,0 32x32), a right-pointing cursor derived from the System down-arrow
+/// (128,16) and gauge colour indices sampled from the System colour swatches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemUiSlices {
+    pub bg_rows: [[u8; 64]; 4],
+    pub frame_tl: [u8; 64],
+    pub frame_t: [u8; 64],
+    pub frame_tr: [u8; 64],
+    pub frame_l: [u8; 64],
+    pub frame_r: [u8; 64],
+    pub frame_bl: [u8; 64],
+    pub frame_b: [u8; 64],
+    pub frame_br: [u8; 64],
+    pub cursor_8x8: [u8; 64],
+    pub gauge_border_idx: u8,
+    pub gauge_bg_idx: u8,
+    pub gauge_hp_idx: u8,
+    pub gauge_mp_idx: u8,
+    pub gauge_atb_idx: u8,
+}
+
+fn copy_8x8(img: &DecodedAssetImage, x: usize, y: usize) -> [u8; 64] {
+    let mut out = [0u8; 64];
+    for py in 0..8 {
+        let s_off = (y + py) * img.width + x;
+        out[py * 8..(py + 1) * 8].copy_from_slice(&img.indices[s_off..s_off + 8]);
+    }
+    out
+}
+
+pub fn extract_system_ui_slices(img: &DecodedAssetImage) -> Result<SystemUiSlices, String> {
+    if img.width < 160 || img.height < 80 {
+        return Err(format!(
+            "System '{}' dimensions {}x{} smaller than RM2K3 160x80",
+            img.name, img.width, img.height
+        ));
+    }
+    let arrow = copy_8x8(img, 128, 16);
+    let mut cursor = [0u8; 64];
+    for y in 0..8 {
+        for x in 0..8 {
+            cursor[y * 8 + x] = arrow[x * 8 + y]; // transpose: down arrow -> right arrow
+        }
+    }
+    let px = |x: usize, y: usize| img.indices[y * img.width + x];
+    Ok(SystemUiSlices {
+        bg_rows: [
+            copy_8x8(img, 8, 0),
+            copy_8x8(img, 8, 8),
+            copy_8x8(img, 8, 16),
+            copy_8x8(img, 8, 24),
+        ],
+        frame_tl: copy_8x8(img, 32, 0),
+        frame_t: copy_8x8(img, 40, 0),
+        frame_tr: copy_8x8(img, 56, 0),
+        frame_l: copy_8x8(img, 32, 8),
+        frame_r: copy_8x8(img, 56, 8),
+        frame_bl: copy_8x8(img, 32, 24),
+        frame_b: copy_8x8(img, 40, 24),
+        frame_br: copy_8x8(img, 56, 24),
+        cursor_8x8: cursor,
+        gauge_border_idx: px(4, 36),
+        gauge_bg_idx: px(100, 36),
+        gauge_hp_idx: px(24, 76),
+        gauge_mp_idx: px(24, 62),
+        gauge_atb_idx: px(72, 54),
+    })
+}

@@ -647,3 +647,15 @@ Readback semântico read-only após abrir o clone confirmou os mesmos defaults: 
 - **R10.09–R10.11:** Expansão de inimigos, grupos de monstros (`Troops`) e estados/condições conforme trilha R10.
 - **R10.12 — Classes e Expansão de Atores:** criação/edição de classes nativas e perfis avançados de atores reutilizando as permissões de equipamento e curvas já homologadas.
 - **Preservados sem alteração:** trilhas **R11–R14** e **MD00–MD10** já definidas neste documento.
+
+
+## MD08.00-A — Correção dos gráficos RTP reais (Trilha B)
+
+**Estado QA: PASS funcional/visual/auditivo; commit/push e publicação Drive pendentes neste checkpoint.** A trilha começou em `b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d` isolada em `feat/md08-real-rtp-graphics`. A causa dos placeholders está documentada em [MD08_GRAPHICS_RCA.md](MD08_GRAPHICS_RCA.md); o inventário das 12 categorias, incluindo a ausência de `Battle2`, está em [MD08_ASSET_INVENTORY.md](MD08_ASSET_INVENTORY.md).
+
+- `.xyz` XYZ1/zlib, PNG e BMP têm decodificação e testes; modo real fecha em erro quando faltam raízes/assets ou quando o recorte falha. A precedência é projeto > RTP.
+- Conversão real cobre ChipSet 16×16→8×8, CharSet 24×32 (3×4 column-major), BattleCharSet 48×48, Monster, Backdrop 320×160, System/System2; troca de cena em VRAM e quatro paletas BGR9.
+- Prancha obrigatória de cinco etapas e comparação RPG_RT.exe × BlastEm (cenas/câmeras distintas) foi gerada em `experiments/md08-real-rtp-graphics/out/captures/sgd-maker-md08-graphics-fix-comparison.png`; capturas runtime estão em `out/captures/`.
+- Duas builds limpas manuais com `QA_AUTODEMO=0`, mesmo hash ROM `866d09033a5ae412355ee059142eabb9db856c8421097f9c55121b15c2eb3a90`; runtime validou exploração, NPC/diálogo, batalha ATB, menu, SRAM em cold boot e áudio XGM2 real (50 s AAC, média −29,7 dB, pico −8,7 dB).
+- Verificações: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --quiet` (`363 passed; 7 ignored`), `git diff --check`.
+- Gate ainda aberto: publicar os oito artefatos na raiz `Meu Drive / antigravity / sgdmaker`, atualizar o checkpoint/remoto, fazer push e liberar o lock `megadrive`. Não fechar a entrega global antes disso.

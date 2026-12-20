@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::BufReader;
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -12,8 +13,13 @@ pub enum AssetCategory {
     BattleCharSet,
     Monster,
     Backdrop,
-    Battle,
     System,
+    System2,
+    Battle,
+    Battle2,
+    FaceSet,
+    Weapon,
+    Panorama,
 }
 
 impl AssetCategory {
@@ -24,8 +30,33 @@ impl AssetCategory {
             Self::BattleCharSet => "BattleCharSet",
             Self::Monster => "Monster",
             Self::Backdrop => "Backdrop",
-            Self::Battle => "Battle",
             Self::System => "System",
+            Self::System2 => "System2",
+            Self::Battle => "Battle",
+            Self::Battle2 => "Battle2",
+            Self::FaceSet => "FaceSet",
+            Self::Weapon => "Weapon",
+            Self::Panorama => "Panorama",
+        }
+    }
+
+    pub fn candidate_folders(self) -> &'static [&'static str] {
+        match self {
+            Self::Weapon => &["Weapon", "BattleWeapon"],
+            _ => match self {
+                Self::ChipSet => &["ChipSet"],
+                Self::CharSet => &["CharSet"],
+                Self::BattleCharSet => &["BattleCharSet"],
+                Self::Monster => &["Monster"],
+                Self::Backdrop => &["Backdrop"],
+                Self::System => &["System"],
+                Self::System2 => &["System2"],
+                Self::Battle => &["Battle"],
+                Self::Battle2 => &["Battle2"],
+                Self::FaceSet => &["FaceSet"],
+                Self::Weapon => &["Weapon", "BattleWeapon"],
+                Self::Panorama => &["Panorama"],
+            },
         }
     }
 }
@@ -55,6 +86,7 @@ pub struct DecodedAssetImage {
     pub indices: Vec<u8>,
     pub origin: AssetOrigin,
     pub source_path: PathBuf,
+    pub source_sha256: String,
 }
 
 /// Hardware-independent RM2K3 Resource Resolver (project-local precedence over RTP roots).
@@ -103,51 +135,53 @@ impl ResourceResolver {
             .to_ascii_lowercase();
 
         for (origin, root) in search_roots {
-            let cat_dir = match find_case_insensitive_subdir(root, category.folder_name()) {
-                Some(d) => d,
-                None => continue,
-            };
-            let entries = fs::read_dir(&cat_dir)
-                .map_err(|e| format!("failed to read {}: {e}", cat_dir.display()))?;
-            let mut candidates: Vec<(String, PathBuf)> = Vec::new();
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if !p.is_file() {
-                    continue;
-                }
-                let stem = p
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if stem == target_stem {
-                    let ext = p
-                        .extension()
-                        .and_then(|e| e.to_str())
+            for folder in category.candidate_folders() {
+                let cat_dir = match find_case_insensitive_subdir(root, folder) {
+                    Some(d) => d,
+                    None => continue,
+                };
+                let entries = fs::read_dir(&cat_dir)
+                    .map_err(|e| format!("failed to read {}: {e}", cat_dir.display()))?;
+                let mut candidates: Vec<(String, PathBuf)> = Vec::new();
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if !p.is_file() {
+                        continue;
+                    }
+                    let stem = p
+                        .file_stem()
+                        .and_then(|s| s.to_str())
                         .unwrap_or("")
                         .to_ascii_lowercase();
-                    candidates.push((ext, p));
+                    if stem == target_stem {
+                        let ext = p
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .unwrap_or("")
+                            .to_ascii_lowercase();
+                        candidates.push((ext, p));
+                    }
                 }
-            }
-            candidates.sort_by(|a, b| a.0.cmp(&b.0));
+                candidates.sort_by(|a, b| a.0.cmp(&b.0));
 
-            for (ext, p) in &candidates {
-                if ext == "png" || ext == "bmp" {
-                    return Ok(ResolvedAssetPath {
-                        category,
-                        requested_name: requested_name.to_owned(),
-                        resolved_path: p.clone(),
-                        origin,
-                    });
+                for ext_pref in ["png", "bmp", "xyz"] {
+                    if let Some((_, p)) = candidates.iter().find(|(ext, _)| ext == ext_pref) {
+                        return Ok(ResolvedAssetPath {
+                            category,
+                            requested_name: requested_name.to_owned(),
+                            resolved_path: p.clone(),
+                            origin,
+                        });
+                    }
                 }
-            }
-            if let Some((ext, p)) = candidates.first() {
-                return Err(format!(
-                    "unsupported image format '.{ext}' for {}/{} at {} (expected .png or .bmp)",
-                    category.folder_name(),
-                    requested_name,
-                    p.display()
-                ));
+                if let Some((ext, p)) = candidates.first() {
+                    return Err(format!(
+                        "unsupported image format '.{ext}' for {}/{} at {} (expected .png, .bmp or .xyz)",
+                        category.folder_name(),
+                        requested_name,
+                        p.display()
+                    ));
+                }
             }
         }
 
@@ -171,9 +205,13 @@ impl ResourceResolver {
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
+        let raw_bytes = fs::read(&resolved.resolved_path)
+            .map_err(|e| format!("failed to read {}: {e}", resolved.resolved_path.display()))?;
+        let source_sha256 = format!("{:x}", Sha256::digest(&raw_bytes));
         let (width, height, palette_rgb, indices) = match ext.as_str() {
             "png" => decode_png_indexed(&resolved.resolved_path)?,
             "bmp" => decode_bmp_indexed(&resolved.resolved_path)?,
+            "xyz" => decode_xyz_indexed(&raw_bytes, &resolved.resolved_path)?,
             other => {
                 return Err(format!(
                     "unsupported image extension '.{other}' at {}",
@@ -191,6 +229,7 @@ impl ResourceResolver {
             indices,
             origin: resolved.origin,
             source_path: resolved.resolved_path,
+            source_sha256,
         })
     }
 }
@@ -217,6 +256,21 @@ fn find_case_insensitive_subdir(root: &Path, name: &str) -> Option<PathBuf> {
 
 type DecodedRaw = (usize, usize, Vec<[u8; 3]>, Vec<u8>);
 
+const MAX_DECODED_IMAGE_PIXELS: usize = 16 * 1024 * 1024;
+
+fn checked_pixel_count(width: usize, height: usize, path: &Path) -> Result<usize, String> {
+    let pixels = width
+        .checked_mul(height)
+        .ok_or_else(|| format!("image dimensions overflow in {}", path.display()))?;
+    if width == 0 || height == 0 || pixels > MAX_DECODED_IMAGE_PIXELS {
+        return Err(format!(
+            "unsupported image dimensions {width}x{height} in {} (maximum {MAX_DECODED_IMAGE_PIXELS} pixels)",
+            path.display()
+        ));
+    }
+    Ok(pixels)
+}
+
 fn decode_png_indexed(path: &Path) -> Result<DecodedRaw, String> {
     let file =
         fs::File::open(path).map_err(|e| format!("failed to open {}: {e}", path.display()))?;
@@ -230,6 +284,7 @@ fn decode_png_indexed(path: &Path) -> Result<DecodedRaw, String> {
     let info_color = reader.info().color_type;
     let width = reader.info().width as usize;
     let height = reader.info().height as usize;
+    let pixels = checked_pixel_count(width, height, path)?;
 
     // Reopen without EXPAND if indexed so we preserve exact RM2K3 palette index 0 transparency
     drop(reader);
@@ -257,6 +312,13 @@ fn decode_png_indexed(path: &Path) -> Result<DecodedRaw, String> {
             .next_frame(&mut buf)
             .map_err(|e| format!("failed decoding PNG {}: {e}", path.display()))?;
         buf.truncate(out_info.buffer_size());
+        if buf.len() != pixels {
+            return Err(format!(
+                "indexed PNG {} decoded {} pixels, expected {pixels}",
+                path.display(),
+                buf.len()
+            ));
+        }
         return Ok((width, height, palette_rgb, buf));
     }
 
@@ -274,6 +336,14 @@ fn decode_png_indexed(path: &Path) -> Result<DecodedRaw, String> {
         .next_frame(&mut rgba)
         .map_err(|e| format!("failed decoding RGBA PNG {}: {e}", path.display()))?;
     rgba.truncate(out3.buffer_size());
+    if rgba.len() != pixels * 4 {
+        return Err(format!(
+            "RGB/RGBA PNG {} decoded {} bytes, expected {}",
+            path.display(),
+            rgba.len(),
+            pixels * 4
+        ));
+    }
 
     if info_color == png::ColorType::Grayscale {
         // Handled identically via RGBA expansion
@@ -286,6 +356,14 @@ fn quantize_rgba_to_indexed(
     height: usize,
     rgba: &[u8],
 ) -> Result<DecodedRaw, String> {
+    let pixels = checked_pixel_count(width, height, Path::new("<decoded RGBA image>"))?;
+    if rgba.len() != pixels * 4 {
+        return Err(format!(
+            "RGBA pixel buffer has {} bytes, expected {} for {width}x{height}",
+            rgba.len(),
+            pixels * 4
+        ));
+    }
     let mut palette_rgb = vec![[0u8, 0u8, 0u8]]; // index 0 reserved for transparency
     let mut map: BTreeMap<[u8; 3], u8> = BTreeMap::new();
     let mut indices = Vec::with_capacity(width * height);
@@ -329,6 +407,45 @@ fn quantize_rgba_to_indexed(
     Ok((width, height, palette_rgb, indices))
 }
 
+/// Decodes an RM2K3 `.xyz` image (`XYZ1` + u16 LE width + u16 LE height + zlib(256*3 RGB + pixels)).
+pub fn decode_xyz_indexed(bytes: &[u8], path: &Path) -> Result<DecodedRaw, String> {
+    if bytes.len() < 8 || &bytes[0..4] != b"XYZ1" {
+        return Err(format!("invalid XYZ1 header in {}", path.display()));
+    }
+    let width = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
+    let height = u16::from_le_bytes([bytes[6], bytes[7]]) as usize;
+    let pixels = checked_pixel_count(width, height, path)?;
+    let expected_len = 256 * 3 + pixels;
+    let decoder = flate2::read::ZlibDecoder::new(&bytes[8..]);
+    let mut decoder = decoder.take((expected_len + 1) as u64);
+    let mut decompressed = Vec::new();
+    decoder
+        .read_to_end(&mut decompressed)
+        .map_err(|e| format!("failed zlib decompression for XYZ {}: {e}", path.display()))?;
+
+    if decompressed.len() != expected_len {
+        return Err(format!(
+            "XYZ {} payload length {} != expected {} (768 + {}x{})",
+            path.display(),
+            decompressed.len(),
+            expected_len,
+            width,
+            height
+        ));
+    }
+    let mut palette_rgb = Vec::with_capacity(256);
+    for i in 0..256 {
+        let off = i * 3;
+        palette_rgb.push([
+            decompressed[off],
+            decompressed[off + 1],
+            decompressed[off + 2],
+        ]);
+    }
+    let indices = decompressed[768..].to_vec();
+    Ok((width, height, palette_rgb, indices))
+}
+
 fn decode_bmp_indexed(path: &Path) -> Result<DecodedRaw, String> {
     let bytes = fs::read(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
     if bytes.len() < 54 || &bytes[0..2] != b"BM" {
@@ -344,6 +461,7 @@ fn decode_bmp_indexed(path: &Path) -> Result<DecodedRaw, String> {
     }
     let w = width as usize;
     let h = height_raw.unsigned_abs() as usize;
+    let pixels = checked_pixel_count(w, h, path)?;
     let top_down = height_raw < 0;
 
     if bpp == 8 {
@@ -358,8 +476,18 @@ fn decode_bmp_indexed(path: &Path) -> Result<DecodedRaw, String> {
                 palette_rgb.push([0, 0, 0]);
             }
         }
-        let stride = (w + 3) & !3;
-        let mut indices = vec![0u8; w * h];
+        let stride = w
+            .checked_add(3)
+            .ok_or_else(|| format!("BMP row stride overflow in {}", path.display()))?
+            & !3;
+        let needed = stride
+            .checked_mul(h)
+            .and_then(|n| data_offset.checked_add(n))
+            .ok_or_else(|| format!("BMP pixel range overflow in {}", path.display()))?;
+        if needed > bytes.len() {
+            return Err(format!("truncated BMP pixel data in {}", path.display()));
+        }
+        let mut indices = vec![0u8; pixels];
         for row in 0..h {
             let src_y = if top_down { row } else { h - 1 - row };
             let src_off = data_offset + src_y * stride;
@@ -370,11 +498,22 @@ fn decode_bmp_indexed(path: &Path) -> Result<DecodedRaw, String> {
         }
         Ok((w, h, palette_rgb, indices))
     } else if bpp == 24 {
-        let stride = (w * 3 + 3) & !3;
-        let mut rgba = Vec::with_capacity(w * h * 4);
+        let row_bytes = w
+            .checked_mul(3)
+            .and_then(|n| n.checked_add(3))
+            .ok_or_else(|| format!("BMP row stride overflow in {}", path.display()))?
+            & !3;
+        let needed = row_bytes
+            .checked_mul(h)
+            .and_then(|n| data_offset.checked_add(n))
+            .ok_or_else(|| format!("BMP pixel range overflow in {}", path.display()))?;
+        if needed > bytes.len() {
+            return Err(format!("truncated 24-bit BMP pixel data in {}", path.display()));
+        }
+        let mut rgba = Vec::with_capacity(pixels * 4);
         for row in 0..h {
             let src_y = if top_down { row } else { h - 1 - row };
-            let src_off = data_offset + src_y * stride;
+            let src_off = data_offset + src_y * row_bytes;
             for x in 0..w {
                 let p = src_off + x * 3;
                 let b = *bytes
