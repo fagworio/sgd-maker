@@ -12,8 +12,9 @@
 
 - Base MD07: `b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d`.
 - Revisão no início deste complemento: `0a2b0e26d9c111a75bc43a868e9b57a139031ad4`.
+- Commit de implementação e documentação desta etapa: `033d4f1e9c0cb9eb2e5c30fe730ab79d3222d89e`, já enviado a `origin/feat/md08-real-rtp-graphics` e confirmado no readback GitHub.
 - Branch/worktree permanecem dedicadas a MD08. Nenhum arquivo de `crates/`, `plugins/`, `scripts/` ou do checkout `main` foi editado.
-- O lock `megadrive` foi readquirido por esta sessão (`md08-battle-continuation-20261220`) depois de não haver processo/metadado ativo do lock anterior. O lock atual será liberado após a escrita deste checkpoint.
+- O lock `megadrive` foi readquirido por esta sessão (`md08-battle-continuation-20261220`) depois de não haver processo/metadado ativo do lock anterior. Ele será liberado depois de este checkpoint ser atualizado, commitado e enviado.
 - `docs/DEVLOG.md` e `docs/ROADMAP_RM2K3_AI_STUDIO.md` já tinham alterações locais e foram mantidos. `docs/ENGINEERING_STANDARD.md`, `docs/ROADMAP_CONSOLIDADO.md` e `docs/adr/0029-architecture-boundaries-and-multiagent-continuity.md` já estavam sem rastreamento nesta branch; foram preservados sem staging.
 
 ## Alterações

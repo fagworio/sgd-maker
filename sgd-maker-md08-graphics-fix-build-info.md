@@ -6,6 +6,8 @@
 **Input revision:** `0a2b0e26d9c111a75bc43a868e9b57a139031ad4`
 **State:** `IN_PROGRESS`
 
+**Implementation commit pushed:** `033d4f1e9c0cb9eb2e5c30fe730ab79d3222d89e`
+
 ## Implementation
 
 - `battle_layout.c/.h` positions up to four live slots per side using each slot's pixel bounds. Valid RPG Maker troop coordinates are mirrored around the field; colliding or out-of-range positions are packed on an 8-pixel grid in the left half. Party slots are packed into the right half.
