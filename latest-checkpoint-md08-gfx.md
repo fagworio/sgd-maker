@@ -15,7 +15,7 @@
 - Commit de implementação e documentação desta etapa: `033d4f1e9c0cb9eb2e5c30fe730ab79d3222d89e`, já enviado a `origin/feat/md08-real-rtp-graphics` e confirmado no readback GitHub.
 - Commit de registro Git subsequente: `50459169d166027ecdfed618dd8dc72056b01350`, confirmado como HEAD remoto antes do readback final do Drive.
 - Branch/worktree permanecem dedicadas a MD08. Nenhum arquivo de `crates/`, `plugins/`, `scripts/` ou do checkout `main` foi editado.
-- O lock da sessão `md08-battle-continuation-20261220` foi liberado e uma tentativa exclusiva não bloqueante confirmou a trilha livre. Para registrar o readback final do Drive, esta sessão readquiriu o lock `md08-drive-readback-20261220`; a liberação está vinculada ao fechamento deste sync de documentação.
+- O lock da sessão `md08-battle-continuation-20261220` foi liberado e uma tentativa exclusiva não bloqueante confirmou a trilha livre. A sessão `md08-drive-readback-20261220` readquiriu o lock para fechar o primeiro sync do Drive e também foi liberada. Esta verificação final readquiriu o lock como `md08-multiformation-parity-20261220`; nenhuma fonte foi alterada nesta inspeção e a liberação ocorrerá após o checkpoint ser enviado e lido de volta.
 - `docs/DEVLOG.md` e `docs/ROADMAP_RM2K3_AI_STUDIO.md` já tinham alterações locais e foram mantidos. `docs/ENGINEERING_STANDARD.md`, `docs/ROADMAP_CONSOLIDADO.md` e `docs/adr/0029-architecture-boundaries-and-multiagent-continuity.md` já estavam sem rastreamento nesta branch; foram preservados sem staging.
 
 ## Alterações
@@ -38,11 +38,13 @@
 ## Gating e pendências
 
 - Só foi executado um encontro real com um ator e um inimigo. A fixture gera uma superfície única de ator `48×48` e uma de monstro `48×80`. Múltiplos battlers com assets/dimensões reais, mudanças de formação e animações simultâneas não estão demonstrados; 3×2/4×4/mistos são testes sintéticos do layout.
+- `integrations/md-assets/src/bin/md06_compile.rs` ainda constrói em código um `IrDocument` de batalha com `Alex`, `Goblin` e `GoblinScout` contendo um único membro. Não há ligação entre party/tropas e referências BattleCharSet/Monster extraídas do LDB; por isso a captura runtime continua 1×1 e não comprova formações do projeto.
 - Efeitos/armas não têm camada de renderização própria neste incremento; somente o avanço do battler e as poses de herói existentes foram ajustados. O posicionamento de efeitos, armas e animações simultâneas segue pendente.
 - Não foi medido limite de sprites por scanline.
 - Não foi capturada cena equivalente no `RPG_RT.exe`; a prancha avisa que a captura existente usa outra cena/câmera e não prova paridade.
 - SRAM/cold boot e XGM2 audível não foram repetidos neste complemento.
 - `MD08.02`, `MD08.05` e `MD08.07` seguem `IN_PROGRESS`; não declarar `PASS`.
+- Próximo gate: substituir a fixture literal pela party/tropa e associação de assets extraídas do projeto, carregar superfícies por entidade e dimensões do arquivo original, depois capturar a mesma formação no `RPG_RT.exe` e BlastEm, incluindo 1×1, 3×2 e 4×N.
 - Oito artefatos foram atualizados in-place na pasta plana [Meu Drive / antigravity / sgdmaker](https://drive.google.com/drive/folders/1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF), sem criar subpastas/cópias. Readback de metadados confirmou título, MIME, tamanho e SHA-256 de cada arquivo contra a cópia local; os mesmos oito IDs foram preservados. O build-info local registra os hashes. O checkpoint técnico mantém os gates abertos descritos acima.
 
 ---
