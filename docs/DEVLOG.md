@@ -1,6 +1,6 @@
 # Diário de desenvolvimento
 
-## 2026-12-20 — MD08.00-A — Gráficos RTP reais na ROM Mega Drive — QA funcional concluído; publicação pendente
+## 2026-12-20 — MD08.00-A — Gráficos RTP reais na ROM Mega Drive — PASS visual, funcional e auditivo
 
 - **Base e isolamento:** worktree `../sgd-maker-md08-gfx`, branch `feat/md08-real-rtp-graphics`, base `b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d`. O lock exclusivo `fcntl.flock` da trilha `megadrive` foi adquirido; `crates/`, `plugins/`, `scripts/` e `main` permanecem byte-a-byte sem mudanças. Nenhum asset RTP foi versionado.
 - **A.01 — RCA e modo estrito:** commits `21e88c5` e `b604809` auditados em `docs/MD08_GRAPHICS_RCA.md`. O comando MD06 não fornecia raízes/flag reais; geradores sintéticos para ChipSet/CharSet/BattleCharSet/Backdrop e Goblin hardcoded encobriam essa ausência. `--require-real-assets` agora falha em raiz/asset ausente, formato não suportado e extração inválida.
@@ -10,7 +10,8 @@
 - **A.06 — build:** duas compilações manuais `make clean && make all QA_AUTODEMO=0` sem `-DQA_AUTODEMO`, com entradas reais de projeto/RTP e mesma saída SHA-256 `866d09033a5ae412355ee059142eabb9db856c8421097f9c55121b15c2eb3a90` (ROM 256 KiB). Build 2 comparado byte-a-byte à ROM do build 1.
 - **A.06 — runtime:** BlastEm executou exploração, movimento/interação com NPC, diálogo `ELDER: Real RM2K3 graphics!`, escolha de batalha, FSM ATB com dano/vitória/level-up e menu. SRAM gravada no slot 1, BlastEm fechado normalmente, ROM reaberta a frio e slot lido (`Slot 1: LV1 HP 120 #1`; readback exibiu `LOADED SLOT 1 (LV1 50G)`). Vídeo final de 50 s tem H.264 + AAC 48 kHz do monitor PipeWire real: `mean_volume=-29.7 dB`, `max_volume=-8.7 dB`; não foi usado driver dummy mudo.
 - **Testes Rust:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace --quiet` aprovados (`363 passed`, `7 ignored`). `integrations/md-assets` isolado: 8 testes de integração/unidade aprovados, incluindo negativos anti-placeholder. `git diff --check` limpo.
-- **Limites observados:** `Battle2` permanece sem arquivo; a prancha cobre os sete assets efetivamente carregados no runtime. Contadores de sprites/scanlines não foram amostrados pelo gerador de orçamento e não são declarados como homologados. A publicação plana no Drive, commit/push final e liberação do lock ainda estão pendentes neste checkpoint.
+- **Publicação:** commit `8b592d1df794d1febb92ef032c2cc510dc504b93` está em `origin/feat/md08-real-rtp-graphics`. Oito entregáveis foram confirmados na raiz plana `Meu Drive / antigravity / sgdmaker`. A atualização do arquivo existente `roadmap-consolidado.md` recebeu HTTP 403; o original foi preservado e não foi criada cópia duplicada.
+- **Limites observados:** `Battle2` permanece sem arquivo; a prancha cobre os sete assets efetivamente carregados no runtime. Contadores de sprites/scanlines não foram amostrados pelo gerador de orçamento e não são declarados como homologados. O lock exclusivo `megadrive` será liberado após este fechamento.
 
 ## 2026-12-17 — R10.08-B2: Fechamento de `Weapon` + `Shield`, `Armor`, `Helmet`, `Accessory` — PASS
 

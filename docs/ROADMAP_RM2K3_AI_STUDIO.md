@@ -651,11 +651,13 @@ Readback semântico read-only após abrir o clone confirmou os mesmos defaults: 
 
 ## MD08.00-A — Correção dos gráficos RTP reais (Trilha B)
 
-**Estado QA: PASS funcional/visual/auditivo; commit/push e publicação Drive pendentes neste checkpoint.** A trilha começou em `b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d` isolada em `feat/md08-real-rtp-graphics`. A causa dos placeholders está documentada em [MD08_GRAPHICS_RCA.md](MD08_GRAPHICS_RCA.md); o inventário das 12 categorias, incluindo a ausência de `Battle2`, está em [MD08_ASSET_INVENTORY.md](MD08_ASSET_INVENTORY.md).
+**Estado: PASS funcional/visual/auditivo (2026-12-20).** A trilha começou em `b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d`, isolada em `feat/md08-real-rtp-graphics`, commit publicado `8b592d1df794d1febb92ef032c2cc510dc504b93`. A causa dos placeholders está documentada em [MD08_GRAPHICS_RCA.md](MD08_GRAPHICS_RCA.md); o inventário das 12 categorias, incluindo a ausência de `Battle2`, está em [MD08_ASSET_INVENTORY.md](MD08_ASSET_INVENTORY.md).
 
 - `.xyz` XYZ1/zlib, PNG e BMP têm decodificação e testes; modo real fecha em erro quando faltam raízes/assets ou quando o recorte falha. A precedência é projeto > RTP.
 - Conversão real cobre ChipSet 16×16→8×8, CharSet 24×32 (3×4 column-major), BattleCharSet 48×48, Monster, Backdrop 320×160, System/System2; troca de cena em VRAM e quatro paletas BGR9.
 - Prancha obrigatória de cinco etapas e comparação RPG_RT.exe × BlastEm (cenas/câmeras distintas) foi gerada em `experiments/md08-real-rtp-graphics/out/captures/sgd-maker-md08-graphics-fix-comparison.png`; capturas runtime estão em `out/captures/`.
 - Duas builds limpas manuais com `QA_AUTODEMO=0`, mesmo hash ROM `866d09033a5ae412355ee059142eabb9db856c8421097f9c55121b15c2eb3a90`; runtime validou exploração, NPC/diálogo, batalha ATB, menu, SRAM em cold boot e áudio XGM2 real (50 s AAC, média −29,7 dB, pico −8,7 dB).
 - Verificações: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --quiet` (`363 passed; 7 ignored`), `git diff --check`.
-- Gate ainda aberto: publicar os oito artefatos na raiz `Meu Drive / antigravity / sgdmaker`, atualizar o checkpoint/remoto, fazer push e liberar o lock `megadrive`. Não fechar a entrega global antes disso.
+- Publicação concluída: os oito artefatos solicitados estão na raiz `Meu Drive / antigravity / sgdmaker`, com metadados confirmados e sem subpasta. O checkpoint e o build-info foram publicados junto da ROM, vídeo e quatro imagens.
+- O update in-place do `roadmap-consolidado.md` no Drive retornou HTTP 403. O arquivo original de 10.048 bytes permanece intacto; a cópia baixada e preparada localmente não foi publicada como duplicata.
+- Gate funcional/visual/auditivo fechado com evidência real. Limites abertos: `Battle2` ausente nas origens e contadores de sprites/scanlines não amostrados. O lock exclusivo `megadrive` será liberado no fim do fechamento.
