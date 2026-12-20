@@ -3,7 +3,7 @@
 - **Goal/trilha:** MD08.12 — auditoria de arquitetura e preparação da prova vertical AOT.
 - **Branch/worktree:** `codex/md08-aot-runtime-audit`, `/home/joaofagner/.codex/worktrees/codex/md08-aot-runtime-audit/sgd-maker`.
 - **Baseline:** `main@fcc2a371f25bbb38a3548ae7d23a2641129ed148`.
-- **HEAD final:** `90ec214` (`feat(md-package): add versioned Rust C package prototype`), local em `codex/md08-aot-runtime-audit`; ainda sem push/PR. A auditoria e o pacote foram commitados nesta retomada.
+- **HEAD final:** `63b6055` (`docs(md08): record AOT package checkpoint`), local em `codex/md08-aot-runtime-audit`; `90ec214` contém o pacote. Ambos ainda sem push/PR. A auditoria e o pacote foram commitados nesta retomada.
 - **Worktree MD08 preservada:** `feat/md08-real-rtp-graphics@0a2b0e26d9c111a75bc43a868e9b57a139031ad4`; seu lock `megadrive` pertence a `md08-battle-continuation-20261220` e permaneceu ativo.
 - **Arquivos desta branch:** `docs/MD08_AOT_DATA_DRIVEN_AUDIT.md`, `docs/ROADMAP_CONSOLIDADO.md`, `docs/DEVLOG.md`, `integrations/md-package/` e este checkpoint.
 - **Decisão de roadmap:** proposta reconciliada como `MD08.12`, depois dos identificadores .01–.11 que constam no checkpoint da Trilha B. `Presentation IR`, `Target IR`, UI declarativa completa e pacote Rust↔C estão identificados como propostas, não implementação existente.
@@ -16,4 +16,4 @@
 - **Revalidação nesta retomada:** os comandos de formatação, Clippy do pacote, `check-rust-c.sh`, `verify_architecture_contracts.py` e `git diff --check` foram executados de novo e passaram. O smoke repetiu 5 testes Rust, leitor C11 e duas exportações de `1884` bytes idênticas. A tentativa de `md-ir` como dependência falhou no `cargo metadata` porque essa crate não existe nesta branch; foi revertida. `shared-architecture` permaneceu adquirido para este incremento e será liberado após o checkpoint/commit.
 - **Lock:** `shared-architecture` foi adquirido para a revisão e commit desta continuação e liberado após atualizar este checkpoint. O lock `megadrive` da sessão `md08-multiformation-parity-20261220` não foi removido. Checkout principal e `RPG_RT.edb` permaneceram intocados.
 - **Pendências:** fechar MD08.00-A/MD08.02; validar os contratos contra duas fixtures; substituir JSON de PINF/CATL por serialização versionada da Semantic IR, depois integrar os compiladores de domínio ao pacote; obter lock `megadrive` antes de qualquer edição nessa faixa; coordenar contratos compartilhados com `shared-architecture`.
-- **Estado:** `IN_PROGRESS`; commit local `90ec214`; push e publicação no Drive não realizados.
+- **Estado:** `IN_PROGRESS`; commits locais `90ec214`, `63b6055`; `git push -u origin codex/md08-aot-runtime-audit` falhou por ausência de credenciais HTTPS (`could not read Username`), `gh` ausente; não houve upstream, PR ou CI remota. Publicação no Drive não realizada.
