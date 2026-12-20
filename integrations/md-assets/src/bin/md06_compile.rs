@@ -28,6 +28,11 @@ use std::fs;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
+const MD08_BATTLE_BACKDROP_WIDTH: usize = 320;
+const MD08_BATTLE_BACKDROP_HEIGHT: usize = 160;
+const MD08_BATTLE_BACKDROP_MAP_WIDTH: usize = MD08_BATTLE_BACKDROP_WIDTH / 8;
+const MD08_BATTLE_BACKDROP_MAP_HEIGHT: usize = MD08_BATTLE_BACKDROP_HEIGHT / 8;
+
 #[derive(Serialize)]
 struct AssetSourceProvenance {
     category: String,
@@ -58,6 +63,14 @@ struct CliConfig {
     rtp_dirs: Vec<PathBuf>,
     require_real_assets: bool,
     comparison_dir: Option<PathBuf>,
+}
+
+fn adapt_battle_backdrop(img: &DecodedAssetImage) -> Vec<u8> {
+    adapt_image_nearest(
+        img,
+        MD08_BATTLE_BACKDROP_WIDTH,
+        MD08_BATTLE_BACKDROP_HEIGHT,
+    )
 }
 
 fn parse_cli() -> Result<CliConfig, String> {
@@ -714,16 +727,18 @@ fn main() -> Result<(), String> {
     assert_non_trivial_tiles("CharSet/Actor1/Hero", &hero_frames_cm[6])?;
     assert_non_trivial_tiles("CharSet/Actor1/NPC", &npc_frames_cm[6])?;
 
-    // 3. BattleCharSet (Male Hero A) -> Battle PAL1 + 4 poses 48x48 (Idle, Attack, Cast, Victory/Hit)
+    // 3. BattleCharSet (Male Hero A) -> Battle PAL1 + four distinct 48x48 action poses.
     let (bat_pal1, bchar_remapped) =
         quantize_to_md_palette15(&battlechar.palette_rgb, &battlechar.indices);
     let bchar_q = DecodedAssetImage {
         indices: bchar_remapped,
         ..battlechar.clone()
     };
-    let pose_rows = [0usize, 1, 3, 5]; // Idle, Attack, Skill/Cast, Victory/Hurt
+    let pose_rows = [0usize, 1, 2, 5]; // Idle, Attack, Cast, Victory
     let mut battle_poses_tiles = Vec::with_capacity(4);
     for &row in &pose_rows {
+        // The installed RTP repeats each pose across its three horizontal cells.
+        // Use the center cell and animate by switching among distinct pose rows.
         let pose_px = extract_battlecharset_pose_48x48(&bchar_q, row, 1)?;
         let tiles = encode_48x48_in_4_hw_sprites(&pose_px);
         assert_non_trivial_tiles("BattleCharSet/Male Hero A", &tiles)?;
@@ -741,19 +756,21 @@ fn main() -> Result<(), String> {
     let mon_tiles = encode_48x80_in_6_hw_sprites(&mon_48x80);
     assert_non_trivial_tiles("Monster/Goblin", &mon_tiles)?;
 
-    // 5. Backdrop (Grassland 320x240 -> 320x144) -> Battle PAL0 + deduplicated tiles
+    // 5. Backdrop (Grassland 320x240 -> faithful 320x160 viewport) -> Battle PAL0 + deduplicated tiles
     let (bat_pal0, bg_remapped) =
         quantize_to_md_palette15(&backdrop.palette_rgb, &backdrop.indices);
     let bg_q = DecodedAssetImage {
         indices: bg_remapped,
         ..backdrop.clone()
     };
-    let bg_320x144 = adapt_image_nearest(&bg_q, 320, 144);
+    let bg_320x160 = adapt_battle_backdrop(&bg_q);
     let mut bg_raw_tiles = vec![(Tile8x8 { bytes: [0u8; 32] }, 0u8)];
-    let mut bg_raw_indices = Vec::with_capacity(40 * 18);
-    for ty in 0..18 {
-        for tx in 0..40 {
-            let bytes = tile_from_indices(&bg_320x144, 320, tx * 8, ty * 8);
+    let mut bg_raw_indices = Vec::with_capacity(
+        MD08_BATTLE_BACKDROP_MAP_WIDTH * MD08_BATTLE_BACKDROP_MAP_HEIGHT,
+    );
+    for ty in 0..MD08_BATTLE_BACKDROP_MAP_HEIGHT {
+        for tx in 0..MD08_BATTLE_BACKDROP_MAP_WIDTH {
+            let bytes = tile_from_indices(&bg_320x160, MD08_BATTLE_BACKDROP_WIDTH, tx * 8, ty * 8);
             bg_raw_indices.push(bg_raw_tiles.len());
             bg_raw_tiles.push((Tile8x8 { bytes }, 0u8));
         }
@@ -963,8 +980,8 @@ fn main() -> Result<(), String> {
             &decode_4bpp_tiles_grid_to_rgb(&mon_cm, 6, 10, &bat_pal2, true),
         )?;
 
-        // 5. Backdrop Grassland (320x144)
-        let bg_orig_144 = adapt_image_nearest(&backdrop, 320, 144);
+        // 5. Backdrop Grassland (320x160)
+        let bg_orig_320x160 = adapt_battle_backdrop(&backdrop);
         write_png_rgb(
             &cmp_dir.join("backdrop_1_orig.png"),
             backdrop.width,
@@ -973,24 +990,34 @@ fn main() -> Result<(), String> {
         )?;
         write_png_rgb(
             &cmp_dir.join("backdrop_2_ext.png"),
-            320,
-            144,
-            &indexed_to_rgb(320, 144, &backdrop.palette_rgb, &bg_orig_144),
+            MD08_BATTLE_BACKDROP_WIDTH,
+            MD08_BATTLE_BACKDROP_HEIGHT,
+            &indexed_to_rgb(
+                MD08_BATTLE_BACKDROP_WIDTH,
+                MD08_BATTLE_BACKDROP_HEIGHT,
+                &backdrop.palette_rgb,
+                &bg_orig_320x160,
+            ),
         )?;
         write_png_rgb(
             &cmp_dir.join("backdrop_3_bgr9.png"),
-            320,
-            144,
-            &quantized_to_rgb(320, 144, &bat_pal0, &bg_320x144),
+            MD08_BATTLE_BACKDROP_WIDTH,
+            MD08_BATTLE_BACKDROP_HEIGHT,
+            &quantized_to_rgb(
+                MD08_BATTLE_BACKDROP_WIDTH,
+                MD08_BATTLE_BACKDROP_HEIGHT,
+                &bat_pal0,
+                &bg_320x160,
+            ),
         )?;
         write_png_rgb(
             &cmp_dir.join("backdrop_4_tiles.png"),
-            320,
-            144,
+            MD08_BATTLE_BACKDROP_WIDTH,
+            MD08_BATTLE_BACKDROP_HEIGHT,
             &decode_4bpp_tiles_grid_to_rgb(
                 &bg_raw_tiles[1..].iter().map(|t| t.0.bytes).collect::<Vec<_>>(),
-                40,
-                18,
+                MD08_BATTLE_BACKDROP_MAP_WIDTH,
+                MD08_BATTLE_BACKDROP_MAP_HEIGHT,
                 &bat_pal0,
                 false,
             ),
@@ -1415,9 +1442,9 @@ fn main() -> Result<(), String> {
     out.push_str("};\n\n");
 
     out.push_str("static const u32 md08_battle_hero_poses[4][36][8] = {\n");
-    for p in &battle_poses_tiles {
+    for pose_tiles in &battle_poses_tiles {
         out.push_str("    {\n");
-        for t in p {
+        for t in pose_tiles {
             out.push_str("        {");
             for w in 0..8 {
                 let v = u32::from_be_bytes([t[w * 4], t[w * 4 + 1], t[w * 4 + 2], t[w * 4 + 3]]);
@@ -1435,6 +1462,10 @@ fn main() -> Result<(), String> {
     write_tiles_c(&mut out, "md08_enemy_tiles", &mon_tiles);
 
     out.push_str(&format!("#define MD08_BG_TILE_COUNT {}\n", bg_tiles_raw.len()));
+    out.push_str(&format!(
+        "#define MD08_BG_MAP_WIDTH {}\n#define MD08_BG_MAP_HEIGHT {}\n",
+        MD08_BATTLE_BACKDROP_MAP_WIDTH, MD08_BATTLE_BACKDROP_MAP_HEIGHT
+    ));
     write_tiles_c(&mut out, "md08_bg_tiles", &bg_tiles_raw);
     write_u16_array_c(&mut out, "md08_bg_map", &bg_map_u16);
 
@@ -1471,7 +1502,39 @@ fn main() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::assert_non_trivial_tiles;
+    use super::{
+        MD08_BATTLE_BACKDROP_HEIGHT, MD08_BATTLE_BACKDROP_MAP_HEIGHT,
+        MD08_BATTLE_BACKDROP_MAP_WIDTH, MD08_BATTLE_BACKDROP_WIDTH, adapt_battle_backdrop,
+        assert_non_trivial_tiles,
+    };
+    use sgd_maker_md_assets::{AssetCategory, AssetOrigin, DecodedAssetImage};
+    use std::path::PathBuf;
+
+    #[test]
+    fn md08_backdrop_is_adapted_to_320x160_and_twenty_tile_rows() {
+        let mut indices = Vec::with_capacity(320 * 240);
+        for y in 0..240 {
+            indices.extend(std::iter::repeat_n(y as u8, 320));
+        }
+        let backdrop = DecodedAssetImage {
+            category: AssetCategory::Backdrop,
+            name: "Grassland".to_owned(),
+            width: 320,
+            height: 240,
+            palette_rgb: vec![[0, 0, 0]; 256],
+            indices,
+            origin: AssetOrigin::RtpRoot(0),
+            source_path: PathBuf::from("Grassland.png"),
+            source_sha256: "0".repeat(64),
+        };
+
+        let pixels = adapt_battle_backdrop(&backdrop);
+        assert_eq!((MD08_BATTLE_BACKDROP_WIDTH, MD08_BATTLE_BACKDROP_HEIGHT), (320, 160));
+        assert_eq!((MD08_BATTLE_BACKDROP_MAP_WIDTH, MD08_BATTLE_BACKDROP_MAP_HEIGHT), (40, 20));
+        assert_eq!(pixels.len(), 320 * 160);
+        assert_eq!(pixels[0], 0);
+        assert_eq!(pixels[159 * 320], 238);
+    }
 
     #[test]
     fn md08_anti_placeholder_guard_rejects_blank_and_geometric_byte_runs() {

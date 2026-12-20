@@ -266,13 +266,14 @@ static void update_explore_sprites_and_hud(void) {
     VDP_updateSprites(spr_idx, DMA);
 
     char hud[38];
-    draw_ui_box(1, 0, 38, 4);
+    // NTSC safe area: keep the full 9-slice HUD 16 px inside each edge.
+    draw_ui_box(2, 2, 36, 4);
     sprintf(hud, "LV%u HP:%03d/%03u MP:%02d/%02u G:%03lu",
         (unsigned)party.level, (int)party.hp, (unsigned)party.max_hp,
         (int)party.mp, (unsigned)party.max_mp, (unsigned long)party.gold);
-    VDP_drawTextBG(WINDOW, hud, 3, 1);
-    draw_ui_bar(3, 2, 9, (u16)(party.hp > 0 ? party.hp : 0), party.max_hp, UI_TILE_BAR_HP);
-    draw_ui_bar(14, 2, 7, (u16)(party.mp > 0 ? party.mp : 0), party.max_mp, UI_TILE_BAR_MP);
+    VDP_drawTextBG(WINDOW, hud, 4, 3);
+    draw_ui_bar(4, 4, 9, (u16)(party.hp > 0 ? party.hp : 0), party.max_hp, UI_TILE_BAR_HP);
+    draw_ui_bar(15, 4, 7, (u16)(party.mp > 0 ? party.mp : 0), party.max_mp, UI_TILE_BAR_MP);
 }
 
 static void enter_explore_scene(void) {
@@ -285,7 +286,7 @@ static void enter_explore_scene(void) {
     VDP_clearPlane(BG_B, TRUE);
     VDP_clearPlane(BG_A, TRUE);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
-    VDP_setWindowVPos(FALSE, 2);
+    VDP_setWindowVPos(FALSE, 6);
     VDP_setTextPalette(PAL3);
 
     PAL_setPalette(PAL0, md08_explore_pal0, DMA);
@@ -330,46 +331,46 @@ static void enter_explore_scene(void) {
 static void render_dialog_window(void) {
     if (vm.state == VM_STATE_WAIT_DIALOG) {
         if (!dialog_open) {
-            VDP_setWindowVPos(TRUE, 21);
+            VDP_setWindowVPos(TRUE, 20);
             dialog_open = 1;
         }
         if (vm.dialog_needs_redraw) {
-            VDP_clearTextAreaBG(WINDOW, 0, 21, 40, 7);
-            draw_ui_box(1, 21, 38, 6);
+            VDP_clearTextAreaBG(WINDOW, 0, 20, 40, 7);
+            draw_ui_box(2, 20, 36, 6);
             const char *txt = vm.dialog_text ? (vm.dialog_text + vm.dialog_offset) : "";
             char line[34];
-            u8 row = 22;
+            u8 row = 21;
             u16 pos = 0;
             while (txt[pos] != '\0' && row < 25) {
                 u8 c = 0;
                 while (txt[pos] != '\0' && txt[pos] != '\n' && c < 32) line[c++] = txt[pos++];
                 line[c] = '\0';
                 if (txt[pos] == '\n') pos++;
-                VDP_drawTextBG(WINDOW, line, 3, row++);
+                VDP_drawTextBG(WINDOW, line, 4, row++);
             }
-            VDP_drawTextBG(WINDOW, "[A: NEXT]", 28, 25);
+            VDP_drawTextBG(WINDOW, "[A: NEXT]", 28, 24);
             vm.dialog_needs_redraw = 0;
         }
     } else if (vm.state == VM_STATE_WAIT_CHOICE) {
         if (!dialog_open) {
-            VDP_setWindowVPos(TRUE, 21);
+            VDP_setWindowVPos(TRUE, 20);
             dialog_open = 1;
         }
         if (vm.dialog_needs_redraw) {
-            VDP_clearTextAreaBG(WINDOW, 0, 21, 40, 7);
-            draw_ui_box(1, 21, 38, 6);
+            VDP_clearTextAreaBG(WINDOW, 0, 20, 40, 7);
+            draw_ui_box(2, 20, 36, 6);
             for (u8 i = 0; i < vm.choice_count && i < 4; i++) {
                 const char *lbl = (vm.choice_str_ids[i] < MD04_STRING_COUNT)
                     ? (const char *)&md04_string_blob[md04_string_offsets[vm.choice_str_ids[i]]]
                     : "";
-                VDP_drawTextBG(WINDOW, lbl, 5, 22 + i);
-                if (i == vm.choice_cursor) draw_ui_cursor(3, 22 + i);
+                VDP_drawTextBG(WINDOW, lbl, 5, 21 + i);
+                if (i == vm.choice_cursor) draw_ui_cursor(3, 21 + i);
             }
             vm.dialog_needs_redraw = 0;
         }
     } else if (dialog_open) {
-        VDP_clearTextAreaBG(WINDOW, 0, 21, 40, 7);
-        VDP_setWindowVPos(FALSE, 2);
+        VDP_clearTextAreaBG(WINDOW, 0, 20, 40, 7);
+        VDP_setWindowVPos(FALSE, 6);
         dialog_open = 0;
     }
 }
@@ -453,19 +454,19 @@ static void render_menu_window(void) {
     menu_dirty = 0;
     char line[36];
 
-    VDP_clearTextAreaBG(WINDOW, 0, 13, 40, 15);
-    draw_ui_box(1, 13, 38, 14);
+    VDP_clearTextAreaBG(WINDOW, 0, 12, 40, 15);
+    draw_ui_box(2, 12, 36, 14);
     sprintf(line, "HP:%03d/%03u", (int)party.hp, (unsigned)party.max_hp);
-    VDP_drawTextBG(WINDOW, line, 3, 14);
-    draw_ui_bar(14, 14, 8, (u16)(party.hp > 0 ? party.hp : 0), party.max_hp, UI_TILE_BAR_HP);
+    VDP_drawTextBG(WINDOW, line, 4, 13);
+    draw_ui_bar(15, 13, 8, (u16)(party.hp > 0 ? party.hp : 0), party.max_hp, UI_TILE_BAR_HP);
     sprintf(line, "MP:%02d/%02u", (int)party.mp, (unsigned)party.max_mp);
-    VDP_drawTextBG(WINDOW, line, 23, 14);
-    draw_ui_bar(32, 14, 5, (u16)(party.mp > 0 ? party.mp : 0), party.max_mp, UI_TILE_BAR_MP);
+    VDP_drawTextBG(WINDOW, line, 24, 13);
+    draw_ui_bar(32, 13, 5, (u16)(party.mp > 0 ? party.mp : 0), party.max_mp, UI_TILE_BAR_MP);
     sprintf(line, "LV:%u EXP:%03lu GOLD:%03lu ATK:%u DEF:%u",
         (unsigned)party.level, (unsigned long)party.exp, (unsigned long)party.gold,
         (unsigned)(party.atk_base + hero_atk_bonus()),
         (unsigned)(party.def_base + hero_def_bonus()));
-    VDP_drawTextBG(WINDOW, line, 3, 15);
+    VDP_drawTextBG(WINDOW, line, 4, 14);
 
     if (menu_page == MENU_ROOT) {
         static const char *opts[7] = {
@@ -478,19 +479,19 @@ static void render_menu_window(void) {
             "CLOSE"
         };
         for (u8 i = 0; i < 7; i++) {
-            VDP_drawTextBG(WINDOW, opts[i], 5, 17 + i);
-            if (menu_cursor == i) draw_system2_menu_cursor(3, 17 + i);
+            VDP_drawTextBG(WINDOW, opts[i], 5, 16 + i);
+            if (menu_cursor == i) draw_system2_menu_cursor(3, 16 + i);
         }
     } else if (menu_page == MENU_ITEM) {
-        VDP_drawTextBG(WINDOW, "ITEM  [A:Use  B:Back]", 3, 17);
+        VDP_drawTextBG(WINDOW, "ITEM  [A:Use  B:Back]", 4, 16);
         for (u8 i = 0; i < 3; i++) {
             const Md07ItemDef *it = &md07_items[i];
             sprintf(line, "%-14s x%u", it->name, (unsigned)party.inv_qty[i]);
-            VDP_drawTextBG(WINDOW, line, 5, 18 + i);
-            if (menu_cursor == i) draw_system2_menu_cursor(3, 18 + i);
+            VDP_drawTextBG(WINDOW, line, 5, 17 + i);
+            if (menu_cursor == i) draw_system2_menu_cursor(3, 17 + i);
         }
     } else if (menu_page == MENU_EQUIP) {
-        VDP_drawTextBG(WINDOW, "EQUIP  [A:Toggle  B:Back]", 3, 17);
+        VDP_drawTextBG(WINDOW, "EQUIP  [A:Toggle  B:Back]", 4, 16);
         for (u8 r = 0; r < 3; r++) {
             u8 idx = (u8)(3 + r);
             const Md07ItemDef *it = &md07_items[idx];
@@ -499,16 +500,16 @@ static void render_menu_window(void) {
                 it->name,
                 (unsigned)(it->atk_bonus ? it->atk_bonus : it->def_bonus),
                 eq ? "[EQ]" : "    ");
-            VDP_drawTextBG(WINDOW, line, 5, 18 + r);
-            if (menu_cursor == r) draw_system2_menu_cursor(3, 18 + r);
+            VDP_drawTextBG(WINDOW, line, 5, 17 + r);
+            if (menu_cursor == r) draw_system2_menu_cursor(3, 17 + r);
         }
     } else if (menu_page == MENU_SKILL) {
-        VDP_drawTextBG(WINDOW, "SKILL  [A:Cast  B:Back]", 3, 17);
-        VDP_drawTextBG(WINDOW, "Heal (5 MP -> +50 HP)", 5, 18);
-        if (menu_cursor == 0) draw_system2_menu_cursor(3, 18);
-        VDP_drawTextBG(WINDOW, "PoisonStrike (Battle 4MP)", 5, 19);
+        VDP_drawTextBG(WINDOW, "SKILL  [A:Cast  B:Back]", 4, 16);
+        VDP_drawTextBG(WINDOW, "Heal (5 MP -> +50 HP)", 5, 17);
+        if (menu_cursor == 0) draw_system2_menu_cursor(3, 17);
+        VDP_drawTextBG(WINDOW, "PoisonStrike (Battle 4MP)", 5, 18);
     } else if (menu_page == MENU_SAVE || menu_page == MENU_LOAD) {
-        VDP_drawTextBG(WINDOW, (menu_page == MENU_SAVE) ? "SAVE SRAM [A:Write B:Back]" : "LOAD SRAM [A:Read B:Back]", 3, 17);
+        VDP_drawTextBG(WINDOW, (menu_page == MENU_SAVE) ? "SAVE SRAM [A:Write B:Back]" : "LOAD SRAM [A:Read B:Back]", 4, 16);
         for (u8 s = 0; s < MD07_SRAM_SLOTS; s++) {
             SramSlotSummary sum = md07_sram_peek(s);
             if (sum.status == SRAM_OK) {
@@ -519,13 +520,13 @@ static void render_menu_window(void) {
             } else {
                 sprintf(line, "Slot %u: [CORRUPT]", (unsigned)(s + 1));
             }
-            VDP_drawTextBG(WINDOW, line, 5, 18 + s);
-            if (menu_cursor == s) draw_system2_menu_cursor(3, 18 + s);
+            VDP_drawTextBG(WINDOW, line, 5, 17 + s);
+            if (menu_cursor == s) draw_system2_menu_cursor(3, 17 + s);
         }
     }
 
     sprintf(line, "%-32s", menu_msg);
-    VDP_drawTextBG(WINDOW, line, 3, 25);
+    VDP_drawTextBG(WINDOW, line, 4, 24);
 }
 
 static void set_menu_backdrop(u8 enable) {
@@ -534,7 +535,7 @@ static void set_menu_backdrop(u8 enable) {
     u16 sx = (u16)(cam_x >> 3);
     u16 sy = (u16)(cam_y >> 3);
     u16 bg_attr = TILE_ATTR_FULL(PAL3, 0, FALSE, FALSE, ui_vram_tile + UI_TILE_BG);
-    for (u16 row = 13; row < 29; row++) {
+    for (u16 row = 12; row < 28; row++) {
         u16 py = sy + row;
         if (py >= m->phys_h) break;
         for (u16 col = 0; col < 41; col++) {
@@ -555,7 +556,7 @@ static void close_menu(void) {
     menu_page = MENU_NONE;
     VDP_clearTextAreaBG(WINDOW, 0, 13, 40, 15);
     set_menu_backdrop(0);
-    VDP_setWindowVPos(FALSE, 2);
+    VDP_setWindowVPos(FALSE, 6);
     update_explore_sprites_and_hud();
 }
 
@@ -694,7 +695,12 @@ static void render_battle_ui(void) {
     if (battle.state == BATTLE_VICTORY) {
         desired_pose = 3;
     } else if (battle.state == BATTLE_EXECUTE_ACTION && battle.active_slot < MD05_MAX_PARTY) {
-        desired_pose = (battle.chosen_action == ACT_SKILL) ? 2 : 1;
+        if (battle.chosen_action == ACT_SKILL) {
+            desired_pose = (battle.timer_frames > 12) ? 2 : 0;
+        } else if (battle.chosen_action == ACT_ATTACK) {
+            if (battle.timer_frames > 33) desired_pose = 1;
+            else if (battle.timer_frames > 18) desired_pose = 2;
+        }
     }
     if (desired_pose != last_battle_pose) {
         VDP_loadTileData((const u32 *)md08_battle_hero_poses[desired_pose], battle_hero_vram_tile, 36, DMA);
@@ -731,42 +737,42 @@ static void render_battle_ui(void) {
     VDP_updateSprites(spr_idx, DMA);
 
     char line[36];
-    VDP_clearTextAreaBG(WINDOW, 0, 18, 40, 10);
-    draw_ui_box(1, 18, 38, 9);
+    VDP_clearTextAreaBG(WINDOW, 0, 17, 40, 11);
+    draw_ui_box(2, 17, 36, 9);
     sprintf(line, "%-32s", battle.log_line);
-    VDP_drawTextBG(WINDOW, line, 3, 19);
+    VDP_drawTextBG(WINDOW, line, 4, 18);
 
     if (battle.enemies[0].active) {
         sprintf(line, "%-7s HP:%03d/%03u%s",
             battle.enemies[0].name, (int)battle.enemies[0].hp,
             (unsigned)battle.enemies[0].max_hp,
             battle.enemies[0].poison_turns ? " PSN" : "");
-        VDP_drawTextBG(WINDOW, line, 3, 20);
+        VDP_drawTextBG(WINDOW, line, 4, 19);
         draw_ui_bar(24, 20, 6, (u16)(battle.enemies[0].hp > 0 ? battle.enemies[0].hp : 0), battle.enemies[0].max_hp, UI_TILE_BAR_HP);
         draw_ui_bar(31, 20, 6, battle.enemies[0].atb_gauge, 1000, UI_TILE_BAR_ATB);
     }
 
     sprintf(line, "%-5s HP:%03d MP:%02d",
         battle.party[0].name, (int)battle.party[0].hp, (int)battle.party[0].mp);
-    VDP_drawTextBG(WINDOW, line, 3, 21);
+    VDP_drawTextBG(WINDOW, line, 4, 20);
     draw_ui_bar(24, 21, 4, (u16)(battle.party[0].hp > 0 ? battle.party[0].hp : 0), battle.party[0].max_hp, UI_TILE_BAR_HP);
     draw_ui_bar(29, 21, 4, (u16)(battle.party[0].mp > 0 ? battle.party[0].mp : 0), battle.party[0].max_mp, UI_TILE_BAR_MP);
-    draw_ui_bar(34, 21, 4, battle.party[0].atb_gauge, 1000, UI_TILE_BAR_ATB);
+    draw_ui_bar(33, 21, 4, battle.party[0].atb_gauge, 1000, UI_TILE_BAR_ATB);
 
     if (battle.state == BATTLE_PLAYER_MENU) {
         char item_lbl[24];
         sprintf(item_lbl, "ITEM:Potion (x%u)", (unsigned)party.inv_qty[0]);
         const char *cmds[4] = { "ATTACK", "SKILL:PoisonStrike", item_lbl, "DEFEND" };
         for (u8 c = 0; c < 4; c++) {
-            VDP_drawTextBG(WINDOW, cmds[c], 5, 22 + c);
-            if (battle.menu_cursor == c) draw_ui_cursor(3, 22 + c);
+            VDP_drawTextBG(WINDOW, cmds[c], 5, 21 + c);
+            if (battle.menu_cursor == c) draw_ui_cursor(3, 21 + c);
         }
     } else if (battle.state == BATTLE_TARGET_SELECT) {
-        VDP_drawTextBG(WINDOW, "[A: CONFIRM TARGET]  [B: CANCEL]", 3, 23);
+        VDP_drawTextBG(WINDOW, "[A: CONFIRM TARGET]  [B: CANCEL]", 4, 22);
     } else if (battle.state == BATTLE_VICTORY) {
         sprintf(line, "VICTORY! +%lu EXP  +%lu GOLD",
             (unsigned long)battle.total_exp, (unsigned long)battle.total_gold);
-        VDP_drawTextBG(WINDOW, line, 3, 23);
+        VDP_drawTextBG(WINDOW, line, 4, 22);
     }
 }
 
@@ -781,7 +787,7 @@ static void enter_battle_scene(void) {
     VDP_setHorizontalScroll(BG_B, 0);
     VDP_setVerticalScroll(BG_B, 0);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
-    VDP_setWindowVPos(TRUE, 18);
+    VDP_setWindowVPos(TRUE, 17);
     VDP_setTextPalette(PAL3);
 
     PAL_setPalette(PAL0, md08_battle_pal0, DMA);
@@ -790,9 +796,9 @@ static void enter_battle_scene(void) {
     PAL_setPalette(PAL3, md08_system_palette, DMA);
 
     VDP_loadTileData((const u32 *)md08_bg_tiles, TILE_USER_INDEX, MD08_BG_TILE_COUNT, DMA);
-    for (u16 ty = 0; ty < 18; ty++) {
-        for (u16 tx = 0; tx < 40; tx++) {
-            u16 w = md08_bg_map[ty * 40 + tx];
+    for (u16 ty = 0; ty < MD08_BG_MAP_HEIGHT; ty++) {
+        for (u16 tx = 0; tx < MD08_BG_MAP_WIDTH; tx++) {
+            u16 w = md08_bg_map[ty * MD08_BG_MAP_WIDTH + tx];
             u16 attr = (w & 0xF800) | ((w & 0x07FF) + TILE_USER_INDEX);
             VDP_setTileMapXY(BG_B, attr, tx, ty);
         }
@@ -904,7 +910,7 @@ int main(bool hardReset) {
                             menu_msg[0] = '\0';
                             menu_dirty = 1;
                             set_menu_backdrop(1);
-                            VDP_setWindowVPos(TRUE, 13);
+                            VDP_setWindowVPos(TRUE, 12);
                             play_sfx(BSFX_CONFIRM);
                             render_menu_window();
                         } else if (edge & (BUTTON_A | BUTTON_C)) {
