@@ -105,6 +105,18 @@ revogar esta autorização de execução QA por instrução direta; operacionalm
 remover `--qa-automatic` da conexão dedicada também desativa approval/apply/undo
 automáticos no startup seguinte.
 
+### Confirmação permanente de autonomia (2026-12-20)
+
+O proprietário reafirmou a autorização para ciclos de engenharia e QA
+autônomos em cópias descartáveis verificadas, incluindo metas futuras do
+roadmap. Não se repetem perguntas conversacionais para operações rotineiras
+incluídas na meta; staging, approval técnico, apply, Test Play, recovery e
+undo continuam executados somente pelos mecanismos oficiais, com opt-in,
+allowlist, identidade, hashes, backup e journal próprios. Esta confirmação não
+expande o allowlist, não substitui confirmação nativa obrigatória do host,
+nem torna uma execução QA equivalente a aprovação humana ou homologação
+funcional. O escopo permanece revogável por instrução direta do proprietário.
+
 ### Extensão tipada para criação de ator (2026-12-17)
 
 O proprietário autorizou ciclos QA técnicos autônomos em cópias descartáveis.
