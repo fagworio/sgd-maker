@@ -18,6 +18,12 @@ pub const FLAG_REQUIRED: u16 = 1;
 pub const MANIFEST_MAGIC: &[u8; 4] = b"SGMF";
 pub const MANIFEST_FIXED_SIZE: usize = 26;
 pub const MANIFEST_MAX_TOKEN_BYTES: usize = 1024;
+pub const PRESENTATION_TYPE: [u8; 4] = *b"PRES";
+pub const PRESENTATION_MAGIC: &[u8; 4] = b"PUI1";
+pub const PRESENTATION_SCHEMA_VERSION: u16 = 1;
+pub const PRESENTATION_HEADER_SIZE: usize = 12;
+pub const PRESENTATION_COMPONENT_SIZE: usize = 20;
+pub const PRESENTATION_MAX_COMPONENTS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackageError {
@@ -29,6 +35,7 @@ pub enum PackageError {
     TooManySections(usize),
     MissingManifest,
     InvalidManifest,
+    InvalidPresentation,
     DuplicateSection { section_type: [u8; 4], id: u32 },
     UnsortedDirectory,
     InvalidSection { section_type: [u8; 4], id: u32 },
@@ -46,6 +53,192 @@ impl fmt::Display for PackageError {
 }
 
 impl std::error::Error for PackageError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PresentationKind {
+    Window = 1,
+    Text = 2,
+    Sprite = 3,
+    Gauge = 4,
+    List = 5,
+}
+
+impl TryFrom<u8> for PresentationKind {
+    type Error = PackageError;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            1 => Ok(Self::Window),
+            2 => Ok(Self::Text),
+            3 => Ok(Self::Sprite),
+            4 => Ok(Self::Gauge),
+            5 => Ok(Self::List),
+            _ => Err(PackageError::InvalidPresentation),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PresentationAlignment {
+    Start = 0,
+    Center = 1,
+    End = 2,
+}
+
+impl TryFrom<u8> for PresentationAlignment {
+    type Error = PackageError;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(Self::Start),
+            1 => Ok(Self::Center),
+            2 => Ok(Self::End),
+            _ => Err(PackageError::InvalidPresentation),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresentationComponentV1 {
+    pub id: u16,
+    pub kind: PresentationKind,
+    pub alignment: PresentationAlignment,
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+    pub style_id: u16,
+    pub binding_id: u16,
+    pub content_id: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresentationSceneV1 {
+    pub canvas_width: u16,
+    pub canvas_height: u16,
+    pub components: Vec<PresentationComponentV1>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PresentationSceneV1View<'a> {
+    bytes: &'a [u8],
+    pub canvas_width: u16,
+    pub canvas_height: u16,
+    pub component_count: u16,
+}
+
+impl PresentationSceneV1View<'_> {
+    pub fn component_at(&self, index: usize) -> Result<PresentationComponentV1, PackageError> {
+        if index >= self.component_count as usize {
+            return Err(PackageError::InvalidPresentation);
+        }
+        let offset = PRESENTATION_HEADER_SIZE + index * PRESENTATION_COMPONENT_SIZE;
+        Ok(PresentationComponentV1 {
+            id: get_u16(self.bytes, offset)?,
+            kind: self.bytes[offset + 2].try_into()?,
+            alignment: self.bytes[offset + 3].try_into()?,
+            x: get_u16(self.bytes, offset + 4)?,
+            y: get_u16(self.bytes, offset + 6)?,
+            width: get_u16(self.bytes, offset + 8)?,
+            height: get_u16(self.bytes, offset + 10)?,
+            style_id: get_u16(self.bytes, offset + 12)?,
+            binding_id: get_u16(self.bytes, offset + 14)?,
+            content_id: get_u32(self.bytes, offset + 16)?,
+        })
+    }
+}
+
+pub fn encode_presentation_v1(scene: &PresentationSceneV1) -> Result<Vec<u8>, PackageError> {
+    if scene.canvas_width == 0
+        || scene.canvas_height == 0
+        || scene.components.len() > PRESENTATION_MAX_COMPONENTS
+        || scene.components.len() > u16::MAX as usize
+    {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for component in &scene.components {
+        if component.width == 0
+            || component.height == 0
+            || u32::from(component.x) + u32::from(component.width) > u32::from(scene.canvas_width)
+            || u32::from(component.y) + u32::from(component.height) > u32::from(scene.canvas_height)
+            || !ids.insert(component.id)
+        {
+            return Err(PackageError::InvalidPresentation);
+        }
+    }
+    let length = PRESENTATION_HEADER_SIZE
+        .checked_add(
+            scene
+                .components
+                .len()
+                .checked_mul(PRESENTATION_COMPONENT_SIZE)
+                .ok_or(PackageError::SizeOverflow)?,
+        )
+        .ok_or(PackageError::SizeOverflow)?;
+    let mut out = vec![0u8; length];
+    out[..4].copy_from_slice(PRESENTATION_MAGIC);
+    put_u16(&mut out, 4, PRESENTATION_SCHEMA_VERSION);
+    put_u16(&mut out, 6, scene.canvas_width);
+    put_u16(&mut out, 8, scene.canvas_height);
+    put_u16(&mut out, 10, scene.components.len() as u16);
+    for (index, component) in scene.components.iter().enumerate() {
+        let offset = PRESENTATION_HEADER_SIZE + index * PRESENTATION_COMPONENT_SIZE;
+        put_u16(&mut out, offset, component.id);
+        out[offset + 2] = component.kind as u8;
+        out[offset + 3] = component.alignment as u8;
+        put_u16(&mut out, offset + 4, component.x);
+        put_u16(&mut out, offset + 6, component.y);
+        put_u16(&mut out, offset + 8, component.width);
+        put_u16(&mut out, offset + 10, component.height);
+        put_u16(&mut out, offset + 12, component.style_id);
+        put_u16(&mut out, offset + 14, component.binding_id);
+        put_u32(&mut out, offset + 16, component.content_id);
+    }
+    Ok(out)
+}
+
+pub fn decode_presentation_v1(bytes: &[u8]) -> Result<PresentationSceneV1View<'_>, PackageError> {
+    if bytes.len() < PRESENTATION_HEADER_SIZE
+        || &bytes[..4] != PRESENTATION_MAGIC
+        || get_u16(bytes, 4)? != PRESENTATION_SCHEMA_VERSION
+    {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let canvas_width = get_u16(bytes, 6)?;
+    let canvas_height = get_u16(bytes, 8)?;
+    let component_count = get_u16(bytes, 10)?;
+    if canvas_width == 0
+        || canvas_height == 0
+        || component_count as usize > PRESENTATION_MAX_COMPONENTS
+        || PRESENTATION_HEADER_SIZE
+            .checked_add(component_count as usize * PRESENTATION_COMPONENT_SIZE)
+            != Some(bytes.len())
+    {
+        return Err(PackageError::InvalidPresentation);
+    }
+    let view = PresentationSceneV1View {
+        bytes,
+        canvas_width,
+        canvas_height,
+        component_count,
+    };
+    let mut ids = std::collections::BTreeSet::new();
+    for index in 0..component_count as usize {
+        let component = view.component_at(index)?;
+        if component.width == 0
+            || component.height == 0
+            || u32::from(component.x) + u32::from(component.width) > u32::from(canvas_width)
+            || u32::from(component.y) + u32::from(component.height) > u32::from(canvas_height)
+            || !ids.insert(component.id)
+        {
+            return Err(PackageError::InvalidPresentation);
+        }
+    }
+    Ok(view)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SectionInput {
@@ -634,6 +827,86 @@ mod tests {
         assert_eq!(
             encode_manifest_v1(&oversized),
             Err(PackageError::InvalidManifest)
+        );
+    }
+
+    #[test]
+    fn presentation_v1_roundtrips_two_declarative_components() {
+        let scene = PresentationSceneV1 {
+            canvas_width: 320,
+            canvas_height: 224,
+            components: vec![
+                PresentationComponentV1 {
+                    id: 1,
+                    kind: PresentationKind::Window,
+                    alignment: PresentationAlignment::Start,
+                    x: 0,
+                    y: 0,
+                    width: 320,
+                    height: 48,
+                    style_id: 1,
+                    binding_id: 0,
+                    content_id: 0,
+                },
+                PresentationComponentV1 {
+                    id: 2,
+                    kind: PresentationKind::Text,
+                    alignment: PresentationAlignment::Start,
+                    x: 8,
+                    y: 8,
+                    width: 176,
+                    height: 16,
+                    style_id: 2,
+                    binding_id: 1,
+                    content_id: 100,
+                },
+            ],
+        };
+        let bytes = encode_presentation_v1(&scene).unwrap();
+        let view = decode_presentation_v1(&bytes).unwrap();
+        assert_eq!(view.canvas_width, 320);
+        assert_eq!(view.canvas_height, 224);
+        assert_eq!(view.component_count, 2);
+        assert_eq!(view.component_at(0).unwrap(), scene.components[0]);
+        assert_eq!(view.component_at(1).unwrap(), scene.components[1]);
+        assert_eq!(view.component_at(2), Err(PackageError::InvalidPresentation));
+    }
+
+    #[test]
+    fn presentation_v1_rejects_duplicate_ids_out_of_bounds_and_bad_wire_data() {
+        let component = PresentationComponentV1 {
+            id: 1,
+            kind: PresentationKind::Text,
+            alignment: PresentationAlignment::Start,
+            x: 8,
+            y: 8,
+            width: 32,
+            height: 16,
+            style_id: 0,
+            binding_id: 0,
+            content_id: 1,
+        };
+        let mut duplicate = PresentationSceneV1 {
+            canvas_width: 64,
+            canvas_height: 64,
+            components: vec![component.clone(), component.clone()],
+        };
+        assert_eq!(
+            encode_presentation_v1(&duplicate),
+            Err(PackageError::InvalidPresentation)
+        );
+        duplicate.components[1].id = 2;
+        duplicate.components[1].x = 48;
+        assert_eq!(
+            encode_presentation_v1(&duplicate),
+            Err(PackageError::InvalidPresentation)
+        );
+        duplicate.components.pop();
+        let mut bytes = encode_presentation_v1(&duplicate).unwrap();
+        bytes[2] = 99;
+        assert_eq!(
+            decode_presentation_v1(&bytes),
+            Err(PackageError::InvalidPresentation)
         );
     }
 }

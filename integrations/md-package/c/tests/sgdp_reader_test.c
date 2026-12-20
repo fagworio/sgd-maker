@@ -40,23 +40,28 @@ static uint8_t *read_file(const char *path, size_t *size_out) {
 }
 
 int main(int argc, char **argv) {
-    static const uint8_t known[][4] = {{'B','T','T','L'}, {'M','A','N','F'}};
+    static const uint8_t known[][4] = {{'B','T','T','L'}, {'M','A','N','F'}, {'P','R','E','S'}};
     static const uint8_t manifest_only[][4] = {{'M','A','N','F'}};
     SgdpPackage package;
     SgdpSection section;
     SgdpManifestV1 manifest;
+    SgdpPresentationV1 presentation;
+    SgdpPresentationComponentV1 component;
     uint8_t *bytes;
     uint8_t *mutated;
+    uint8_t *presentation_bytes;
+    const uint8_t *valid_presentation_bytes;
     size_t size;
     size_t directory_end;
     uint32_t first_offset;
-    uint32_t third_offset;
+    uint32_t last_offset;
+    uint32_t first_length;
     assert(argc == 2);
     bytes = read_file(argv[1], &size);
     assert(sgdp_crc32((const uint8_t *)"123456789", 9) == UINT32_C(0xCBF43926));
     assert(sgdp_open(bytes, size, 0x2, &package) == SGDP_OK);
-    assert(package.section_count == 4);
-    assert(sgdp_validate_required_types(&package, known, 2) == SGDP_OK);
+    assert(package.section_count == 6);
+    assert(sgdp_validate_required_types(&package, known, 3) == SGDP_OK);
     assert(sgdp_validate_required_types(&package, manifest_only, 1) == SGDP_ERR_UNKNOWN_REQUIRED);
     assert(sgdp_find(&package, (const uint8_t *)"MANF", 0, &section) == SGDP_OK);
     assert(sgdp_manifest_v1_read(&section, &manifest) == SGDP_OK);
@@ -69,6 +74,46 @@ int main(int argc, char **argv) {
     assert(sgdp_find(&package, (const uint8_t *)"BTTL", 4, &section) == SGDP_OK);
     assert(section.schema_version == 1 && section.length == 3);
     assert(section.bytes[0] == 0x10 && section.bytes[2] == 0x30);
+    assert(sgdp_find(&package, (const uint8_t *)"PRES", 0, &section) == SGDP_OK);
+    assert(sgdp_presentation_v1_open(&section, &presentation) == SGDP_OK);
+    assert(presentation.canvas_width == 320 && presentation.canvas_height == 224);
+    assert(presentation.component_count == 2);
+    assert(sgdp_presentation_v1_component_at(&presentation, 0, &component) == SGDP_OK);
+    assert(component.kind == 1 && component.width == 320 && component.height == 48);
+    assert(sgdp_presentation_v1_component_at(&presentation, 1, &component) == SGDP_OK);
+    assert(component.kind == 2 && component.content_id == 100);
+    assert(sgdp_presentation_v1_component_at(&presentation, 2, &component)
+        == SGDP_ERR_PRESENTATION);
+    presentation_bytes = (uint8_t *)malloc(section.length);
+    assert(presentation_bytes != NULL);
+    valid_presentation_bytes = section.bytes;
+    memcpy(presentation_bytes, section.bytes, section.length);
+    section.bytes = presentation_bytes;
+    presentation_bytes[5] = 2;
+    assert(sgdp_presentation_v1_open(&section, &presentation) == SGDP_ERR_PRESENTATION);
+    memcpy(presentation_bytes, valid_presentation_bytes, section.length);
+    presentation_bytes[16] = 1;
+    presentation_bytes[17] = 64; /* x = 320; first component is already 320 wide. */
+    assert(sgdp_presentation_v1_open(&section, &presentation) == SGDP_ERR_PRESENTATION);
+    memcpy(presentation_bytes, valid_presentation_bytes, section.length);
+    presentation_bytes[32] = presentation_bytes[12];
+    presentation_bytes[33] = presentation_bytes[13]; /* Duplicate component id. */
+    assert(sgdp_presentation_v1_open(&section, &presentation) == SGDP_ERR_PRESENTATION);
+    memcpy(presentation_bytes, valid_presentation_bytes, section.length);
+    presentation_bytes[14] = 9; /* Unknown component kind. */
+    assert(sgdp_presentation_v1_open(&section, &presentation) == SGDP_ERR_PRESENTATION);
+    memcpy(presentation_bytes, valid_presentation_bytes, section.length);
+    presentation_bytes[15] = 3; /* Unknown content alignment. */
+    assert(sgdp_presentation_v1_open(&section, &presentation) == SGDP_ERR_PRESENTATION);
+    section.bytes = valid_presentation_bytes;
+    free(presentation_bytes);
+    assert(sgdp_find(&package, (const uint8_t *)"PRES", 1, &section) == SGDP_OK);
+    assert(sgdp_presentation_v1_open(&section, &presentation) == SGDP_OK);
+    assert(presentation.component_count == 2);
+    assert(sgdp_presentation_v1_component_at(&presentation, 0, &component) == SGDP_OK);
+    assert(component.kind == 5 && component.content_id == 200);
+    assert(sgdp_presentation_v1_component_at(&presentation, 1, &component) == SGDP_OK);
+    assert(component.kind == 4 && component.binding_id == 5);
     assert(sgdp_find(&package, (const uint8_t *)"MISS", 0, &section) == SGDP_ERR_NOT_FOUND);
     assert(sgdp_open(bytes, size, 0, &package) == SGDP_ERR_CAPABILITY);
 
@@ -105,12 +150,13 @@ int main(int argc, char **argv) {
     mutated = (uint8_t *)malloc(size);
     assert(mutated != NULL);
     memcpy(mutated, bytes, size);
-    directory_end = SGDP_HEADER_SIZE + 4u * SGDP_DIRECTORY_ENTRY_SIZE;
+    directory_end = SGDP_HEADER_SIZE + 6u * SGDP_DIRECTORY_ENTRY_SIZE;
     first_offset = read_u32be(mutated + SGDP_HEADER_SIZE + 12);
+    first_length = read_u32be(mutated + SGDP_HEADER_SIZE + 16);
     /* TST0 has the same payload bytes as BTTL. Point it at BTTL; both section
        CRCs stay valid, so the reader must detect the range overlap itself. */
-    third_offset = SGDP_HEADER_SIZE + 3u * SGDP_DIRECTORY_ENTRY_SIZE;
-    write_u32be(mutated + third_offset + 12, first_offset);
+    last_offset = SGDP_HEADER_SIZE + 5u * SGDP_DIRECTORY_ENTRY_SIZE;
+    write_u32be(mutated + last_offset + 12, first_offset);
     update_crcs(mutated, size);
     assert(directory_end <= size);
     assert(sgdp_open(mutated, size, 0x2, &package) == SGDP_ERR_OVERLAP);
@@ -120,7 +166,7 @@ int main(int argc, char **argv) {
     assert(mutated != NULL);
     memcpy(mutated, bytes, size);
     /* A non-zero byte in the gap after BTTL must not be silently accepted. */
-    mutated[directory_end + 3] = 0x7f;
+    mutated[first_offset + first_length] = 0x7f;
     update_crcs(mutated, size);
     assert(sgdp_open(mutated, size, 0x2, &package) == SGDP_ERR_PADDING);
     free(mutated);
@@ -129,7 +175,7 @@ int main(int argc, char **argv) {
     assert(mutated != NULL);
     memcpy(mutated, bytes, size);
     /* Exercise offset + length bounds without allowing size_t wraparound. */
-    write_u32be(mutated + third_offset + 12, UINT32_C(0xFFFFFFF0));
+    write_u32be(mutated + last_offset + 12, UINT32_C(0xFFFFFFF0));
     update_crcs(mutated, size);
     assert(sgdp_open(mutated, size, 0x2, &package) == SGDP_ERR_SECTION);
     free(mutated);

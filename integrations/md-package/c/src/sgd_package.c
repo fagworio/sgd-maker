@@ -242,3 +242,63 @@ SgdpStatus sgdp_manifest_v1_read(const SgdpSection *section, SgdpManifestV1 *out
     out->source_revision_length = revision_length;
     return SGDP_OK;
 }
+
+SgdpStatus sgdp_presentation_v1_component_at(
+    const SgdpPresentationV1 *presentation, uint16_t index,
+    SgdpPresentationComponentV1 *out) {
+    size_t offset;
+    const uint8_t *bytes;
+    if (presentation == NULL || out == NULL || presentation->bytes == NULL
+        || index >= presentation->component_count) return SGDP_ERR_PRESENTATION;
+    offset = 12u + (size_t)index * 20u;
+    if (offset > presentation->length || presentation->length - offset < 20u)
+        return SGDP_ERR_PRESENTATION;
+    bytes = presentation->bytes + offset;
+    out->id = read_u16be(bytes);
+    out->kind = bytes[2];
+    out->alignment = bytes[3];
+    out->x = read_u16be(bytes + 4);
+    out->y = read_u16be(bytes + 6);
+    out->width = read_u16be(bytes + 8);
+    out->height = read_u16be(bytes + 10);
+    out->style_id = read_u16be(bytes + 12);
+    out->binding_id = read_u16be(bytes + 14);
+    out->content_id = read_u32be(bytes + 16);
+    return SGDP_OK;
+}
+
+SgdpStatus sgdp_presentation_v1_open(const SgdpSection *section,
+                                      SgdpPresentationV1 *out) {
+    uint16_t index;
+    if (section == NULL || out == NULL || section->bytes == NULL
+        || memcmp(section->type, "PRES", 4) != 0
+        || (section->flags & SGDP_FLAG_REQUIRED) == 0
+        || section->schema_version != 1 || section->length < 12u
+        || memcmp(section->bytes, "PUI1", 4) != 0
+        || read_u16be(section->bytes + 4) != 1) return SGDP_ERR_PRESENTATION;
+    out->bytes = section->bytes;
+    out->length = section->length;
+    out->canvas_width = read_u16be(section->bytes + 6);
+    out->canvas_height = read_u16be(section->bytes + 8);
+    out->component_count = read_u16be(section->bytes + 10);
+    if (out->canvas_width == 0 || out->canvas_height == 0
+        || out->component_count > 64u
+        || 12u + (size_t)out->component_count * 20u != out->length)
+        return SGDP_ERR_PRESENTATION;
+    for (index = 0; index < out->component_count; ++index) {
+        SgdpPresentationComponentV1 component;
+        uint16_t previous;
+        if (sgdp_presentation_v1_component_at(out, index, &component) != SGDP_OK
+            || component.kind < 1 || component.kind > 5
+            || component.alignment > 2 || component.width == 0 || component.height == 0
+            || (uint32_t)component.x + component.width > out->canvas_width
+            || (uint32_t)component.y + component.height > out->canvas_height)
+            return SGDP_ERR_PRESENTATION;
+        for (previous = 0; previous < index; ++previous) {
+            SgdpPresentationComponentV1 prior;
+            if (sgdp_presentation_v1_component_at(out, previous, &prior) != SGDP_OK
+                || prior.id == component.id) return SGDP_ERR_PRESENTATION;
+        }
+    }
+    return SGDP_OK;
+}

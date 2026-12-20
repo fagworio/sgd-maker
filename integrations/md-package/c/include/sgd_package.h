@@ -24,7 +24,8 @@ typedef enum {
     SGDP_ERR_PADDING,
     SGDP_ERR_CHECKSUM,
     SGDP_ERR_UNKNOWN_REQUIRED,
-    SGDP_ERR_NOT_FOUND
+    SGDP_ERR_NOT_FOUND,
+    SGDP_ERR_PRESENTATION
 } SgdpStatus;
 
 typedef struct {
@@ -55,6 +56,27 @@ typedef struct {
     uint16_t source_revision_length;
 } SgdpManifestV1;
 
+typedef struct {
+    const uint8_t *bytes;
+    size_t length;
+    uint16_t canvas_width;
+    uint16_t canvas_height;
+    uint16_t component_count;
+} SgdpPresentationV1;
+
+typedef struct {
+    uint16_t id;
+    uint8_t kind;
+    uint8_t alignment;
+    uint16_t x;
+    uint16_t y;
+    uint16_t width;
+    uint16_t height;
+    uint16_t style_id;
+    uint16_t binding_id;
+    uint32_t content_id;
+} SgdpPresentationComponentV1;
+
 SgdpStatus sgdp_open(const uint8_t *bytes, size_t size,
                      uint32_t supported_capabilities, SgdpPackage *out);
 SgdpStatus sgdp_section_at(const SgdpPackage *package, uint16_t index,
@@ -65,6 +87,11 @@ SgdpStatus sgdp_validate_required_types(const SgdpPackage *package,
                                         const uint8_t (*known_types)[4],
                                         size_t known_count);
 SgdpStatus sgdp_manifest_v1_read(const SgdpSection *section, SgdpManifestV1 *out);
+SgdpStatus sgdp_presentation_v1_open(const SgdpSection *section,
+                                      SgdpPresentationV1 *out);
+SgdpStatus sgdp_presentation_v1_component_at(
+    const SgdpPresentationV1 *presentation, uint16_t index,
+    SgdpPresentationComponentV1 *out);
 uint32_t sgdp_crc32(const uint8_t *bytes, size_t size);
 
 #endif

@@ -88,12 +88,18 @@ Artefatos mínimos: manifests legíveis de cada fixture, pacote binário e dump 
 | Requisito | Estado atual | Evidência necessária |
 | --- | --- | --- |
 | Semantic IR reutilizada e sem hardware | Parcial | Cobertura e proveniência versionada; teste de invariância sem dependência backend. |
-| Presentation IR e UI declarativa | `NOT_IMPLEMENTED` | Schema/IDs/validação e dois layouts diferentes gerados sem C manual. |
+| Presentation IR e UI declarativa | `IN_PROGRESS` — codec/decoder host v1 prototipados | Schemas de tema/bindings com validação de referências, compilação a partir da Semantic IR e execução dos dois layouts no mesmo runtime SGDK. |
 | Target IR/backend SGDK | `NOT_IMPLEMENTED` como contrato | Capacidades e limites testados fora da Semantic IR. |
 | Pacote versionado Rust↔C | `IN_PROGRESS` — envelope/produtor Rust/leitor C host implementados no branch de auditoria | Golden v1 versionado e smoke host aprovados; faltam versionamento minor/compatibilidade, schemas e referências de domínio, build SGDK e integração exporter/runtime, além de testes no target. |
 | Runtime modular orientado por pacote | `NOT_INTEGRATED`, demo-specific | Mesmo runtime SGDK consumir dois pacotes válidos sem edição manual e executar cenas/batalha. |
 | Primeira prova AOT de duas fixtures | `NOT_RUN` | ROMs reproduzíveis, alteração de dado observável, hashes e Test Play no BlastEm. |
 | Métricas do hardware | Parcial/incompleto | Medição real por fixture e relatório com método e ferramenta. |
+
+### Presentation payload v1
+
+O envelope SGDP agora tem um payload `PRES` v1 mínimo e independente do backend: cabeçalho `PUI1`, canvas lógico e lista de componentes `Window`, `Text`, `Sprite`, `Gauge` e `List`. Cada componente tem ID único, alinhamento do conteúdo dentro do retângulo, retângulo lógico, `style_id`, `binding_id` e `content_id`. O produtor Rust e o leitor C validam versão, contagem máxima, IDs duplicados, tipo/alinhamento e retângulos fora do canvas. O C usa views sobre bytes validados e não depende de layout de struct Rust.
+
+O fixture de wire agora carrega duas cenas diferentes (`PRES` IDs 0 e 1). O teste C abre ambas pelo mesmo decoder e verifica que a primeira descreve janela/texto e a segunda lista/medidor; testes Rust exercitam round-trip e rejeitam IDs repetidos, geometria fora do canvas e versão inválida. Isso prova apenas o contrato de bytes e o decoder host. Temas, tabelas de strings, resolução de bindings, geração pela Semantic IR e desenho SGDK ainda não existem, então UI declarativa compilada e execução dirigida pelo pacote permanecem incompletas.
 
 ### Gate de integração entre workspaces
 
