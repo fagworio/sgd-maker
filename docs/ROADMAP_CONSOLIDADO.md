@@ -1,7 +1,7 @@
 # Roadmap consolidado — SGD Maker
 
 **Atualização arquitetural:** 2026-12-20
-**Baseline da trilha AI Studio:** `main@644ca10`
+**Baseline da trilha AI Studio:** `main@fcc2a37` (merge P0 arquitetural)
 **Baseline da trilha Mega Drive:** `feat/md08-real-rtp-graphics@0a2b0e2` (worktree ativa, lock `megadrive` ocupado durante a auditoria).
 
 ## Prioridades e estado verificável
@@ -11,6 +11,7 @@
 | P0 | Auditoria arquitetural | `DONE` — inventário, ADR 0029 e verificações passaram | Mapa de módulos, contratos, dependências, ADRs, divergências e evidência publicados. |
 | P0 | Continuidade multiagente | `DONE` — AGENTS, padrão, checkpoint e CI publicados | `AGENTS.md`, padrão, checkpoint e CI permitem retomar por checkout/contratos/evidência sem histórico de modelo. |
 | P0 | MD08.00-A | `IN_PROGRESS` | Aceitar o checkpoint MD08 no lock da trilha: cinco estágios gráficos, assets reais e hashes, testes anti-placeholder, execução BlastEm, áudio XGM2 e ROM reproduzível. |
+| P1 | MD08.12 — compilação AOT orientada por dados | `IN_PROGRESS — auditoria e envelope Rust↔C prototipados; integração Semantic IR, exporter/runtime e prova vertical pendentes` | Reconciliar semantic/presentation/target IR e UI declarativa; integrar o envelope versionado ao exporter/runtime. Pré-gate: integrar deliberadamente o workspace `md-ir` ausente desta base `main` e habilitar CI conjunta. Gate: duas fixtures distintas compiladas pelo mesmo runtime SGDK, sem edição manual de C, troca observável de configuração e decoder/versões validados. |
 | P1 | R10.12 — AI Studio | `IN_PROGRESS` | Fechar `database.class.create` e expansão retrocompatível de Actor em todas as camadas, inclusive Editor e runtime; manter os gates pendentes em DEVLOG. |
 | P1 | Consolidação do parser | `PLANNED` | Centralizar interpretação semântica e diagnósticos; migrar parsers duplicados somente com testes diferenciais. |
 | P1 | Consolidação da IR | `PLANNED` | Versionar a IR neutra, completar campos/diagnósticos e separar origem de destino. |
@@ -66,3 +67,5 @@
 Os gates de engenharia da raiz são `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, unittest Python, auditorias semânticas e `git diff --check`. Workspaces MD isolados precisam de comandos próprios registrados e integrados à CI antes de uma futura integração de workspace. Os gates funcionais de Editor, `RPG_RT.exe`, EasyRPG, BlastEm, RetroArch, MiSTer e hardware não são substituídos por esses checks.
 
 Consulte [ADR 0029](adr/0029-architecture-boundaries-and-multiagent-continuity.md), [Engineering Standard](ENGINEERING_STANDARD.md), [AI Studio R10](ROADMAP_RM2K3_AI_STUDIO.md) e as evidências por trilha no DEVLOG/checkpoints.
+
+A auditoria da proposta MD08 está em [MD08 AOT Data-Driven Audit](MD08_AOT_DATA_DRIVEN_AUDIT.md). `MD08.12` é o identificador sequencial posterior aos gates MD08.01–MD08.11 listados no checkpoint da Trilha B; a implementação permanece subordinada à estabilidade da Semantic IR e aos gates gráficos MD08.00-A/MD08.02.

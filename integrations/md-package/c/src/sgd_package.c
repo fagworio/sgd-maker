@@ -1,0 +1,244 @@
+#include "sgd_package.h"
+
+#include <string.h>
+
+static uint16_t read_u16be(const uint8_t *p) {
+    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+}
+
+static uint32_t read_u32be(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16)
+        | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+uint32_t sgdp_crc32(const uint8_t *bytes, size_t size) {
+    uint32_t crc = UINT32_C(0xFFFFFFFF);
+    size_t i;
+    unsigned bit;
+    for (i = 0; i < size; ++i) {
+        crc ^= (uint32_t)bytes[i];
+        for (bit = 0; bit < 8; ++bit) {
+            const uint32_t mask = UINT32_C(0) - (crc & UINT32_C(1));
+            crc = (crc >> 1) ^ (UINT32_C(0xEDB88320) & mask);
+        }
+    }
+    return ~crc;
+}
+
+static int is_zero(const uint8_t *bytes, size_t begin, size_t end) {
+    size_t i;
+    for (i = begin; i < end; ++i) if (bytes[i] != 0) return 0;
+    return 1;
+}
+
+static int section_key_compare(const uint8_t *a, const uint8_t *b) {
+    int type_cmp = memcmp(a, b, 4);
+    uint32_t a_id;
+    uint32_t b_id;
+    if (type_cmp != 0) return type_cmp;
+    a_id = read_u32be(a + 8);
+    b_id = read_u32be(b + 8);
+    return a_id < b_id ? -1 : (a_id > b_id ? 1 : 0);
+}
+
+SgdpStatus sgdp_open(const uint8_t *bytes, size_t size,
+                     uint32_t supported_capabilities, SgdpPackage *out) {
+    uint16_t count;
+    uint16_t entry_size;
+    uint32_t total_size;
+    uint32_t directory_offset;
+    uint32_t required_caps;
+    size_t directory_end;
+    size_t range_offsets[SGDP_MAX_SECTIONS];
+    size_t range_lengths[SGDP_MAX_SECTIONS];
+    uint16_t range_order[SGDP_MAX_SECTIONS];
+    uint16_t i;
+    int manifest_found = 0;
+    if (bytes == NULL || out == NULL || size < SGDP_HEADER_SIZE) return SGDP_ERR_TRUNCATED;
+    if (memcmp(bytes, "SGDP", 4) != 0) return SGDP_ERR_MAGIC;
+    if (sgdp_crc32(bytes, 28) != read_u32be(bytes + 28)) return SGDP_ERR_CHECKSUM;
+    if (read_u16be(bytes + 4) != 1 || read_u16be(bytes + 6) > 0) return SGDP_ERR_VERSION;
+    required_caps = read_u32be(bytes + 8);
+    if ((required_caps & ~supported_capabilities) != 0) return SGDP_ERR_CAPABILITY;
+    total_size = read_u32be(bytes + 12);
+    directory_offset = read_u32be(bytes + 16);
+    count = read_u16be(bytes + 20);
+    entry_size = read_u16be(bytes + 22);
+    if (total_size != size || directory_offset != SGDP_HEADER_SIZE
+        || entry_size != SGDP_DIRECTORY_ENTRY_SIZE) {
+        return SGDP_ERR_HEADER;
+    }
+    if (count > SGDP_MAX_SECTIONS) return SGDP_ERR_SECTION_COUNT;
+    directory_end = (size_t)directory_offset + (size_t)count * (size_t)entry_size;
+    if (directory_end > size) return SGDP_ERR_TRUNCATED;
+    if (sgdp_crc32(bytes + SGDP_HEADER_SIZE, size - SGDP_HEADER_SIZE) != read_u32be(bytes + 24)) {
+        return SGDP_ERR_CHECKSUM;
+    }
+
+    for (i = 0; i < count; ++i) {
+        const uint8_t *entry = bytes + directory_offset + (size_t)i * entry_size;
+        uint16_t flags = read_u16be(entry + 6);
+        uint32_t id = read_u32be(entry + 8);
+        uint32_t offset = read_u32be(entry + 12);
+        uint32_t length = read_u32be(entry + 16);
+        uint16_t alignment = read_u16be(entry + 20);
+        if ((flags & (uint16_t)~SGDP_FLAG_REQUIRED) != 0 || read_u16be(entry + 22) != 0
+            || alignment == 0 || alignment > 256 || (alignment & (alignment - 1)) != 0) {
+            return SGDP_ERR_SECTION;
+        }
+        if (i > 0) {
+            const uint8_t *previous = entry - entry_size;
+            if (section_key_compare(previous, entry) >= 0) return SGDP_ERR_ORDER;
+        }
+        if ((size_t)offset < directory_end || offset % alignment != 0
+            || (size_t)offset > size || (size_t)length > size - (size_t)offset) {
+            return SGDP_ERR_SECTION;
+        }
+        if (sgdp_crc32(bytes + offset, length) != read_u32be(entry + 24)) return SGDP_ERR_CHECKSUM;
+        if (memcmp(entry, "MANF", 4) == 0 && id == 0 && (flags & SGDP_FLAG_REQUIRED) != 0) {
+            manifest_found = 1;
+        }
+        range_offsets[i] = offset;
+        range_lengths[i] = length;
+        range_order[i] = i;
+    }
+    if (!manifest_found) return SGDP_ERR_MANIFEST;
+
+    /* Stable insertion sort by payload offset; section count is capped at 256. */
+    for (i = 1; i < count; ++i) {
+        uint16_t key = range_order[i];
+        uint16_t j = i;
+        while (j > 0 && range_offsets[range_order[j - 1]] > range_offsets[key]) {
+            range_order[j] = range_order[j - 1];
+            --j;
+        }
+        range_order[j] = key;
+    }
+    {
+        size_t cursor = directory_end;
+        for (i = 0; i < count; ++i) {
+            uint16_t index = range_order[i];
+            size_t start = range_offsets[index];
+            size_t end = start + range_lengths[index];
+            if (start < cursor) return SGDP_ERR_OVERLAP;
+            if (!is_zero(bytes, cursor, start)) return SGDP_ERR_PADDING;
+            cursor = end;
+        }
+        if (!is_zero(bytes, cursor, size)) return SGDP_ERR_PADDING;
+    }
+
+    out->required_capabilities = required_caps;
+    out->section_count = count;
+    out->bytes = bytes;
+    out->size = size;
+    {
+        SgdpSection manifest_section;
+        SgdpManifestV1 manifest;
+        SgdpStatus status = sgdp_find(out, (const uint8_t *)"MANF", 0, &manifest_section);
+        if (status != SGDP_OK) return SGDP_ERR_MANIFEST;
+        status = sgdp_manifest_v1_read(&manifest_section, &manifest);
+        if (status != SGDP_OK) return status;
+    }
+    return SGDP_OK;
+}
+
+SgdpStatus sgdp_section_at(const SgdpPackage *package, uint16_t index, SgdpSection *out) {
+    const uint8_t *entry;
+    size_t entry_offset;
+    size_t data_offset;
+    size_t data_length;
+    if (package == NULL || out == NULL || package->bytes == NULL) return SGDP_ERR_HEADER;
+    if (package->section_count > SGDP_MAX_SECTIONS
+        || package->size < SGDP_HEADER_SIZE
+        || (size_t)package->section_count
+            > (package->size - SGDP_HEADER_SIZE) / SGDP_DIRECTORY_ENTRY_SIZE) {
+        return SGDP_ERR_HEADER;
+    }
+    if (index >= package->section_count) return SGDP_ERR_NOT_FOUND;
+    entry_offset = SGDP_HEADER_SIZE + (size_t)index * SGDP_DIRECTORY_ENTRY_SIZE;
+    if (entry_offset > package->size
+        || SGDP_DIRECTORY_ENTRY_SIZE > package->size - entry_offset) return SGDP_ERR_TRUNCATED;
+    entry = package->bytes + entry_offset;
+    memcpy(out->type, entry, 4);
+    out->schema_version = read_u16be(entry + 4);
+    out->flags = read_u16be(entry + 6);
+    out->id = read_u32be(entry + 8);
+    out->offset = read_u32be(entry + 12);
+    out->length = read_u32be(entry + 16);
+    out->alignment = read_u16be(entry + 20);
+    data_offset = out->offset;
+    data_length = out->length;
+    if (data_offset > package->size || data_length > package->size - data_offset) return SGDP_ERR_SECTION;
+    out->bytes = package->bytes + data_offset;
+    return SGDP_OK;
+}
+
+SgdpStatus sgdp_find(const SgdpPackage *package, const uint8_t type[4],
+                     uint32_t id, SgdpSection *out) {
+    uint16_t i;
+    if (package == NULL || type == NULL || out == NULL) return SGDP_ERR_HEADER;
+    for (i = 0; i < package->section_count; ++i) {
+        SgdpSection section;
+        SgdpStatus status = sgdp_section_at(package, i, &section);
+        if (status != SGDP_OK) return status;
+        if (memcmp(section.type, type, 4) == 0 && section.id == id) {
+            *out = section;
+            return SGDP_OK;
+        }
+    }
+    return SGDP_ERR_NOT_FOUND;
+}
+
+SgdpStatus sgdp_validate_required_types(const SgdpPackage *package,
+                                        const uint8_t (*known_types)[4],
+                                        size_t known_count) {
+    uint16_t i;
+    if (package == NULL || known_types == NULL) return SGDP_ERR_HEADER;
+    for (i = 0; i < package->section_count; ++i) {
+        SgdpSection section;
+        size_t j;
+        int known = 0;
+        SgdpStatus status = sgdp_section_at(package, i, &section);
+        if (status != SGDP_OK) return status;
+        if ((section.flags & SGDP_FLAG_REQUIRED) == 0) continue;
+        for (j = 0; j < known_count; ++j) {
+            if (memcmp(section.type, known_types[j], 4) == 0) { known = 1; break; }
+        }
+        if (!known) return SGDP_ERR_UNKNOWN_REQUIRED;
+    }
+    return SGDP_OK;
+}
+
+SgdpStatus sgdp_manifest_v1_read(const SgdpSection *section, SgdpManifestV1 *out) {
+    uint16_t project_id_length;
+    uint16_t revision_length;
+    size_t expected_size;
+    size_t i;
+    if (section == NULL || out == NULL || section->bytes == NULL
+        || memcmp(section->type, "MANF", 4) != 0 || section->id != 0
+        || (section->flags & SGDP_FLAG_REQUIRED) == 0 || section->schema_version != 1
+        || section->length < 26 || memcmp(section->bytes, "SGMF", 4) != 0
+        || read_u16be(section->bytes + 4) != 1 || read_u16be(section->bytes + 24) != 0) {
+        return SGDP_ERR_MANIFEST;
+    }
+    project_id_length = read_u16be(section->bytes + 20);
+    revision_length = read_u16be(section->bytes + 22);
+    if (project_id_length == 0 || revision_length == 0
+        || project_id_length > 1024 || revision_length > 1024) return SGDP_ERR_MANIFEST;
+    expected_size = 26u + (size_t)project_id_length + (size_t)revision_length;
+    if (expected_size != section->length) return SGDP_ERR_MANIFEST;
+    for (i = 0; i < (size_t)project_id_length + revision_length; ++i) {
+        uint8_t value = section->bytes[26 + i];
+        if (value < 0x21 || value > 0x7E) return SGDP_ERR_MANIFEST;
+    }
+    memcpy(out->source_engine, section->bytes + 6, 4);
+    memcpy(out->target_backend, section->bytes + 10, 4);
+    out->compiler_version[0] = read_u16be(section->bytes + 14);
+    out->compiler_version[1] = read_u16be(section->bytes + 16);
+    out->compiler_version[2] = read_u16be(section->bytes + 18);
+    out->project_id = section->bytes + 26;
+    out->project_id_length = project_id_length;
+    out->source_revision = out->project_id + project_id_length;
+    out->source_revision_length = revision_length;
+    return SGDP_OK;
+}

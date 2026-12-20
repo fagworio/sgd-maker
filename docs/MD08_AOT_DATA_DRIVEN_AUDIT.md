@@ -1,0 +1,104 @@
+# Auditoria MD08 — compilação AOT orientada por dados
+
+**Estado:** auditoria arquitetural `IN_PROGRESS`; contratos abaixo são distinguidos entre implementação existente e proposta.
+**Baseline:** `main@fcc2a371f25bbb38a3548ae7d23a2641129ed148` para AI Studio/Project Core; `feat/md08-real-rtp-graphics@0a2b0e26d9c111a75bc43a868e9b57a139031ad4` para MD08. A worktree MD08 estava ativa e dirty durante esta leitura; observações de arquivos alterados nessa worktree são evidência local não publicada.
+**Escopo:** `project-core`, `md-ir`, `md-gfx`, `md-map`, `md-event`, `md-battle`, `md-assets`, `md-audio` e runtime SGDK.
+
+## Resultado executivo
+
+A base já contém um caminho parcial de compilação: Project Core importa/inspeciona o projeto, `md-ir` representa mapas, eventos e dados de banco, e `md06_compile` em `md-assets` orquestra compilers de assets, mapas, eventos e batalha num CLI e num header C agregado. O `md07_compile` de áudio permanece um passo separado. Isso é uma base concreta reutilizável, mas ainda não é um exportador AOT completo dirigido pelas referências semânticas de um projeto: `md06_compile` escolhe assets por nomes fixos, monta mapas/eventos e a base de batalha na própria implementação e emite headers C, enquanto a ROM mantém layouts, textos e seleção de cena específicos da demonstração.
+
+`Presentation IR`, `Target IR` e UI declarativa compilada permanecem propostas. O branch desta auditoria contém um protótipo executável de envelope `SGD Game Package`, CLI AOT de snapshot que usa `ProjectSession` e consumidor C host-side. O CLI empacota `project_inspect` como seção `PINF`, listas completas paginadas de mapas/atores/catálogos tipados como `CATL`, e IDs/revisão do Project Core em `MANF`; ainda não é uma Semantic IR serializada, não consome `md06_compile` e não chega ao runtime SGDK. Não há prova que compile duas configurações de batalha distintas pelo mesmo runtime sem editar C.
+
+## Evidências por fronteira
+
+| Fronteira | Implementado e observado | Lacuna para o objetivo |
+| --- | --- | --- |
+| Source Model / importação | `integrations/md-ir/src/reader.rs` abre `ProjectSession` do `sgd-maker-project-core` e constrói `IrDocument`. O Project Core é a origem semântica compartilhada na main. | `integrations/md-ir/src/lmu_events.rs` contém leitura própria de chunks/eventos LMU; `integrations/md-map/src/audit.rs` também lê cabeçalho/chunks LCF. A semântica de evento e mapa não está toda consolidada no Core. Migrar exige fixtures e comparação diferencial. |
+| Semantic IR | `integrations/md-ir/src/model.rs` define `IrDocument`, `IrMap`, eventos, atores, habilidades, itens, classes, estados, inimigos e tropas. `reader.rs` inclui diagnósticos e dados do Project Core. | A existência desses tipos não comprova cobertura integral, serialização estável/versionada, identidade/revisão suficiente para todos os recursos, nem semântica completa para exportação. Não adicionar tipos SGDK/VDP à Semantic IR. |
+| Compilação AOT | `md-assets/src/bin/md06_compile.rs` é um orquestrador parcial: chama compilação de mapas, eventos e batalha, agrega os codegens em `md06_assets.h` e grava relatório de orçamento/proveniência. Os crates emitem codegen C e bytecode determinístico por domínio. | O CLI não é exportador completo de projeto: asset names são fixos, mapas e evento da demo são montados em código e `battle_doc` é um `IrDocument` sintético com Alex/Goblin/PoisonStrike. `md-audio/src/bin/md07_compile.rs` é separado e gera score/items padrão. Não existe artefato único versionado que inclua esses outputs, manifeste inputs/diagnósticos e seja validado pelo runtime. |
+| Assets e mapas | `md-gfx/src/inventory.rs` resolve inventário e `md-assets/src/resolver.rs` resolve/decodifica assets; `md-map` possui tipos compilados e relatório de orçamento. | O compilador `md06_compile` ainda escolhe recursos por nomes como `Exterior`, `Actor1`, `Male Hero A`, `Goblin`, `Grassland`, `System` e `System2A`. A flag `--require-real-assets` exige arquivos reais, mas não demonstra seleção pelas referências semânticas usadas pelo jogo. A cena `Village` e camadas de demonstração permanecem codificadas no runtime MD08. |
+| Batalha | `md-battle/src/compiler.rs` contém `CompiledBattleSet`, `CompiledBattlerActor`, `CompiledSkill`, `CompiledEnemy` e `CompiledTroop`; os testes do crate cobrem compilação de domínio. | `md05_compile` inclui caminho `synthetic_battle_doc` e construtores de herói/Goblin. A demonstração C mantém textos de comando fixos. O trabalho dirty MD08 adiciona navegação/layout, mas não prova que os registros compilados de duas fixtures cheguem ao mesmo runtime sem código C específico. |
+| Áudio | `md-audio` contém inventário e conversão VGM/SFX. | O CLI `md07_compile` observado gera inventário/faixas `default_*`; não demonstra ingestão da trilha de áudio referenciada por cada projeto e empacotamento de recursos variados. |
+| Presentation/UI | O runtime desenha sprites, caixas, texto, barras e menus com APIs SGDK; a worktree MD08 ativa adicionou `battle_layout.c/.h` e teste C de geometria 1v1, 3v2 e 4v4. | Não há Presentation IR observada nem descritores de cena/componentes gerados pelo compilador. O helper de layout cobre geometria de batalha, não contratos de tema, janela, binding, diálogo, cursor ou clipping como dados compilados. |
+| Target/backend | Orçamento VDP e codegen SGDK existem em crates separados. | Não há `Target IR`/contrato de backend versionado observado que descreva capacidades, limites e referências antes da geração SGDK. Não promover tipos de hardware para dentro da IR semântica. |
+| Pacote e runtime | Runtime C está dividido em `event_vm`, `battle_fsm`, `save_sram` e `main`; headers gerados fornecem dados estáticos à ROM. O branch desta auditoria implementa em `integrations/md-package` envelope Rust/C, Manifest v1 e CLI `sgdp_export` ligado ao Project Core; seções `PINF` e `CATL` contêm `project_inspect` e catálogos paginados do snapshot. | O protótipo não está ligado ao exporter `md06_compile`/`md07_compile` nem ao runtime SGDK; `PINF` é relatório de inspeção e `CATL` contém registros serializados em JSON; não constituem ainda Semantic IR estável/versionada, e schemas binários de gameplay ainda não foram definidos. Não há persistência de save versionada neste pacote nem prova em ROM. |
+| Reprodutibilidade e compatibilidade | Crates têm workspaces/testes próprios; MD08 tem build SGDK e capturas BlastEm. | Os workspaces MD não fazem parte da CI raiz. O checkpoint local da sessão MD08 registra uma build temporária e um Test Play de batalha, mas declara que ainda faltam duas builds limpas, segunda fixture e prova de mesmo runtime. Não há compatibilidade integral demonstrada. |
+
+## Hardcoding observado no runtime MD08
+
+Na worktree dirty MD08, `experiments/md08-real-rtp-graphics/src/main.c` ainda seleciona `md08_village_bg_*`/`md08_shrine_bg_*`, mantém o texto `PoisonStrike (Battle 4MP)`, carrega arrays `md08_*` específicos e chama `battle_start_with_party` com um troop index e seed fixos. `event_vm.c` consome `md04_bytecode` e `md04_string_blob` compilados para a demo. `battle_fsm.c` contém política de seleção de ação/target e ligação direta aos arrays `md05_*`. Isso prova runtime funcional para a demonstração, não um runtime parametrizado por pacote.
+
+O fluxo atual do Makefile confirma a divisão: `md06_compile` gera `build/md06_assets.h`; `md07_compile` separado gera recursos de áudio/inventário; SGDK compila o projeto C e incorpora ambos. `md06_compile` compõe codegens existentes, mas seus dados de mapa/evento/batalha e nomes de domínio ainda não vêm todos de uma compilação end-to-end da Semantic IR real.
+
+O patch dirty também troca o menu de batalha para navegação 2×2, adiciona estados de seleção de habilidade/item e define layout geométrico. Essa evidência é limitada à worktree ativa, ainda não é commit/CI, e não altera a conclusão sobre falta de um pacote end-to-end.
+
+## Contratos existentes e contratos ainda a propor
+
+1. **Semantic IR versionada:** preservar IDs, referências, semântica e proveniência da origem; tipos independentes de SGDK/VDP. Diagnósticos de incompatibilidade ficam explícitos.
+2. **Presentation IR:** cenas, tema, formação, recursos, posições relativas, janelas, textos, listas, cursores, barras, retratos, animações e bindings com IDs estáveis. Layout estático calcula-se no host; execução só atualiza bindings dinâmicos.
+3. **Target IR:** capacidades e decisões específicas do Mega Drive, incluindo paleta/tiles/VRAM/DMA/sprites/scanline/ROM/RAM, referenciando Semantic e Presentation IR por IDs; nunca redefine semântica de origem.
+4. **SGD Game Package:** o envelope wire v1 e o Manifest v1 têm protótipo executável abaixo, com magic, versões, capabilities, tamanho, tabela de seções tipadas, IDs/offsets, alinhamento, big endian e checksums. Ainda faltam schemas dos domínios, integração ao exporter, referência validada seção por seção e execução pelo runtime. Rust escreve campos individualmente; o consumidor C não interpreta structs nativas Rust.
+5. **Runtime modular:** renderer/UI, Scene Manager, Map Runtime, Event VM, Battle FSM, áudio, SRAM, input e Resource Manager consomem o pacote. Seleção estática pode remover módulos não usados; código crítico fica nativo e não depende de parser JSON/XML no console.
+
+Os schemas de domínio, versionamento de cada seção e limites de pacote ainda precisam ser fechados com a prova vertical e medições. O protótipo do envelope não declara esses contratos de domínio como implementados.
+
+### Wire format v1 (protótipo executável; schemas de domínio em aberto)
+
+Para tornar o gate testável, a primeira candidata usa serialização explícita big endian e alinhamento de 4 bytes; Rust escreve cada campo com conversões explícitas e C lê byte a byte, sem `fwrite(struct)`/casts de structs nativas.
+
+| Offset | Tamanho | Campo |
+| ---: | ---: | --- |
+| 0 | 4 | Magic ASCII `SGDP` |
+| 4 | 2 | Versão major |
+| 6 | 2 | Versão minor |
+| 8 | 4 | Flags/capacidades requeridas |
+| 12 | 4 | Tamanho total do pacote |
+| 16 | 4 | Offset da tabela de seções (v1: 32) |
+| 20 | 2 | Quantidade de seções |
+| 22 | 2 | Tamanho da entrada de seção (v1: 28) |
+| 24 | 4 | CRC-32 do payload/diretório `[32,total_size)` |
+| 28 | 4 | CRC-32 dos bytes do cabeçalho `[0,28)` |
+
+Cada entrada de 28 bytes contém `type: u32` (FourCC), `schema_version: u16`, `flags: u16` (bit `required`), `id: u32`, `offset: u32`, `length: u32`, `alignment: u16`, `reserved: u16` e `crc32: u32`. IDs são únicos dentro do tipo. Offsets referem-se ao início do pacote, começam depois da tabela, são alinhados ao valor declarado e não podem se sobrepor. Entrada é ordenada por `(type,id)`; padding é zero. CRC usa CRC-32/ISO-HDLC (reflected polynomial `0xEDB88320`, init/xorout `0xFFFFFFFF`). O CRC do payload/diretório cobre `[32,total_size)`; o CRC do cabeçalho cobre `[0,28)`; o CRC por seção cobre exatamente `[offset,offset+length)`. A entrada v1 requer tamanho de arquivo exatamente igual a `total_size`. Seções desconhecidas podem ser ignoradas somente quando `required=0`; desconhecidas requeridas são erro. Versão major incompatível, faixa fora do arquivo, overflow, CRC inválido, alinhamento não suportado, flags desconhecidas, duplicata de `(type,id)` ou reserved não zero são rejeitados antes de qualquer referência ser usada.
+
+A seção `MANF`, ID `0`, required e schema de seção `1`, tem payload `SGMF`, schema `u16=1`, source engine FourCC, target backend FourCC, versão do compilador (3×`u16`), tamanho de `project_id` e `source_revision` (`u16` cada), reservado `u16=0`, seguido pelos tokens ASCII. Cada token deve ter 1–1024 bytes imprimíveis; os valores de identidade/revisão do Project Core são transportados como opaque tokens, sem redefinir seu algoritmo. Capabilities ficam no header do pacote. Rust e C validam o tamanho exato, versão, reservado e caracteres.
+
+O Manifest v1 do protótipo carrega tokens de identidade e revisão da origem, versão do compilador, backend e validação de capacidade pelo cabeçalho. O algoritmo dos tokens continua sob responsabilidade do Project Core. As seções de dados ainda precisam de schemas próprios e IDs estáveis; referência a seção ausente deve ser erro. Limite de pacote e limite por seção dependem da ROM alvo e precisam ser medidos nas duas fixtures. Este candidato não define serialização de save SRAM: save schema e migração têm versão própria. Compatibilidade minor só é permitida para campos opcionais ou seções opcionais preservando o significado major.
+
+**Status:** implementado como protótipo `integrations/md-package`, ainda sem adoção pelo runtime. `scripts/check-rust-c.sh` roda testes Rust e compila consumidores C11 com warnings como erros; valida o exemplo sintético, exporta uma fixture LCF mínima pelo Project Core, lê MANF/PINF/CATL no C, verifica exportações repetidas byte a byte e compara o wire format com `testdata/package-v1.sgp`; também rejeita destinos dentro do projeto, symlinks e colisões de caminho pacote/relatório. Testa CRC conhecido, Manifest, capabilities, required/optional, versão maior, checksum, trailing bytes, overlap, offset fora da faixa e padding. Próximo gate: schemas de gameplay, substituir `PINF`/`CATL` JSON por serialização versionada da Semantic IR, integrar assets/compiladores e ler o pacote sob SGDK. A compatibilidade de CPU 68000/SDK e o limite máximo de ROM continuam não verificados.
+
+## Prova vertical que libera implementação mais ampla
+
+Preparar duas fixtures descartáveis declarativas sem ativos privados novos: três atores/dois inimigos/System A e outra composição com personagens/inimigos/System B. Usar a mesma versão do compilador e o mesmo runtime SGDK, sem alterar C entre exports. O teste deve demonstrar: mudança de formação/tema/habilidades produz mudanças somente nos dados do pacote; ambos os pacotes passam o mesmo decoder C; seleção de alvo, ação e resultado são dirigidos pelos dados; alteração de um campo seguido de recompilação aparece na ROM; diagnósticos recusam IDs/offsets/versões inválidos; hashes das origens permanecem iguais.
+
+Artefatos mínimos: manifests legíveis de cada fixture, pacote binário e dump de seções, ROM e SHA-256 por fixture, logs/versões, capturas equivalentes do runtime, teste Rust produtor, teste C consumidor e relatório de memória. Não editar manualmente o runtime entre builds. BlastEm comprova somente execução nesse emulador; outro emulador/hardware permanece gate separado.
+
+## Ordem e dependências
+
+1. Fechar os gates gráficos/funcionais de MD08.00-A sem reabrir P0; manter a prova de layout atual separada da homologação completa.
+2. Concluir MD08.02 e a prova vertical de batalha como etapa inicial de dados: extrair da IR battle actors/troops/skills/items e a Presentation de batalha, sem nomes Alex/Goblin/PoisonStrike fixos.
+3. Definir Semantic/Presentation/Target IR a partir dos campos realmente requeridos por duas fixtures; validar diagnósticos e referências antes de gerar.
+4. Especificar e testar o pacote de forma versionada Rust↔C; portar um domínio por vez, mantendo headers antigos como comparação até paridade comprovada.
+5. Generalizar assets/mapas/áudio e consolidar exportador read-only. Remover leitores LCF duplicados só após paridade diferencial com Project Core.
+6. Medir ROM/RAM/VRAM/stack/DMA/sprites/CPU/áudio/SRAM e adicionar CI própria para workspaces MD quando o contrato do workspace for deliberadamente ampliado.
+
+## Gates e estado
+
+| Requisito | Estado atual | Evidência necessária |
+| --- | --- | --- |
+| Semantic IR reutilizada e sem hardware | Parcial | Cobertura e proveniência versionada; teste de invariância sem dependência backend. |
+| Presentation IR e UI declarativa | `NOT_IMPLEMENTED` | Schema/IDs/validação e dois layouts diferentes gerados sem C manual. |
+| Target IR/backend SGDK | `NOT_IMPLEMENTED` como contrato | Capacidades e limites testados fora da Semantic IR. |
+| Pacote versionado Rust↔C | `IN_PROGRESS` — envelope/produtor Rust/leitor C host implementados no branch de auditoria | Golden v1 versionado e smoke host aprovados; faltam versionamento minor/compatibilidade, schemas e referências de domínio, build SGDK e integração exporter/runtime, além de testes no target. |
+| Runtime modular orientado por pacote | `NOT_INTEGRATED`, demo-specific | Mesmo runtime SGDK consumir dois pacotes válidos sem edição manual e executar cenas/batalha. |
+| Primeira prova AOT de duas fixtures | `NOT_RUN` | ROMs reproduzíveis, alteração de dado observável, hashes e Test Play no BlastEm. |
+| Métricas do hardware | Parcial/incompleto | Medição real por fixture e relatório com método e ferramenta. |
+
+### Gate de integração entre workspaces
+
+O experimento de dependência direta do pacote em `sgd-maker-md-ir` não pode ser compilado nesta branch: `integrations/md-ir/Cargo.toml` não existe em `main@fcc2a371f25bbb38a3548ae7d23a2641129ed148`; `md-ir` está em uma worktree/branch independente. O experimento foi revertido sem alterar os arquivos anteriores do pacote. Para incluir Semantic IR no SGDP, a integração de workspace/crate deve ser deliberada e coordenada com a branch MD08, com CI para ambos os workspaces e contrato de versionamento. Até isso ocorrer, `PINF` e `CATL` permanecem snapshots de inspeção/catálogo e não podem ser renomeados como Semantic IR.
+
+## Limites desta auditoria
+
+É uma auditoria de repositório e teste isolado do wire container, não teste de runtime completo. Não houve build SGDK, Test Play, análise de áudio ou medição de hardware. Não foi verificado aqui o conteúdo integral de todos os outputs de cada CLI; resultados negativos permanecem lacunas, não prova de inexistência universal.

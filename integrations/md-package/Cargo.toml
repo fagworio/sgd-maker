@@ -1,0 +1,15 @@
+[package]
+name = "sgd-maker-md-package"
+version = "0.1.0"
+edition = "2024"
+description = "Versioned Rust/C wire container for statically compiled SGD Mega Drive game data."
+
+[workspace]
+
+[dependencies]
+sgd-maker-project-core = { path = "../../crates/project-core" }
+serde_json = "1"
+
+[lib]
+name = "sgd_md_package"
+path = "src/lib.rs"

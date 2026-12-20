@@ -1,0 +1,70 @@
+#ifndef SGD_PACKAGE_H
+#define SGD_PACKAGE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define SGDP_HEADER_SIZE 32u
+#define SGDP_DIRECTORY_ENTRY_SIZE 28u
+#define SGDP_MAX_SECTIONS 256u
+#define SGDP_FLAG_REQUIRED 1u
+
+typedef enum {
+    SGDP_OK = 0,
+    SGDP_ERR_TRUNCATED,
+    SGDP_ERR_MAGIC,
+    SGDP_ERR_VERSION,
+    SGDP_ERR_CAPABILITY,
+    SGDP_ERR_HEADER,
+    SGDP_ERR_SECTION_COUNT,
+    SGDP_ERR_MANIFEST,
+    SGDP_ERR_SECTION,
+    SGDP_ERR_ORDER,
+    SGDP_ERR_OVERLAP,
+    SGDP_ERR_PADDING,
+    SGDP_ERR_CHECKSUM,
+    SGDP_ERR_UNKNOWN_REQUIRED,
+    SGDP_ERR_NOT_FOUND
+} SgdpStatus;
+
+typedef struct {
+    uint32_t required_capabilities;
+    uint16_t section_count;
+    const uint8_t *bytes;
+    size_t size;
+} SgdpPackage;
+
+typedef struct {
+    uint8_t type[4];
+    uint16_t schema_version;
+    uint16_t flags;
+    uint32_t id;
+    uint32_t offset;
+    uint32_t length;
+    uint16_t alignment;
+    const uint8_t *bytes;
+} SgdpSection;
+
+typedef struct {
+    uint8_t source_engine[4];
+    uint8_t target_backend[4];
+    uint16_t compiler_version[3];
+    const uint8_t *project_id;
+    uint16_t project_id_length;
+    const uint8_t *source_revision;
+    uint16_t source_revision_length;
+} SgdpManifestV1;
+
+SgdpStatus sgdp_open(const uint8_t *bytes, size_t size,
+                     uint32_t supported_capabilities, SgdpPackage *out);
+SgdpStatus sgdp_section_at(const SgdpPackage *package, uint16_t index,
+                           SgdpSection *out);
+SgdpStatus sgdp_find(const SgdpPackage *package, const uint8_t type[4],
+                     uint32_t id, SgdpSection *out);
+SgdpStatus sgdp_validate_required_types(const SgdpPackage *package,
+                                        const uint8_t (*known_types)[4],
+                                        size_t known_count);
+SgdpStatus sgdp_manifest_v1_read(const SgdpSection *section, SgdpManifestV1 *out);
+uint32_t sgdp_crc32(const uint8_t *bytes, size_t size);
+
+#endif
