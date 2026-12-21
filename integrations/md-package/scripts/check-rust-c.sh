@@ -19,6 +19,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 cargo run --quiet --manifest-path "$manifest_dir/Cargo.toml" --bin sgdp_ui_compile -- \
     "$manifest_dir/testdata/ui-presentation-v1.json" "$tmp_dir/ui-presentation.sgp"
+cmp "$tmp_dir/ui-presentation.sgp" "$manifest_dir/testdata/ui-presentation-v1.sgp"
 cargo run --quiet --manifest-path "$manifest_dir/Cargo.toml" --bin sgdp_ui_compile -- \
     "$manifest_dir/testdata/ui-presentation-v1.json" "$tmp_dir/ui-presentation-repeat.sgp"
 cmp "$tmp_dir/ui-presentation.sgp" "$tmp_dir/ui-presentation-repeat.sgp"

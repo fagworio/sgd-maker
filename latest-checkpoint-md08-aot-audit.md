@@ -10,6 +10,7 @@
 - **Concorrência/preservação:** adquiridos `aot-runtime` + `shared-architecture`; `megadrive` permaneceu com `md08-runtime-dialogue-validation-20261221`. `CARGO_TARGET_DIR` foi isolado em `/tmp/sgd-maker-md08-ui-target-20261221`; `integrations/md-package/target/` e `RPG_RT.edb` não rastreados permaneceram intocados. Nenhuma outra worktree foi editada.
 - **Commit/push:** `14fa5ab940f00d025cdf432d7de8de864938fb08` (`feat(md-package): compile declarative UI to SGDP`) publicado em `origin/codex/md08-aot-runtime-audit` e confirmado por `git ls-remote`.
 - **CI remota:** run `50708668894`, workflow `Mega Drive Package CI`, evento push, conclusão `success`; job `package` passou em formato, cache liblcf e validação Rust/C. Não há build SGDK, execução em ROM, BlastEm, hardware ou prova de duas fontes RPG Maker no mesmo runtime.
+- **Golden UI:** `integrations/md-package/testdata/ui-presentation-v1.sgp`, 394 bytes; SHA-256 `4bdc08a64f171a65e1c02ecf07ed88e71997a84796cd3db85bbf39dcfdbbd301`. `check-rust-c.sh` compara a saída do compilador ao golden e também compara duas execuções.
 - **Locks ao checkpointar:** esta sessão adquiriu `aot-runtime` + `shared-architecture`; após publicar esta atualização, liberar apenas esses locks. `megadrive` permanece com a sessão MD08 titular.
 
 ## Continuidade por DAG — auditoria AOT isolada (2026-12-21)
