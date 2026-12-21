@@ -357,3 +357,9 @@ Reconciliar o contrato MD08 com o Engineering Standard/P0 sem merge indiscrimina
 ### Comparação RPG_RT reexecutada — 2026-12-21
 
 A primeira tentativa com argumento extra `Window` ficou preta. No clone QA, a linha padrão `RPG_RT.exe TestPlay` abriu Map0002 e a captura válida mede 644×484, SHA-256 `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`. A prancha atualizada `md08-map-five-stage-interior.png` mede 1800×1780 e tem SHA-256 `6eb7a48c51f2d44bbfd22f20c2fc0a03c1d44be57162dba6c255b09fa0c50a89`; exibe BlastEm e RPG_RT lado a lado. A diferença é grande e continua sendo gate, sem paridade nem PASS.
+
+### Correção de tiles E/F/C — build e comparação atuais — 2026-12-21
+
+A captura RPG_RT real do clone QA permitiu isolar outra causa: ordem row-major dentro das regiões E/F e origem física dos frames C. Código atualizado, testes cobrem todos os IDs E/F, D1–D12 e C1–C3. O piso/mobília no BlastEm agora acompanham o original com muito mais precisão.
+
+ROM atual: 262144 bytes; duas builds limpas `QA_AUTODEMO=0` idênticas, SHA-256 `3bb02ce5c88226b30e64985367ff737941e05659d0f1023ad8a3f7f9123fac33`. BlastEm capture `74edc06eafabbeea5e58b91c21ccda563f5570358d270a245e28fb786a7f44ce`; RPG_RT `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`; five-stage/runtime board `0d612b2de00bb3149eeef7795471f46fdcf5f81c90494e11ecaf350e3e02f0cb`. Ainda diferem sprites/HUD e detalhes; C/water temporal não está implementado. MD08.01 permanece `IN_PROGRESS`.

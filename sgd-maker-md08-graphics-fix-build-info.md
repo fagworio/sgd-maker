@@ -245,3 +245,9 @@ A captura em `sgd-maker-md08-graphics-fix-exploration.png` tem SHA-256 `71bb83ea
 ## Referência RPG_RT recuperada — 2026-12-21
 
 Com o Test Play padrão no clone QA isolado, RPG_RT.exe abriu Map0002; captura 644×484, SHA-256 `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`. A prancha de cinco estágios e comparação lado a lado é 1800×1780, SHA-256 `6eb7a48c51f2d44bbfd22f20c2fc0a03c1d44be57162dba6c255b09fa0c50a89`. O quadro anterior de “captura preta” refere-se à tentativa com o argumento adicional `Window`; a execução padrão funcionou. A diferença entre runtimes é visível e impede alegar paridade.
+
+## Remapeamento E/F confirmado visualmente — 2026-12-21
+
+A referência `RPG_RT.exe TestPlay` agora abriu no clone QA. A comparação mostrou a ordem correta dos índices estáticos: E 0–95 em cols 12–17, depois 96–143 em cols 18–23; F 0–47 em cols 18–23, rows 8–15, depois 48–143 em cols 24–29; tiles C1–C3 nas cols 3–5, com frames nas rows 4–7. Código ajustado e testes cobrem todos os 288 índices estáticos, os 12 D e os 3 C.
+
+ROM de 262144 bytes SHA-256 `3bb02ce5c88226b30e64985367ff737941e05659d0f1023ad8a3f7f9123fac33`, reproduzida em duas builds limpas com `QA_AUTODEMO=0`. Captura BlastEm SHA `74edc06eafabbeea5e58b91c21ccda563f5570358d270a245e28fb786a7f44ce`; captura RPG_RT SHA `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`; prancha SHA `0d612b2de00bb3149eeef7795471f46fdcf5f81c90494e11ecaf350e3e02f0cb`. A composição principal está mais próxima; sprites/HUD, detalhes e animação temporal C/water não estão conciliados. Sem PASS amplo.

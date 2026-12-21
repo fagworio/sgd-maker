@@ -16,8 +16,8 @@ pub struct ChipsetSheets {
 /// Slices a standard 480x256 RM2K3 ChipSet into lower/upper metatile sheets and autotile blocks.
 /// RM2K3 ChipSet layout: 30x16 metatiles (each 16x16):
 /// - Cols 0..5, Rows 0..7 (blocks 0..11, 3x4 metatiles = 48x64 each): autotiles / ocean / animated
-/// - Cols 12..17 (6 cols x 16 rows) + Cols 18..23 rows 0..7: 144 Lower Static metatiles
-/// - Cols 18..23 rows 8..15 + Cols 24..29 rows 0..15: 144 Upper metatiles
+/// - E IDs are row-major in cols 12..17 rows 0..15, then cols 18..23 rows 0..7.
+/// - F IDs are row-major in cols 18..23 rows 8..15, then cols 24..29 rows 0..15.
 pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, String> {
     if img.width < 480 || img.height < 256 {
         return Err(format!(
@@ -45,32 +45,22 @@ pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, 
     let mut lower_sheet = vec![0u8; sheet_w * sheet_h];
     let mut upper_sheet = vec![0u8; sheet_w * sheet_h];
 
-    let mut li = 0usize;
-    for mx in 12..18 {
-        for my in 0..16 {
-            copy_metatile(mx, my, &mut lower_sheet, sheet_w, li);
-            li += 1;
-        }
-    }
-    for mx in 18..24 {
-        for my in 0..8 {
-            copy_metatile(mx, my, &mut lower_sheet, sheet_w, li);
-            li += 1;
-        }
+    for idx in 0usize..144 {
+        let (mx, my) = if idx < 96 {
+            (12 + idx % 6, idx / 6)
+        } else {
+            (18 + (idx - 96) % 6, (idx - 96) / 6)
+        };
+        copy_metatile(mx, my, &mut lower_sheet, sheet_w, idx);
     }
 
-    let mut ui = 0usize;
-    for mx in 18..24 {
-        for my in 8..16 {
-            copy_metatile(mx, my, &mut upper_sheet, sheet_w, ui);
-            ui += 1;
-        }
-    }
-    for mx in 24..30 {
-        for my in 0..16 {
-            copy_metatile(mx, my, &mut upper_sheet, sheet_w, ui);
-            ui += 1;
-        }
+    for idx in 0usize..144 {
+        let (mx, my) = if idx < 48 {
+            (18 + idx % 6, 8 + idx / 6)
+        } else {
+            (24 + (idx - 48) % 6, (idx - 48) / 6)
+        };
+        copy_metatile(mx, my, &mut upper_sheet, sheet_w, idx);
     }
 
     // The bitmap places D5..D12 in cols 6..12 and D1..D4 in cols 0..6.
@@ -93,11 +83,11 @@ pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, 
         }
     }
 
-    // C1-C3 occupy three 16px columns immediately to the right of A/B.
-    // Each column is four 16px frames tall. The current MD renderer is static;
-    // append the authentic first frame after E tiles so IDs never alias E.
+    // C1-C3 occupy columns 3..5 and frames rows 4..7. The current MD renderer
+    // is static; append the authentic first frame after E tiles so IDs never
+    // alias E.
     for block in 0usize..3 {
-        copy_metatile(3 + block, 0, &mut lower_sheet, sheet_w, 144 + block);
+        copy_metatile(3 + block, 4, &mut lower_sheet, sheet_w, 144 + block);
     }
 
     Ok(ChipsetSheets {
@@ -116,6 +106,29 @@ mod chipset_tests {
     use super::*;
     use crate::resolver::{AssetCategory, AssetOrigin, DecodedAssetImage};
     use std::path::PathBuf;
+
+    fn probe_image(indices: Vec<u8>, name: &str) -> DecodedAssetImage {
+        DecodedAssetImage {
+            category: AssetCategory::ChipSet,
+            name: name.to_owned(),
+            width: 480,
+            height: 256,
+            palette_rgb: vec![[0, 0, 0]; 256],
+            indices,
+            origin: AssetOrigin::ProjectLocal,
+            source_path: PathBuf::from("fixture-only"),
+            source_sha256: String::new(),
+        }
+    }
+
+    fn paint_cell(indices: &mut [u8], tile_x: usize, tile_y: usize, value: u8) {
+        for y in tile_y * 16..tile_y * 16 + 16 {
+            let row = y * 480;
+            for x in tile_x * 16..tile_x * 16 + 16 {
+                indices[row + x] = value;
+            }
+        }
+    }
 
     #[test]
     fn chipset_autotile_blocks_follow_rm2k3_d1_to_d12_id_order() {
@@ -170,24 +183,12 @@ mod chipset_tests {
     fn chipset_c1_to_c3_first_frames_are_extracted_from_their_own_columns() {
         let mut indices = vec![0; 480 * 256];
         for block in 0usize..3 {
-            for y in 0..16 {
-                let row = y * 480;
-                for x in (3 + block) * 16..(4 + block) * 16 {
-                    indices[row + x] = block as u8 + 21;
-                }
+            paint_cell(&mut indices, 3 + block, 4, block as u8 + 21);
+            for frame in 1..4 {
+                paint_cell(&mut indices, 3 + block, 4 + frame, block as u8 + 51);
             }
         }
-        let image = DecodedAssetImage {
-            category: AssetCategory::ChipSet,
-            name: "animation-index-probe".to_owned(),
-            width: 480,
-            height: 256,
-            palette_rgb: vec![[0, 0, 0]; 256],
-            indices,
-            origin: AssetOrigin::ProjectLocal,
-            source_path: PathBuf::from("fixture-only"),
-            source_sha256: String::new(),
-        };
+        let image = probe_image(indices, "animation-index-probe");
         let sheets = extract_chipset_sheets(&image).expect("standard ChipSet layout");
         for block in 0usize..3 {
             for y in 0..16 {
@@ -195,6 +196,53 @@ mod chipset_tests {
                 assert_eq!(
                     &sheets.lower_sheet_indices[start..start + 16],
                     vec![block as u8 + 21; 16]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn chipset_e_and_f_tiles_follow_rm2k3_row_major_ids_across_both_blocks() {
+        let mut indices = vec![0; 480 * 256];
+        let mut expected_e = Vec::new();
+        for idx in 0usize..144 {
+            let (x, y) = if idx < 96 {
+                (12 + idx % 6, idx / 6)
+            } else {
+                (18 + (idx - 96) % 6, (idx - 96) / 6)
+            };
+            let value = idx as u8 + 1;
+            paint_cell(&mut indices, x, y, value);
+            expected_e.push(value);
+        }
+        let mut expected_f = Vec::new();
+        for idx in 0usize..144 {
+            let (x, y) = if idx < 48 {
+                (18 + idx % 6, 8 + idx / 6)
+            } else {
+                (24 + (idx - 48) % 6, (idx - 48) / 6)
+            };
+            let value = idx as u8 + 1;
+            paint_cell(&mut indices, x, y, value);
+            expected_f.push(value);
+        }
+        let sheets = extract_chipset_sheets(&probe_image(indices, "static-index-probe"))
+            .expect("standard ChipSet layout");
+        for idx in 0usize..144 {
+            let x = (idx % 6) * 16;
+            let y = (idx / 6) * 16;
+            for py in 0..16 {
+                let start = (y + py) * sheets.lower_sheet_width + x;
+                assert_eq!(
+                    &sheets.lower_sheet_indices[start..start + 16],
+                    vec![expected_e[idx]; 16],
+                    "E index {idx}"
+                );
+                let upper_start = (y + py) * sheets.upper_sheet_width + x;
+                assert_eq!(
+                    &sheets.upper_sheet_indices[upper_start..upper_start + 16],
+                    vec![expected_f[idx]; 16],
+                    "F index {idx}"
                 );
             }
         }

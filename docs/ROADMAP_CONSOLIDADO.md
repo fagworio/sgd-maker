@@ -168,3 +168,9 @@ Os oito artefatos autorizados foram atualizados in-place na pasta `Meu Drive / a
 
 - O quadro preto da primeira tentativa usava `RPG_RT.exe TestPlay Window`. No clone QA, `RPG_RT.exe TestPlay` abriu Map0002 Brian's House e produziu captura válida 644×484, SHA-256 `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`.
 - A prancha `md08-map-five-stage-interior.png` (1800×1780, SHA-256 `6eb7a48c51f2d44bbfd22f20c2fc0a03c1d44be57162dba6c255b09fa0c50a89`) agora mostra as saídas BlastEm e RPG_RT lado a lado, vinculadas ao ChipSet fonte por SHA-256. As diferenças visuais confirmam que o renderer segue aquém do original; a captura RPG_RT abre o gate de referência, mas não a paridade. MD08.01 continua `IN_PROGRESS`.
+
+## MD08.01 — remapeamento row-major E/F e origem correta C — 2026-12-21
+
+- A comparação equivalente no Test Play identificou deslocamento de tiles E/F. A referência do renderer RM2K3 confirma ordem de linhas dentro das duas regiões físicas de cada camada e C1–C3 na coluna 3–5, linhas 4–7. A extração agora segue essa indexação; os testes verificam os 144 tiles E, 144 F, doze blocos D e três animações C.
+- ROM reproduzível em duas builds limpas: 262144 bytes, SHA-256 `3bb02ce5c88226b30e64985367ff737941e05659d0f1023ad8a3f7f9123fac33`. Testes format, Clippy, workspace (um ignored), md-map/md-assets e C layout/FSM passaram com `TMPDIR=/dev/shm`.
+- BlastEm `md08-map-corrected-e-f-c.png` SHA `74edc06eafabbeea5e58b91c21ccda563f5570358d270a245e28fb786a7f44ce`; RPG_RT reference `md08-map-rpg-rt-qa-standard-testplay.png` SHA `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`. A prancha vinculada ao ChipSet fonte está em `md08-map-five-stage-interior.png` (1800×1780; SHA `0d612b2de00bb3149eeef7795471f46fdcf5f81c90494e11ecaf350e3e02f0cb`). O arranjo principal de piso/mobília agora acompanha melhor a referência. Diferenças de sprite/HUD/detalhes e animação C/water continuam gates; sem PASS de paridade.
