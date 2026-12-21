@@ -314,6 +314,7 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                     bc->chosen_action = ACT_ATTACK;
                     bc->target_cursor = first_living_enemy(bc);
                     bc->state = BATTLE_TARGET_SELECT;
+                    sprintf(bc->log_line, "Choose enemy target");
                     bc->pending_sfx = BSFX_CONFIRM;
                 } else if (bc->menu_cursor == 1) {
                     const Md05ActorSpec *a = &md05_actors[bc->party[bc->active_slot].spec_index];
@@ -350,6 +351,7 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
             const Md05ActorSpec *a = &md05_actors[bc->party[bc->active_slot].spec_index];
             if (cancel) {
                 bc->state = BATTLE_PLAYER_MENU;
+                sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
                 bc->pending_sfx = BSFX_CANCEL;
                 bc->ui_dirty = 1;
             } else if (a->skill_count > 0 && (up || left || down || right)) {
@@ -370,6 +372,7 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                     bc->chosen_skill_idx = sk_idx;
                     bc->target_cursor = sk->is_heal ? first_living_party(bc) : first_living_enemy(bc);
                     bc->state = BATTLE_TARGET_SELECT;
+                    sprintf(bc->log_line, "%s target", sk->is_heal ? "Choose ally" : "Choose enemy");
                     bc->pending_sfx = BSFX_CONFIRM;
                 } else {
                     sprintf(bc->log_line, "Not enough MP!");
@@ -383,6 +386,7 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
         case BATTLE_ITEM_SELECT:
             if (cancel) {
                 bc->state = BATTLE_PLAYER_MENU;
+                sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
                 bc->pending_sfx = BSFX_CANCEL;
                 bc->ui_dirty = 1;
             } else if (up || left || down || right) {
@@ -398,6 +402,7 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                 bc->chosen_item_idx = bc->item_cursor;
                 bc->target_cursor = first_living_party(bc);
                 bc->state = BATTLE_TARGET_SELECT;
+                sprintf(bc->log_line, "Choose ally target");
                 bc->pending_sfx = BSFX_CONFIRM;
                 bc->ui_dirty = 1;
             }
@@ -406,6 +411,7 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
         case BATTLE_TARGET_SELECT:
             if (cancel) {
                 bc->state = BATTLE_PLAYER_MENU;
+                sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
                 bc->pending_sfx = BSFX_CANCEL;
                 bc->ui_dirty = 1;
             } else if (left || up || right || down) {

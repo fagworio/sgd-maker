@@ -2,6 +2,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 static void press(BattleContext *bc, u16 button) {
     battle_step_frame(bc, button, 0);
@@ -50,6 +51,8 @@ static void test_atb_ready_and_skill_path(void) {
     assert(bc.state == BATTLE_TARGET_SELECT);
     assert(bc.chosen_action == ACT_SKILL);
     assert(bc.target_cursor == 0);
+    assert(strcmp(bc.log_line, md05_skills[bc.chosen_skill_idx].is_heal
+        ? "Choose ally target" : "Choose enemy target") == 0);
     press(&bc, BUTTON_A);
     assert(bc.state == BATTLE_EXECUTE_ACTION);
     press(&bc, 0);
@@ -71,6 +74,7 @@ static void test_item_path_and_dead_target_skipping(void) {
     assert(bc.state == BATTLE_TARGET_SELECT);
     assert(bc.chosen_action == ACT_ITEM);
     assert(bc.target_cursor == 0);
+    assert(strcmp(bc.log_line, "Choose ally target") == 0);
     press(&bc, BUTTON_A);
     press(&bc, 0);
     assert(bc.party[0].poison_turns == 0);
@@ -84,6 +88,12 @@ static void test_item_path_and_dead_target_skipping(void) {
     press(&bc, BUTTON_A);
     assert(bc.state == BATTLE_TARGET_SELECT);
     assert(bc.target_cursor == 0);
+    assert(strcmp(bc.log_line, "Choose enemy target") == 0);
+    press(&bc, BUTTON_B);
+    assert(bc.state == BATTLE_PLAYER_MENU);
+    assert(strstr(bc.log_line, "ready! Choose cmd") != NULL);
+    bc.menu_cursor = 0;
+    press(&bc, BUTTON_A);
     press(&bc, BUTTON_RIGHT);
     assert(bc.target_cursor == 0);
 }

@@ -913,7 +913,11 @@ static void render_battle_ui(void) {
         BattlerSlot *actor = &battle.party[i];
         u8 y = (u8)(23 + i);
         if (!actor->active) continue;
-        sprintf(line, "%-4.4s", actor->name);
+        u8 party_target = (u8)(battle.state == BATTLE_TARGET_SELECT
+            && (battle.chosen_action == ACT_ITEM
+                || (battle.chosen_action == ACT_SKILL && md05_skills[battle.chosen_skill_idx].is_heal))
+            && battle.target_cursor == i);
+        sprintf(line, party_target ? ">%-3.3s" : " %-4.4s", actor->name);
         VDP_drawTextBG(WINDOW, line, 14, y);
         draw_ui_bar(19, y, 3, (u16)(actor->hp > 0 ? actor->hp : 0), actor->max_hp, UI_TILE_BAR_HP);
         draw_ui_bar(23, y, 2, (u16)(actor->mp > 0 ? actor->mp : 0), actor->max_mp, UI_TILE_BAR_MP);
@@ -957,10 +961,17 @@ static void render_battle_ui(void) {
             if (battle.item_cursor == idx) draw_battle_command_cursor(y);
         }
     } else if (battle.state == BATTLE_TARGET_SELECT) {
+        u8 party_target = (u8)(battle.chosen_action == ACT_ITEM
+            || (battle.chosen_action == ACT_SKILL && md05_skills[battle.chosen_skill_idx].is_heal));
+        const BattlerSlot *target = party_target
+            ? &battle.party[battle.target_cursor]
+            : &battle.enemies[battle.target_cursor];
         VDP_drawTextBG(WINDOW, "TARGET", 31, 22);
-        VDP_drawTextBG(WINDOW, "ARROWS", 32, 23);
-        VDP_drawTextBG(WINDOW, "A: OK", 32, 24);
-        VDP_drawTextBG(WINDOW, "B: BACK", 32, 25);
+        sprintf(line, "%.7s", target->name);
+        VDP_drawTextBG(WINDOW, line, 31, 23);
+        VDP_drawTextBG(WINDOW, party_target ? "ALLY" : "ENEMY", 31, 24);
+        VDP_drawTextBG(WINDOW, "A: OK", 31, 25);
+        VDP_drawTextBG(WINDOW, "B: BACK", 31, 26);
     } else if (battle.state == BATTLE_VICTORY) {
         VDP_drawTextBG(WINDOW, "VICTORY", 32, 23);
         sprintf(line, "+%lu EXP", (unsigned long)battle.total_exp);
