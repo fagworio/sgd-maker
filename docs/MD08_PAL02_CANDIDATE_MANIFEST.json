@@ -75,12 +75,15 @@
     },
     "five_stage_board": {
       "file": "experiments/md08-real-rtp-graphics/out/captures/md08-map-five-stage-pal02-v3.png",
-      "sha256": "7e334e17b96a933e171228025d1ab452ec3bafcc3be974e0aaa8696718e57f33",
+      "sha256": "0324b401ad2d8e24797ec0feb1627dca84b07f2bd9e19aac1860029270e297ca",
       "source_chipset_sha256": "48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b",
       "rom_sha256": "666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5",
       "rpg_rt_reference_sha256": "31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e",
       "strict_parity": false,
-      "limitation": "same QA fixture and Map0002, but character composition, HUD, scale and capture timing differ"
+      "limitation": "same QA fixture and Map0002, but character composition, HUD, scale and capture timing differ",
+      "autotile_block": 10,
+      "stage4_preview": "scene_palette_v2, 4bpp/CRAM preview cropped in original RM2K3 source coordinates",
+      "used_in_map_patterns": 6
     }
   },
   "reconciliation": {
