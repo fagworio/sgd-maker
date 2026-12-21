@@ -785,8 +785,11 @@ static void render_battle_sprites(void) {
             hero_widths, hero_heights, hero_count, VIEW_W_PX, BATTLE_FIELD_H_PX, hero_rects)) {
         for (u8 i = 0; i < hero_count; i++) hero_by_slot[hero_slots[i]] = hero_rects[i];
     }
-    if (enemy_count && md08_layout_enemies(troop_x, troop_y, enemy_widths, enemy_heights,
-                                           enemy_count, VIEW_W_PX, BATTLE_FIELD_H_PX, enemy_rects)) {
+    if (enemy_count && (tr->auto_alignment
+        ? md08_layout_enemies_auto(enemy_widths, enemy_heights, enemy_count,
+                                   VIEW_W_PX, BATTLE_FIELD_H_PX, enemy_rects)
+        : md08_layout_enemies(troop_x, troop_y, enemy_widths, enemy_heights,
+                              enemy_count, VIEW_W_PX, BATTLE_FIELD_H_PX, enemy_rects))) {
         for (u8 i = 0; i < enemy_count; i++) enemy_by_slot[enemy_slots[i]] = enemy_rects[i];
     }
 

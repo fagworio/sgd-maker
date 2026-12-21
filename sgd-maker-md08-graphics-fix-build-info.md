@@ -207,8 +207,17 @@ A atualização in-place dos seis arquivos binários/visuais e dos dois document
 - BlastEm/Xvfb executou Attack manual de Brian contra Mantis. PNG do avanço, 640×480, 17702 bytes, SHA-256 `76469d841dd87a2002f4106c8f8875ebd79aa748236a97e78d8e0fa58b7061a9`; mostra o grupo à direita e o herói deslocado para a esquerda na direção do inimigo.
 - Prancha de 5 estágios, 2400×1536, 821586 bytes, SHA-256 `c8fab0deb98b5bc7e3499091c706e63d1a7d6d9db88640f12bebb824c127e7be`; fonte `BattleCharSet/Man2 B.png` SHA-256 `580adedab1eddfc93031aa3cdf945cbc5c9666a7ffbfd6569cc43964752cb2c4`; inclui região extraída, quantização BGR9, tiles 8×8 reconstruídos, captura BlastEm e comparação da batalha 1×3.
 - Gameplay atualizado desta ROM: 28 s, H.264 640×480 + AAC stereo 48 kHz, 823740 bytes, SHA-256 `8094d689f38cc98dc3066a3e2125f02bd35f0baa073a4988afb98bd186f53934`. A captura usou SDL PulseAudio e o monitor PipeWire real; `pactl` mostrou apenas um sink input, BlastEm. RMS −23,6 dB e pico −13,4 dB.
-- Gates abertos: ataque inimigo em frame isolado, efeitos/armas simultâneos, party real 3×2/4+, formação especial, medida física por scanline e paridade integral de UI/fundo. Estado `IN_PROGRESS`.
+- `md08-enemy-attack-lunge.png` (640×480, SHA-256 `7d9a3ba523610b002013f9f321b5f8458ce91f65f14d8ed8f96447d7ec5d8508`) foi extraído do gameplay da mesma ROM em frame de ataque de Horse; mostra o inimigo deslocado à direita na direção de Brian. Somado ao PNG de ataque do herói, a correção visual de direção está demonstrada nos dois lados.
+- Gates abertos: efeitos/armas simultâneos, party real 3×2/4+, formação especial, medida física por scanline e paridade integral de UI/fundo. Estado `IN_PROGRESS`.
 
 ## Publicação do roadmap — pendência de acesso — 2026-12-21
 
 Os oito artefatos MD08 canônicos foram atualizados nos IDs existentes e tiveram size/SHA-256 confirmados via metadata readback na pasta plana. A escrita do `roadmap-consolidado.md` (ID `1vceJG6GqnqVuL1pw3SF-SEGFjZk1_zJm`) retornou 403 `appNotAuthorizedToFile`; o arquivo mantém o modifiedTime de 2026-12-19. Nenhuma cópia ou subpasta foi criada. O conteúdo local de `docs/ROADMAP_CONSOLIDADO.md` está atualizado.
+
+## Incremento de contrato MD08 — 2026-12-21 (sem build de ROM)
+
+- Project Core/IR read-only: exporta `BattlerAnimationPose.animation_type`/`battle_animation_id`, referências de `BattlerAnimationWeapon`, `Item.weapon_animation`, flag e dados adicionais de `Troop`. Ordens, coordenadas, visibilidade e quantidade de membros continuam verificáveis; registros incompletos falham fechados.
+- Runtime: `auto_alignment` passa pelo compilador ao spec C; o renderer tem uma rotina em duas colunas baseada em largura/altura real e preserva as coordenadas autoradas quando o flag está desligado. Testes sintéticos para 1/3/4 inimigos, formatos mistos, limites e ausência de colisão passaram.
+- Real QA read-only: o comando `md06_compile --require-real-assets` passou sobre `SGD Maker QA Fixture`; exportou tropa 0002, 3 membros e 2 tipos de asset inimigo, com auto-alignment desligado. Não é uma prova de formação real dinâmica.
+- `animation_type=1` (animação comum) é recusado explicitamente pelo exportador atual. Metadados de arma são preservados, porém não desenhados. Este incremento ainda não construiu ROM, não gerou capturas nem substituiu os hashes dos artefatos publicados anteriormente.
+- Testes: `make ... test`, Project Core, `md-ir`, `md-assets`, `md-battle`, `cargo test --workspace`, Clippy da raiz e dos três crates de integração, `cargo fmt --all -- --check` e `git diff --check` passaram. Lock `megadrive` observado no PID 2583527; aguarda liberação. Não declarar PASS; status `IN_PROGRESS`.

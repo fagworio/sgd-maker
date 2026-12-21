@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Version of the hardware-independent intermediate representation (MD01).
-pub const IR_SCHEMA_VERSION: &str = "1.2";
+pub const IR_SCHEMA_VERSION: &str = "1.3";
 
 /// Top-level hardware-independent intermediate representation of an RPG Maker 2003 project.
 ///
@@ -21,6 +21,8 @@ pub struct IrDocument {
     pub states: Vec<IrState>,
     #[serde(default)]
     pub attributes: Vec<IrAttribute>,
+    #[serde(default)]
+    pub animations: Vec<IrAnimation>,
     #[serde(default)]
     pub enemies: Vec<IrEnemy>,
     #[serde(default)]
@@ -46,6 +48,10 @@ impl IrDocument {
         normalized.items.sort_by_key(|i| i.id);
         normalized.states.sort_by_key(|s| s.id);
         normalized.attributes.sort_by_key(|a| a.id);
+        normalized.animations.sort_by_key(|animation| animation.id);
+        for animation in &mut normalized.animations {
+            animation.frames.sort_by_key(|frame| frame.id);
+        }
         normalized.enemies.sort_by_key(|e| e.id);
         normalized.troops.sort_by_key(|t| t.id);
         normalized
@@ -329,6 +335,8 @@ pub struct IrBattlerAnimation {
     pub name: String,
     pub speed: Option<i32>,
     pub poses: Vec<IrBattlerAnimationPose>,
+    #[serde(default)]
+    pub weapons: Vec<IrBattlerAnimationWeapon>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -337,6 +345,50 @@ pub struct IrBattlerAnimationPose {
     pub name: Option<String>,
     pub battler_name: Option<String>,
     pub battler_index: Option<i32>,
+    pub animation_type: Option<i32>,
+    pub battle_animation_id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrBattlerAnimationWeapon {
+    pub id: Option<u32>,
+    pub name: Option<String>,
+    pub weapon_name: Option<String>,
+    pub weapon_index: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrAnimation {
+    pub id: u32,
+    pub name: String,
+    pub animation_name: Option<String>,
+    pub large: Option<bool>,
+    pub scope: Option<i32>,
+    pub position: Option<i32>,
+    #[serde(default)]
+    pub frames: Vec<IrAnimationFrame>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrAnimationFrame {
+    pub id: Option<u32>,
+    #[serde(default)]
+    pub cells: Vec<IrAnimationCellData>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrAnimationCellData {
+    pub id: Option<u32>,
+    pub valid: Option<i32>,
+    pub cell_id: Option<i32>,
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub zoom: Option<i32>,
+    pub tone_red: Option<i32>,
+    pub tone_green: Option<i32>,
+    pub tone_blue: Option<i32>,
+    pub tone_gray: Option<i32>,
+    pub transparency: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -415,6 +467,7 @@ pub struct IrEquipmentStats {
     pub hit: i32,
     pub critical_hit: i32,
     pub animation_id: Option<u32>,
+    pub weapon_animation: Option<i32>,
     pub state_chance: i32,
 }
 
@@ -534,6 +587,12 @@ pub struct IrTroop {
     pub name: String,
     pub member_count: usize,
     pub page_count: usize,
+    #[serde(default)]
+    pub auto_alignment: Option<bool>,
+    #[serde(default)]
+    pub terrain_set: Option<Vec<bool>>,
+    #[serde(default)]
+    pub appear_randomly: Option<bool>,
     #[serde(default)]
     pub members: Vec<IrTroopMember>,
 }

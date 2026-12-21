@@ -34,6 +34,8 @@ struct InspectReport {
     states: Vec<StateInfo>,
     animations: Vec<AnimationInfo>,
     battler_animations: Vec<BattlerAnimationInfo>,
+    #[serde(skip)]
+    animation_frames: BTreeMap<u32, Vec<AnimationFrameInfo>>,
     switches: Vec<SwitchInfo>,
     variables: Vec<VariableInfo>,
     events: Vec<EventInfo>,
@@ -62,6 +64,8 @@ pub(crate) struct InspectionSnapshot {
     pub switch_usage_scan: StateUsageScan,
     pub variable_usage_scan: StateUsageScan,
     pub battler_animation_poses: BTreeMap<u32, Vec<BattlerAnimationPoseInfo>>,
+    pub battler_animation_weapons: BTreeMap<u32, Vec<BattlerAnimationWeaponInfo>>,
+    pub animation_frames: BTreeMap<u32, Vec<AnimationFrameInfo>>,
     pub troop_members: BTreeMap<u32, Vec<TroopMemberInfo>>,
 }
 
@@ -211,6 +215,7 @@ struct ItemInfo {
     hit: Option<i32>,
     critical_hit: Option<i32>,
     animation_id: Option<u32>,
+    weapon_animation: Option<i32>,
     state_chance: Option<i32>,
     prevent_critical: Option<bool>,
     raise_evasion: Option<bool>,
@@ -251,6 +256,9 @@ struct TroopInfo {
     name: String,
     member_count: usize,
     page_count: usize,
+    auto_alignment: Option<bool>,
+    terrain_set: Option<Vec<bool>>,
+    appear_randomly: Option<bool>,
     members: Vec<TroopMemberInfo>,
 }
 
@@ -285,6 +293,27 @@ struct AnimationInfo {
     timing_count: usize,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct AnimationFrameInfo {
+    pub(crate) id: Option<u32>,
+    pub(crate) cells: Vec<AnimationCellDataInfo>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct AnimationCellDataInfo {
+    pub(crate) id: Option<u32>,
+    pub(crate) valid: Option<i32>,
+    pub(crate) cell_id: Option<i32>,
+    pub(crate) x: Option<i32>,
+    pub(crate) y: Option<i32>,
+    pub(crate) zoom: Option<i32>,
+    pub(crate) tone_red: Option<i32>,
+    pub(crate) tone_green: Option<i32>,
+    pub(crate) tone_blue: Option<i32>,
+    pub(crate) tone_gray: Option<i32>,
+    pub(crate) transparency: Option<i32>,
+}
+
 #[derive(Serialize)]
 struct BattlerAnimationInfo {
     id: u32,
@@ -293,6 +322,7 @@ struct BattlerAnimationInfo {
     pose_count: usize,
     weapon_count: usize,
     poses: Vec<BattlerAnimationPoseInfo>,
+    weapons: Vec<BattlerAnimationWeaponInfo>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -301,6 +331,16 @@ pub(crate) struct BattlerAnimationPoseInfo {
     pub(crate) name: Option<String>,
     pub(crate) battler_name: Option<String>,
     pub(crate) battler_index: Option<i32>,
+    pub(crate) animation_type: Option<i32>,
+    pub(crate) battle_animation_id: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct BattlerAnimationWeaponInfo {
+    pub(crate) id: Option<u32>,
+    pub(crate) name: Option<String>,
+    pub(crate) weapon_name: Option<String>,
+    pub(crate) weapon_index: Option<i32>,
 }
 
 #[derive(Serialize)]
@@ -479,6 +519,12 @@ pub(crate) fn inspect_snapshot_with_encoding(
         .iter()
         .map(|animation| (animation.id, animation.poses.clone()))
         .collect();
+    let battler_animation_weapons = report
+        .battler_animations
+        .iter()
+        .map(|animation| (animation.id, animation.weapons.clone()))
+        .collect();
+    let animation_frames = report.animation_frames.clone();
     let troop_members = report
         .troops
         .iter()
@@ -501,6 +547,8 @@ pub(crate) fn inspect_snapshot_with_encoding(
         switch_usage_scan,
         variable_usage_scan,
         battler_animation_poses,
+        battler_animation_weapons,
+        animation_frames,
         troop_members,
     }
 }
@@ -1235,6 +1283,7 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             critical_hit: child_i32(node, "critical_hit"),
             animation_id: child_i32(node, "animation_id")
                 .and_then(|value| u32::try_from(value).ok()),
+            weapon_animation: child_i32_with_default(node, "weapon_animation", -1),
             state_chance: child_i32(node, "state_chance"),
             prevent_critical: child_bool(node, "prevent_critical"),
             raise_evasion: child_bool(node, "raise_evasion"),
@@ -1306,6 +1355,9 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
                 .descendants()
                 .filter(|child| child.has_tag_name("TroopPage"))
                 .count(),
+            auto_alignment: child_bool_with_default(node, "auto_alignment", false),
+            terrain_set: child_bitset(node, "terrain_set"),
+            appear_randomly: child_bool_with_default(node, "appear_randomly", false),
             members,
         });
     }
@@ -1334,6 +1386,31 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
         let Some(id) = database_record_id(node, "animation", report) else {
             continue;
         };
+        let frames = node
+            .descendants()
+            .filter(|child| child.has_tag_name("AnimationFrame"))
+            .map(|frame| AnimationFrameInfo {
+                id: frame.attribute("id").and_then(parse_id),
+                cells: frame
+                    .descendants()
+                    .filter(|child| child.has_tag_name("AnimationCellData"))
+                    .map(|cell| AnimationCellDataInfo {
+                        id: cell.attribute("id").and_then(parse_id),
+                        valid: child_i32_with_default(cell, "valid", 1),
+                        cell_id: child_i32_with_default(cell, "cell_id", 0),
+                        x: child_i32_with_default(cell, "x", 0),
+                        y: child_i32_with_default(cell, "y", 0),
+                        zoom: child_i32_with_default(cell, "zoom", 100),
+                        tone_red: child_i32_with_default(cell, "tone_red", 100),
+                        tone_green: child_i32_with_default(cell, "tone_green", 100),
+                        tone_blue: child_i32_with_default(cell, "tone_blue", 100),
+                        tone_gray: child_i32_with_default(cell, "tone_gray", 100),
+                        transparency: child_i32_with_default(cell, "transparency", 0),
+                    })
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        report.animation_frames.insert(id, frames.clone());
         report.animations.push(AnimationInfo {
             id,
             name: child_text(node, "name").unwrap_or_default(),
@@ -1341,10 +1418,7 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             large: child_bool(node, "large"),
             scope: child_i32(node, "scope"),
             position: child_i32(node, "position"),
-            frame_count: node
-                .descendants()
-                .filter(|child| child.has_tag_name("AnimationFrame"))
-                .count(),
+            frame_count: frames.len(),
             timing_count: node
                 .descendants()
                 .filter(|child| child.has_tag_name("AnimationTiming"))
@@ -1378,7 +1452,19 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
                     id: pose.attribute("id").and_then(parse_id),
                     name: child_text(pose, "name"),
                     battler_name: child_text(pose, "battler_name"),
-                    battler_index: child_i32(pose, "battler_index"),
+                    battler_index: child_i32_with_default(pose, "battler_index", 0),
+                    animation_type: child_i32_with_default(pose, "animation_type", 0),
+                    battle_animation_id: child_i32_with_default(pose, "battle_animation_id", 1),
+                })
+                .collect(),
+            weapons: node
+                .descendants()
+                .filter(|child| child.has_tag_name("BattlerAnimationWeapon"))
+                .map(|weapon| BattlerAnimationWeaponInfo {
+                    id: weapon.attribute("id").and_then(parse_id),
+                    name: child_text(weapon, "name"),
+                    weapon_name: child_text(weapon, "weapon_name"),
+                    weapon_index: child_i32_with_default(weapon, "weapon_index", 0),
                 })
                 .collect(),
         });
@@ -2561,6 +2647,18 @@ fn child_i32(node: roxmltree::Node<'_, '_>, name: &str) -> Option<i32> {
     child_text(node, name).and_then(|value| value.parse().ok())
 }
 
+fn child_i32_with_default(node: roxmltree::Node<'_, '_>, name: &str, default: i32) -> Option<i32> {
+    let raw = node
+        .children()
+        .find(|child| child.is_element() && child.tag_name().name() == name)
+        .and_then(|child| child.text())
+        .map(str::trim);
+    match raw.filter(|value| !value.is_empty()) {
+        Some(value) => value.parse().ok(),
+        None => Some(default),
+    }
+}
+
 fn child_i32_list(node: roxmltree::Node<'_, '_>, name: &str) -> Option<Vec<i32>> {
     child_text(node, name)?
         .split_whitespace()
@@ -2574,6 +2672,24 @@ fn child_bool(node: roxmltree::Node<'_, '_>, name: &str) -> Option<bool> {
         "T" | "true" | "1" => Some(true),
         "F" | "false" | "0" => Some(false),
         _ => None,
+    }
+}
+
+fn child_bool_with_default(
+    node: roxmltree::Node<'_, '_>,
+    name: &str,
+    default: bool,
+) -> Option<bool> {
+    let raw = node
+        .children()
+        .find(|child| child.is_element() && child.tag_name().name() == name)
+        .and_then(|child| child.text())
+        .map(str::trim);
+    match raw.filter(|value| !value.is_empty()) {
+        Some("T" | "true" | "1") => Some(true),
+        Some("F" | "false" | "0") => Some(false),
+        Some(_) => None,
+        None => Some(default),
     }
 }
 
@@ -3202,12 +3318,12 @@ mod tests {
                 <skills><Learning id="0001"><level>2</level><skill_id>7</skill_id></Learning></skills>
             </Class></classes>
             <skills><Skill id="0007"><name>Primeiros socorros</name><description>Recupera HP</description><type>0</type><scope>3</scope><sp_cost>2</sp_cost><switch_id>4</switch_id><animation_id>3</animation_id><power>10</power><hit>95</hit></Skill></skills>
-            <items><Item id="0008"><name>Kit</name><description>Suprimentos</description><type>6</type><price>50</price><uses>1</uses><skill_id>7</skill_id><switch_id>4</switch_id><occasion_field2>T</occasion_field2><occasion_battle>F</occasion_battle></Item><Item id="0009"><name>Espada</name><type>1</type><price>120</price><actor_set>T F T</actor_set><class_set>F T</class_set></Item></items>
+            <items><Item id="0008"><name>Kit</name><description>Suprimentos</description><type>6</type><price>50</price><uses>1</uses><skill_id>7</skill_id><switch_id>4</switch_id><occasion_field2>T</occasion_field2><occasion_battle>F</occasion_battle></Item><Item id="0009"><name>Espada</name><type>1</type><price>120</price><weapon_animation>4</weapon_animation><actor_set>T F T</actor_set><class_set>F T</class_set></Item></items>
             <enemies><Enemy id="0003"><name>Sentinela</name><battler_name>Monster1</battler_name><max_hp>80</max_hp><max_sp>5</max_sp><attack>12</attack><defense>7</defense><spirit>3</spirit><agility>4</agility><exp>10</exp><gold>2</gold><drop_id>9</drop_id><actions><EnemyAction/></actions></Enemy></enemies>
             <troops><Troop id="0004"><name>Encontro</name><members><TroopMember id="0001"><enemy_id>3</enemy_id><x>48</x><y>72</y><invisible>F</invisible></TroopMember><TroopMember id="0002"><enemy_id>7</enemy_id><x>120</x><y>96</y><invisible>T</invisible></TroopMember></members><pages><TroopPage id="0001"/></pages></Troop></troops>
             <states><State id="0005"><name>Atordoado</name><type>1</type><priority>80</priority><restriction>1</restriction><persistence>0</persistence></State></states>
-            <animations><Animation id="0006"><name>Cura</name><animation_name>Magic1</animation_name><large>F</large><scope>0</scope><position>2</position><frames><AnimationFrame/><AnimationFrame/></frames><timings><AnimationTiming/></timings></Animation></animations>
-            <battleranimations><BattlerAnimation id="0007"><name>Hero classic</name><speed>6</speed><poses><BattlerAnimationPose id="0001"><name>Idle</name><battler_name>Hero1</battler_name><battler_index>5</battler_index></BattlerAnimationPose><BattlerAnimationPose id="0002"><name>Attack</name></BattlerAnimationPose></poses><weapons><BattlerAnimationWeapon id="0001"/></weapons></BattlerAnimation></battleranimations>
+            <animations><Animation id="0006"><name>Cura</name><animation_name>Magic1</animation_name><large>F</large><scope>0</scope><position>2</position><frames><AnimationFrame id="0001"><cells><AnimationCellData id="0001"><valid>1</valid><cell_id>4</cell_id><x>-12</x><y>8</y><zoom>120</zoom><tone_red>100</tone_red><tone_green>90</tone_green><tone_blue>80</tone_blue><tone_gray>0</tone_gray><transparency>25</transparency></AnimationCellData></cells></AnimationFrame><AnimationFrame id="0002"/></frames><timings><AnimationTiming/></timings></Animation></animations>
+            <battleranimations><BattlerAnimation id="0007"><name>Hero classic</name><speed>6</speed><poses><BattlerAnimationPose id="0001"><name>Idle</name><battler_name>Hero1</battler_name><battler_index>5</battler_index><animation_type>1</animation_type><battle_animation_id>6</battle_animation_id></BattlerAnimationPose><BattlerAnimationPose id="0002"><name>Attack</name></BattlerAnimationPose></poses><weapons><BattlerAnimationWeapon id="0001"><name>Sword</name><weapon_name>BattleWeapon</weapon_name><weapon_index>3</weapon_index></BattlerAnimationWeapon></weapons></BattlerAnimation></battleranimations>
         </Database></LDB>"#;
         let document = roxmltree::Document::parse(xml).unwrap();
         let mut report = InspectReport::default();
@@ -3218,9 +3334,11 @@ mod tests {
         assert_eq!(report.skills[0].switch_id, Some(4));
         assert_eq!(report.skills[0].scope, Some(3));
         assert_eq!(report.items[0].item_type, Some(6));
+        assert_eq!(report.items[0].weapon_animation, Some(-1));
         assert_eq!(report.items[1].item_type, Some(1));
         assert_eq!(report.items[1].actor_set, Some(vec![true, false, true]));
         assert_eq!(report.items[1].class_set, Some(vec![false, true]));
+        assert_eq!(report.items[1].weapon_animation, Some(4));
         assert_eq!(report.enemies[0].action_count, 1);
         assert_eq!(report.enemies[0].max_hp, Some(80));
         assert_eq!(report.troops[0].member_count, 2);
@@ -3234,6 +3352,21 @@ mod tests {
         assert_eq!(report.states[0].restriction, Some(1));
         assert_eq!(report.animations[0].frame_count, 2);
         assert_eq!(report.animations[0].timing_count, 1);
+        let frame = &report.animation_frames[&6][0];
+        assert_eq!(frame.id, Some(1));
+        assert_eq!(frame.cells[0].id, Some(1));
+        assert_eq!(frame.cells[0].valid, Some(1));
+        assert_eq!(frame.cells[0].cell_id, Some(4));
+        assert_eq!(frame.cells[0].x, Some(-12));
+        assert_eq!(frame.cells[0].y, Some(8));
+        assert_eq!(frame.cells[0].zoom, Some(120));
+        assert_eq!(frame.cells[0].tone_red, Some(100));
+        assert_eq!(frame.cells[0].tone_green, Some(90));
+        assert_eq!(frame.cells[0].tone_blue, Some(80));
+        assert_eq!(frame.cells[0].tone_gray, Some(0));
+        assert_eq!(frame.cells[0].transparency, Some(25));
+        let default_frame = &report.animation_frames[&6][1];
+        assert_eq!(default_frame.cells.len(), 0);
         assert_eq!(report.battler_animations[0].id, 7);
         assert_eq!(report.battler_animations[0].name, "Hero classic");
         assert_eq!(report.battler_animations[0].speed, Some(6));
@@ -3252,11 +3385,42 @@ mod tests {
         );
         assert_eq!(report.battler_animations[0].poses[0].battler_index, Some(5));
         assert_eq!(
+            report.battler_animations[0].poses[0].animation_type,
+            Some(1)
+        );
+        assert_eq!(
+            report.battler_animations[0].poses[0].battle_animation_id,
+            Some(6)
+        );
+        assert_eq!(
             report.battler_animations[0].poses[1].name.as_deref(),
             Some("Attack")
         );
         assert_eq!(report.battler_animations[0].poses[1].battler_name, None);
-        assert_eq!(report.battler_animations[0].poses[1].battler_index, None);
+        assert_eq!(report.battler_animations[0].poses[1].battler_index, Some(0));
+        assert_eq!(
+            report.battler_animations[0].poses[1].animation_type,
+            Some(0)
+        );
+        assert_eq!(
+            report.battler_animations[0].poses[1].battle_animation_id,
+            Some(1)
+        );
+        assert_eq!(report.battler_animations[0].weapons[0].id, Some(1));
+        assert_eq!(
+            report.battler_animations[0].weapons[0].name.as_deref(),
+            Some("Sword")
+        );
+        assert_eq!(
+            report.battler_animations[0].weapons[0]
+                .weapon_name
+                .as_deref(),
+            Some("BattleWeapon")
+        );
+        assert_eq!(
+            report.battler_animations[0].weapons[0].weapon_index,
+            Some(3)
+        );
 
         let serialized = serde_json::to_value(&report).unwrap();
         assert_eq!(serialized["troops"][0]["members"][0]["enemy_id"], 3);
@@ -3268,7 +3432,34 @@ mod tests {
             serialized["battler_animations"][0]["poses"][0]["battler_index"],
             5
         );
-        assert!(serialized["battler_animations"][0]["poses"][1]["battler_index"].is_null());
+        assert_eq!(
+            serialized["battler_animations"][0]["poses"][0]["animation_type"],
+            1
+        );
+        assert_eq!(
+            serialized["battler_animations"][0]["poses"][0]["battle_animation_id"],
+            6
+        );
+        assert_eq!(
+            serialized["battler_animations"][0]["weapons"][0]["weapon_name"],
+            "BattleWeapon"
+        );
+        assert_eq!(
+            serialized["battler_animations"][0]["weapons"][0]["weapon_index"],
+            3
+        );
+        assert_eq!(
+            serialized["battler_animations"][0]["poses"][1]["battler_index"],
+            0
+        );
+        assert_eq!(
+            serialized["battler_animations"][0]["poses"][1]["animation_type"],
+            0
+        );
+        assert_eq!(
+            serialized["battler_animations"][0]["poses"][1]["battle_animation_id"],
+            1
+        );
     }
 
     #[test]

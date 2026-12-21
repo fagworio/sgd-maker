@@ -99,6 +99,7 @@ fn sample_battle_doc() -> IrDocument {
                     hit: 95,
                     critical_hit: 15,
                     animation_id: None,
+                    weapon_animation: None,
                     state_chance: 0,
                 }),
                 occasion_field: Some(false),
@@ -121,6 +122,7 @@ fn sample_battle_doc() -> IrDocument {
                     hit: 0,
                     critical_hit: 0,
                     animation_id: None,
+                    weapon_animation: None,
                     state_chance: 0,
                 }),
                 occasion_field: Some(false),
@@ -145,6 +147,7 @@ fn sample_battle_doc() -> IrDocument {
             },
         ],
         attributes: Vec::new(),
+        animations: Vec::new(),
         enemies: vec![IrEnemy {
             id: 1,
             name: "Goblin".to_owned(),
@@ -163,6 +166,9 @@ fn sample_battle_doc() -> IrDocument {
             name: "GoblinDuo".to_owned(),
             member_count: 2,
             page_count: 0,
+            auto_alignment: Some(false),
+            terrain_set: None,
+            appear_randomly: Some(false),
             members: vec![
                 IrTroopMember {
                     id: 1,
@@ -203,6 +209,31 @@ fn md05_03_compiles_deterministic_battle_tables_and_equipment_stats() {
     assert!(hdr.contains("SteelBlade") || hdr.contains("Alex"));
     assert!(hdr.contains("PoisonStrike"));
     assert!(hdr.contains("Goblin"));
+    assert!(hdr.contains("u8 auto_alignment;"));
+    assert!(hdr.contains("{ \"GoblinDuo\", 0, 2,"));
+}
+
+#[test]
+fn preserves_troop_auto_alignment_in_compiled_runtime_spec() {
+    let mut doc = sample_battle_doc();
+    doc.troops[0].auto_alignment = Some(true);
+
+    let compiled = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject)
+        .expect("valid troop auto-alignment must compile");
+    assert!(compiled.troops[0].auto_alignment);
+
+    let header = emit_sgdk_battle_header(&compiled);
+    assert!(header.contains("{ \"GoblinDuo\", 1, 2,"));
+}
+
+#[test]
+fn rejects_troop_when_auto_alignment_is_missing() {
+    let mut doc = sample_battle_doc();
+    doc.troops[0].auto_alignment = None;
+
+    let error = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject)
+        .expect_err("missing formation semantics must fail closed");
+    assert!(error.contains("no valid auto_alignment flag"));
 }
 
 #[test]

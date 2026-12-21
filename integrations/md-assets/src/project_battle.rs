@@ -232,6 +232,28 @@ fn pose_asset(
                 name_needles.join("/")
             )
         })?;
+    match pose.animation_type {
+        Some(0) => {}
+        Some(1) => {
+            return Err(format!(
+                "actor id={actor_id} pose '{}' uses RM2K3 battle-animation type with battle_animation_id={}; this profile does not render common Battle/Battle2 animation cells and will not substitute a BattleCharSet row",
+                pose.name.as_deref().unwrap_or("<unnamed>"),
+                pose.battle_animation_id.unwrap_or(1)
+            ));
+        }
+        Some(animation_type) => {
+            return Err(format!(
+                "actor id={actor_id} pose '{}' has unsupported RM2K3 animation_type={animation_type}",
+                pose.name.as_deref().unwrap_or("<unnamed>")
+            ));
+        }
+        None => {
+            return Err(format!(
+                "actor id={actor_id} pose '{}' has no valid animation_type in Project Core IR",
+                pose.name.as_deref().unwrap_or("<unnamed>")
+            ));
+        }
+    }
     let name = pose
         .battler_name
         .as_deref()
@@ -300,6 +322,7 @@ mod tests {
             items: vec![],
             states: vec![],
             attributes: vec![],
+            animations: vec![],
             enemies: vec![IrEnemy {
                 id: 3,
                 name: "Mantis".to_owned(),
@@ -311,6 +334,9 @@ mod tests {
                 name: "Encounter".to_owned(),
                 member_count: 2,
                 page_count: 0,
+                auto_alignment: Some(false),
+                terrain_set: None,
+                appear_randomly: Some(false),
                 members: vec![
                     IrTroopMember {
                         id: 1,
@@ -338,26 +364,35 @@ mod tests {
                         name: Some("Basic (Idle)".to_owned()),
                         battler_name: Some("Man2 B".to_owned()),
                         battler_index: Some(2),
+                        animation_type: Some(0),
+                        ..Default::default()
                     },
                     IrBattlerAnimationPose {
                         id: Some(2),
                         name: Some("Left Attack".to_owned()),
                         battler_name: Some("Man2 B".to_owned()),
                         battler_index: Some(0),
+                        animation_type: Some(0),
+                        ..Default::default()
                     },
                     IrBattlerAnimationPose {
                         id: Some(4),
                         name: Some("Skill".to_owned()),
                         battler_name: Some("Man2 B".to_owned()),
                         battler_index: Some(0),
+                        animation_type: Some(0),
+                        ..Default::default()
                     },
                     IrBattlerAnimationPose {
                         id: Some(11),
                         name: Some("Victory".to_owned()),
                         battler_name: Some("Man2 B".to_owned()),
                         battler_index: Some(5),
+                        animation_type: Some(0),
+                        ..Default::default()
                     },
                 ],
+                weapons: Vec::new(),
             }],
         }
     }
@@ -397,6 +432,20 @@ mod tests {
         let error = select_project_battle_data(&source, Some(2)).expect_err("missing pose row");
 
         assert!(error.contains("no battler_index"));
+    }
+
+    #[test]
+    fn refuses_battle_animation_pose_until_common_animation_cells_are_supported() {
+        let mut source = document();
+        source.battler_animations[0].poses[1].animation_type = Some(1);
+        source.battler_animations[0].poses[1].battle_animation_id = Some(9);
+
+        let error =
+            select_project_battle_data(&source, Some(2)).expect_err("unsupported pose type");
+
+        assert!(error.contains("battle-animation type"));
+        assert!(error.contains("battle_animation_id=9"));
+        assert!(error.contains("will not substitute a BattleCharSet row"));
     }
 
     #[test]

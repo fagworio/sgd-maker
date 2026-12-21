@@ -140,6 +140,35 @@ static void test_mixed_enemy_sizes_keep_authored_positions(void) {
     }
 }
 
+static void test_rm2k3_auto_aligned_formations_use_real_dimensions(void) {
+    const Md08U16 widths[] = { 72, 72, 88, 56 };
+    const Md08U16 heights[] = { 72, 72, 88, 64 };
+    Md08BattleRect enemies[4];
+
+    assert(md08_layout_enemies_auto(widths, heights, 1, 320, 144, enemies));
+    assert(enemies[0].x >= 8 && enemies[0].x + enemies[0].width <= 168);
+    assert(enemies[0].y == 36);
+
+    assert(md08_layout_enemies_auto(widths, heights, 3, 320, 144, enemies));
+    assert(enemies[0].x == enemies[1].x);
+    assert(enemies[0].y == 0 && enemies[1].y == 72);
+    assert(enemies[2].x > enemies[0].x);
+    assert(enemies[2].y == 28);
+    assert_no_overlap(enemies, 3);
+
+    const Md08U16 mixed_widths[] = { 48, 64, 32, 56 };
+    const Md08U16 mixed_heights[] = { 80, 64, 48, 72 };
+    assert(md08_layout_enemies_auto(mixed_widths, mixed_heights, 4, 320, 144, enemies));
+    assert(enemies[0].x == enemies[1].x && enemies[2].x > enemies[0].x);
+    assert(enemies[0].y == 0 && enemies[1].y == 80);
+    assert(enemies[2].y == 12 && enemies[3].y == 60);
+    assert_no_overlap(enemies, 4);
+    for (unsigned i = 0; i < 4; i++) {
+        assert(enemies[i].x >= 8 && enemies[i].x + enemies[i].width <= 168);
+        assert(enemies[i].y >= 0 && enemies[i].y + enemies[i].height <= 144);
+    }
+}
+
 static void test_4v4_and_mixed_enemy_dimensions(void) {
     const Md08U16 hero_w[] = { 48, 48, 48, 48 };
     const Md08U16 hero_h[] = { 48, 48, 48, 48 };
@@ -240,9 +269,10 @@ int main(void) {
     test_3v2_dynamic_formation();
     test_2v3_real_asset_scanline_budget();
     test_mixed_enemy_sizes_keep_authored_positions();
+    test_rm2k3_auto_aligned_formations_use_real_dimensions();
     test_4v4_and_mixed_enemy_dimensions();
     test_4v3_real_enemy_dimensions_fit_vdp_scanline_budget();
     test_invalid_layouts_are_rejected();
-    puts("battle layout: 1v1, 2v3, 3v2, 4v3, 4v4 and invalid geometry passed");
+    puts("battle layout: 1v1, authored/auto-aligned 2v3/3v2/4v3/4v4 and invalid geometry passed");
     return 0;
 }

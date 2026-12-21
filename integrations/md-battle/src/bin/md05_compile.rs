@@ -127,6 +127,7 @@ fn synthetic_battle_doc() -> IrDocument {
                     hit: 95,
                     critical_hit: 15,
                     animation_id: None,
+                    weapon_animation: None,
                     state_chance: 0,
                 }),
                 occasion_field: Some(false),
@@ -149,6 +150,7 @@ fn synthetic_battle_doc() -> IrDocument {
                     hit: 0,
                     critical_hit: 0,
                     animation_id: None,
+                    weapon_animation: None,
                     state_chance: 0,
                 }),
                 occasion_field: Some(false),
@@ -173,6 +175,7 @@ fn synthetic_battle_doc() -> IrDocument {
             },
         ],
         attributes: Vec::new(),
+        animations: Vec::new(),
         enemies: vec![IrEnemy {
             id: 1,
             name: "Goblin".to_owned(),
@@ -191,6 +194,9 @@ fn synthetic_battle_doc() -> IrDocument {
             name: "GoblinScout".to_owned(),
             member_count: 1,
             page_count: 0,
+            auto_alignment: Some(false),
+            terrain_set: None,
+            appear_randomly: Some(false),
             members: vec![IrTroopMember {
                 id: 1,
                 enemy_id: 1,

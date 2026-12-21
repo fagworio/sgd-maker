@@ -6,13 +6,13 @@ pub mod reader;
 pub use compatibility::evaluate_compatibility;
 pub use lmu_events::parse_lmu_events;
 pub use model::{
-    IR_SCHEMA_VERSION, IrActor, IrAttribute, IrAttributeKind, IrBattlerAnimation,
-    IrBattlerAnimationPose, IrBundle, IrChoiceCancelMode, IrClass, IrCompareOp, IrConditionKind,
-    IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrEnemy, IrEquipmentStats, IrEventCommand,
-    IrEventLayer, IrEventPage, IrEventTrigger, IrInitialEquipment, IrItem, IrItemKind,
-    IrLearnedSkill, IrMap, IrMapEvent, IrMapKind, IrNpcGraphic, IrPageCondition, IrPlayerStart,
-    IrProjectMetadata, IrSkill, IrState, IrSwitchOp, IrTroop, IrTroopMember, IrVariableOp,
-    IrVariableOperand,
+    IR_SCHEMA_VERSION, IrActor, IrAnimation, IrAnimationCellData, IrAnimationFrame, IrAttribute,
+    IrAttributeKind, IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon,
+    IrBundle, IrChoiceCancelMode, IrClass, IrCompareOp, IrConditionKind, IrDiagnostic,
+    IrDiagnosticSeverity, IrDocument, IrEnemy, IrEquipmentStats, IrEventCommand, IrEventLayer,
+    IrEventPage, IrEventTrigger, IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap,
+    IrMapEvent, IrMapKind, IrNpcGraphic, IrPageCondition, IrPlayerStart, IrProjectMetadata,
+    IrSkill, IrState, IrSwitchOp, IrTroop, IrTroopMember, IrVariableOp, IrVariableOperand,
 };
 pub use reader::{IrError, load_ir_from_project};
 
@@ -231,6 +231,17 @@ mod tests {
                 let bundle = load_ir_from_project(&qa_fixture).expect("QA fixture IR load");
                 let after = snapshot_file_bytes(&qa_fixture);
                 assert_eq!(before, after, "QA fixture must remain untouched");
+                assert!(
+                    !bundle.document.animations.is_empty(),
+                    "QA fixture IR must retain common battle-animation records"
+                );
+                assert!(
+                    bundle.document.animations.iter().any(|animation| animation
+                        .frames
+                        .iter()
+                        .any(|frame| !frame.cells.is_empty())),
+                    "QA fixture IR must retain animation cells for at least one frame"
+                );
                 for kind in [
                     IrItemKind::Weapon,
                     IrItemKind::Shield,

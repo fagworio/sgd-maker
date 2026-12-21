@@ -92,6 +92,7 @@ pub struct CompiledTroopMember {
 pub struct CompiledTroop {
     pub troop_id: u32,
     pub name: String,
+    pub auto_alignment: bool,
     pub members: Vec<CompiledTroopMember>,
 }
 
@@ -366,6 +367,12 @@ pub fn compile_battle_database(
     sorted_troops.sort_by_key(|t| t.id);
     for tr in sorted_troops {
         let name = validate_ascii_name("troop", tr.id, &tr.name)?;
+        let auto_alignment = tr.auto_alignment.ok_or_else(|| {
+            format!(
+                "troop id={} has no valid auto_alignment flag in Project Core IR",
+                tr.id
+            )
+        })?;
         if tr.members.len() > MAX_TROOP_ENEMIES {
             return Err(format!(
                 "troop id={} has {} members (> max {MAX_TROOP_ENEMIES})",
@@ -420,6 +427,7 @@ pub fn compile_battle_database(
         compiled_troops.push(CompiledTroop {
             troop_id: tr.id,
             name,
+            auto_alignment,
             members,
         });
     }

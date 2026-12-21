@@ -77,6 +77,7 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
                 hit: 95,
                 critical_hit: 10,
                 animation_id: None,
+                weapon_animation: None,
                 state_chance: 0,
             }),
             occasion_field: Some(false),
@@ -107,6 +108,7 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
             d_rate: 50,
             e_rate: 0,
         }],
+        animations: Vec::new(),
         enemies: vec![IrEnemy {
             id: 1,
             name: "Slime".to_owned(),
@@ -124,6 +126,9 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
             name: "SlimePack".to_owned(),
             member_count: 5,
             page_count: 0,
+            auto_alignment: Some(false),
+            terrain_set: None,
+            appear_randomly: Some(false),
             members: vec![IrTroopMember {
                 id: 1,
                 enemy_id: 1,

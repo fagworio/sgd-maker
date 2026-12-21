@@ -81,6 +81,7 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
 
     out.push_str("typedef struct {\n");
     out.push_str("    const char *name;\n");
+    out.push_str("    u8 auto_alignment;\n");
     out.push_str("    u8 member_count;\n");
     out.push_str("    Md05TroopMemberSpec members[MD05_MAX_ENEMIES];\n");
     out.push_str("} Md05TroopSpec;\n\n");
@@ -201,8 +202,9 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
         }
         let _ = writeln!(
             out,
-            "    {{ \"{}\", {}, {{ {{ {}, {}, {} }}, {{ {}, {}, {} }}, {{ {}, {}, {} }}, {{ {}, {}, {} }} }} }},",
+            "    {{ \"{}\", {}, {}, {{ {{ {}, {}, {} }}, {{ {}, {}, {} }}, {{ {}, {}, {} }}, {{ {}, {}, {} }} }} }},",
             t.name,
+            u8::from(t.auto_alignment),
             t.members.len(),
             ms[0].0,
             ms[0].1,
