@@ -14,7 +14,7 @@
 - A prancha (`2000×1431`, 1316897 bytes, SHA-256 `0ce110282528dae7faee11b8bfeba79da0b52a58dd42a5cd3ba27b862a2293a3`) mantém os cinco estágios Man2 B/Horse e agora usa a captura de seleção de Mantis nos estágios BlastEm; a comparação inferior permanece em estado de comandos de RPG_RT.exe e BlastEm. Ela confirma lado/orientação e registra a divergência de UI/fundo, sem alegar paridade pixel a pixel.
 - O MP4 atual (15 s, 416751 bytes, SHA-256 `e34c8ddfc9e48f2ea3465e037c7bc2f0d023a66c8f7b686bdc9c66526ddc7ff5`) usa esta ROM, H.264 640×448, AAC 48 kHz stereo, captura do monitor PipeWire/Pulse real, RMS −23,6 dB/pico −13,8 dB. O trecho contém a seleção e um turno de inimigo; não mostra ação manual do herói.
 - MD08 continua `IN_PROGRESS`: a fixture real tem `System.party=[1]` e encontro 1×3; party real 3×2/4+, formações especiais, efeitos/poses simultâneos, scanline física, NPC/diálogo e SRAM cold boot permanecem sem homologação. Não marcar `PASS`.
-- A atualização in-place e o readback dos oito IDs no Drive ficam pendentes para este novo bundle; manter a pasta plana e os mesmos IDs.
+- Os oito artefatos desta revisão foram atualizados in-place nos IDs existentes da pasta `Meu Drive / antigravity / sgdmaker`; o readback de metadados confirmou tamanhos e SHA-256 iguais aos arquivos locais, e a listagem confirmou os nomes canônicos diretamente na pasta. IDs e histórico foram preservados, sem duplicatas.
 
 ## Retomada da party e captura atual — 2026-12-21
 
