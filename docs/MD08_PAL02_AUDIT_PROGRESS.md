@@ -68,6 +68,8 @@ Isso localiza melhor quantização e reconstrução, mas não prova composição
 
 Após essa alteração passaram `cargo fmt --all -- --check`, `TMPDIR=/dev/shm cargo clippy --workspace --all-targets -- -D warnings`, `TMPDIR=/dev/shm cargo test --workspace --quiet` (365 aprovados, 7 ignorados, 0 falhas), `git diff --check`, o teste focado de paleta (4/4) e nova build QA/RTP estrita.
 
+Commits locais: `ab6b4ef` e `99b738d`. Push permaneceu pendente: Git retornou `could not read Username for 'https://github.com'`; o conector de GitHub, usando o mesmo repositório, retornou 403 `Resource not accessible by integration` ao criar blob. A referência remota permaneceu em `ec9f3746e8ff393a9b64bab0891f7003af01876d`; nenhum push foi confirmado.
+
 ### Relatório dos anexos e ponto atual do conversor
 
 O relatório textual anexado diagnostica uma rampa lilás que perde tons intermediários no estágio de quantização BGR9 e recomenda preservação de rampa/contraste por material. A imagem de fluxo de PAL.02 propõe parser da paleta original, planejamento simultâneo da cena, quantização em tiles 8×8 e allocator; a imagem da parede D11 é um exemplo explicativo esquemático, não uma captura de origem verificável. A primeira prancha do histórico (cinco estágios) ajudou a atribuir a primeira diferença ao estágio de paleta, mas não elimina diferenças posteriores do renderer.

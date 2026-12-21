@@ -10,6 +10,7 @@
 - Preview real do compilador adicionado: baseline PAL.01 nos pixels não usados, planos PAL.02 nos tiles referenciados, reconstrução CRAM BGR9→RGB→BGR9 fail-closed. `make assets` QA estrito passou; prancha diagnóstica D11 `pal02-d11-comparison.png` SHA `abea163208e045bf627e916c2b84c61d1349457c34ac54a3deb0ab273340b025`, ChipSet original SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`. Crop inclui pixels D11 não usados, que permanecem baseline; distância 19716→0 é apenas para os pedidos efetivos. Não é evidência BlastEm, nem prancha final de cinco estágios.
 - Aplicação PAL.02 também rejeita atribuições conflitantes caso fontes sobrepostas escrevam banco/índice diferente no mesmo pixel; teste cobre não sobreposição geométrica dos 12 blocos autotile e compilação QA real passou com o gate.
 - Gates repetidos depois do preview passaram: fmt, Clippy workspace, workspace 365 aprovados/7 ignorados, teste focado de paleta 4/4, build QA/RTP `--require-real-assets` e `git diff --check`.
+- Código em commits locais `ab6b4ef` (planejador V2) e `99b738d` (preview/reconstrução e comparação D11). Push não concluído: `git push origin feat/md08-real-rtp-graphics` falhou por falta de usuário/credencial HTTPS; GitHub connector também recusou criação de blob com HTTP 403 `Resource not accessible by integration`. Ref remoto observado continua em `ec9f3746e8ff393a9b64bab0891f7003af01876d`; ambos os commits locais seguem não publicados.
 
 ## Identidade de origem por tile e bancos VDP — 2026-12-21
 
