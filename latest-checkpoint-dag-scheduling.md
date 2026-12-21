@@ -1,5 +1,12 @@
 # Checkpoint — DAG Scheduling e concorrência incremental
 
+## Tarefa AOT independente — compilador de UI host (2026-12-21)
+
+- O DAG agora contém `md08-ui-host-compiler` como tarefa separada, com `aot-runtime` + `shared-architecture` e aceite restrito à conversão determinística JSON autoral→SGDP binário, validação C host de `PRES` v1/v2 e referências, negativos de entrada e preservação de output existente.
+- Estado `COMPLETED` para a subtarefa, evidenciado por `codex/md08-aot-runtime-audit@14fa5ab940f00d025cdf432d7de8de864938fb08` e CI `50708668894` success. O DAG/roadmap AOT pai não está concluído: `aot-compiler-contracts` espera IR consolidada e homologação MD08; runtime e compilação end-to-end permanecem gates distintos.
+- `docs/DAG_SCHEDULING.md` explicita decomposição por contrato e proíbe promover automaticamente subtarefas host a conclusão de goal que exige execução no alvo.
+- Locks usados nesta atualização: `concurrency-policy` + `shared-architecture`; liberar após validar/commitar/publicar este checkpoint. Holder `megadrive` não alterado.
+
 **Goal:** revisão de política de concorrência e continuidade autônoma
 
 **Estado:** `REVIEW_REQUIRED`

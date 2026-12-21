@@ -4,6 +4,8 @@
 
 Uma sessão `IN_PROGRESS` ocupa somente os locks que adquiriu. O goal ou roadmap de nível superior permanece ativo enquanto houver qualquer tarefa independente `READY`. Um lock ocupado faz uma tarefa passar a `WAITING_LOCK`; dependências não concluídas produzem `WAITING_DEPENDENCY`. `BLOCKED` requer evidência de que não há alternativa segura executável. Não derive `BLOCKED` para o goal inteiro de uma única tarefa em espera.
 
+Decomponha tarefas amplas por evidência e contratos, não apenas por etapa de roadmap. Por exemplo, compilação de uma descrição declarativa para SGDP host pode ser concluída como tarefa independente enquanto integração com Semantic IR/runtime espera os gates MD08. O aceite de uma subtarefa precisa nomear seu limite (host, fixture, emulador ou hardware); não promove automaticamente seu goal pai a `COMPLETED`.
+
 O agendador não adquire, libera nem contorna locks. `scripts/dag_scheduler.py` lê o DAG e usa o probe de kernel de `scripts/session_lock.py` para classificar tarefas. O probe apenas tenta um lock não bloqueante e libera imediatamente o próprio descriptor; ele não altera metadata nem o holder. A classificação é uma fotografia, sujeita a corrida: antes de começar, a tarefa precisa adquirir seu bundle real de locks.
 
 ## Manifesto e estados

@@ -48,6 +48,19 @@
       "review_note": "The R10.12 worktree has uncommitted implementation and documentation changes while the ai-studio kernel lock is free. Reconcile its owner/checkpoint and lock before another session edits this task."
     },
     {
+      "id": "md08-ui-host-compiler",
+      "goal_id": "md08-ui-host-compiler-20261221",
+      "title": "Compile declarative presentation documents into validated SGDP data",
+      "depends_on": ["p0-architecture-continuity"],
+      "resources": ["AOT package host workspace", "Presentation payload schemas", "Rust/C producer-consumer tests"],
+      "files": ["integrations/md-package/**", "docs/MD08_AOT_DATA_DRIVEN_AUDIT.md", "docs/DEVLOG.md", "latest-checkpoint-md08-aot-audit.md"],
+      "contracts": ["PRES v1/v2", "STYL/BIND/STRS references", "SGDP manifest and section validation"],
+      "locks": ["aot-runtime", "shared-architecture"],
+      "acceptance": ["versioned declarative authoring input compiles to deterministic binary SGDP", "host C reader accepts schemas and all referenced IDs", "unknown fields/enums/versions and dangling references are rejected", "CLI refuses to overwrite an existing output", "status is explicitly host-only and does not claim Semantic IR or SGDK integration"],
+      "state": "COMPLETED",
+      "review_note": "Implemented at codex/md08-aot-runtime-audit@14fa5ab940f00d025cdf432d7de8de864938fb08; remote package CI run 50708668894 passed. Completion is limited to the independent host compiler task."
+    },
+    {
       "id": "parser-consolidation",
       "title": "Consolidate RPG Maker semantic parsing",
       "depends_on": ["p0-architecture-continuity"],
