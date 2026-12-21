@@ -1,5 +1,15 @@
 # Diário de desenvolvimento
 
+## 2026-12-21 — AOT MD08 por fatias DAG — IN_PROGRESS
+
+- O scheduler `docs/task-graph.json` na branch isolada `codex/dag-scheduling` mostra MD08 e parser em `WAITING_LOCK` por holder ativo de `megadrive`; R10.12 segue `REVIEW_REQUIRED` por worktree dirty preexistente; dependentes ficam `WAITING_DEPENDENCY`. Isso não bloqueia o goal MD08.12 inteiro: auditoria e contratos host podem avançar sem alterar recursos da faixa ativa.
+- Adquirido bundle `aot-runtime` + `shared-architecture` para atualizar a auditoria/checkpoint nesta worktree `codex/md08-aot-runtime-audit`. `megadrive` permaneceu com o holder existente. Como esta branch ainda tem cliente antigo de locks, a aquisição foi feita com o `hold-bundle` atualizado da worktree DAG.
+- A auditoria agora explicita fatias independentes, limites de arquivo/contrato, dependências e gates para host package, Semantic IR, prova vertical com duas fixtures e matriz multiplataforma. `Presentation IR`, `Target IR` completa, UI gerada da IR e consumo SGDK permanecem gaps; pacote host existente continua protótipo.
+- `RPG_RT.edb`, `integrations/md-package/target/`, worktrees MD08, R10.12 e Trilha A preservados. Não houve edição de runtime ou implementação compartilhada nesta retomada.
+- `git diff --check`: passou; diff dos três arquivos revisado. Nenhum teste Rust/C nem build SGDK foi executado porque não houve alteração de código neste incremento.
+- Uma tentativa de adicionar esta fatia ao DAG da branch de política foi revertida: `IN_PROGRESS` requer metadata de holder que corresponda ao `goal_id` da tarefa. O scheduler corretamente rejeitou a combinação atual; não foi forjado estado de lock. A auditoria permanece rastreada no checkpoint próprio.
+- Commit local e liberação dos locks adquiridos são o próximo gate operacional; integração remota não foi tentada nesta etapa.
+
 ## 2026-12-20 — Auditoria MD08 AOT orientada por dados — IN_PROGRESS
 
 - **CI dedicada do pacote:** `.github/workflows/md-package.yml` executa em push/PR quando mudam `md-package`, Project Core ou a fixture mínima; roda fmt do manifest independente, instala/cacheia liblcf 0.8.1 e chama `check-rust-c.sh` (Rust tests, Clippy, C11 e exports determinísticos), com os paths do converter/loader. `verify_architecture_contracts.py` exige esse workflow e as três watch paths. A primeira execução remota `50700852263` falhou no export porque o job não tinha `lcf2xml` e o Project Core omitiu `initial_party.source`; o log confirmou que a falha ocorreu após fmt e após 12 testes Rust/Clippy/C básicos passarem. A correção adiciona a mesma instalação/cache de liblcf da CI raiz. Sintaxe local YAML, verificador e check local passaram antes desta correção; é necessário executar novamente e aguardar a nova CI.

@@ -1,5 +1,16 @@
 # Checkpoint — MD08 AOT orientado por dados
 
+## Continuidade por DAG — auditoria AOT isolada (2026-12-21)
+
+- **Tarefa ativa:** `aot-audit-dag-continuation`; objetivo MD08.12 segue `IN_PROGRESS`, não `BLOCKED`. Branch `codex/md08-aot-runtime-audit`, worktree `/home/joaofagner/.codex/worktrees/codex/md08-aot-runtime-audit/sgd-maker`, baseline/head inicial `be804579c3f160243c383d8b13a4a77248be60c2`.
+- **Locks:** o cliente atualizado em `/home/joaofagner/.codex/worktrees/codex/dag-scheduling/sgd-maker/scripts/session_lock.py` adquiriu o bundle `aot-runtime` + `shared-architecture`. `megadrive` continua pertencendo a `md08-runtime-dialogue-validation-20261221` e não foi tocado. O `session_lock.py` desta branch antiga não suporta `hold-bundle`; nenhum arquivo MD08 compartilhado foi alterado.
+- **DAG/decisão:** execução do `docs/task-graph.json` na branch DAG classificou `md08-real-assets-runtime` e `parser-consolidation` como `WAITING_LOCK` (`megadrive`), R10.12 como `REVIEW_REQUIRED` por alterações existentes e descendentes como `WAITING_DEPENDENCY`. Trabalho documental/auditoria AOT independente segue possível sob os locks acima.
+- **Alteração:** `docs/MD08_AOT_DATA_DRIVEN_AUDIT.md` recebeu uma matriz explícita de fatias, permissões e dependências para auditoria, package host, IR, prova vertical e homologação. A seção afirma que locks são por recurso e que goal não fica bloqueado enquanto houver tarefa segura independente; não declara propostas arquiteturais implementadas.
+- **Preservação:** `RPG_RT.edb` e `integrations/md-package/target/` permanecem não rastreados e intocados. Nenhum arquivo da worktree MD08 ativa, da Trilha A ou de R10.12 foi editado.
+- **Validação:** DAG na branch `codex/dag-scheduling` apresentou as classificações descritas; probes mostraram `aot-runtime` e `shared-architecture` livres antes da aquisição e `megadrive` ocupado. `git diff --check` passou e o diff de três arquivos foi revisado. Não foram executados testes/build neste incremento documental.
+- **DAG em revisão:** uma tentativa de registrar a fatia de auditoria no manifesto foi revertida porque o protocolo atual exige que `IN_PROGRESS` tenha metadata com o mesmo `goal_id` da tarefa; a sessão aqui usa um `goal_id` diferente. A tarefa não foi falsamente marcada ativa, e o DAG da branch de política não recebeu estado inconsistente.
+- **Commit:** pendente neste checkpoint; realizar após registrar a revisão e confirmar identidade/upstream. Depois do lock `megadrive` ser liberado, reavaliar dependências antes de qualquer integração do pacote com MD08/runtime.
+
 ## Continuidade Trilha B — party inicial em Project Core e pacote
 
 - **Goal/trilha:** MD08.12 — continuidade AOT; incremento de semântica de party inicial e seção SGDP `PTY1`.

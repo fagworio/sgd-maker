@@ -75,6 +75,20 @@ Preparar duas fixtures descartáveis declarativas sem ativos privados novos: tr�
 
 Artefatos mínimos: manifests legíveis de cada fixture, pacote binário e dump de seções, ROM e SHA-256 por fixture, logs/versões, capturas equivalentes do runtime, teste Rust produtor, teste C consumidor e relatório de memória. Não editar manualmente o runtime entre builds. BlastEm comprova somente execução nesse emulador; outro emulador/hardware permanece gate separado.
 
+## Continuidade por DAG — fatias executáveis
+
+A agenda é por tarefa e recurso, não por goal monolítico. A tarefa de implementação MD08 permanece `WAITING_LOCK` enquanto a sessão titular possui `megadrive`; isso não impede trabalho isolado sem conflito. O probe é apenas uma fotografia: antes de editar, a tarefa precisa adquirir seu bundle real. Uma worktree diferente, por si só, não libera o mesmo recurso lógico.
+
+| Fatia | Escopo permitido nesta faixa | Dependências/gate | Lock |
+| --- | --- | --- | --- |
+| AOT audit/evidence | Revisar código e provas já existentes; mapear fronteiras, dependências, formatos e gaps nesta auditoria/checkpoint. Não editar os módulos MD08 ativos. | Pode avançar paralelamente; fatos de checkout concorrente identificados como observação local e datada. | `aot-runtime` + `shared-architecture` |
+| Package host contracts | Evoluir somente schemas e testes do workspace `integrations/md-package` em sua worktree, desde que não altere ABI/runtime compartilhado. | Requer revisão contra MD08/IR; qualquer contrato compartilhado ou integração ao runtime aguarda titular e `megadrive`. | `aot-runtime` + `shared-architecture`; `megadrive` para ABI/integration |
+| Semantic IR integration | Incorporar dados de origem na IR e resolver importação/paridade. | Aguarda `parser-consolidation` e evidência diferencial; não criar parser concorrente. | `shared-architecture` + `megadrive` |
+| Vertical runtime proof | Exportar duas fixtures e consumir ambos pacotes com o mesmo C/SGDK. | Depois de IR e contratos aprovados; mesma base C entre as builds e QA isolada. | `megadrive` + `shared-architecture` |
+| Hardware and compatibility | Medir limites e executar matriz de plataformas. | Depois da prova vertical; cada plataforma recebe evidência separada. | `homologation` e locks de alteração que forem necessários |
+
+Assim, um goal superior segue ativo enquanto existir fatia independente `READY`/`IN_PROGRESS`. Use `WAITING_LOCK` apenas na tarefa conflitante, `WAITING_DEPENDENCY` nas descendentes e `BLOCKED` somente após demonstrar que alternativas seguras se esgotaram. A classificação do scheduler não é execução nem prova de aceite.
+
 ## Ordem e dependências
 
 1. Fechar os gates gráficos/funcionais de MD08.00-A sem reabrir P0; manter a prova de layout atual separada da homologação completa.
