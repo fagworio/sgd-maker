@@ -278,6 +278,10 @@ A tabela anterior de quadrantes não correspondia exatamente às regras dos lado
 
 ### MD08.01 — confirmar transição existente até Map0003 (2026-12-21)
 
+### MD08.01 — builds reproduzíveis Map0002 e gates (2026-12-21)
+
+Em cópia isolada do commit `48ffd40`, duas builds limpas com `QA_AUTODEMO=0` e `EXTRA_FLAGS` vazio geraram ROMs byte-idênticas de 262.144 B, SHA-256 `006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455`; candidata local `rom-md08-map2-repro-48ffd40.bin`. A entrada compilada é Map0002 20×15 (10,6), 282 tiles, 11 metatiles/44 quadrantes superiores prioritários, 680 quadrantes transparentes, zero células de água. VRAM estimada: 32.608 B exploração e 54.720 B batalha; DMA estimado: 1.152 B e 7.040 B/frame. Formato, Clippy, testes Rust workspace, testes C layout/FSM e 13+10 testes md-map passaram. A prova Runtime/BlastEm desta nova ROM e água equivalente RPG_RT ainda faltam; por isso a candidata não substitui o demo canônico e MD08.01 segue `IN_PROGRESS`.
+
 Leitura read-only de `Map0002.lmu` confirmou que o evento EV0002 em (10,11) já transfere para Map0003 (9,6). Não é necessário editar o LMT ou criar mapa para comparar água em RPG_RT. Os hashes de `RPG_RT.lmt` e Map0001/2/3 conferem com a cópia QA-base; uma cópia QA descartável marcada foi criada e seu manifesto validado. O build real Map0002 continua determinístico no header; `md-map` passou 13 unitários + 10 integração. A execução visual RPG_RT continua pendente porque o inventário de computador não expôs uma janela nativa do editor/runtime. Próximo passo: usar Test Play visual pelo caminho de evento já existente e comparar Map0003; manter a trilha `IN_PROGRESS`.
 
 - Map0003 `World Map` já existe na fixture QA, mede 20×15 e contém 175 células de água; não foi criado ou editado. Map0002 `Brian's House` permanece o cenário-base controlado de produção.

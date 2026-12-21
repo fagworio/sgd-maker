@@ -550,6 +550,14 @@ Capturei o Map0002 de início LMT (10,6) no RPG_RT (644×484, SHA `31cbccafcfd4e
 Publicação da comparação Map0002 na pasta plana: captura RPG_RT ID `1aLvq_ldtcTDiZOZFJM_wjJTqZZEyoZMK`; prancha equivalente ID `1yr8bP9BswONbfaZCwNcRK9gQGosJ_1VI`. Ambos foram enviados ao pai canônico `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`; readback confirmou a captura com 53.570 B e SHA `31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e`, e a prancha com 213.787 B e SHA `3589293bc9c82d78133e7022474cb583b9df480d983f6f5c213149ab0859d8ba`.
 # Checkpoint PAL.01 — rampa lilás e análise do anexo — 2026-12-21
 
+## MD08.01 — builds limpas reproduzíveis — 2026-12-21
+
+- Em cópia limpa de arquivos rastreados do commit `48ffd40`, duas execuções `make clean all QA_AUTODEMO=0` com `--require-real-assets` (fixture QA + RTP) produziram ROM de 262.144 B, ambas SHA-256 `006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455`; `EXTRA_FLAGS` ficou vazio e não houve `-DQA_AUTODEMO`. Candidata persistente local: `experiments/md08-real-rtp-graphics/out/rom-md08-map2-repro-48ffd40.bin`. Não substituí o demo publicado porque a candidata ainda não foi capturada em runtime.
+- Relatório compilado: Map0002 Brian's House, 20×15, origem LMT (10,6), 282 tiles, 11 tiles upper prioritários (44 quadrantes), 680 quadrantes transparentes e zero água. Header SHA-256 `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a2f31fad32`. Estimativas VDP: exploração 32.608 B VRAM/1.152 B DMA; batalha 54.720 B VRAM/7.040 B DMA. São estimativas estáticas.
+- Passaram formato Rust, Clippy workspace, `cargo test --workspace`, `make test` (battle layout/FSM) e `md-map` (13 unitários + 10 integração). Workspace teve testes ignorados por dependência de fixture QA local, sem falhas.
+- `make clean` na worktree foi interrompido numa pasta root-owned de capturas; todos os 23 arquivos removidos parcialmente foram restaurados do snapshot e `diff -qr` confirmou igualdade integral de `out` ao snapshot. Sem chmod ou remoção de captura/processo alheio.
+- Visual ainda pendente. O usuário autorizou habilitar controle nativo, mas a ferramenta CUA continua retornando `apps=[]` e não expõe `cua.computer`; não foi possível abrir RPG_RT/Test Play. A rota já existe por evento: Map0002 EV0002 (10,11) → Map0003 (9,6). Manter `IN_PROGRESS` até capturar a cena equivalente e vincular a evidência ao SHA ROM.
+
 ## MD08.01 — rota existente até a água (2026-12-21)
 
 - Confirmado por leitura LCF read-only: Map0002 EV0002 em (10,11) transfere para Map0003 em (9,6); Map0001 EV0004 retorna a Map0002 (12,5). A água já é alcançável sem alterar dados ou criar mapas.
