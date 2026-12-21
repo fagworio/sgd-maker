@@ -22,6 +22,8 @@ O agendador não adquire, libera nem contorna locks. `scripts/dag_scheduler.py` 
 
 Estados `IN_PROGRESS`, `BLOCKED`, `REVIEW_REQUIRED` e `COMPLETED` são explícitos. O scheduler só aceita `IN_PROGRESS` quando todos os locks declarados estão no kernel e a metadata aponta para o `goal_id` da tarefa. `READY`, `WAITING_LOCK` e `WAITING_DEPENDENCY` são reavaliados a cada execução. Uma tarefa pode ficar `WAITING_LOCK` enquanto outra tarefa sem conflito continua `READY`.
 
+Um lock livre não prova que uma worktree esteja limpa nem que não exista trabalho a preservar. Se houver alterações locais cujo owner/checkpoint/lock não esteja reconciliado, marque a tarefa `REVIEW_REQUIRED`; não gere outra cópia concorrente do mesmo trabalho.
+
 ## Locks, hierarquia e compatibilidade
 
 Os nomes legados (`megadrive`, `shared-architecture`, `ai-studio`) continuam sendo locks exclusivos. Esta revisão não introduz locks de componente que possam contornar uma sessão antiga usando apenas o lock da trilha. Locks de componente só poderão ser introduzidos depois que todos os holders/clients relevantes adotarem o mesmo protocolo de conflitos.

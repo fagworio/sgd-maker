@@ -44,7 +44,8 @@
       "contracts": ["typed database operations", "QA transaction protocol"],
       "locks": ["ai-studio"],
       "acceptance": ["class creation is implemented through supported layers", "actor expansion remains backward compatible", "QA and runtime gates have evidence"],
-      "state": "READY"
+      "state": "REVIEW_REQUIRED",
+      "review_note": "The R10.12 worktree has uncommitted implementation and documentation changes while the ai-studio kernel lock is free. Reconcile its owner/checkpoint and lock before another session edits this task."
     },
     {
       "id": "parser-consolidation",
@@ -53,7 +54,7 @@
       "resources": ["Project Core", "LCF parser", "semantic fixtures"],
       "files": ["crates/project-core/**", "integrations/md-ir/**", "integrations/md-map/**"],
       "contracts": ["source import", "diagnostics", "versioned field coverage"],
-      "locks": ["shared-architecture"],
+      "locks": ["megadrive", "shared-architecture"],
       "acceptance": ["owners of fields and parsers are inventoried", "differential fixtures cover each migrated field", "no parser is removed without parity evidence"],
       "state": "READY"
     },

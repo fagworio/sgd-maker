@@ -20,6 +20,11 @@ def task(task_id, *, deps=(), locks=(), state="READY"):
 
 
 class DagSchedulerTests(unittest.TestCase):
+    def test_parser_consolidation_declares_both_shared_and_md08_locks(self):
+        manifest = pathlib.Path(__file__).resolve().parents[1] / "docs/task-graph.json"
+        tasks = {item["id"]: item for item in load_tasks(manifest)}
+        self.assertEqual(set(tasks["parser-consolidation"]["locks"]), {"megadrive", "shared-architecture"})
+
     def test_locked_task_does_not_block_independent_ready_task(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
@@ -100,6 +105,13 @@ class DagSchedulerTests(unittest.TestCase):
                     classify_tasks([active], root)
             finally:
                 release_track_lock("runtime", holder.session_id, locks_root=root)
+
+    def test_review_required_task_stays_out_of_ready_queue_when_lock_is_free(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pending_review = task("r10-12", state="REVIEW_REQUIRED")
+            pending_review["review_note"] = "uncommitted worktree changes"
+            result = classify_tasks([pending_review], pathlib.Path(tmp))[0]
+            self.assertEqual(result["effective_state"], "REVIEW_REQUIRED")
 
     def test_manifest_rejects_dependency_cycle(self):
         with tempfile.TemporaryDirectory() as tmp:

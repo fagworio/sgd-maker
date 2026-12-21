@@ -29,10 +29,10 @@ O holder MD08 encontrado durante esta continuação foi `codex-md08-runtime-evid
 ## Evidência e pendências
 
 - O probe do lock `megadrive` detectou holder ativo enquanto a faixa de política continuou executável. Este é o comportamento que o DAG deve preservar.
-- `python3 -m unittest discover -s scripts -p 'test_*.py' -v`: 57 testes passaram.
-- Após o endurecimento final da validação de tipos, repetidos os focados: `test_session_lock.py` 8/8 e `test_dag_scheduler.py` 5/5.
+- `python3 -m unittest discover -s scripts -p 'test_*.py' -v`: 59 testes passaram.
+- Após o endurecimento final da validação de tipos, revisão de worktree e locks do parser, repetidos os focados: `test_session_lock.py` 8/8 e `test_dag_scheduler.py` 7/7.
 - `python3 scripts/verify_architecture_contracts.py`: passou e agora valida a presença/referências DAG e o manifesto acíclico.
-- `python3 scripts/dag_scheduler.py docs/task-graph.json`: MD08 `WAITING_LOCK` com owner `codex-md08-runtime-evidence-20261221`; R10.12 `READY`; parser `WAITING_LOCK` por `shared-architecture`; downstream `WAITING_DEPENDENCY`. A própria tarefa de política passou a `REVIEW_REQUIRED` após os gates locais.
+- `python3 scripts/dag_scheduler.py docs/task-graph.json`: MD08 `WAITING_LOCK` com owner `codex-md08-runtime-evidence-20261221`; parser declara e espera `megadrive` + `shared-architecture` porque sua área inclui `md-ir`; downstream `WAITING_DEPENDENCY`. A inspeção da worktree R10.12 encontrou alterações locais não commitadas apesar do lock `ai-studio` livre, então esse item está `REVIEW_REQUIRED`, não `READY`. A própria tarefa de política também está `REVIEW_REQUIRED` após os gates locais.
 - `python3 -m json.tool docs/task-graph.json`, `python3 -m py_compile` nos scripts tocados e `git diff --check`: passaram. Nenhum código Rust foi alterado, então fmt/Clippy/Cargo não são gates desta mudança Python/docs.
 - Integração/push e CI remota ainda não executados. A integração futura precisa revisar conflitos por path/recurso e os gates da main.
 - Commit local: `6e0e103362c96b1926ca818240c63d62280ae0da` (`feat(continuity): schedule independent work by DAG`). `git push -u origin codex/dag-scheduling` falhou: HTTPS não conseguiu ler Username; `gh` e credential helper/token local não foram encontrados. O conector GitHub também devolveu 403 `Resource not accessible by integration`; nenhum PR ou CI remota foi criado.
