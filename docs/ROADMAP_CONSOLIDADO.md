@@ -227,3 +227,10 @@ A tabela anterior de quadrantes não correspondia exatamente às regras dos lado
 - Testes focais atuais: map priority e `md06_compile` (11) passaram. Gates do workspace ainda serão repetidos antes do commit.
 - Estado continua `IN_PROGRESS`: isso confirma compilação de atributos, não comprova composição visual/oclusão em runtime. RPG_RT/BlastEm ainda diferem e a Map0002 não exercita água.
 - Relatório gráfico actualizado publicado em `sgd-maker-md08-graphics-fix-budget-report.json` (ID `176_Qt1lm-DdhkkEbp5Dm4VXAs_kp9SjH`), com readback de tamanho/checksum na pasta plana. Isso registra hardware/orçamento; não substitui prova visual de oclusão.
+# MD08.01 — rastreabilidade da camada superior (incremental)
+
+- [x] Registrar para cada célula superior real do mapa QA suas quatro referências 8×8 compiladas e atributos VDP no relatório AOT; preservar coordenadas e ID de origem.
+- [x] Confirmar no Map0002 que 11 tiles de prioridade alta produzem 44 quadrantes prioritários e que os 680 quadrantes vazios seguem transparentes.
+- [ ] Validar a oclusão numa captura runtime equivalente a RPG_RT. A contagem compilada não prova o resultado do VDP.
+- [ ] Validar água animada numa cena homologada com células de água; Map0002 contém zero.
+- [ ] Manter comparação visual de cena equivalente e demais gates MD08.01 abertos até evidência real.

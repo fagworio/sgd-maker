@@ -456,3 +456,10 @@ ROM atual: 262144 bytes; duas builds limpas `QA_AUTODEMO=0` idênticas, SHA-256 
 - Teste sintético confirma os quatro quadrantes de BG_A recebem prioridade para um tile superior de alta prioridade; ponte sem prioridade segue em prioridade baixa. O runtime não mudou. Assets compilados reexecutados em `--require-real-assets`; 0 células de água no mapa.
 - ROM segue hash anterior `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089`; não foi reconstruída. Não há captura nova. Limites de composição visual, água em cena e paridade continuam abertos.
 - Relatório atualizado de orçamento publicado na pasta canônica Drive: `sgd-maker-md08-graphics-fix-budget-report.json`, ID `176_Qt1lm-DdhkkEbp5Dm4VXAs_kp9SjH`, 22.456 B, SHA-256 `3b6078916c954b841efee408089d456f30b401fbddeabf297767dbb3c703ec04`; metadata readback confirmou pai, tamanho e hash.
+# Checkpoint — 2026-12-21 — MD08.01 camada superior
+
+- Branch `feat/md08-real-rtp-graphics`, baseline MD07 `b604809`; alteração focada em `md06_compile`.
+- O relatório AOT agora relaciona os 130 tiles superiores não vazios de Map0002 às suas coordenadas/IDs fonte e quatro células VDP compiladas. Resultado real: 11 tiles prioritários → 44 quadrantes prioritários; 680 quadrantes transparentes; zero água.
+- Teste focal de mapeamento passou. `make assets` real passou com `--require-real-assets`, fixture `SGD Maker QA Fixture` e RTP instalado. JSON: 121440 bytes, SHA-256 `61ff21faf2fbb19fda14ec64030c9e0f0b23ff37432b96129b7ac38c31fa1ad2`.
+- ROM/runtime/capturas não foram reconstruídos neste incremento. A rastreabilidade AOT não homologa visualmente a oclusão; comparação de paridade e água permanecem pendentes. Estado MD08.01: `IN_PROGRESS`.
+- Pendentes desta sessão: executar gates completos, atualizar artefatos nos IDs canônicos Drive, commit/push e liberar lock exclusivo.

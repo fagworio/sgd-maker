@@ -336,3 +336,10 @@ A prancha mostra diferenças de renderização e não representa paridade integr
 - Budget: mapa 17.280 B VRAM; cena de exploração registrada anteriormente 32.096 B; 556 B RAM estimada; DMA/scroll estimado conforme relatório. `map_water_animation_cells=0`.
 - Esta alteração verifica atributos compilados; não muda runtime nem comprova visualmente oclusão.
 - `sgd-maker-md08-graphics-fix-budget-report.json` (Drive ID `176_Qt1lm-DdhkkEbp5Dm4VXAs_kp9SjH`), 22.456 bytes, SHA-256 `3b6078916c954b841efee408089d456f30b401fbddeabf297767dbb3c703ec04`; inclui 11 tiles prioritários 16×16 e 44 quadrantes BG_A prioritários 8×8.
+# Incremento MD08.01 — inventário superior por quadrante
+
+- Data: 2026-12-21. Mapa QA Map0002 `Brian's House`, 20×15; compilação de assets real com `--require-real-assets` passou.
+- O JSON de orçamento inclui 130 células de layer superior com quatro referências VDP cada. Prioridade alta: 11 células fonte e 44 quadrantes de 8×8; quadrantes transparentes: 680; água: 0.
+- Relatório: 121440 bytes; SHA-256 `61ff21faf2fbb19fda14ec64030c9e0f0b23ff37432b96129b7ac38c31fa1ad2`.
+- Teste focal `map_upper_layer_usage_records_source_coords_and_four_vdp_quadrants`: passou. Nenhuma ROM foi gerada; runtime e resultado visual permanecem inalterados.
+- Status de homologação: `IN_PROGRESS`; prioridade compilada rastreável não comprova prioridade física/paridade visual. Água não é demonstrável no mapa homologado atual.

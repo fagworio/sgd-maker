@@ -17,9 +17,9 @@ use sgd_maker_md_ir::{
     IrVariableOperand,
 };
 use sgd_maker_md_map::{
-    LowerTileKind, MapBudgetReport, TilesetInput, audit_project_maps_readonly, compile_maps,
-    decode_lower_tile, emit_sgdk_maps_header, evaluate_map_budget, resolve_autotile_quadrants,
-    validate_portals,
+    LowerTileKind, MapBudgetReport, MapSource, TilesetInput, VdpCell, audit_project_maps_readonly,
+    compile_maps, decode_lower_tile, emit_sgdk_maps_header, evaluate_map_budget,
+    resolve_autotile_quadrants, validate_portals,
 };
 use std::collections::BTreeMap;
 use std::env;
@@ -56,6 +56,46 @@ struct MapAutotileUsage {
     quadrants: [u8; 4],
     cells: usize,
     map_cells: Vec<[u32; 2]>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+struct MapUpperLayerUsage {
+    x: u32,
+    y: u32,
+    source_tile_id: u32,
+    compiled_quadrants: [VdpCell; 4],
+}
+
+fn map_upper_layer_usage(
+    map: &MapSource,
+    physical_width: u32,
+    bg_a_cells: &[VdpCell],
+) -> Vec<MapUpperLayerUsage> {
+    map.upper_layer
+        .iter()
+        .enumerate()
+        .filter_map(|(index, source_tile_id)| {
+            if *source_tile_id == 10000 {
+                return None;
+            }
+            let x = index as u32 % map.width;
+            let y = index as u32 / map.width;
+            let px = x * 2;
+            let py = y * 2;
+            let row = (py * physical_width) as usize;
+            Some(MapUpperLayerUsage {
+                x,
+                y,
+                source_tile_id: *source_tile_id,
+                compiled_quadrants: [
+                    bg_a_cells[row + px as usize],
+                    bg_a_cells[row + px as usize + 1],
+                    bg_a_cells[row + physical_width as usize + px as usize],
+                    bg_a_cells[row + physical_width as usize + px as usize + 1],
+                ],
+            })
+        })
+        .collect()
 }
 
 fn map_autotile_usage(lower_layer: &[u32], map_width: u32) -> Vec<MapAutotileUsage> {
@@ -98,6 +138,7 @@ struct Md08AssetBuildReport {
     map_autotile_usage: Vec<MapAutotileUsage>,
     map_upper_priority_tiles: usize,
     map_upper_priority_quadrants: usize,
+    map_upper_layer_usage: Vec<MapUpperLayerUsage>,
     map_transparent_upper_cells: usize,
     map_water_animation_cells: usize,
     map_storage_budget: MapBudgetReport,
@@ -1982,6 +2023,11 @@ fn main() -> Result<(), String> {
             .iter()
             .filter(|cell| cell.high_priority)
             .count(),
+        map_upper_layer_usage: map_upper_layer_usage(
+            source_map,
+            compiled_start_map.physical_width,
+            &compiled_start_map.bg_a_cells,
+        ),
         map_transparent_upper_cells: compiled_start_map.transparent_upper_cells,
         map_water_animation_cells: compiled_start_map.water_animation_cells.len(),
         map_storage_budget: evaluate_map_budget(&compiled_maps, 0),
@@ -2018,7 +2064,7 @@ mod tests {
         MD08_BATTLE_BACKDROP_MAP_HEIGHT, MD08_BATTLE_BACKDROP_MAP_WIDTH,
         MD08_BATTLE_BACKDROP_WIDTH, adapt_battle_backdrop, assert_non_trivial_tiles,
         evaluate_project_battle_budget, layout_enemy_rectangles, layout_party_rectangles,
-        map_autotile_usage, write_battle_sprite_tables_c,
+        map_autotile_usage, map_upper_layer_usage, write_battle_sprite_tables_c, MapSource, VdpCell,
     };
     use sgd_maker_md_assets::project_battle::{ActorBattleAssets, BattlePoseAsset};
     use sgd_maker_md_assets::{AssetCategory, AssetOrigin, DecodedAssetImage, SpriteRectSpec};
@@ -2065,6 +2111,41 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn map_upper_layer_usage_records_source_coords_and_four_vdp_quadrants() {
+        let source = MapSource {
+            id: 2,
+            name: "controlled layers".to_owned(),
+            width: 2,
+            height: 1,
+            chipset_id: 3,
+            scroll_type: 0,
+            lower_layer: vec![5000, 5000],
+            upper_layer: vec![10002, 10000],
+        };
+        let mut bg_a = vec![VdpCell::EMPTY; 8];
+        for (index, tile_index) in [(0, 11), (1, 12), (4, 13), (5, 14)] {
+            bg_a[index] = VdpCell {
+                tile_index,
+                palette_id: 2,
+                h_flip: index == 1,
+                v_flip: index == 4,
+                high_priority: true,
+            };
+        }
+
+        let usage = map_upper_layer_usage(&source, 4, &bg_a);
+        assert_eq!(usage.len(), 1, "empty source tile is omitted");
+        assert_eq!((usage[0].x, usage[0].y, usage[0].source_tile_id), (0, 0, 10002));
+        assert_eq!(
+            usage[0].compiled_quadrants.map(|cell| cell.tile_index),
+            [11, 12, 13, 14]
+        );
+        assert!(usage[0].compiled_quadrants.iter().all(|cell| cell.high_priority));
+        assert!(usage[0].compiled_quadrants[1].h_flip);
+        assert!(usage[0].compiled_quadrants[2].v_flip);
     }
 
     #[test]
