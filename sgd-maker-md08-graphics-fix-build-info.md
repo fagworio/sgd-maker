@@ -251,3 +251,19 @@ Com o Test Play padrão no clone QA isolado, RPG_RT.exe abriu Map0002; captura 6
 A referência `RPG_RT.exe TestPlay` agora abriu no clone QA. A comparação mostrou a ordem correta dos índices estáticos: E 0–95 em cols 12–17, depois 96–143 em cols 18–23; F 0–47 em cols 18–23, rows 8–15, depois 48–143 em cols 24–29; tiles C1–C3 nas cols 3–5, com frames nas rows 4–7. Código ajustado e testes cobrem todos os 288 índices estáticos, os 12 D e os 3 C.
 
 ROM de 262144 bytes SHA-256 `3bb02ce5c88226b30e64985367ff737941e05659d0f1023ad8a3f7f9123fac33`, reproduzida em duas builds limpas com `QA_AUTODEMO=0`. Captura BlastEm SHA `74edc06eafabbeea5e58b91c21ccda563f5570358d270a245e28fb786a7f44ce`; captura RPG_RT SHA `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`; prancha SHA `0d612b2de00bb3149eeef7795471f46fdcf5f81c90494e11ecaf350e3e02f0cb`. A composição principal está mais próxima; sprites/HUD, detalhes e animação temporal C/water não estão conciliados. Sem PASS amplo.
+# Atualização suplementar — MD08.01-C mapa C animado — 2026-12-21
+
+Map0002 (`Brian's House`, 20×15, ChipSet `Interior`) contém uma célula C2. A saída do exporter agora preserva 4 frames de C1–C3 em 48 tiles 8×8; o runtime usa 12 slots VRAM dedicados e muda o frame do bloco presente após 6 VBlanks. O teste focal verifica todos os quadrantes e os quatro frames de C1–C3.
+
+Duas builds limpas `TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics clean all QA_AUTODEMO=0`, com `--require-real-assets` e RTP local, produziram a ROM `db902f614b718835e156b054c3fded8e741b6eda7d7cad924a61c0f7b883549d` (262144 bytes), idêntica byte a byte. `EXTRA_FLAGS` vazio; sem `-DQA_AUTODEMO`. Orçamento de exploração: 278 tiles BG reservados (12 para C), 32.096 B VRAM, 1.152 B/frame de DMA estimados, `vram_fits=true`, `dma_fits=true`.
+
+| Artefato local atual | Bytes | SHA-256 | Observação |
+| --- | ---: | --- | --- |
+| ROM `sgd-maker-md08-graphics-fix-demo.bin` | 262144 | `db902f614b718835e156b054c3fded8e741b6eda7d7cad924a61c0f7b883549d` | Build limpo reproduzível, assets reais |
+| Exploração `sgd-maker-md08-graphics-fix-exploration.png` | 91717 | `3aa7a1c8ead226bba631ece63f6435ac5f32c96b3d43ea448f9cbe1a79a13a62` | BlastEm, frame C2 |
+| Comparação `sgd-maker-md08-graphics-fix-comparison.png` | 482665 | `554a6d08bd943fe617fbb6684b28fa0c196c85161aead192c0c8bd7398d607ac` | Cinco estágios + RPG_RT vs BlastEm, ChipSet original `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b` |
+| Gameplay `sgd-maker-md08-graphics-fix-gameplay.mp4` | 105577 | `78df6ff9a4ca1056dd492d038d8fafb2df078ec4e33f1fc735aeaba55479812d` | 6 s H.264 800×600, faixa de áudio ausente; XGM2 não homologado nesta captura |
+| Frame C A/B | 91717 / 91732 | `3aa7a1c8ead226bba631ece63f6435ac5f32c96b3d43ea448f9cbe1a79a13a62` / `8f107313c945faad772a684c13bd1b26115f168f9326bd43673290900b0777ba` | 120 ms; 333 pixels alterados na chama C2 |
+| RPG_RT Test Play QA | 644×484 | `ca5a1a844808990dbfa5acbd014e36eb709d5ff10e5229c73e73dbc700557576` | Clone descartável, mesma Map0002 |
+
+A diferença temporal é localizada no fogo. A prancha comparativa ainda mostra diferenças de escala/câmera, sprites, HUD e detalhes; não se afirma paridade. A captura de áudio não observou saída audível do BlastEm, portanto o requisito XGM2 real continua pendente. Os gates de autotiles D em cena real, substitutions, scroll, NPC/diálogo e camada superior também permanecem abertos; MD08.01/MD08 continuam `IN_PROGRESS`.

@@ -11,6 +11,8 @@ pub struct ChipsetSheets {
     pub upper_sheet_height: usize,
     pub upper_sheet_indices: Vec<u8>,
     pub autotile_blocks: BTreeMap<u8, Vec<u8>>,
+    /// C1-C3 animation frames, ordered block, frame, quadrant (TL, TR, BL, BR).
+    pub c_animation_tiles: Vec<[u8; 32]>,
 }
 
 /// Slices a standard 480x256 RM2K3 ChipSet into lower/upper metatile sheets and autotile blocks.
@@ -83,11 +85,26 @@ pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, 
         }
     }
 
-    // C1-C3 occupy columns 3..5 and frames rows 4..7. The current MD renderer
-    // is static; append the authentic first frame after E tiles so IDs never
-    // alias E.
+    // C1-C3 occupy columns 3..5 and frames rows 4..7. Keep the first frame in
+    // the static sheet for map compilation and retain all four for runtime DMA.
+    let mut c_animation_tiles = Vec::with_capacity(3 * 4 * 4);
     for block in 0usize..3 {
         copy_metatile(3 + block, 4, &mut lower_sheet, sheet_w, 144 + block);
+        for frame in 0usize..4 {
+            for quadrant in 0usize..4 {
+                let x = (3 + block) * 16 + (quadrant % 2) * 8;
+                let y = (4 + frame) * 16 + (quadrant / 2) * 8;
+                let mut tile = [0u8; 32];
+                for py in 0..8 {
+                    for px in 0..4 {
+                        let i = (y + py) * img.width + x + px * 2;
+                        tile[py * 4 + px] = ((img.indices[i] & 0x0f) << 4)
+                            | (img.indices[i + 1] & 0x0f);
+                    }
+                }
+                c_animation_tiles.push(tile);
+            }
+        }
     }
 
     Ok(ChipsetSheets {
@@ -98,6 +115,7 @@ pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, 
         upper_sheet_height: sheet_h,
         upper_sheet_indices: upper_sheet,
         autotile_blocks,
+        c_animation_tiles,
     })
 }
 
@@ -197,6 +215,33 @@ mod chipset_tests {
                     &sheets.lower_sheet_indices[start..start + 16],
                     vec![block as u8 + 21; 16]
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn chipset_c_animation_tiles_preserve_all_four_frames_and_quadrants() {
+        let mut indices = vec![0; 480 * 256];
+        for block in 0usize..3 {
+            for frame in 0usize..4 {
+                paint_cell(
+                    &mut indices,
+                    3 + block,
+                    4 + frame,
+                    (1 + block * 4 + frame) as u8,
+                );
+            }
+        }
+        let sheets = extract_chipset_sheets(&probe_image(indices, "c-animation-probe"))
+            .expect("standard ChipSet layout");
+        assert_eq!(sheets.c_animation_tiles.len(), 3 * 4 * 4);
+        for block in 0usize..3 {
+            for frame in 0usize..4 {
+                let value = (1 + block * 4 + frame) as u8;
+                for quadrant in 0usize..4 {
+                    let tile = &sheets.c_animation_tiles[(block * 4 + frame) * 4 + quadrant];
+                    assert!(tile.iter().all(|byte| *byte == value * 0x11));
+                }
             }
         }
     }

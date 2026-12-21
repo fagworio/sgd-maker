@@ -17,8 +17,8 @@ use sgd_maker_md_ir::{
     IrVariableOperand,
 };
 use sgd_maker_md_map::{
-    TilesetInput, audit_project_maps_readonly, compile_maps, emit_sgdk_maps_header,
-    validate_portals,
+    LowerTileKind, TilesetInput, audit_project_maps_readonly, compile_maps,
+    decode_lower_tile, emit_sgdk_maps_header, validate_portals,
 };
 use std::collections::BTreeMap;
 use std::env;
@@ -1104,6 +1104,22 @@ fn main() -> Result<(), String> {
         &map_tiles_raw,
     )?;
     let compiled_start_map = &compiled_maps.maps[0];
+    let map_c_animation_cells = source_map
+        .lower_layer
+        .iter()
+        .enumerate()
+        .filter_map(|(index, raw)| match decode_lower_tile(*raw) {
+            Some(LowerTileKind::Animated { block, .. }) => Some((
+                (index % source_map.width as usize) as u16,
+                (index / source_map.width as usize) as u16,
+                block,
+            )),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let c_animation_block_mask = map_c_animation_cells
+        .iter()
+        .fold(0u8, |mask, (_, _, block)| mask | (1 << block));
 
     // 2. CharSet (Actor1) -> Explore PAL2 + 24x32 column-major frames for Hero (idx 0) & NPC (idx 4)
     let (exp_pal2, char_remapped_list) = quantize_shared_palette15(&[&charset]);
@@ -1582,10 +1598,10 @@ fn main() -> Result<(), String> {
     // Evaluate VDP scene budgets (per-frame DMA: active sprite frame swap + SAT)
     let explore_budget = evaluate_scene_budget(
         "exploration",
-        map_tiles_raw.len(),
+        map_tiles_raw.len() + 12,
         24 + ui_tiles.len() + system2_tiles.len(),
         128,
-        12 * 32 + 640,
+        12 * 32 + 640 + c_animation_block_mask.count_ones() as usize * 4 * 32,
         &[],
     )?;
     let battle_upload_tile_groups = [
@@ -1791,6 +1807,29 @@ fn main() -> Result<(), String> {
         player_start.x, player_start.y
     ));
     write_tiles_c(&mut out, "md08_map_tiles_data", &map_tiles_raw);
+
+    out.push_str("typedef struct { u16 x; u16 y; u8 block; } Md08MapAnimCell;\n");
+    out.push_str(&format!(
+        "#define MD08_MAP_ANIM_CELL_COUNT {}\n#define MD08_MAP_ANIM_BLOCK_MASK {}\n",
+        map_c_animation_cells.len(), c_animation_block_mask
+    ));
+    out.push_str(&format!(
+        "static const Md08MapAnimCell md08_map_anim_cells[{}] = {{\n",
+        map_c_animation_cells.len().max(1)
+    ));
+    if map_c_animation_cells.is_empty() {
+        out.push_str("    { 0, 0, 0 },\n");
+    } else {
+        for (x, y, block) in &map_c_animation_cells {
+            out.push_str(&format!("    {{ {x}, {y}, {block} }},\n"));
+        }
+    }
+    out.push_str("};\n\n");
+    write_tiles_c(
+        &mut out,
+        "md08_c_animation_tiles",
+        &chipset_sheets.c_animation_tiles,
+    );
 
     out.push_str("static const u32 md08_hero_anim_tiles[12][12][8] = {\n");
     for f in &hero_frames_cm {

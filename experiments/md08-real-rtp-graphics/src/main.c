@@ -88,6 +88,9 @@ static u8 menu_dirty = 0;
 static char menu_msg[34] = "";
 
 static u16 hero_vram_tile;
+static u16 map_c_anim_vram_tile;
+static u8 map_c_anim_frame;
+static u8 map_c_anim_tick;
 static u16 npc_vram_tile;
 static u16 ui_vram_tile;
 static u16 system2_vram_tile;
@@ -281,6 +284,15 @@ static void update_explore_sprites_and_hud(void) {
     draw_ui_bar(15, 4, 7, (u16)(party.mp > 0 ? party.mp : 0), party.max_mp, UI_TILE_BAR_MP);
 }
 
+static void load_map_c_animation_frame(void) {
+    for (u8 block = 0; block < 3; block++) {
+        if ((MD08_MAP_ANIM_BLOCK_MASK & (1 << block)) == 0) continue;
+        u16 first_tile = (u16)((block * 4 + map_c_anim_frame) * 4);
+        VDP_loadTileData((const u32 *)&md08_c_animation_tiles[first_tile],
+            map_c_anim_vram_tile + block * 4, 4, DMA);
+    }
+}
+
 static void enter_explore_scene(void) {
     scene = SCENE_EXPLORE;
     if (current_bgm != SCENE_EXPLORE) {
@@ -301,7 +313,11 @@ static void enter_explore_scene(void) {
     PAL_setPalette(PAL3, md08_system_palette, DMA);
 
     VDP_loadTileData((const u32 *)md08_map_tiles_data, TILE_USER_INDEX, MD08_MAP_TILE_COUNT, DMA);
-    hero_vram_tile = TILE_USER_INDEX + MD08_MAP_TILE_COUNT;
+    map_c_anim_vram_tile = TILE_USER_INDEX + MD08_MAP_TILE_COUNT;
+    map_c_anim_frame = 0;
+    map_c_anim_tick = 0;
+    load_map_c_animation_frame();
+    hero_vram_tile = map_c_anim_vram_tile + 12;
     npc_vram_tile = hero_vram_tile + 12;
     ui_vram_tile = npc_vram_tile + 12;
     last_hero_frame = 255;
@@ -325,6 +341,16 @@ static void enter_explore_scene(void) {
                 VDP_setTileMapXY(BG_A, (wa & 0xF800) | ((wa & 0x07FF) + TILE_USER_INDEX), px, py);
             }
         }
+    }
+    for (u16 i = 0; i < MD08_MAP_ANIM_CELL_COUNT; i++) {
+        const Md08MapAnimCell *cell = &md08_map_anim_cells[i];
+        u16 px = cell->x * 2;
+        u16 py = cell->y * 2;
+        u16 tile = map_c_anim_vram_tile + cell->block * 4;
+        VDP_setTileMapXY(BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, tile), px, py);
+        VDP_setTileMapXY(BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, tile + 1), px + 1, py);
+        VDP_setTileMapXY(BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, tile + 2), px, py + 1);
+        VDP_setTileMapXY(BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, tile + 3), px + 1, py + 1);
     }
 
     dialog_open = 0;
@@ -1187,6 +1213,13 @@ int main(bool hardReset) {
             }
         }
 
+        if (scene == SCENE_EXPLORE && MD08_MAP_ANIM_BLOCK_MASK != 0) {
+            if (++map_c_anim_tick >= 6) {
+                map_c_anim_tick = 0;
+                map_c_anim_frame = (map_c_anim_frame + 1) & 3;
+                load_map_c_animation_frame();
+            }
+        }
         prev_joy = joy;
         SYS_doVBlankProcess();
     }
