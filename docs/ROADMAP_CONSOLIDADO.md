@@ -10,6 +10,10 @@
 
 ### PAL.01 — hipótese de pesos por rampa e amostragem da cena (2026-12-21)
 
+### PAL.01 — avaliação de bordas cromáticas do anexo (2026-12-21)
+
+Foi testada a inclusão de bordas BGR9 cromáticas (limiar de distância ponderada 8) no voto de contraste local, para contornos com luminância semelhante. Em Map0002, D1/D2/D5 não mudaram; D11 caiu de 30 para 24 cores efetivas, com erro OKLab médio 0,067→0,072 e perda média de contraste −4,71%→−2,05%. Regra global rejeitada e revertida. Próximo passo continua PAL.02: comparar paletas candidatas por tile 8×8 e impedir regressões por grupo; não alterar a saída da ROM antes de provar ganho em parede sem perda no piso.
+
 Foram avaliadas e rejeitadas duas alterações ao plano global: a amostragem ponderada pelos usos de Map0002 melhorou D2, mas regrediu D5 e achatou D11; um peso aditivo de rampas reduziu erro médio em D11, mas perdeu cores efetivas e contraste e também regrediu D5. O código da ROM foi restaurado ao baseline quantizador homologado. Um helper determinístico para remapear índices usando uma paleta já planejada foi adicionado e testado, ainda sem consumidor no compilador.
 
 **Próxima alteração mínima:** PAL.02 deve definir pedido/resultado versionado por tile 8×8 e cena, para que cada referência possa carregar seu banco; medir Pareto de materiais (cores efetivas, ΔOKLab, contraste e reconstrução) antes de aplicar. Não fixar bancos por material e não antecipar dithering/efeitos. Não declarar ganho visual nesta revisão.
