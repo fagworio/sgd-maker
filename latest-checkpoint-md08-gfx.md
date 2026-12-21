@@ -3,9 +3,9 @@
 **Atualizado:** 2026-12-21
 **Estado:** `IN_PROGRESS`
 **Branch/worktree:** `feat/md08-real-rtp-graphics` — `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
-**Commit de implementação mais recente:** `bcf729fb7b9dea98ed81f59500cbbfc6d3cbcc6c` (`fix(md08): fit two party members against three enemies`).
+**Head versionado anterior ao incremento desta retomada:** `a080e33b7583aee06bf5ce0261f5430ffc7fc662`; o ajuste Event VM → batalha e as capturas atuais ainda estavam locais ao iniciar esta revisão.
 
-## Retomada canônica — batalha real 2×3 — 2026-12-21
+## Snapshot de fixture descartável 2×3 — histórico — 2026-12-21
 
 - A QA Fixture descartável usa `System.party=[1,2]` contra tropa 0002 (Horse 88×88 e dois Mantis 72×72); os dois atores usam poses 48×48. Antes da correção, a geometria real excedia o modelo de largura de scanline em 328 px. A party de dois agora usa uma coluna vertical no lado direito (y=20 e y=76); a composição mede no máximo 280 px estimados por scanline e passa o limite de 320 px. Esse valor é cálculo estático, não leitura física do VDP.
 - A mesma fixture/LDB QA foi executada no RPG_RT.exe e no BlastEm. As capturas mostram os dois heróis à direita e os três inimigos à esquerda; a prancha comparativa atual inclui essa cena adicional depois da comparação de cinco estágios. Escala, fundo e organização da UI ainda diferem, portanto isto comprova lados e composição da party, sem paridade pixel a pixel.
@@ -275,4 +275,22 @@ Reconciliar o contrato MD08 com o Engineering Standard/P0 sem merge indiscrimina
 - Na ROM final `78e681f4a8216040d2a964966c9faff519e1f3ea26eb77c984a1321858d1b8a5`, o primeiro processo exibiu `SAVED SLOT 1 (SEQ #1)` e foi encerrado pelo menu Exit do BlastEm. O volume persistente continha `save.sram` com 32768 bytes e SHA-256 `0494b18b2ede37320ce7b86e75afd4d98ad3f3f9c6224d1804d67d79eff5a261`.
 - Num processo BlastEm novo, usando a mesma ROM e pasta de dados, LOAD exibiu `Slot 1: LV1 HP:120 #1`; a confirmação mostrou `LOADED SLOT 1 (LV1 50G)`. O hash do arquivo ficou inalterado depois da leitura, e o log do emulador registrou `Loaded SRAM from .../save.sram`.
 - Capturas: `experiments/md08-real-rtp-graphics/out/captures/md08-sram-coldboot-load-page.png` (34509 bytes, SHA-256 `90d752ecaf12125b6139f844b4f65c725a5d7b15d2cf5e0f523ef453719f8fa4`) e `md08-sram-coldboot-loaded.png` (35377 bytes, SHA-256 `9483be2f549c4d506e0c6cda53cbb87ab1ddd5240f5492d89dcf313ab823a6b8`). A evidência cobre cold start de processo BlastEm com persistência externa, não hardware físico.
-- NPC/diálogo permanece sem validação visual: `experiments/md08-real-rtp-graphics/out/captures/md08-npc-dialogue-attempt-no-dialog.png` (64720 bytes, SHA-256 `4a3586c5ddfb5c1fe865542d7b8e7dae12af15c5e13fa1adea319501b3e94ca2`) mostra exploração sem janela de diálogo após os comandos de movimento/ação. O Xvfb descartável terminou antes de uma segunda tentativa controlada. Formação real 3×2/4+, formações especiais, efeitos simultâneos, scanline física e paridade total de UI/fundo continuam pendentes. MD08 permanece `IN_PROGRESS`.
+- A primeira tentativa não encontrou a rota do evento e a captura `md08-npc-dialogue-attempt-no-dialog.png` mostra somente exploração. A rota corrigida e o resultado positivo estão registrados na seção mais recente abaixo; 3×2/4+, formações especiais, efeitos simultâneos, scanline física e paridade total de UI/fundo continuam pendentes. MD08 permanece `IN_PROGRESS`.
+
+
+## Mensagem e escolhas de NPC ao vivo — 2026-12-21
+
+- Na ROM `78e681f4a8216040d2a964966c9faff519e1f3ea26eb77c984a1321858d1b8a5`, a fixture real foi percorrida pela rota acessível até o evento `(5,6)`. A ação A mostrou a mensagem `ELDER: Real RM2K3 graphics!` e a moldura `[A: NEXT]`; A novamente mostrou `Enter Battle` e `Keep Exploring` na tela de escolha.
+- Capturas locais: `experiments/md08-real-rtp-graphics/out/captures/md08-npc-dialogue-elder-message.png` (59324 bytes, SHA-256 `6ada3fb30c95aa9ef9569e86e1b636a21690451725188645c5ff4b38ed44e0f6`) e `md08-npc-choice-options.png` (58267 bytes, SHA-256 `e4d3d2fce215c3d80b74c34217e9f17971e996eb5868b19aacccfbdf67c64ac2`). A imagem é captura ao vivo, não composição.
+- Está comprovada uma mensagem e a renderização de escolhas do Event VM; os ramos não foram escolhidos nesta sessão. 3×2/4+ reais, formação especial, efeitos simultâneos, scanline física e paridade total UI/fundo permanecem pendentes. MD08 segue `IN_PROGRESS`.
+
+
+## Retomada mais recente — candidata atual 1×3 — 2026-12-21
+
+- A fonte QA montada contém `System.party=[1]`, e `RPG_RT.ldb` permanece em 374229 bytes, SHA-256 `f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`. A rodada 2×3 descrita acima usou uma fixture descartável diferente; sua captura é histórica e não representa a fonte montada nesta revalidação.
+- Duas builds limpas independentes com `QA_AUTODEMO=0`, `--require-real-assets`, QA Fixture e RTP instalado produziram a ROM atual de 262144 bytes, byte-idêntica, SHA-256 `0864cf3bd5cc584f9719056cc6fadeb19c764c0041f0774de16fe2b6ddd96fce`; `EXTRA_FLAGS` vazio e sem `-DQA_AUTODEMO`. `make -C experiments/md08-real-rtp-graphics test` passou depois do ajuste local de entrada de batalha.
+- O ramo `Enter Battle` do Event VM agora limpa a janela de diálogo anterior antes de desenhar a batalha. O fluxo NPC → mensagem → escolhas → batalha foi executado ao vivo no BlastEm. Capturas atuais: mensagem `md08-event-real-npc-message-current.png` (7885 bytes, SHA-256 `f28f7607dc0ace5336902b331725a1978785639e428640bdc722c3cff873b32e`); opções `md08-event-real-choice-current.png` (7747 bytes, `0f878a6f116d98a934bd5a91586bd6480a9b3493190540b5175d1bae2d5d3b00`); batalha com Brian pronto `sgd-maker-md08-graphics-fix-battle.png` (40574 bytes, `fb7543cf57a996a2d08bd84e78acdcd31a5d4f04b6d472941fdc0575f6eb0a4d`).
+- Exploração e menu foram recapturados da mesma ROM atual, respectivamente 30449 bytes / SHA-256 `ade5ab2656eba2d677f8a5bc89db9fab9877d0e6b7f1a79aa6ee5e10721ddfed` e 17912 bytes / `014789b204d71bbdae11aa8cfa11f479d25b7e81e03044c66029498cbc20cb4d`.
+- Gameplay: 25 s H.264/AAC stereo 48 kHz, 1271395 bytes, SHA-256 `33648c3eee76e256b64fecc85caa39729490f0a4f10c04125f72ecc78b9b2b14`, gravado por x11grab e pelo monitor Pulse real `alsa_output.pci-0000_00_1f.3.analog-stereo.monitor`. O vídeo mostra exploração, menu, início de batalha ATB e uma ação inimiga; AAC medido em RMS −23,59 dBFS e pico −13,24 dBFS.
+- A prancha atual de cinco estágios foi regenerada com os artefatos `battlechar_1_orig.png` a `battlechar_4_tiles.png` do exporter atual e a captura atual de batalha. Tem 2400×1536, 909914 bytes, SHA-256 `f8facf837911a4068c330e6e2e8740d3849eea3ed0e0621e7a5c937f3f0be339`; vincula `BattleCharSet/Man2 B.png` original (`580adedab1eddfc93031aa3cdf945cbc5c9666a7ffbfd6569cc43964752cb2c4`) à captura BlastEm e compara a mesma LDB/tropa no RPG_RT.exe. Fundo, escala e UI ainda diferem.
+- MD08 continua `IN_PROGRESS`. Party real 3×2/4+, formações especiais, ataques/efeitos/poses simultâneos, amostragem física de sprites por scanline, cold boot SRAM desta candidata e paridade integral de UI/fundo permanecem sem prova.

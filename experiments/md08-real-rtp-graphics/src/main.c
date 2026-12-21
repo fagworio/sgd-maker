@@ -992,6 +992,13 @@ static void render_battle_ui(void) {
 }
 
 static void enter_battle_scene(void) {
+    // Event VM choices can enter battle while the dialogue window is open.
+    // Close and clear the old window before positioning the battle UI.
+    dialog_open = 0;
+    menu_page = MENU_NONE;
+    menu_dirty = 0;
+    VDP_setWindowVPos(FALSE, 6);
+    VDP_clearPlane(WINDOW, TRUE);
     scene = SCENE_BATTLE;
     victory_bgm_started = 0;
     XGM2_play(bgm_battle);
@@ -999,6 +1006,7 @@ static void enter_battle_scene(void) {
 
     VDP_clearPlane(BG_B, TRUE);
     VDP_clearPlane(BG_A, TRUE);
+    VDP_setWindowHPos(FALSE, 0);
     VDP_setHorizontalScroll(BG_B, 0);
     VDP_setVerticalScroll(BG_B, 0);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
@@ -1037,6 +1045,7 @@ static void enter_battle_scene(void) {
         party.hp, party.max_hp, party.mp, party.max_mp,
         hero_atk_bonus(), hero_def_bonus(), party.inv_qty
     );
+    battle.ui_dirty = 1;
     render_battle_ui();
 }
 
