@@ -53,21 +53,29 @@ struct MapAutotileUsage {
     block: u8,
     pattern: u8,
     cells: usize,
+    map_cells: Vec<[u32; 2]>,
 }
 
-fn map_autotile_usage(lower_layer: &[u32]) -> Vec<MapAutotileUsage> {
-    let mut counts = BTreeMap::<(u8, u8), usize>::new();
-    for raw in lower_layer {
+fn map_autotile_usage(lower_layer: &[u32], map_width: u32) -> Vec<MapAutotileUsage> {
+    let mut coordinates = BTreeMap::<(u8, u8), Vec<[u32; 2]>>::new();
+    for (index, raw) in lower_layer.iter().enumerate() {
         if let Some(LowerTileKind::Autotile { block, autotile_id }) = decode_lower_tile(*raw) {
-            *counts.entry((block, autotile_id)).or_default() += 1;
+            coordinates
+                .entry((block, autotile_id))
+                .or_default()
+                .push([
+                    (index % map_width as usize) as u32,
+                    (index / map_width as usize) as u32,
+                ]);
         }
     }
-    counts
+    coordinates
         .into_iter()
-        .map(|((block, pattern), cells)| MapAutotileUsage {
+        .map(|((block, pattern), map_cells)| MapAutotileUsage {
             block,
             pattern,
-            cells,
+            cells: map_cells.len(),
+            map_cells,
         })
         .collect()
 }
@@ -1963,7 +1971,7 @@ fn main() -> Result<(), String> {
         selected_map_chipset_id: source_chipset.id,
         selected_map_chipset_name: source_chipset.chipset_name.clone(),
         map_tile_count: map_tiles_raw.len(),
-        map_autotile_usage: map_autotile_usage(&source_map.lower_layer),
+        map_autotile_usage: map_autotile_usage(&source_map.lower_layer, source_map.width),
         map_upper_priority_tiles: compiled_start_map.high_priority_upper_tiles,
         map_transparent_upper_cells: compiled_start_map.transparent_upper_cells,
         map_water_animation_cells: compiled_start_map.water_animation_cells.len(),
@@ -2009,7 +2017,7 @@ mod tests {
 
     #[test]
     fn map_autotile_usage_counts_each_real_block_and_pattern_deterministically() {
-        let usage = map_autotile_usage(&[4000 + 6, 4000 + 6, 4000 + 50 + 44, 5000, 2000]);
+        let usage = map_autotile_usage(&[4000 + 6, 4000 + 6, 4000 + 50 + 44, 5000, 2000], 3);
         assert_eq!(
             usage,
             vec![
@@ -2017,11 +2025,13 @@ mod tests {
                     block: 0,
                     pattern: 6,
                     cells: 2,
+                    map_cells: vec![[0, 0], [1, 0]],
                 },
                 super::MapAutotileUsage {
                     block: 1,
                     pattern: 44,
                     cells: 1,
+                    map_cells: vec![[2, 0]],
                 },
             ]
         );
