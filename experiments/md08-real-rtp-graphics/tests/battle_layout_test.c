@@ -49,6 +49,22 @@ static void test_authored_actor_positions_are_preserved(void) {
     assert_no_overlap(actors, 3);
 }
 
+static void test_four_member_authored_formation_is_preserved(void) {
+    const Md08S16 actor_x[] = { 192, 256, 192, 256 };
+    const Md08S16 actor_y[] = { 40, 40, 104, 104 };
+    const Md08U16 widths[] = { 48, 48, 48, 48 };
+    const Md08U16 heights[] = { 48, 48, 48, 48 };
+    const Md08S16 expected_x[] = { 168, 232, 168, 232 };
+    const Md08S16 expected_y[] = { 16, 16, 80, 80 };
+    Md08BattleRect actors[4];
+
+    assert(md08_layout_party_authored(actor_x, actor_y, widths, heights, 4, 320, 144, actors));
+    for (unsigned i = 0; i < 4; i++) {
+        assert(actors[i].x == expected_x[i] && actors[i].y == expected_y[i]);
+    }
+    assert_no_overlap(actors, 4);
+}
+
 static void test_3v2_dynamic_formation(void) {
     const Md08U16 hero_w[] = { 48, 48, 48 };
     const Md08U16 hero_h[] = { 48, 48, 48 };
@@ -205,6 +221,7 @@ static void test_invalid_layouts_are_rejected(void) {
 int main(void) {
     test_1v1_and_project_mirror();
     test_authored_actor_positions_are_preserved();
+    test_four_member_authored_formation_is_preserved();
     test_3v2_dynamic_formation();
     test_2v3_real_asset_scanline_budget();
     test_mixed_enemy_sizes_keep_authored_positions();

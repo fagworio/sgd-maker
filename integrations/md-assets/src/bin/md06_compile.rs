@@ -2354,6 +2354,30 @@ mod tests {
     }
 
     #[test]
+    fn md08_four_member_non_overlapping_authored_formation_is_preserved() {
+        let actor = |x, y| SpriteRectSpec {
+            x,
+            y,
+            width_px: 48,
+            height_px: 48,
+        };
+        let layout = layout_party_rectangles(&[
+            actor(192, 40),
+            actor(256, 40),
+            actor(192, 104),
+            actor(256, 104),
+        ])
+        .expect("a valid four-member project formation should remain authored");
+        assert_eq!(
+            layout
+                .iter()
+                .map(|rect| (rect.x, rect.y))
+                .collect::<Vec<_>>(),
+            [(168, 16), (232, 16), (168, 80), (232, 80)]
+        );
+    }
+
+    #[test]
     fn md08_emits_project_ordered_multi_actor_and_enemy_asset_tables() {
         let actors = vec![
             ActorBattleAssets {
