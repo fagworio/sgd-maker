@@ -18,6 +18,8 @@ pub const FLAG_REQUIRED: u16 = 1;
 pub const MANIFEST_MAGIC: &[u8; 4] = b"SGMF";
 pub const MANIFEST_FIXED_SIZE: usize = 26;
 pub const MANIFEST_MAX_TOKEN_BYTES: usize = 1024;
+pub const INITIAL_PARTY_TYPE: [u8; 4] = *b"PTY1";
+pub const INITIAL_PARTY_SCHEMA_VERSION: u16 = 1;
 pub const PRESENTATION_TYPE: [u8; 4] = *b"PRES";
 pub const PRESENTATION_STYLE_TYPE: [u8; 4] = *b"STYL";
 pub const PRESENTATION_BINDING_TYPE: [u8; 4] = *b"BIND";
@@ -42,6 +44,7 @@ pub enum PackageError {
     MissingManifest,
     InvalidManifest,
     InvalidPresentation,
+    InvalidInitialParty,
     DuplicateSection { section_type: [u8; 4], id: u32 },
     UnsortedDirectory,
     InvalidSection { section_type: [u8; 4], id: u32 },
@@ -59,6 +62,50 @@ impl fmt::Display for PackageError {
 }
 
 impl std::error::Error for PackageError {}
+
+pub fn encode_initial_party_v1(party: &InitialPartyV1) -> Result<Vec<u8>, PackageError> {
+    let count = u16::try_from(party.actor_ids.len()).map_err(|_| PackageError::InvalidInitialParty)?;
+    validate_initial_party(party.source, &party.actor_ids)?;
+    let mut bytes = vec![0; 8 + party.actor_ids.len() * 4];
+    bytes[..4].copy_from_slice(b"PTY1");
+    bytes[4] = party.source as u8;
+    put_u16(&mut bytes, 6, count);
+    for (index, id) in party.actor_ids.iter().enumerate() {
+        put_u32(&mut bytes, 8 + index * 4, *id);
+    }
+    Ok(bytes)
+}
+
+pub fn decode_initial_party_v1(bytes: &[u8]) -> Result<InitialPartyV1, PackageError> {
+    if bytes.len() < 8 || &bytes[..4] != b"PTY1" || bytes[5] != 0 {
+        return Err(PackageError::InvalidInitialParty);
+    }
+    let source = bytes[4].try_into()?;
+    let count = get_u16(bytes, 6)? as usize;
+    if 8usize.checked_add(count.checked_mul(4).ok_or(PackageError::InvalidInitialParty)?)
+        != Some(bytes.len())
+    {
+        return Err(PackageError::InvalidInitialParty);
+    }
+    let mut actor_ids = Vec::with_capacity(count);
+    for index in 0..count {
+        actor_ids.push(get_u32(bytes, 8 + index * 4)?);
+    }
+    validate_initial_party(source, &actor_ids)?;
+    Ok(InitialPartyV1 { source, actor_ids })
+}
+
+fn validate_initial_party(
+    source: InitialPartySourceV1,
+    actor_ids: &[u32],
+) -> Result<(), PackageError> {
+    if actor_ids.contains(&0)
+        || (source == InitialPartySourceV1::DefaultActorOne && actor_ids != [1])
+    {
+        return Err(PackageError::InvalidInitialParty);
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -225,6 +272,31 @@ pub struct PresentationBindingV1 {
 pub struct PresentationStringV1 {
     pub id: u32,
     pub value: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum InitialPartySourceV1 {
+    DatabaseSystem = 1,
+    DefaultActorOne = 2,
+}
+
+impl TryFrom<u8> for InitialPartySourceV1 {
+    type Error = PackageError;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            1 => Ok(Self::DatabaseSystem),
+            2 => Ok(Self::DefaultActorOne),
+            _ => Err(PackageError::InvalidInitialParty),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InitialPartyV1 {
+    pub source: InitialPartySourceV1,
+    pub actor_ids: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1172,6 +1244,60 @@ mod tests {
         let compatible = decode(&unknown_future_schema, 0b10).unwrap();
         assert_eq!(compatible.sections[2].schema_version, u16::MAX);
         assert!(!compatible.sections[2].required);
+    }
+
+    #[test]
+    fn initial_party_v1_roundtrips_default_empty_and_configured_party() {
+        for party in [
+            InitialPartyV1 {
+                source: InitialPartySourceV1::DefaultActorOne,
+                actor_ids: vec![1],
+            },
+            InitialPartyV1 {
+                source: InitialPartySourceV1::DatabaseSystem,
+                actor_ids: Vec::new(),
+            },
+            InitialPartyV1 {
+                source: InitialPartySourceV1::DatabaseSystem,
+                actor_ids: vec![2, 7, 19],
+            },
+        ] {
+            let bytes = encode_initial_party_v1(&party).unwrap();
+            assert_eq!(decode_initial_party_v1(&bytes).unwrap(), party);
+        }
+    }
+
+    #[test]
+    fn initial_party_v1_rejects_invalid_source_ids_and_lengths() {
+        let mut invalid_source = encode_initial_party_v1(&InitialPartyV1 {
+            source: InitialPartySourceV1::DefaultActorOne,
+            actor_ids: vec![1],
+        })
+        .unwrap();
+        invalid_source[4] = 9;
+        assert_eq!(
+            decode_initial_party_v1(&invalid_source),
+            Err(PackageError::InvalidInitialParty)
+        );
+
+        assert_eq!(
+            encode_initial_party_v1(&InitialPartyV1 {
+                source: InitialPartySourceV1::DatabaseSystem,
+                actor_ids: vec![0],
+            }),
+            Err(PackageError::InvalidInitialParty)
+        );
+        assert_eq!(
+            encode_initial_party_v1(&InitialPartyV1 {
+                source: InitialPartySourceV1::DefaultActorOne,
+                actor_ids: vec![2],
+            }),
+            Err(PackageError::InvalidInitialParty)
+        );
+        assert_eq!(
+            decode_initial_party_v1(&[b'P', b'T', b'Y', b'1', 1, 0, 0, 2, 0, 0, 0, 1]),
+            Err(PackageError::InvalidInitialParty)
+        );
     }
 
     #[test]

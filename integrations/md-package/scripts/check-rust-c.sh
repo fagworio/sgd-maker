@@ -27,10 +27,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 "$tmp_dir/sgdp_max_sections_test" "$tmp_dir/max-sections.sgp"
 
 mkdir "$tmp_dir/project"
-printf '[RPG_RT]\nGameTitle=Package Fixture\n' > "$tmp_dir/project/RPG_RT.ini"
-printf 'db' > "$tmp_dir/project/RPG_RT.ldb"
-printf 'lmt' > "$tmp_dir/project/RPG_RT.lmt"
-printf 'map' > "$tmp_dir/project/Map0001.lmu"
+cp -R "$manifest_dir/../../fixtures/ci/minimal-lcf/." "$tmp_dir/project/"
 if cargo run --quiet --manifest-path "$manifest_dir/Cargo.toml" --bin sgdp_export -- \
     "$tmp_dir/project" "$tmp_dir/project/forbidden.sgp" >/dev/null 2>&1; then
     echo "exporter accepted an output inside the source project" >&2

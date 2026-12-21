@@ -258,6 +258,40 @@ SgdpStatus sgdp_manifest_v1_read(const SgdpSection *section, SgdpManifestV1 *out
     return SGDP_OK;
 }
 
+SgdpStatus sgdp_initial_party_v1_open(const SgdpSection *section, SgdpInitialPartyV1 *out) {
+    uint16_t count;
+    uint16_t index;
+    uint8_t source;
+    if (section == NULL || out == NULL || section->bytes == NULL
+        || memcmp(section->type, "PTY1", 4) != 0
+        || (section->flags & SGDP_FLAG_REQUIRED) == 0 || section->schema_version != 1
+        || section->length < 8 || memcmp(section->bytes, "PTY1", 4) != 0
+        || section->bytes[5] != 0) return SGDP_ERR_INITIAL_PARTY;
+    source = section->bytes[4];
+    count = read_u16be(section->bytes + 6);
+    if ((source != 1 && source != 2)
+        || (size_t)count != (section->length - 8u) / 4u
+        || section->length != 8u + (size_t)count * 4u
+        || (source == 2 && count != 1)) return SGDP_ERR_INITIAL_PARTY;
+    for (index = 0; index < count; ++index) {
+        if (read_u32be(section->bytes + 8u + (size_t)index * 4u) == 0)
+            return SGDP_ERR_INITIAL_PARTY;
+    }
+    if (source == 2 && read_u32be(section->bytes + 8) != 1) return SGDP_ERR_INITIAL_PARTY;
+    out->bytes = section->bytes;
+    out->actor_count = count;
+    out->source = source;
+    return SGDP_OK;
+}
+
+SgdpStatus sgdp_initial_party_v1_actor_at(
+    const SgdpInitialPartyV1 *party, uint16_t index, uint32_t *actor_id) {
+    if (party == NULL || actor_id == NULL || party->bytes == NULL
+        || index >= party->actor_count) return SGDP_ERR_INITIAL_PARTY;
+    *actor_id = read_u32be(party->bytes + 8u + (size_t)index * 4u);
+    return *actor_id == 0 ? SGDP_ERR_INITIAL_PARTY : SGDP_OK;
+}
+
 SgdpStatus sgdp_presentation_v1_component_at(
     const SgdpPresentationV1 *presentation, uint16_t index,
     SgdpPresentationComponentV1 *out) {

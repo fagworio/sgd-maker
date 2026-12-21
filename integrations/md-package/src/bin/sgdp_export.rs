@@ -1,7 +1,9 @@
 use serde_json::{Value, json};
 use sgd_maker_project_core::ProjectSession;
 use sgd_md_package::{
-    MANIFEST_ID, MANIFEST_TYPE, ManifestV1, SectionInput, encode, encode_manifest_v1,
+    INITIAL_PARTY_SCHEMA_VERSION, INITIAL_PARTY_TYPE, InitialPartySourceV1, InitialPartyV1,
+    MANIFEST_ID, MANIFEST_TYPE, ManifestV1, SectionInput, encode, encode_initial_party_v1,
+    encode_manifest_v1,
 };
 use std::path::PathBuf;
 
@@ -55,6 +57,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         source_revision: session.project_revision().to_owned(),
     })?;
     let inspection = session.project_inspect()?;
+    let initial_party = initial_party_from_inspection(&inspection)?;
     let inspection_bytes = serde_json::to_vec(&inspection)?;
     let package = encode(
         0,
@@ -83,6 +86,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 alignment: 4,
                 bytes: serde_json::to_vec(&collect_catalogs(&session)?)?,
             },
+            SectionInput {
+                section_type: INITIAL_PARTY_TYPE,
+                schema_version: INITIAL_PARTY_SCHEMA_VERSION,
+                required: true,
+                id: 0,
+                alignment: 4,
+                bytes: encode_initial_party_v1(&initial_party)?,
+            },
         ],
     )?;
 
@@ -109,6 +120,44 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         package.len()
     );
     Ok(())
+}
+
+fn initial_party_from_inspection(
+    inspection: &Value,
+) -> Result<InitialPartyV1, Box<dyn std::error::Error>> {
+    let party = inspection
+        .pointer("/data/initial_party")
+        .ok_or("Project Core inspection omitted initial_party")?;
+    let diagnostics = inspection
+        .pointer("/data/diagnostics")
+        .and_then(Value::as_array)
+        .ok_or("Project Core inspection omitted diagnostics")?;
+    let source = match party.get("source").and_then(Value::as_str) {
+        Some("database_system") => InitialPartySourceV1::DatabaseSystem,
+        Some("default_actor_one") => InitialPartySourceV1::DefaultActorOne,
+        _ => return Err("Project Core returned an unknown initial_party source".into()),
+    };
+    let actor_ids = party
+        .get("actor_ids")
+        .and_then(Value::as_array)
+        .ok_or("Project Core initial_party omitted actor_ids")?
+        .iter()
+        .map(|id| {
+            id.as_u64()
+                .and_then(|value| u32::try_from(value).ok())
+                .ok_or_else(|| "Project Core returned an invalid initial-party actor ID".into())
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    if diagnostics.iter().any(|diagnostic| {
+        diagnostic.get("severity").and_then(Value::as_str) == Some("error")
+            && diagnostic
+                .get("code")
+                .and_then(Value::as_str)
+                .is_some_and(|code| code.starts_with("initial_party_"))
+    }) {
+        return Err("Project Core reported invalid initial-party references".into());
+    }
+    Ok(InitialPartyV1 { source, actor_ids })
 }
 
 fn collect_catalogs(session: &ProjectSession) -> Result<Value, Box<dyn std::error::Error>> {

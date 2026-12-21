@@ -22,6 +22,7 @@ struct InspectReport {
     engine_version: Option<String>,
     liblcf_version: Option<String>,
     project_name: Option<String>,
+    initial_party: Option<InitialPartyInfo>,
     player_start: Option<PlayerStartInfo>,
     maps: Vec<MapInfo>,
     actors: Vec<ActorInfo>,
@@ -54,6 +55,19 @@ struct PlayerStartInfo {
     map_name: Option<String>,
     x: u32,
     y: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct InitialPartyInfo {
+    actor_ids: Vec<u32>,
+    source: InitialPartySource,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum InitialPartySource {
+    DatabaseSystem,
+    DefaultActorOne,
 }
 
 #[derive(Debug)]
@@ -1293,6 +1307,8 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
         });
     }
 
+    parse_initial_party(document, report);
+
     for node in document
         .descendants()
         .filter(|node| node.has_tag_name("Class"))
@@ -1826,6 +1842,62 @@ fn database_record_id(
         );
         None
     })
+}
+
+fn parse_initial_party(document: &roxmltree::Document<'_>, report: &mut InspectReport) {
+    let system = document
+        .descendants()
+        .find(|node| node.has_tag_name("System"));
+    let Some(system) = system else {
+        report.initial_party = Some(InitialPartyInfo {
+            actor_ids: vec![1],
+            source: InitialPartySource::DefaultActorOne,
+        });
+        return;
+    };
+    let party = system
+        .children()
+        .find(|child| child.is_element() && child.tag_name().name() == "party");
+    let Some(party) = party else {
+        report.initial_party = Some(InitialPartyInfo {
+            actor_ids: vec![1],
+            source: InitialPartySource::DefaultActorOne,
+        });
+        return;
+    };
+    let mut actor_ids = Vec::new();
+    let mut invalid_token = None;
+    for token in party.text().unwrap_or_default().split_whitespace() {
+        match token.parse::<u32>() {
+            Ok(id) if id > 0 => actor_ids.push(id),
+            _ => {
+                invalid_token = Some(token.to_owned());
+                break;
+            }
+        }
+    }
+    if let Some(token) = invalid_token {
+        report.diagnostics.push(Diagnostic {
+            severity: "error",
+            code: "initial_party_actor_id_invalid",
+            message: format!("O ID de ator '{token}' em System.party não é um u32 positivo."),
+        });
+        report.initial_party = None;
+        return;
+    }
+    for id in &actor_ids {
+        if !report.actors.iter().any(|actor| actor.id == *id) {
+            report.diagnostics.push(Diagnostic {
+                severity: "error",
+                code: "initial_party_actor_missing",
+                message: format!("System.party referencia o ator inexistente {id}."),
+            });
+        }
+    }
+    report.initial_party = Some(InitialPartyInfo {
+        actor_ids,
+        source: InitialPartySource::DatabaseSystem,
+    });
 }
 
 fn parse_chipsets(document: &roxmltree::Document<'_>, report: &mut InspectReport) {
@@ -3464,6 +3536,66 @@ mod tests {
                 .iter()
                 .any(|reference| reference.value == "Hero1")
         );
+    }
+
+    #[test]
+    fn parses_initial_party_default_empty_and_explicit_actor_ids() {
+        let default_xml = r#"<LDB><Database><actors>
+            <Actor id="0001"><name>Hero</name></Actor>
+        </actors></Database></LDB>"#;
+        let document = roxmltree::Document::parse(default_xml).unwrap();
+        let mut report = InspectReport::default();
+        parse_database_document(&document, &mut report);
+        let initial_party = report.initial_party.unwrap();
+        assert_eq!(initial_party.actor_ids, vec![1]);
+        assert_eq!(initial_party.source, InitialPartySource::DefaultActorOne);
+
+        let empty_xml = r#"<LDB><Database><actors>
+            <Actor id="0001"><name>Hero</name></Actor>
+        </actors><system><System><party></party></System></system></Database></LDB>"#;
+        let document = roxmltree::Document::parse(empty_xml).unwrap();
+        let mut report = InspectReport::default();
+        parse_database_document(&document, &mut report);
+        let initial_party = report.initial_party.unwrap();
+        assert!(initial_party.actor_ids.is_empty());
+        assert_eq!(initial_party.source, InitialPartySource::DatabaseSystem);
+
+        let configured_xml = r#"<LDB><Database><actors>
+            <Actor id="0001"><name>Hero</name></Actor>
+            <Actor id="0002"><name>Ranger</name></Actor>
+        </actors><system><System><party>1 2</party></System></system></Database></LDB>"#;
+        let document = roxmltree::Document::parse(configured_xml).unwrap();
+        let mut report = InspectReport::default();
+        parse_database_document(&document, &mut report);
+        let initial_party = report.initial_party.unwrap();
+        assert_eq!(initial_party.actor_ids, vec![1, 2]);
+        assert_eq!(initial_party.source, InitialPartySource::DatabaseSystem);
+        assert!(report.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn rejects_invalid_and_missing_initial_party_actor_ids() {
+        let invalid_xml = r#"<LDB><Database><actors>
+            <Actor id="0001"><name>Hero</name></Actor>
+        </actors><system><System><party>1 nope</party></System></system></Database></LDB>"#;
+        let document = roxmltree::Document::parse(invalid_xml).unwrap();
+        let mut report = InspectReport::default();
+        parse_database_document(&document, &mut report);
+        assert!(report.initial_party.is_none());
+        assert!(report.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "initial_party_actor_id_invalid" && diagnostic.severity == "error"
+        }));
+
+        let missing_xml = r#"<LDB><Database><actors>
+            <Actor id="0001"><name>Hero</name></Actor>
+        </actors><system><System><party>2</party></System></system></Database></LDB>"#;
+        let document = roxmltree::Document::parse(missing_xml).unwrap();
+        let mut report = InspectReport::default();
+        parse_database_document(&document, &mut report);
+        assert_eq!(report.initial_party.unwrap().actor_ids, vec![2]);
+        assert!(report.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "initial_party_actor_missing" && diagnostic.severity == "error"
+        }));
     }
 
     #[test]

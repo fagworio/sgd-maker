@@ -382,6 +382,7 @@ impl ProjectSession {
             "liblcf_version": report.get("liblcf_version").cloned().unwrap_or(Value::Null),
             "project_name": report.get("project_name").cloned().unwrap_or(Value::Null),
             "player_start": report.get("player_start").cloned().unwrap_or(Value::Null),
+            "initial_party": report.get("initial_party").cloned().unwrap_or(Value::Null),
             "text_encoding": {
                 "effective": self.effective_encoding,
                 "source": self.encoding_source,
@@ -2168,6 +2169,7 @@ mod tests {
                 report: json!({
                     "status": "ok",
                     "diagnostics": [],
+                    "initial_party": {"actor_ids": [1, 2], "source": "database_system"},
                     "classes": [{"id": 1, "name": "Explorador", "skill_count": 2}],
                     "skills": [{"id": 3, "name": "Primeiros socorros", "sp_cost": 2}],
                     "items": [
@@ -2206,6 +2208,10 @@ mod tests {
         let page = project
             .database_catalog_list("equipment", 1, Some(1))
             .unwrap();
+        assert_eq!(
+            project.project_inspect().unwrap()["data"]["initial_party"]["actor_ids"],
+            json!([1, 2])
+        );
         assert_eq!(page["data"]["items"][0]["id"], 3);
         assert_eq!(page["data"]["pagination"]["total"], 2);
         assert_eq!(page["data"]["pagination"]["has_more"], false);

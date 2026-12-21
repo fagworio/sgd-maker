@@ -25,7 +25,8 @@ typedef enum {
     SGDP_ERR_CHECKSUM,
     SGDP_ERR_UNKNOWN_REQUIRED,
     SGDP_ERR_NOT_FOUND,
-    SGDP_ERR_PRESENTATION
+    SGDP_ERR_PRESENTATION,
+    SGDP_ERR_INITIAL_PARTY
 } SgdpStatus;
 
 typedef struct {
@@ -55,6 +56,12 @@ typedef struct {
     const uint8_t *source_revision;
     uint16_t source_revision_length;
 } SgdpManifestV1;
+
+typedef struct {
+    const uint8_t *bytes;
+    uint16_t actor_count;
+    uint8_t source;
+} SgdpInitialPartyV1;
 
 typedef struct {
     const uint8_t *bytes;
@@ -106,6 +113,9 @@ SgdpStatus sgdp_validate_required_types(const SgdpPackage *package,
                                         const uint8_t (*known_types)[4],
                                         size_t known_count);
 SgdpStatus sgdp_manifest_v1_read(const SgdpSection *section, SgdpManifestV1 *out);
+SgdpStatus sgdp_initial_party_v1_open(const SgdpSection *section, SgdpInitialPartyV1 *out);
+SgdpStatus sgdp_initial_party_v1_actor_at(
+    const SgdpInitialPartyV1 *party, uint16_t index, uint32_t *actor_id);
 SgdpStatus sgdp_presentation_v1_open(const SgdpSection *section,
                                       SgdpPresentationV1 *out);
 SgdpStatus sgdp_presentation_v2_open(const SgdpSection *section,
