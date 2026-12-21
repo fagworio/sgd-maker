@@ -512,3 +512,15 @@ A ROM ainda executa apenas um herói contra a tropa real de três inimigos; 3v2/
 
 
 - Fechamento desta retomada: `feat/md08-real-rtp-graphics` foi confirmado por `git ls-remote` em `d518e7d06de05a9d3c9c73c6ae43ed6cdb44638b`; os oito IDs do Drive permanecem na pasta plana e o readback SHA-256/tamanho conferiu, inclusive após a última atualização do checkpoint e build-info.
+
+
+## Retomada de party e artefatos MD08 — 2026-12-21
+
+- Sob os locks `megadrive` e `shared-architecture` desta sessão, foi implementada a passagem read-only de `System.party` por Project Core → IR 1.2 → exporter/runtime. O runtime usa `asset_index` para poses/âncoras e conserva `spec_index` para dados de combate/Event VM; `md-battle` não trunca o banco de atores.
+- A fixture QA real declara `System.party=[1]`; a exportação contém dois atores no banco, uma pose de party e a tropa 0002 com três membros. A captura mostra Horse + dois Mantis à esquerda e Brian à direita. 3×2/4×N continuam só em teste sintético e não comprovam formações reais maiores.
+- Validações repetidas: root e `md-assets` fmt check; Clippy all-targets root e `md-assets` sem warnings; `cargo test --workspace` (365 aprovados, 7 ignorados); `cargo test --manifest-path integrations/md-assets/Cargo.toml` (16 aprovados); `make test` (layout 1v1/3v2/4v4 e FSM ATB); `git diff --check`. Testes negativos de assets sem projeto/raízes continuam falhando como esperado e foram contabilizados como sucesso dos testes.
+- Duas builds limpas independentes com `QA_AUTODEMO=0`, assets reais e RTP instalado geraram ROMs de 262144 bytes, byte-idênticas, SHA-256 `178022a753d0d2920e91360e48009956a38f9ee5535b40c02f2750472b079d48`; `EXTRA_FLAGS` vazio e nenhum `-DQA_AUTODEMO`.
+- A nova prancha de cinco estágios é 2000×798, SHA-256 `c31a315748d7ac4a6f70a782c212219cbdd6e941fbf82680567bdd644679acad`, com BattleCharSet/Man2 B e Monster/Horse. A captura de batalha atual é `aaf008f4690d4eaac4614b3be658ba7040bae65298c9b36e497a18f258c43358`; o SHA de origem Horse está registrado no build-info. O board não contém uma captura atual pareada de `RPG_RT.exe`.
+- O MP4 atual (602791 bytes, SHA-256 `7e4412b01c12a3e24b736bcc9b1492947479c15ffaf76fa27ef7c1149a79d1dd`) foi gravado por 15 s da ROM `178022…` com X11 e monitor de saída PipeWire/Pulse, H.264/AAC 48 kHz stereo. O áudio medido ficou RMS −23,7 dB/pico −13,2 dB. A cena mostra exploração e menu; não registra batalha, então não prova o ciclo de batalha nem a qualidade integral do XGM2.
+- Commit `f3b5050eed299fffba7132b73270441ffb9fbfb8` (`feat(md08): honor project starting party`) foi enviado via SSH; `git ls-remote` confirmou esse SHA como HEAD remoto. Apenas `crates/project-core/src/inspect.rs` mudou em `crates/`, conforme autorização limitada read-only. Nenhum RTP/asset proprietário foi versionado; `plugins/`, `scripts/` e o checkout principal ficaram sem alterações.
+- MD08 permanece `IN_PROGRESS`: cold boot SRAM, NPC/diálogo, formações reais 3×2/4+ heróis, formações especiais, efeitos/animações simultâneos, medição direta por scanline e comparação pareada atual com `RPG_RT.exe` seguem sem prova.

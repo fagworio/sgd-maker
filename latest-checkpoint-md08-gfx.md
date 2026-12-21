@@ -1,10 +1,19 @@
 # Checkpoint MD08 — composição de batalha e formação dinâmica
 
-**Atualizado:** 2026-12-20
+**Atualizado:** 2026-12-21
 **Estado:** `IN_PROGRESS`
 **Branch/worktree:** `feat/md08-real-rtp-graphics` — `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
-**HEAD de origem da atualização documental final:** `690001a`; implementação em `30dadc4319ea32bb46c9f7cc1d8e6450a745226f`.
-**origin/feat/md08-real-rtp-graphics observado:** `3b47d3b236328f44c7a44b154a3bb81d19deb82d` (push pendente).
+**Commit de implementação enviado e lido de volta:** `f3b5050eed299fffba7132b73270441ffb9fbfb8`.
+
+## Retomada da party e captura atual — 2026-12-21
+
+- A alteração `f3b5050` transporta `System.party` por Project Core read-only → IR 1.2 → exporter/runtime; a party ativa usa os IDs e ordem do projeto sem truncar o banco de atores referenciado pelo Event VM.
+- A fixture real tem `System.party=[1]`, dois registros de ator no banco e batalha QA 1×3 com Horse + dois Mantis. A captura atual mostra o herói à direita e os inimigos à esquerda. As formações com mais heróis seguem sintéticas.
+- Duas builds limpas idênticas: ROM de 262144 bytes, SHA-256 `178022a753d0d2920e91360e48009956a38f9ee5535b40c02f2750472b079d48`, sem `-DQA_AUTODEMO`. Formato/Clippy passaram; workspace Rust 365 passou/7 ignorados; md-assets 16 passou; `make test` passou.
+- A prancha atual de 2000×798 registra Man2 B e Horse nos estágios original, região extraída, BGR9, preview de tiles 8×8 e captura BlastEm. Ela está vinculada aos SHAs originais no build-info. A captura pareada RPG_RT/BlastEm da versão anterior não é prova visual do código desta ROM.
+- O MP4 atual de 15 s usa esta ROM, H.264/AAC 48 kHz stereo e monitor real PipeWire/Pulse (RMS −23,7 dB, pico −13,2 dB); o trecho mostra exploração e menu, sem batalha. A captura está atualizada, mas o critério de gameplay de batalha e áudio XGM2 completo continua aberto.
+- O readback Git confirmou `f3b5050` na branch remota. Artefatos visuais e ROM foram substituídos localmente; falta sincronizar os oito IDs Drive e reler metadados/hashes depois do commit documental.
+- Permanecem sem prova: runtime 3×2/4+ heróis, formações especiais, animações/efeitos simultâneos, diálogo/NPC, SRAM cold boot, contagem física por scanline e comparação visual pareada atual com `RPG_RT.exe`. Estado global `IN_PROGRESS`; sem PASS amplo.
 
 ## Histórico da retomada após adoção do Engineering Standard — 2026-12-20
 
