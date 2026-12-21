@@ -6,6 +6,8 @@ O ranking de até 15 cores BGR9 usa `frequência + 2×exposição a bordas locai
 
 Duas builds limpas independentes (`make clean` + `make all QA_AUTODEMO=0`, fixture QA e RTP instalado) produziram ROMs byte-idênticas de 262144 bytes, SHA-256 `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331`. `EXTRA_FLAGS` vazio; nenhum `-DQA_AUTODEMO`. Header compilado SHA `513efd92feecbf7095fe439d1ccbaf78bb0f633ab2d48b135a64b341352d6108`. Prancha PAL.01 atual SHA `f37bd68e90524d4250517f230a4f4bb81a170cadad5270ce12566a306fcac4e5`. A captura BlastEm ainda não foi refeita com esta ROM, portanto ela não confirma o comportamento visual final; MD08 continua `IN_PROGRESS`.
 
+Revisão de código: `8b3a5de4e43b49c98edf923615c98ae0dbb58fba`, branch `feat/md08-real-rtp-graphics`, enviada via SSH e confirmada com `git ls-remote`.
+
 ## PAL.01 — quantização local de rampa — 2026-12-21
 
 O quantizador de ChipSet mantém uma cor por nível de luminância BGR9 presente, pondera cores frequentes em bordas locais e remapeia com componente de luminância. O algoritmo é global por ChipSet. No recorte real de 96×64 pixels opacos, MSE BGR9 por canal 0,413→0,347 e erro médio de contraste adjacente 0,247→0,092; tile 3 do tapete regrediu 0,734→0,906. Estágio 3 e reconstrução dos tiles 8×8 no estágio 4 são pixel-idênticos. Isso isola erro de quantização de erro de reconstrução.
