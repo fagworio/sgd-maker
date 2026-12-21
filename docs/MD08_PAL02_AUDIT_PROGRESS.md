@@ -17,6 +17,10 @@ Escopo desta fatia: análise do material anexado e contrato inicial versionado d
 - Reconstrução sem divergências prova integridade dos índices compilados, não fidelidade das cores descartadas nem paridade no VDP.
 - A ROM candidata `006d9142…b825de455` é reproduzível, porém a evidência visual anexada usa outra ROM (`c2179c6c…948331`). Portanto, não homologa a candidata. A captura/execução visual atual e comparação equivalente RPG_RT continuam pendentes segundo o anexo.
 
+## Contratos e estado do conversor
+
+Antes desta fatia, `md-map` já aceitava atribuição opcional de banco por identidade de tile 8×8, preservava o banco na deduplicação e codificava os bits PAL no word VDP. A ROM real ainda usa o fallback escalar porque o plano por tile não é produzido no caminho ativo.
+
 ## Contrato implementado nesta fatia
 
 Em `integrations/md-gfx/src/scene_palette.rs` foram adicionados `ScenePaletteRequestV1` e `TilePaletteRequestV1`, com identificador estável de tile 8×8, cores BGR9 opacas, transparência explícita, máscara de bancos permitidos e prioridade. `plan_scene_palettes` produz quatro slots, atribuições por tile e mapeamentos de cor para índices 1–15. A escolha é determinística e minimiza a quantidade de cores novas introduzidas em cada banco, sem associação fixa entre banco e categoria.
@@ -28,7 +32,7 @@ Pedidos com mais de 15 cores ou sem banco compatível geram diagnóstico e ficam
 - Implementação inicial do contrato PAL.02: feita; aguardando os gates completos desta revisão.
 - Regressão cromática/runtime: não executada nesta fatia; este planejador não foi conectado à ROM.
 - Homologação visual atual: pendente. As capturas anexadas não correspondem à ROM candidata mais recente.
-- Próximo incremento mínimo: construir pedidos a partir somente dos tiles 8×8 efetivamente referenciados por uma cena real e conectar os bancos atribuídos aos `TileRef`/atributos do `md-map`, preservando uma baseline PAL.01 comparável.
+- Próximo incremento mínimo: integrar o coletor/quantizador real de `md-assets` para construir pedidos somente dos tiles 8×8 referenciados pela cena, gerar índices locais compatíveis com a paleta e preencher as atribuições opcionais já existentes em `TilesetInput`/`md-map`. Preservar uma baseline PAL.01 e medir cada grupo antes de ativar a saída na ROM.
 
 ## Verificações executadas
 
