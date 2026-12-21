@@ -24,6 +24,7 @@
 - **CI remota:** run `50700852263` do commit `3238ec6fb9a7df7e969a49a47fed12c930450db3` falhou no exporter: no runner faltava `lcf2xml`, então o Project Core não retornou `initial_party.source`; fmt, 12 testes Rust, Clippy e testes C prévios passaram. Workflow corrigido para instalar/cachear liblcf 0.8.1 e exportar paths corretos. Executar novo push e verificar o run resultante; não contar o run anterior como PASS.
 - **Estado remoto:** a correção e atualização documental ainda precisam de commit/push; consultar GitHub Actions por evento `push` e registrar resultado real.
 - **Revalidação local da correção:** com `PATH=$HOME/.local/bin:$PATH` e `LD_LIBRARY_PATH=$HOME/.local/lib...`, o fmt isolado, YAML BaseLoader, verificador arquitetural (incluindo provisionamento de liblcf) e `check-rust-c.sh` passaram. As duas exportações da fixture CI ficaram idênticas em 18.860 bytes.
+- **Fechamento da CI host:** commit `52f1e8204a9d7b6f3ff5e0c5ad6737df16257fcc` publicado em `origin/codex/md08-aot-runtime-audit`. Run `50701145123` (`Mega Drive Package CI`, evento `push`) terminou `success`; a falha anterior `50700852263` foi corrigida pelo provisionamento/cache de liblcf 0.8.1 e PATH/LD_LIBRARY_PATH. O gate host passa, sem implicar execução SGDK.
 - **Preservação:** sessão BlastEm ainda ativa em `/home/joaofagner/workfolder/sgd-maker-md08-gfx`; a worktree continua dirty, sem alterações feitas nesta sessão. `RPG_RT.edb` e `integrations/md-package/target/` seguem intocados.
 
 - **Goal/trilha:** MD08.12 — auditoria de arquitetura e preparação da prova vertical AOT.
