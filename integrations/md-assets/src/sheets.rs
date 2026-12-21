@@ -40,7 +40,8 @@ pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, 
 
     // Pack 144 lower tiles into a 96x384 (6 cols * 24 rows) or 256x144 (16 cols * 9 rows) sheet
     let sheet_w = 96usize;
-    let sheet_h = 384usize;
+    // 144 E tiles plus three C animation frame-0 metatiles.
+    let sheet_h = 400usize;
     let mut lower_sheet = vec![0u8; sheet_w * sheet_h];
     let mut upper_sheet = vec![0u8; sheet_w * sheet_h];
 
@@ -72,15 +73,15 @@ pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, 
         }
     }
 
-    // Extract 12 autotile blocks (48x64 each):
-    // Blocks 0..7 in cols 6..12 rows 0..16, blocks 8..11 in cols 0..6 rows 8..16
+    // The bitmap places D5..D12 in cols 6..12 and D1..D4 in cols 0..6.
+    // Map tile IDs are ordered D1..D12, so restore that semantic order here.
     let mut autotile_blocks = BTreeMap::new();
     for block in 0u8..12 {
-        let (bx, by) = if block < 8 {
-            (usize::from(block % 2) * 3 + 6, usize::from(block / 2) * 4)
+        let (bx, by) = if block < 4 {
+            (usize::from(block % 2) * 3, usize::from(block / 2) * 4 + 8)
         } else {
-            let b = block - 8;
-            (usize::from(b % 2) * 3, usize::from(b / 2) * 4 + 8)
+            let b = block - 4;
+            (usize::from(b % 2) * 3 + 6, usize::from(b / 2) * 4)
         };
         if bx * 16 + 48 <= img.width && by * 16 + 64 <= img.height {
             let mut blk = vec![0u8; 48 * 64];
@@ -92,6 +93,13 @@ pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, 
         }
     }
 
+    // C1-C3 occupy three 16px columns immediately to the right of A/B.
+    // Each column is four 16px frames tall. The current MD renderer is static;
+    // append the authentic first frame after E tiles so IDs never alias E.
+    for block in 0usize..3 {
+        copy_metatile(3 + block, 0, &mut lower_sheet, sheet_w, 144 + block);
+    }
+
     Ok(ChipsetSheets {
         lower_sheet_width: sheet_w,
         lower_sheet_height: sheet_h,
@@ -101,6 +109,96 @@ pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, 
         upper_sheet_indices: upper_sheet,
         autotile_blocks,
     })
+}
+
+#[cfg(test)]
+mod chipset_tests {
+    use super::*;
+    use crate::resolver::{AssetCategory, AssetOrigin, DecodedAssetImage};
+    use std::path::PathBuf;
+
+    #[test]
+    fn chipset_autotile_blocks_follow_rm2k3_d1_to_d12_id_order() {
+        let locations = [
+            (0, 8),
+            (3, 8),
+            (0, 12),
+            (3, 12),
+            (6, 0),
+            (9, 0),
+            (6, 4),
+            (9, 4),
+            (6, 8),
+            (9, 8),
+            (6, 12),
+            (9, 12),
+        ];
+        let mut indices = vec![0; 480 * 256];
+        for (block, &(tile_x, tile_y)) in locations.iter().enumerate() {
+            for y in tile_y * 16..tile_y * 16 + 64 {
+                let row = y * 480;
+                for x in tile_x * 16..tile_x * 16 + 48 {
+                    indices[row + x] = block as u8 + 1;
+                }
+            }
+        }
+        let image = DecodedAssetImage {
+            category: AssetCategory::ChipSet,
+            name: "index-probe".to_owned(),
+            width: 480,
+            height: 256,
+            palette_rgb: vec![[0, 0, 0]; 256],
+            indices,
+            origin: AssetOrigin::ProjectLocal,
+            source_path: PathBuf::from("fixture-only"),
+            source_sha256: String::new(),
+        };
+
+        let sheets = extract_chipset_sheets(&image).expect("standard ChipSet layout");
+        for block in 0u8..12 {
+            assert_eq!(
+                sheets.autotile_blocks[&block],
+                vec![block + 1; 48 * 64],
+                "raw tile block {} maps to D{}",
+                4000 + u32::from(block) * 50,
+                block + 1
+            );
+        }
+    }
+
+    #[test]
+    fn chipset_c1_to_c3_first_frames_are_extracted_from_their_own_columns() {
+        let mut indices = vec![0; 480 * 256];
+        for block in 0usize..3 {
+            for y in 0..16 {
+                let row = y * 480;
+                for x in (3 + block) * 16..(4 + block) * 16 {
+                    indices[row + x] = block as u8 + 21;
+                }
+            }
+        }
+        let image = DecodedAssetImage {
+            category: AssetCategory::ChipSet,
+            name: "animation-index-probe".to_owned(),
+            width: 480,
+            height: 256,
+            palette_rgb: vec![[0, 0, 0]; 256],
+            indices,
+            origin: AssetOrigin::ProjectLocal,
+            source_path: PathBuf::from("fixture-only"),
+            source_sha256: String::new(),
+        };
+        let sheets = extract_chipset_sheets(&image).expect("standard ChipSet layout");
+        for block in 0usize..3 {
+            for y in 0..16 {
+                let start = 384 * 96 + y * 96 + block * 16;
+                assert_eq!(
+                    &sheets.lower_sheet_indices[start..start + 16],
+                    vec![block as u8 + 21; 16]
+                );
+            }
+        }
+    }
 }
 
 /// Extracts a 16x16 downsampled/cropped character frame (3 frames x 4 directions) from an RM2K3 CharSet (288x256).

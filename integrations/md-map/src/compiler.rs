@@ -229,12 +229,26 @@ pub fn compile_maps(
                             },
                         )?
                     }
-                    LowerTileKind::Ocean { block, .. } | LowerTileKind::Animated { block, .. } => {
+                    LowerTileKind::Ocean { block, .. } => {
                         metatile_subtiles_from_sheet(
                             tileset.lower_sheet_width,
                             tileset.lower_sheet_height,
                             tileset.lower_sheet_indices,
                             block as usize,
+                        )
+                        .map_err(|e| {
+                            format!(
+                                "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
+                                map.id
+                            )
+                        })?
+                    }
+                    LowerTileKind::Animated { block, .. } => {
+                        metatile_subtiles_from_sheet(
+                            tileset.lower_sheet_width,
+                            tileset.lower_sheet_height,
+                            tileset.lower_sheet_indices,
+                            144 + block as usize,
                         )
                         .map_err(|e| {
                             format!(
