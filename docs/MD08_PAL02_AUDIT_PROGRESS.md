@@ -105,3 +105,9 @@ Foram capturadas cenas de exploração da mesma revisão/build do projeto em doi
 Hashes das capturas: PAL.01 `7d4d3835cb3c4e03f1f88028d3489c03fa84ba24bc57fd804bd41d20b96d3931`; PAL.02 `ae5ebbb17c47a2443608b9aa82541d7eb501ac19218186564d2b3f869044ab08`; lado a lado `5016307cc9aa0bf02cbe8e15cb8140e31dbbbed85215d4efbdbf6d0e168f0b18`.
 
 As capturas mostram que ambas as ROMs carregam a cena; a paleta da candidata altera visivelmente tons de parede/piso, mantendo geometria e composição geral. A comparação é BlastEm baseline vs candidata e não RPG_RT vs Mega Drive. O screenshot V2 foi feito com áudio SDL dummy, então nada aqui verifica saída audível, XGM2 ou batalha. Paridade RPG_RT, avaliação cromática D1/D2/D5/D11 em cenas equivalentes e PASS global permanecem pendentes.
+
+## RPG_RT fixture reference capture
+
+RPG_RT.exe was launched under Wine from the disposable QA fixture after setting `RuntimePackagePath` in a task-specific Wine prefix to the installed RTP. The captured frame `out/captures/rpg-rt-pal02-fixture-kadokawa-138.png` SHA-256 `73d846166ec8f84edb796a8af1ed4c1055068a815a06815b3380944a946098c4` shows the corresponding interior/vegetation scene. A diagnostic montage against PAL.02 is `out/captures/rpg-rt-vs-blastem-pal02-tiles.png`, SHA-256 `2f2b38c29fc519c3f02ef67b98d378db5edadc521fa0abd46a157d6b9b430904`.
+
+This closes the capture-availability issue, but not the strict visual-equivalence gate: RPG_RT shows the original party sprites and no Mega Drive HUD, while the BlastEm runtime uses its current two-character scene/status overlay, and the viewport scales differ. The montage can guide tileset color/structure review but cannot establish runtime parity. Follow-up needs a matched camera/map/event state, a cropped tiles-only comparison, and then separate HUD/entity comparison. No audio claim is made.
