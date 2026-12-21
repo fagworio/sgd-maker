@@ -324,6 +324,7 @@ A prancha mostra diferenças de renderização e não representa paridade integr
 
 ## Continuação MD08.01 — estado validado
 
+- Teste compilador A1/A2/B publicado no commit `ae13e4ec9c67be8ae2919dca5f66e93a3e9a3908` em `feat/md08-real-rtp-graphics`; `git ls-remote` confirmou o mesmo head remoto.
 - Map0002 continua a única cena real de produção nesta continuação; 20×15, 284 tiles, 11 tiles superiores prioritários, 680 células superiores transparentes, 0 água.
 - A1/A2/B: teste de compilação unitário 1×1 in-memory verifica 3 frames e primeiro frame BG_B nos 4 quadrantes. `cargo test --manifest-path integrations/md-map/Cargo.toml` passou com 11 unitários + 10 integração. É evidência de compilação, não captura de água no runtime.
 - ROM unchanged: 262144 bytes / SHA-256 `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089`. Prancha atual `763e52361eca0f5c842299ed17d140f17f4cc25bf5510ff384ed5aa45a648eb6`; RPG_RT capture `20089e6d5836c6f9154167c6ec7d2b05bc754872dab0e89f428ad23ab53a0209`. Nenhum deles foi regenerado nesta alteração focada só em teste.
