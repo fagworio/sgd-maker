@@ -26,5 +26,31 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Check package formatting
         run: cargo fmt --manifest-path integrations/md-package/Cargo.toml -- --check
+      - name: Cache liblcf 0.8.1
+        id: cache-liblcf
+        uses: actions/cache@v4
+        with:
+          path: ~/.local
+          key: liblcf-0.8.1-v2-${{ runner.os }}
+      - name: Install liblcf 0.8.1
+        if: steps.cache-liblcf.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake libicu-dev libexpat1-dev
+          git clone --depth 1 --branch 0.8.1 https://github.com/EasyRPG/liblcf.git /tmp/liblcf-0.8.1
+          cmake -S /tmp/liblcf-0.8.1 -B /tmp/liblcf-0.8.1-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
+            -DLIBLCF_WITH_INI=OFF \
+            -DLIBLCF_ENABLE_TESTS=OFF \
+            -DLIBLCF_ENABLE_BENCHMARKS=OFF \
+            -DLIBLCF_UPDATE_MIMEDB=OFF
+          cmake --build /tmp/liblcf-0.8.1-build --parallel 2
+          cmake --install /tmp/liblcf-0.8.1-build
       - name: Validate Rust and C package contract
-        run: integrations/md-package/scripts/check-rust-c.sh
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          export LD_LIBRARY_PATH="$HOME/.local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+          integrations/md-package/scripts/check-rust-c.sh

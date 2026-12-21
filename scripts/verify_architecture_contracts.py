@@ -104,6 +104,10 @@ def document_contract_issues(root: pathlib.Path = ROOT) -> list[str]:
         issues.append("CI must run scripts/verify_architecture_contracts.py")
     if "integrations/md-package/scripts/check-rust-c.sh" not in md_package_workflow_text:
         issues.append("MD package CI must run integrations/md-package/scripts/check-rust-c.sh")
+    if "liblcf-0.8.1" not in md_package_workflow_text:
+        issues.append("MD package CI must provision the Project Core lcf2xml dependency")
+    if "LD_LIBRARY_PATH" not in md_package_workflow_text:
+        issues.append("MD package CI must expose liblcf shared libraries to lcf2xml")
     for watched_path in (
         "crates/project-core/**",
         "fixtures/ci/minimal-lcf/**",
