@@ -293,3 +293,21 @@ Duas builds limpas `TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics c
 - MD08.01 continua `IN_PROGRESS`. A montagem/frames tem cobertura de código e testes; precisa de cena pequena homologada com água para homologação temporal visual. As imagens atuais continuam registrando a Map0002 canônica e as diferenças já anotadas, sem alegar paridade.
 
 A diferença temporal é localizada no fogo. A prancha comparativa ainda mostra diferenças de escala/câmera, sprites, HUD e detalhes; não se afirma paridade. A captura de áudio não observou saída audível do BlastEm, portanto o requisito XGM2 real continua pendente. Os gates de autotiles D em cena real, substitutions, scroll, NPC/diálogo e camada superior também permanecem abertos; MD08.01/MD08 continuam `IN_PROGRESS`.
+
+## Atualização MD08.01-C — 2026-12-21
+
+### Raiz e correção
+
+A tabela manual anterior atribuía subtiles errados a vários autotiles D. A correção compartilha a codificação de lados/cantos para montar quadrantes, alinhada à referência independente [`tile_rules.h`](https://github.com/depuschm/godot-lcf-editor/blob/main/extension/src/tile_rules.h), função `detail::ground()`. O inventário JSON agora registra `quadrants` da saída real do compilador. A ferramenta da prancha usa esses índices para reconstruir a imagem compilada contra a fonte e deixou de interpretar o código Rust.
+
+### Rebuild e evidências
+
+- Projeto: fixture QA descartável; Map0002 Brian's House, 20×15, ChipSet 3 Interior. 284 tiles compilados; 32 combinações D/187 células; água=0.
+- Duas builds limpas (`make clean assets build`, `QA_AUTODEMO=0`, `EXTRA_FLAGS=` vazio): ambas ROM 262144 bytes, SHA-256 `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089`.
+- ChipSet original SHA-256 `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`; header compilado SHA-256 `73f7adc42e1798df88ce2e2b16993c12fff65333d56d55b66a9bd2c953bac05c`.
+- Atlas D: 1584×1360, 117916 bytes, SHA-256 `2e13c28acf6f879fe09e8dc8cba49bd0268a492f8a6835bb3aa871a6a7aaee5f`; correspondência BGR9 8192/8192 pixels.
+- Captura BlastEm: 800×600, 91401 bytes, SHA-256 `2d7b75aa58107efaed49cd256bf4b05ba23b742db95e2293a621ea5dc5e90c03`.
+- Prancha cinco estágios e comparação RPG_RT/BlastEm: 2000×1670, SHA-256 `763e52361eca0f5c842299ed17d140f17f4cc25bf5510ff384ed5aa45a648eb6`.
+- Testes: `cargo fmt --all -- --check`; `TMPDIR=/dev/shm cargo clippy --workspace --all-targets -- -D warnings`; `TMPDIR=/dev/shm cargo test --workspace`; `TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics test` — passaram. Sem assets RTP/projeto LCF versionados.
+
+A prancha mostra diferenças de renderização e não representa paridade integral. Map0002 não contém água nem todos os padrões D. Estado MD08.01 `IN_PROGRESS`; gameplay MP4 não foi atualizado por esta correção e a confirmação visual de água continua pendente.

@@ -6,136 +6,23 @@
 /// Sub-quadrant layout in a standard RM2K3 48x64 autotile block:
 /// - Rows 0..2: inner-corner quarters and the 16x16 preview tile
 /// - Rows 2..8, Cols 0..6: border/corner/fill combinations assembled per autotile ID.
-pub fn resolve_autotile_quadrants(autotile_id: u8) -> [u8; 4] {
-    // Corner fill indices in the 6x8 subtile sheet (center fill at rows 4..6, cols 2..4)
-    const FILL_TL: u8 = 4 * 6 + 2;
-    const FILL_TR: u8 = 4 * 6 + 3;
-    const FILL_BL: u8 = 5 * 6 + 2;
-    const FILL_BR: u8 = 5 * 6 + 3;
+const LEFT: u8 = 1;
+const TOP: u8 = 2;
+const RIGHT: u8 = 4;
+const BOTTOM: u8 = 8;
+const TL: u8 = 1;
+const TR: u8 = 2;
+const BR: u8 = 4;
+const BL: u8 = 8;
 
-    // Outer edge / border sub-quadrants
-    const EDGE_TOP_L: u8 = 2 * 6 + 2;
-    const EDGE_TOP_R: u8 = 2 * 6 + 3;
-    const EDGE_BOT_L: u8 = 7 * 6 + 2;
-    const EDGE_BOT_R: u8 = 7 * 6 + 3;
-    const EDGE_LEFT_T: u8 = 4 * 6;
-    const EDGE_LEFT_B: u8 = 5 * 6;
-    const EDGE_RIGHT_T: u8 = 4 * 6 + 5;
-    const EDGE_RIGHT_B: u8 = 5 * 6 + 5;
-
-    // Outer convex corners
-    const OUT_TL: u8 = 2 * 6;
-    const OUT_TR: u8 = 2 * 6 + 5;
-    const OUT_BL: u8 = 7 * 6;
-    const OUT_BR: u8 = 7 * 6 + 5;
-
-    // Inner concave corners (cols 4..6, rows 0..2)
-    const IN_TL: u8 = 4;
-    const IN_TR: u8 = 5;
-    const IN_BL: u8 = 6 + 4;
-    const IN_BR: u8 = 6 + 5;
-
-    // Isolated 1x1 block (cols 0..2, rows 0..2)
-    const ISO_TL: u8 = 0;
-    const ISO_TR: u8 = 1;
-    const ISO_BL: u8 = 6;
-    const ISO_BR: u8 = 7;
-
-    match autotile_id {
-        0 => [FILL_TL, FILL_TR, FILL_BL, FILL_BR],
-        1 => [IN_TL, FILL_TR, FILL_BL, FILL_BR],
-        2 => [FILL_TL, IN_TR, FILL_BL, FILL_BR],
-        3 => [IN_TL, IN_TR, FILL_BL, FILL_BR],
-        4 => [FILL_TL, FILL_TR, FILL_BL, IN_BR],
-        5 => [IN_TL, FILL_TR, FILL_BL, IN_BR],
-        6 => [FILL_TL, IN_TR, FILL_BL, IN_BR],
-        7 => [IN_TL, IN_TR, FILL_BL, IN_BR],
-        8 => [FILL_TL, FILL_TR, IN_BL, FILL_BR],
-        9 => [IN_TL, FILL_TR, IN_BL, FILL_BR],
-        10 => [FILL_TL, IN_TR, IN_BL, FILL_BR],
-        11 => [IN_TL, IN_TR, IN_BL, FILL_BR],
-        12 => [FILL_TL, FILL_TR, IN_BL, IN_BR],
-        13 => [IN_TL, FILL_TR, IN_BL, IN_BR],
-        14 => [FILL_TL, IN_TR, IN_BL, IN_BR],
-        15 => [IN_TL, IN_TR, IN_BL, IN_BR],
-        16 => [EDGE_LEFT_T, FILL_TR, EDGE_LEFT_B, FILL_BR],
-        17 => [EDGE_LEFT_T, IN_TR, EDGE_LEFT_B, FILL_BR],
-        18 => [EDGE_LEFT_T, FILL_TR, EDGE_LEFT_B, IN_BR],
-        19 => [EDGE_LEFT_T, IN_TR, EDGE_LEFT_B, IN_BR],
-        20 => [EDGE_TOP_L, EDGE_TOP_R, FILL_BL, FILL_BR],
-        21 => [EDGE_TOP_L, EDGE_TOP_R, FILL_BL, IN_BR],
-        22 => [EDGE_TOP_L, EDGE_TOP_R, IN_BL, FILL_BR],
-        23 => [EDGE_TOP_L, EDGE_TOP_R, IN_BL, IN_BR],
-        24 => [FILL_TL, EDGE_RIGHT_T, FILL_BL, EDGE_RIGHT_B],
-        25 => [FILL_TL, EDGE_RIGHT_T, IN_BL, EDGE_RIGHT_B],
-        26 => [IN_TL, EDGE_RIGHT_T, FILL_BL, EDGE_RIGHT_B],
-        27 => [IN_TL, EDGE_RIGHT_T, IN_BL, EDGE_RIGHT_B],
-        28 => [FILL_TL, FILL_TR, EDGE_BOT_L, EDGE_BOT_R],
-        29 => [IN_TL, FILL_TR, EDGE_BOT_L, EDGE_BOT_R],
-        30 => [FILL_TL, IN_TR, EDGE_BOT_L, EDGE_BOT_R],
-        31 => [IN_TL, IN_TR, EDGE_BOT_L, EDGE_BOT_R],
-        32 => [EDGE_LEFT_T, EDGE_RIGHT_T, EDGE_LEFT_B, EDGE_RIGHT_B],
-        33 => [EDGE_TOP_L, EDGE_TOP_R, EDGE_BOT_L, EDGE_BOT_R],
-        34 => [OUT_TL, EDGE_TOP_R, EDGE_LEFT_B, FILL_BR],
-        35 => [OUT_TL, EDGE_TOP_R, EDGE_LEFT_B, IN_BR],
-        36 => [EDGE_TOP_L, OUT_TR, FILL_BL, EDGE_RIGHT_B],
-        37 => [EDGE_TOP_L, OUT_TR, IN_BL, EDGE_RIGHT_B],
-        38 => [FILL_TL, EDGE_RIGHT_T, EDGE_BOT_L, OUT_BR],
-        39 => [IN_TL, EDGE_RIGHT_T, EDGE_BOT_L, OUT_BR],
-        40 => [EDGE_LEFT_T, FILL_TR, OUT_BL, EDGE_BOT_R],
-        41 => [EDGE_LEFT_T, IN_TR, OUT_BL, EDGE_BOT_R],
-        42 => [OUT_TL, OUT_TR, EDGE_LEFT_B, EDGE_RIGHT_B],
-        43 => [OUT_TL, EDGE_TOP_R, OUT_BL, EDGE_BOT_R],
-        44 => [EDGE_LEFT_T, EDGE_RIGHT_T, OUT_BL, OUT_BR],
-        45 => [EDGE_TOP_L, OUT_TR, EDGE_BOT_L, OUT_BR],
-        46 => [OUT_TL, OUT_TR, OUT_BL, OUT_BR],
-        47..=48 => [FILL_TL, FILL_TR, FILL_BL, FILL_BR],
-        49 => [ISO_TL, ISO_TR, ISO_BL, ISO_BR],
-        _ => [ISO_TL, ISO_TR, ISO_BL, ISO_BR],
-    }
-}
-
-/// Resolves an RM2K3 A1/A2/B water tile to four 8x8 quarters in the combined
-/// 96x128 water region. The map ID stores the shore pattern and deep-edge mask.
-/// Returns `None` for non-water types or reserved water preview patterns 47–49.
-pub fn resolve_water_quadrants(
-    water_type: u8,
-    deep_mask: u8,
-    pattern: u8,
-    frame: u8,
-) -> Option<[u8; 4]> {
-    const LEFT: u8 = 1;
-    const TOP: u8 = 2;
-    const RIGHT: u8 = 4;
-    const BOTTOM: u8 = 8;
-    const TL: u8 = 1;
-    const TR: u8 = 2;
-    const BR: u8 = 4;
-    const BL: u8 = 8;
-
-    if water_type > 2 || deep_mask > 19 || pattern > 46 || frame > 2 {
-        return None;
-    }
-
-    // Ground variants encode open sides and the remaining concave corners.
-    let (sides, corners) = match pattern {
+/// Returns terrain-side and concave-corner bits encoded by a ground variant.
+fn ground_pattern_geometry(pattern: u8) -> Option<(u8, u8)> {
+    Some(match pattern {
         0..=15 => (0, pattern),
-        16..=19 => (
-            LEFT,
-            ((pattern - 16) & 1) * TR | (((pattern - 16) >> 1) & 1) * BR,
-        ),
-        20..=23 => (
-            TOP,
-            ((pattern - 20) & 1) * BR | (((pattern - 20) >> 1) & 1) * BL,
-        ),
-        24..=27 => (
-            RIGHT,
-            ((pattern - 24) & 1) * BL | (((pattern - 24) >> 1) & 1) * TL,
-        ),
-        28..=31 => (
-            BOTTOM,
-            ((pattern - 28) & 1) * TL | (((pattern - 28) >> 1) & 1) * TR,
-        ),
+        16..=19 => (LEFT, ((pattern - 16) & 1) * TR | (((pattern - 16) >> 1) & 1) * BR),
+        20..=23 => (TOP, ((pattern - 20) & 1) * BR | (((pattern - 20) >> 1) & 1) * BL),
+        24..=27 => (RIGHT, ((pattern - 24) & 1) * BL | (((pattern - 24) >> 1) & 1) * TL),
+        28..=31 => (BOTTOM, ((pattern - 28) & 1) * TL | (((pattern - 28) >> 1) & 1) * TR),
         32 => (LEFT | RIGHT, 0),
         33 => (TOP | BOTTOM, 0),
         34..=35 => (TOP | LEFT, (pattern - 34) * BR),
@@ -148,7 +35,65 @@ pub fn resolve_water_quadrants(
         45 => (TOP | RIGHT | BOTTOM, 0),
         46 => (LEFT | TOP | RIGHT | BOTTOM, 0),
         _ => return None,
-    };
+    })
+}
+
+pub fn resolve_autotile_quadrants(autotile_id: u8) -> [u8; 4] {
+    if autotile_id == 49 || autotile_id > 49 {
+        return [0, 1, 6, 7];
+    }
+    if autotile_id >= 47 {
+        return [26, 27, 32, 33];
+    }
+
+    let (sides, corners) = ground_pattern_geometry(autotile_id).expect("valid pattern 0..46");
+    std::array::from_fn(|q| {
+        let is_left = q == 0 || q == 2;
+        let is_top = q < 2;
+        let corner = [TL, TR, BL, BR][q];
+        let (tile_col, tile_row) = if corners & corner != 0 {
+            (2, 0)
+        } else {
+            let col = if sides & LEFT != 0 && sides & RIGHT != 0 {
+                if is_left { 0 } else { 2 }
+            } else if sides & LEFT != 0 {
+                0
+            } else if sides & RIGHT != 0 {
+                2
+            } else {
+                1
+            };
+            let row = if sides & TOP != 0 && sides & BOTTOM != 0 {
+                if is_top { 1 } else { 3 }
+            } else if sides & TOP != 0 {
+                1
+            } else if sides & BOTTOM != 0 {
+                3
+            } else {
+                2
+            };
+            (col, row)
+        };
+        let x = tile_col * 2 + usize::from(!is_left);
+        let y = tile_row * 2 + usize::from(!is_top);
+        (y * 6 + x) as u8
+    })
+}
+
+/// Resolves an RM2K3 A1/A2/B water tile to four 8x8 quarters in the combined
+/// 96x128 water region. The map ID stores the shore pattern and deep-edge mask.
+/// Returns `None` for non-water types or reserved water preview patterns 47–49.
+pub fn resolve_water_quadrants(
+    water_type: u8,
+    deep_mask: u8,
+    pattern: u8,
+    frame: u8,
+) -> Option<[u8; 4]> {
+    if water_type > 2 || deep_mask > 19 || pattern > 46 || frame > 2 {
+        return None;
+    }
+
+    let (sides, corners) = ground_pattern_geometry(pattern)?;
 
     let mut quarters = [0u8; 4];
     for (q, quarter) in quarters.iter_mut().enumerate() {
@@ -207,15 +152,29 @@ mod tests {
     use super::{resolve_autotile_quadrants, resolve_water_quadrants};
 
     #[test]
-    fn all_ground_autotile_patterns_resolve_inside_the_chipset_sheet() {
-        for id in 0..=49 {
-            let quadrants = resolve_autotile_quadrants(id);
-            assert!(quadrants.into_iter().all(|index| index < 48), "pattern {id}: {quadrants:?}");
+    fn all_ground_patterns_match_rm2k3_side_and_corner_quadrant_rules() {
+        // Fixed expected values generated from the independent RM2K3 layout rules:
+        // godot-lcf-editor/extension/src/tile_rules.h, detail::ground().
+        const EXPECTED: [[u8; 4]; 50] = [
+            [26, 27, 32, 33], [4, 27, 32, 33], [26, 5, 32, 33], [4, 5, 32, 33],
+            [26, 27, 32, 11], [4, 27, 32, 11], [26, 5, 32, 11], [4, 5, 32, 11],
+            [26, 27, 10, 33], [4, 27, 10, 33], [26, 5, 10, 33], [4, 5, 10, 33],
+            [26, 27, 10, 11], [4, 27, 10, 11], [26, 5, 10, 11], [4, 5, 10, 11],
+            [24, 25, 30, 31], [24, 5, 30, 31], [24, 25, 30, 11], [24, 5, 30, 11],
+            [14, 15, 20, 21], [14, 15, 20, 11], [14, 15, 10, 21], [14, 15, 10, 11],
+            [28, 29, 34, 35], [28, 29, 10, 35], [4, 29, 34, 35], [4, 29, 10, 35],
+            [38, 39, 44, 45], [4, 39, 44, 45], [38, 5, 44, 45], [4, 5, 44, 45],
+            [24, 29, 30, 35], [14, 15, 44, 45], [12, 13, 18, 19], [12, 13, 18, 11],
+            [16, 17, 22, 23], [16, 17, 10, 23], [40, 41, 46, 47], [4, 41, 46, 47],
+            [36, 37, 42, 43], [36, 5, 42, 43], [12, 17, 18, 23], [12, 13, 42, 43],
+            [36, 41, 42, 47], [16, 17, 46, 47], [12, 17, 42, 47],
+            [26, 27, 32, 33], [26, 27, 32, 33], [0, 1, 6, 7],
+        ];
+
+        for (id, expected) in EXPECTED.into_iter().enumerate() {
+            assert_eq!(resolve_autotile_quadrants(id as u8), expected, "pattern {id}");
+            assert!(expected.into_iter().all(|index| index < 48), "pattern {id}");
         }
-        assert_eq!(resolve_autotile_quadrants(46), [12, 17, 42, 47]);
-        assert_eq!(resolve_autotile_quadrants(47), resolve_autotile_quadrants(0));
-        assert_eq!(resolve_autotile_quadrants(48), resolve_autotile_quadrants(0));
-        assert_eq!(resolve_autotile_quadrants(49), [0, 1, 6, 7]);
     }
 
     #[test]

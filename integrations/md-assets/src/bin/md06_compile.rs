@@ -18,7 +18,8 @@ use sgd_maker_md_ir::{
 };
 use sgd_maker_md_map::{
     LowerTileKind, MapBudgetReport, TilesetInput, audit_project_maps_readonly, compile_maps,
-    decode_lower_tile, emit_sgdk_maps_header, evaluate_map_budget, validate_portals,
+    decode_lower_tile, emit_sgdk_maps_header, evaluate_map_budget, resolve_autotile_quadrants,
+    validate_portals,
 };
 use std::collections::BTreeMap;
 use std::env;
@@ -52,6 +53,7 @@ struct AssetSourceProvenance {
 struct MapAutotileUsage {
     block: u8,
     pattern: u8,
+    quadrants: [u8; 4],
     cells: usize,
     map_cells: Vec<[u32; 2]>,
 }
@@ -74,6 +76,7 @@ fn map_autotile_usage(lower_layer: &[u32], map_width: u32) -> Vec<MapAutotileUsa
         .map(|((block, pattern), map_cells)| MapAutotileUsage {
             block,
             pattern,
+            quadrants: resolve_autotile_quadrants(pattern),
             cells: map_cells.len(),
             map_cells,
         })
@@ -2024,12 +2027,14 @@ mod tests {
                 super::MapAutotileUsage {
                     block: 0,
                     pattern: 6,
+                    quadrants: [26, 5, 32, 11],
                     cells: 2,
                     map_cells: vec![[0, 0], [1, 0]],
                 },
                 super::MapAutotileUsage {
                     block: 1,
                     pattern: 44,
+                    quadrants: [36, 41, 42, 47],
                     cells: 1,
                     map_cells: vec![[2, 0]],
                 },

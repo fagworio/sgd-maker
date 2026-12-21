@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import ast
 import hashlib
 import json
 import re
@@ -17,44 +16,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REPORT = ROOT / "build/md06_budget_report.json"
 DEFAULT_HEADER = ROOT / "build/md06_assets.h"
 DEFAULT_OUTPUT = ROOT / "out/captures/md08-map-autotile-used-patterns.png"
-RUST_TABLE = ROOT.parents[1] / "integrations/md-map/src/autotile.rs"
 
 
 def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
     return ImageFont.truetype(f"/usr/share/fonts/truetype/dejavu/{name}", size)
-
-
-def rust_constants_and_quadrants() -> dict[int, list[int]]:
-    source = RUST_TABLE.read_text(encoding="utf-8")
-    constants: dict[str, int] = {}
-    for name, expression in re.findall(r"const (\w+): u8 = ([^;]+);", source):
-        tree = ast.parse(expression.strip(), mode="eval")
-
-        def evaluate(node: ast.AST) -> int:
-            if isinstance(node, ast.Constant) and isinstance(node.value, int):
-                return node.value
-            if isinstance(node, ast.Name):
-                return constants[node.id]
-            if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mult)):
-                left, right = evaluate(node.left), evaluate(node.right)
-                return left + right if isinstance(node.op, ast.Add) else left * right
-            raise ValueError(f"unsupported Rust constant expression: {expression}")
-
-        constants[name] = evaluate(tree.body)
-
-    result: dict[int, list[int]] = {}
-    for pattern, values in re.findall(r"(\d+)\s*=>\s*\[([^\]]+)\]", source):
-        result[int(pattern)] = [
-            int(value.strip()) if value.strip().isdigit() else constants.get(value.strip(), -1)
-            for value in values.split(",")
-        ]
-    center = result[0]
-    result[47] = center
-    result[48] = center
-    if set(range(50)) - result.keys() or any(v < 0 or v >= 48 for q in result.values() for v in q):
-        raise ValueError("could not read the complete 0..49 quadrant table from Rust")
-    return result
 
 
 def c_array(header: str, name: str) -> list[int]:
@@ -180,7 +146,6 @@ def main() -> None:
     if source_hash != source_entry["source_sha256"]:
         raise ValueError("ChipSet source SHA-256 differs from the compiler provenance")
     source = Image.open(source_path)
-    quads = rust_constants_and_quadrants()
     header = args.header.read_text(encoding="utf-8")
     tiles = c_array(header, "md03_tiles_data")
     bg = c_array(header, "md03_map0_bg_b")
@@ -205,9 +170,12 @@ def main() -> None:
         x0 = 24 + (index % columns) * cell_w
         y0 = 116 + (index // columns) * cell_h
         block, pattern = entry["block"], entry["pattern"]
+        quadrants = entry["quadrants"]
+        if len(quadrants) != 4 or any(not 0 <= value < 48 for value in quadrants):
+            raise ValueError(f"invalid compiler quadrants for D{block + 1} pattern {pattern}")
         x, y = entry["map_cells"][0]
-        original = original_pattern(source, block, quads[pattern])
-        expected = expected_quantized_pattern(source, block, quads[pattern], palette)
+        original = original_pattern(source, block, quadrants)
+        expected = expected_quantized_pattern(source, block, quadrants, palette)
         actual_indices = compiled_pattern_indices(tiles, bg, palette, width * 2, x, y)
         mismatches = sum(
             expected[py][px] != actual_indices[py][px]
