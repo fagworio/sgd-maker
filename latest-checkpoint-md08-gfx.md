@@ -3,7 +3,7 @@
 **Atualizado:** 2026-12-21
 **Estado:** `IN_PROGRESS`
 **Branch/worktree:** `feat/md08-real-rtp-graphics` — `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
-**Commit de implementação mais recente:** pendente de commit desta revisão.
+**Commit de implementação mais recente:** `0fc8d76a6f61ce657949b1bd485cadad783bceeb` (`fix(md08): align battle field and party inspection`).
 
 ## Retomada atual — Project Core, viewport, builds e evidência — 2026-12-21
 

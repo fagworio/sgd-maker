@@ -5,7 +5,7 @@
 **Branch:** `feat/md08-real-rtp-graphics`
 **Worktree:** `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
 **Base:** `feat/md07-audio-menus-sram@b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d`
-**Commit de implementação atual:** pendente de commit desta revisão.
+**Commit de implementação atual:** `0fc8d76a6f61ce657949b1bd485cadad783bceeb` (`fix(md08): align battle field and party inspection`).
 
 ## Retomada canônica — Project Core, viewport e evidência — 2026-12-21
 
