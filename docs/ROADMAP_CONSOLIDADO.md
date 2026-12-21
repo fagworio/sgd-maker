@@ -315,3 +315,10 @@ Leitura read-only de `Map0002.lmu` confirmou que o evento EV0002 em (10,11) já 
 
 - A primeira sessão Xvfb falhou ao criar a keymap em `/tmp` por quota; depois da remoção de dumps temporários próprios, um Xvfb novo recebeu teclas em `xev` e Wine Notepad. RPG_RT, normal e com `-test`, ainda não reagiu às setas, Z ou Escape.
 - LCFs permanecem intactos. `lcf2xml` confirmou o caminho real EV0002 (10,11) → Map0003 (9,6), portanto a pendência é de controle/ativação do runtime. Comparação equivalente da água segue não comprovada e MD08.01 continua `IN_PROGRESS`.
+
+
+### MD08.01 — retomada de captura nativa (2026-12-21)
+
+- O CUA desta sessão retornou `apps=[]`; não foi possível abrir ou observar uma janela nativa de RPG Maker/RPG_RT porque `computer.launch_app` não está exposto. Não havia processo Xvfb `:136`, Editor ou RPG_RT ativo.
+- Os hashes LCF da fixture QA descartável continuam correspondentes ao manifesto. Nenhum mapa ou dado LCF foi alterado nesta retomada.
+- [ ] Capturar pelo RPG_RT a rota existente Map0002→Map0003 e comparar água, composição e prioridades contra a ROM. Manter `IN_PROGRESS` até a evidência visual equivalente.

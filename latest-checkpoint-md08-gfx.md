@@ -584,3 +584,11 @@ Publicação da comparação Map0002 na pasta plana: captura RPG_RT ID `1aLvq_ld
 - Duas variações experimentais (desempate de rampa antes da frequência; bônus limitado a 24 pontos) não mudaram a saída real e foram descartadas. `TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics palette-audit` passou: header `0e80af45…fad32`, JSON `db52077d…01fa4c`, prancha `24fb9264…39707`, 32 padrões, 47.872 pixels e 0 divergências.
 - Não há melhoria visual real alegada nesta revisão. A paleta segue global para o ChipSet, com banco 0 nos quatro quadrantes auditados. A próxima mudança mínima segue PAL.02: contrato versionado por cena/tile 8×8, com transparência, prioridade, banco e diagnóstico; sem associação permanente entre PAL0–PAL3 e categorias.
 - Pendentes: confirmar paleta por tile/cena em PAL.02+, comparar parede e piso por agrupamento real e medir resultado em assets homologados antes de declarar ganho. Nenhum mapa ou LCF foi editado.
+
+
+## MD08.01 — retomada de captura nativa (2026-12-21)
+
+- O escopo segue exclusivamente no Map Engine: Map0002 `Brian's House` (20×15) é o contexto controlado e Map0003 existente é usado para validação visual da água. Não criar mapas grandes nem avançar para batalha, Event VM, animações de personagens ou GUI.
+- CUA observou `apps=[]`; `computer.launch_app` não está exposto e não havia Xvfb `:136`, Editor ou RPG_RT ativo. Nenhuma captura nova foi produzida, e não foi possível confirmar navegação pelo EV0002 ou água em Map0003.
+- Os cinco hashes LCF da fixture QA descartável conferem com o manifesto: LMT `de8783a18c05085fb546171133d87694bba113c60b41b5f88050b2c7cfb8d9bc`, LDB `f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`, Map0001 `e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04`, Map0002 `b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f`, Map0003 `70de19e40f49c04ee6be85b44aba83bbdcc2d95f8077bc4a518b0e432948ddc2`. Nenhum arquivo LCF foi escrito.
+- Estado `IN_PROGRESS`; água temporal e paridade visual continuam sem comprovação. Lock exclusivo `megadrive` adquirido para esta atualização documental; liberar após commit/push.

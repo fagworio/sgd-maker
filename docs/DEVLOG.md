@@ -881,3 +881,11 @@ A ROM ainda executa apenas um herói contra a tropa real de três inimigos; 3v2/
 ### Reforço de validação dos bancos por tile
 
 - O teste por tile verifica bancos distintos 0–3 para quadrantes com bytes 4bpp iguais e codificação PAL no word VDP (`0x0000/0x2000/0x4000/0x6000`); outro teste exige rejeição de banco inválido 4. `cargo fmt --all -- --check` e testes focados `md-map` passaram. Sem plano real, a saída de Map0002 permanece idêntica.
+
+
+### MD08.01 — retomada de captura nativa (2026-12-21)
+
+- O escopo vigente continua no Map Engine, com Map0002 `Brian's House` (20×15) como mapa controlado e Map0003 existente apenas para a cena de água pela transferência já presente. Nenhum mapa foi criado ou alterado.
+- Nesta sessão CUA observou `apps=[]`. A tentativa de abrir o Editor via CUA não pôde executar porque `computer.launch_app` não está exposto; também não havia Xvfb `:136`, `rpg2003.exe`, `RPG_RT.exe` ou Openbox ativo. Não houve captura nova nem confirmação de navegação/água. O relato de Test Play em Xvfb permanece histórico e não substitui evidência visual nesta retomada.
+- Os cinco hashes LCF da cópia QA descartável marcada conferem com o manifesto: LMT `de8783a18c05085fb546171133d87694bba113c60b41b5f88050b2c7cfb8d9bc`, LDB `f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`, Map0001 `e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04`, Map0002 `b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f`, Map0003 `70de19e40f49c04ee6be85b44aba83bbdcc2d95f8077bc4a518b0e432948ddc2`. Nenhum LCF foi escrito.
+- MD08.01 permanece `IN_PROGRESS`: captura RPG_RT equivalente de Map0003, água temporal e homologação visual continuam pendentes. O lock `megadrive` foi adquirido antes desta atualização documental.
