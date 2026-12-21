@@ -180,6 +180,7 @@ Os oito artefatos autorizados foram atualizados in-place na pasta `Meu Drive / a
 
 - `md-map` agora decodifica e monta tiles de água A1/A2/B a partir do ChipSet original, incluindo padrão de borda/profundidade e três quadros de animação. `md-assets` exporta a região de água; codegen armazena quadrantes por quadro; runtime os repõe no BG_B a cada 6 VBlanks, integrado ao ciclo já usado por C.
 - Testes focais passaram: `cargo test --manifest-path integrations/md-map/Cargo.toml` (20 testes), `cargo test --manifest-path integrations/md-assets/Cargo.toml` (26 testes). A seleção invertida das linhas de água profunda B tem caso de regressão.
+- ROM reconstruída com a cena homologada: 262144 bytes, SHA-256 `5943ec081db58d54db78db6935dcfcbc6804bfce659502b552ea337f48dbb995`. Captura BlastEm atual e prancha de cinco estágios atualizadas e hash-registradas em `latest-checkpoint-md08-gfx.md`. O relatório mede 0 tiles de água na Map0002.
 - Gate visual ainda aberto: Map0002 homologado não possui célula de água. Não se afirma que o comportamento temporal esteja comprovado em BlastEm até haver uma cena/fixture QA pequena e autorizada com água. MD08.01 permanece `IN_PROGRESS`.
 
 - Map0002 tem uma célula C2 e usa quadro do ChipSet Interior em tempo de execução. A compilação guarda C1–C3, quatro quadros cada, empacotados em 48 tiles 8×8. O runtime reponta somente a célula C compilada para 12 slots dedicados e carrega o quadro seguinte a cada 6 VBlanks; Battle e retorno continuam passando pelo fluxo existente.
