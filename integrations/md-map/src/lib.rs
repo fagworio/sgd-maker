@@ -172,11 +172,10 @@ mod tests {
         // Cell (0,0) upper tile (10000) is transparent empty
         assert_eq!(cm.bg_a_cells[0], VdpCell::EMPTY);
 
-        // Autotile quadrants differ for border vs fill
-        assert_eq!(
-            resolve_autotile_quadrants(0),
-            resolve_autotile_quadrants(46)
-        );
+        // Pattern 46 is fully surrounded by other terrain and selects all four
+        // outer corners; the plain center is pattern 0 (also used by 47–48).
+        assert_eq!(resolve_autotile_quadrants(46), [12, 17, 42, 47]);
+        assert_ne!(resolve_autotile_quadrants(0), resolve_autotile_quadrants(46));
 
         let budget = evaluate_map_budget(&compiled, 4);
         assert!(budget.vram_fits);

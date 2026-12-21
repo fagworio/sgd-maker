@@ -17,8 +17,8 @@ use sgd_maker_md_ir::{
     IrVariableOperand,
 };
 use sgd_maker_md_map::{
-    LowerTileKind, TilesetInput, audit_project_maps_readonly, compile_maps,
-    decode_lower_tile, emit_sgdk_maps_header, validate_portals,
+    LowerTileKind, MapBudgetReport, TilesetInput, audit_project_maps_readonly, compile_maps,
+    decode_lower_tile, emit_sgdk_maps_header, evaluate_map_budget, validate_portals,
 };
 use std::collections::BTreeMap;
 use std::env;
@@ -63,6 +63,7 @@ struct Md08AssetBuildReport {
     map_upper_priority_tiles: usize,
     map_transparent_upper_cells: usize,
     map_water_animation_cells: usize,
+    map_storage_budget: MapBudgetReport,
     selected_troop_id: u32,
     selected_troop_members: usize,
     enemy_asset_count: usize,
@@ -1940,6 +1941,7 @@ fn main() -> Result<(), String> {
         map_upper_priority_tiles: compiled_start_map.high_priority_upper_tiles,
         map_transparent_upper_cells: compiled_start_map.transparent_upper_cells,
         map_water_animation_cells: compiled_start_map.water_animation_cells.len(),
+        map_storage_budget: evaluate_map_budget(&compiled_maps, 0),
         selected_troop_id: project_battle.selected_troop_id,
         selected_troop_members: project_battle
             .document

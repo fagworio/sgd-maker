@@ -88,7 +88,8 @@ pub fn resolve_autotile_quadrants(autotile_id: u8) -> [u8; 4] {
         43 => [OUT_TL, EDGE_TOP_R, OUT_BL, EDGE_BOT_R],
         44 => [EDGE_LEFT_T, EDGE_RIGHT_T, OUT_BL, OUT_BR],
         45 => [EDGE_TOP_L, OUT_TR, EDGE_BOT_L, OUT_BR],
-        46..=48 => [FILL_TL, FILL_TR, FILL_BL, FILL_BR],
+        46 => [OUT_TL, OUT_TR, OUT_BL, OUT_BR],
+        47..=48 => [FILL_TL, FILL_TR, FILL_BL, FILL_BR],
         49 => [ISO_TL, ISO_TR, ISO_BL, ISO_BR],
         _ => [ISO_TL, ISO_TR, ISO_BL, ISO_BR],
     }
@@ -206,11 +207,11 @@ mod tests {
     use super::{resolve_autotile_quadrants, resolve_water_quadrants};
 
     #[test]
-    fn rm2k3_special_ground_variants_do_not_fall_back_to_isolated_tile() {
+    fn rm2k3_special_ground_variants_keep_full_border_center_and_preview_distinct() {
         let center = resolve_autotile_quadrants(0);
         let preview = resolve_autotile_quadrants(49);
 
-        assert_eq!(resolve_autotile_quadrants(46), center);
+        assert_eq!(resolve_autotile_quadrants(46), [12, 17, 42, 47]);
         assert_eq!(resolve_autotile_quadrants(47), center);
         assert_eq!(resolve_autotile_quadrants(48), center);
         assert_eq!(preview, [0, 1, 6, 7]);
