@@ -37,10 +37,10 @@ pub struct SpriteRectSpec {
 
 /// Evaluates VDP scanline sprite limits (20 sprites / 320px per scanline, 80 total) for a scene.
 pub fn check_scanline_limits(sprites: &[SpriteRectSpec]) -> Result<(usize, usize), String> {
-    if sprites.len() > MD_MAX_SPRITES_TOTAL {
+    let active_hw_sprites = hardware_sprite_count(sprites);
+    if active_hw_sprites > MD_MAX_SPRITES_TOTAL {
         return Err(format!(
-            "total sprite count {} exceeds Mega Drive VDP max {MD_MAX_SPRITES_TOTAL}",
-            sprites.len()
+            "total hardware sprite count {active_hw_sprites} exceeds Mega Drive VDP max {MD_MAX_SPRITES_TOTAL}"
         ));
     }
     let mut max_cnt = 0usize;
@@ -70,6 +70,17 @@ pub fn check_scanline_limits(sprites: &[SpriteRectSpec]) -> Result<(usize, usize
         ));
     }
     Ok((max_cnt, max_px))
+}
+
+fn hardware_sprite_count(sprites: &[SpriteRectSpec]) -> usize {
+    sprites
+        .iter()
+        .map(|sprite| {
+            let across = (sprite.width_px.max(0) + 31) / 32;
+            let down = (sprite.height_px.max(0) + 31) / 32;
+            (across * down) as usize
+        })
+        .sum()
 }
 
 /// Quantizes an arbitrary 256-color indexed image deterministically into 15 usable BGR9 colors
@@ -164,7 +175,7 @@ pub fn evaluate_scene_budget(
         sat_and_hscroll_bytes,
         total_vram_bytes,
         vram_fits,
-        max_sprites_active: sprites.len(),
+        max_sprites_active: hardware_sprite_count(sprites),
         max_sprites_on_scanline,
         max_sprite_px_on_scanline,
         scanline_fits: true,

@@ -657,7 +657,24 @@ impl ProjectSession {
                 "O ID não corresponde a um registro de equipamento.",
             ));
         }
-        if category == "battler_animations" {
+        if category == "troops" {
+            let members = snapshot.troop_members.get(&id).cloned().unwrap_or_default();
+            let fields = record.as_object_mut().ok_or_else(|| {
+                CoreError::new(
+                    "inspection_unavailable",
+                    "O registro de tropa não tem a estrutura esperada.",
+                )
+            })?;
+            fields.insert(
+                "members".to_owned(),
+                serde_json::to_value(members).map_err(|_| {
+                    CoreError::new(
+                        "inspection_unavailable",
+                        "Os membros da tropa não puderam ser serializados.",
+                    )
+                })?,
+            );
+        } else if category == "battler_animations" {
             let poses = snapshot
                 .battler_animation_poses
                 .get(&id)
@@ -1939,13 +1956,25 @@ mod tests {
                             id: Some(1),
                             name: Some("Idle".to_owned()),
                             battler_name: Some("Woman1 B".to_owned()),
+                            battler_index: Some(5),
                         },
                         inspect::BattlerAnimationPoseInfo {
                             id: Some(2),
                             name: Some("Attack".to_owned()),
                             battler_name: None,
+                            battler_index: None,
                         },
                     ],
+                )]),
+                troop_members: BTreeMap::from([(
+                    1,
+                    vec![inspect::TroopMemberInfo {
+                        id: Some(1),
+                        enemy_id: Some(3),
+                        x: Some(44),
+                        y: Some(80),
+                        invisible: Some(true),
+                    }],
                 )]),
             })
             .unwrap();
@@ -1988,7 +2017,14 @@ mod tests {
             animation["data"]["record"]["poses"][0]["battler_name"],
             "Woman1 B"
         );
+        assert_eq!(animation["data"]["record"]["poses"][0]["battler_index"], 5);
         assert!(animation["data"]["record"]["poses"][1]["battler_name"].is_null());
+        assert!(animation["data"]["record"]["poses"][1]["battler_index"].is_null());
+        let troop = project.database_record_read("troops", 1).unwrap();
+        assert_eq!(troop["data"]["record"]["members"][0]["enemy_id"], 3);
+        assert_eq!(troop["data"]["record"]["members"][0]["x"], 44);
+        assert_eq!(troop["data"]["record"]["members"][0]["y"], 80);
+        assert_eq!(troop["data"]["record"]["members"][0]["invisible"], true);
         assert!(
             project
                 .proposal_context_index()
@@ -2040,6 +2076,7 @@ mod tests {
                 switch_usage_scan: Default::default(),
                 variable_usage_scan: scan,
                 battler_animation_poses: BTreeMap::new(),
+                troop_members: BTreeMap::new(),
             })
             .unwrap();
 
@@ -2083,6 +2120,7 @@ mod tests {
                 switch_usage_scan: scan,
                 variable_usage_scan: Default::default(),
                 battler_animation_poses: BTreeMap::new(),
+                troop_members: BTreeMap::new(),
             })
             .unwrap();
 

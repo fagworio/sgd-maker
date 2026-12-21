@@ -26,14 +26,27 @@ static void test_1v1_and_project_mirror(void) {
     const Md08U16 hero_h[] = { 48 };
     const Md08U16 enemy_w[] = { 48 };
     const Md08U16 enemy_h[] = { 80 };
-    const Md08S16 troop_x[] = { 208 };
-    const Md08S16 troop_y[] = { 80 };
+    const Md08S16 troop_x[] = { 72 };
+    const Md08S16 troop_y[] = { 64 };
     Md08BattleRect hero[1];
     Md08BattleRect enemy[1];
     assert(md08_layout_party(hero_w, hero_h, 1, 320, 160, hero));
     assert(md08_layout_enemies(troop_x, troop_y, enemy_w, enemy_h, 1, 320, 160, enemy));
     assert(hero[0].x == 264 && enemy[0].x == 72 && enemy[0].y == 64);
     assert(enemy[0].x + enemy[0].width < hero[0].x);
+}
+
+static void test_authored_actor_positions_are_preserved(void) {
+    const Md08S16 actor_x[] = { 264, 264, 184 };
+    const Md08S16 actor_y[] = { 24, 80, 52 };
+    const Md08U16 widths[] = { 48, 48, 48 };
+    const Md08U16 heights[] = { 48, 48, 48 };
+    Md08BattleRect actors[3];
+    assert(md08_layout_party_authored(actor_x, actor_y, widths, heights, 3, 320, 160, actors));
+    assert(actors[0].x == 264 && actors[0].y == 24);
+    assert(actors[1].x == 264 && actors[1].y == 80);
+    assert(actors[2].x == 184 && actors[2].y == 52);
+    assert_no_overlap(actors, 3);
 }
 
 static void test_3v2_dynamic_formation(void) {
@@ -51,6 +64,19 @@ static void test_3v2_dynamic_formation(void) {
     assert_no_overlap(enemies, 2);
     for (unsigned i = 0; i < 3; i++) assert(heroes[i].x >= 168);
     for (unsigned i = 0; i < 2; i++) assert(enemies[i].x + enemies[i].width <= 152);
+}
+
+static void test_mixed_enemy_sizes_keep_authored_positions(void) {
+    const Md08U16 widths[] = { 48, 64, 88 };
+    const Md08U16 heights[] = { 48, 64, 72 };
+    const Md08S16 troop_x[] = { 8, 80, 24 };
+    const Md08S16 troop_y[] = { 8, 16, 88 };
+    Md08BattleRect enemies[3];
+    assert(md08_layout_enemies(troop_x, troop_y, widths, heights, 3, 320, 160, enemies));
+    assert(enemies[0].x == 8 && enemies[0].y == 8);
+    assert(enemies[1].x == 80 && enemies[1].y == 16);
+    assert(enemies[2].x == 24 && enemies[2].y == 88);
+    assert_no_overlap(enemies, 3);
 }
 
 static void test_4v4_and_mixed_enemy_dimensions(void) {
@@ -96,7 +122,9 @@ static void test_invalid_layouts_are_rejected(void) {
 
 int main(void) {
     test_1v1_and_project_mirror();
+    test_authored_actor_positions_are_preserved();
     test_3v2_dynamic_formation();
+    test_mixed_enemy_sizes_keep_authored_positions();
     test_4v4_and_mixed_enemy_dimensions();
     test_invalid_layouts_are_rejected();
     puts("battle layout: 1v1, 3v2, 4v4 and invalid geometry passed");

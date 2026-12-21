@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Version of the hardware-independent intermediate representation (MD01).
-pub const IR_SCHEMA_VERSION: &str = "1.0";
+pub const IR_SCHEMA_VERSION: &str = "1.1";
 
 /// Top-level hardware-independent intermediate representation of an RPG Maker 2003 project.
 ///
@@ -25,6 +25,8 @@ pub struct IrDocument {
     pub enemies: Vec<IrEnemy>,
     #[serde(default)]
     pub troops: Vec<IrTroop>,
+    #[serde(default)]
+    pub battler_animations: Vec<IrBattlerAnimation>,
 }
 
 impl IrDocument {
@@ -46,6 +48,12 @@ impl IrDocument {
         normalized.attributes.sort_by_key(|a| a.id);
         normalized.enemies.sort_by_key(|e| e.id);
         normalized.troops.sort_by_key(|t| t.id);
+        normalized
+            .battler_animations
+            .sort_by_key(|animation| animation.id);
+        for animation in &mut normalized.battler_animations {
+            animation.poses.sort_by_key(|pose| pose.id);
+        }
         for actor in &mut normalized.actors {
             actor.learned_skills.sort_by_key(|s| (s.level, s.skill_id));
         }
@@ -299,8 +307,30 @@ pub struct IrActor {
     pub final_level: Option<i32>,
     pub character: Option<String>,
     pub face: Option<String>,
+    #[serde(default)]
+    pub battle_x: Option<i32>,
+    #[serde(default)]
+    pub battle_y: Option<i32>,
+    #[serde(default)]
+    pub battler_animation_id: Option<u32>,
     pub initial_equipment: Option<IrInitialEquipment>,
     pub learned_skills: Vec<IrLearnedSkill>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrBattlerAnimation {
+    pub id: u32,
+    pub name: String,
+    pub speed: Option<i32>,
+    pub poses: Vec<IrBattlerAnimationPose>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrBattlerAnimationPose {
+    pub id: Option<u32>,
+    pub name: Option<String>,
+    pub battler_name: Option<String>,
+    pub battler_index: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

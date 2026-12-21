@@ -376,6 +376,9 @@ fn md06_09_palette15_quantization_and_vdp_scanline_budget() {
     assert!(budget.vram_fits);
     assert!(budget.scanline_fits);
     assert!(budget.dma_fits);
+    assert_eq!(budget.max_sprites_active, 2);
+    assert_eq!(budget.max_sprites_on_scanline, 2);
+    assert_eq!(budget.max_sprite_px_on_scanline, 48);
 
     // > 20 sprites on same scanline must fail explicitly
     let overflow_sprites: Vec<SpriteRectSpec> = (0..22)
@@ -387,4 +390,15 @@ fn md06_09_palette15_quantization_and_vdp_scanline_budget() {
         })
         .collect();
     assert!(check_scanline_limits(&overflow_sprites).is_err());
+
+    let total_overflow: Vec<SpriteRectSpec> = (0..9)
+        .map(|_| SpriteRectSpec {
+            x: 0,
+            y: 0,
+            width_px: 96,
+            height_px: 96,
+        })
+        .collect();
+    let total_error = check_scanline_limits(&total_overflow).unwrap_err();
+    assert!(total_error.contains("total hardware sprite count 81"));
 }

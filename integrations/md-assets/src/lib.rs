@@ -1,4 +1,5 @@
 pub mod optimizer;
+pub mod project_battle;
 pub mod resolver;
 pub mod sheets;
 

@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | P0 | Auditoria arquitetural | `DONE` — inventário, ADR 0029 e verificações passaram | Mapa de módulos, contratos, dependências, ADRs, divergências e evidência publicados. |
 | P0 | Continuidade multiagente | `DONE` — AGENTS, padrão, checkpoint e CI publicados | `AGENTS.md`, padrão, checkpoint e CI permitem retomar por checkout/contratos/evidência sem histórico de modelo. |
-| P0 | MD08.00-A / MD08.02 | `IN_PROGRESS` — layout 1×1 validado e testes sintéticos de formação aprovados; 2026-12-20 foi adicionada rejeição explícita de `IrTroop.member_count` sem registros de membros decodificados. Formação real e demais gates seguem pendentes. | Manter o checkpoint MD08 sob lock da trilha: cinco estágios gráficos, assets reais e hashes, testes anti-placeholder, runtime completo, áudio XGM2 e builds reproduzíveis; completar dados de formação no contrato Project Core/IR antes de ligar o exporter. |
+| P0 | MD08.00-A / MD08.02 | `IN_PROGRESS` — layout e contratos semânticos têm testes; alterações locais de Project Core/IR expõem membros e `battler_index`, e `md06_compile` consome a IR (checagem do binário passou). O delta compartilhado ainda não está integrado/revisado, e exportação de projeto completo/runtime multi-entidade com a ROM candidata atual não foi comprovada. | Coordenar/revisar o delta Project Core/IR; executar exportação reproduzível de projeto fonte completo e validar assets por entidade no runtime; vincular gates de gráficos, funcionalidade, áudio e builds à mesma candidata. |
 | P1 | R10.12 — AI Studio | `IN_PROGRESS` | Fechar `database.class.create` e expansão retrocompatível de Actor em todas as camadas, inclusive Editor e runtime; manter os gates pendentes em DEVLOG. |
 | P1 | Consolidação do parser | `PLANNED` | Centralizar interpretação semântica e diagnósticos; migrar parsers duplicados somente com testes diferenciais. |
 | P1 | Consolidação da IR | `PLANNED` | Versionar a IR neutra, completar campos/diagnósticos e separar origem de destino. |
@@ -37,6 +37,12 @@
 - Uma build temporária `make all QA_AUTODEMO=0` (sem `-DQA_AUTODEMO`) e um Test Play no BlastEm/Xvfb confirmaram o menu sem sobreposição, navegação e transição Attack → seleção de alvo → dano. ROM temporária: 262144 bytes, SHA-256 `0ec7ede4054b59298985c70ea0d7c3f7fed7e27a5112a806e9caf4343347169c`.
 - Captura ligada a essa build: [md08-battle-ui-layout-check-20261220.png](../experiments/md08-real-rtp-graphics/out/captures/md08-battle-ui-layout-check-20261220.png), SHA-256 `20c72d1131e4b4e89901374005e9b0225ae3a392ebf5a751a4a973df115ebe76`.
 - A branch MD08 segue divergente de `main`; nenhum merge geral foi feito. O seletor de assets e mapas fixos, segunda build limpa, gameplay integral, SRAM/audio e publicação seguem pendentes. Consulte [checkpoint MD08](../latest-checkpoint-md08-gfx.md); não declarar `PASS` da etapa.
+
+## Retomada do contrato de formação — 2026-12-20
+
+- `project_battle.rs` local foi corrigido e seus dois testes unitários passam; o módulo ainda não alimenta `md06_compile`.
+- Clippy do crate `md-assets --all-targets` continua bloqueado por 14 warnings em `md06_compile.rs`; o `cargo fmt --check` do crate aponta formatação anterior nesses arquivos. A validação focada da lib passou. Nenhuma ROM ou sessão BlastEm nova foi produzida.
+- O parsing complementar de XML dentro de `md-assets` não está de acordo com a fronteira do Engineering Standard. Dependência de saída: a Trilha A concluir/confirmar a API semântica do Project Core para membros de tropa e vínculos de animação. Estado e evidências: [checkpoint MD08](../latest-checkpoint-md08-gfx.md).
 
 ## Baseline auditada e limites
 
@@ -73,3 +79,35 @@
 Os gates de engenharia da raiz são `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, unittest Python, auditorias semânticas e `git diff --check`. Workspaces MD isolados precisam de comandos próprios registrados e integrados à CI antes de uma futura integração de workspace. Os gates funcionais de Editor, `RPG_RT.exe`, EasyRPG, BlastEm, RetroArch, MiSTer e hardware não são substituídos por esses checks.
 
 Consulte [ADR 0029](adr/0029-architecture-boundaries-and-multiagent-continuity.md), [Engineering Standard](ENGINEERING_STANDARD.md), [AI Studio R10](ROADMAP_RM2K3_AI_STUDIO.md) e as evidências por trilha no DEVLOG/checkpoints.
+
+## Continuidade IR MD08 — 2026-12-20
+
+- Engineering Standard/ADR 0029 adotados nesta retomada; branch/worktree, alterações existentes e lock de emulação preservados.
+- `md-ir` agora falha fechado em `battler_index` malformado e em divergência de contagem de membros; testes do crate (12), Clippy, fmt e `git diff --check` passaram.
+- A leitura canônica do Project Core ainda omite `battler_index`, e o exporter permanece com mudanças locais experimentais. A conclusão do contrato, integração de runtime e validação visual/auditiva ainda não ocorreu. Manter MD08.00-A `IN_PROGRESS`.
+
+
+## Continuidade IR MD08 — 2026-12-20
+
+- Engineering Standard/ADR 0029 adotados nesta retomada; branch/worktree, alterações existentes e lock de emulação preservados.
+- `md-ir` falha fechado em `battler_index` malformado e divergência de contagem de membros; testes do crate (12), Clippy, fmt e `git diff --check` passaram.
+- Project Core ainda omite `battler_index` e o exporter contém alterações locais experimentais. Integração do runtime e validação visual/auditiva ainda não ocorreram. Manter MD08.00-A `IN_PROGRESS`.
+
+
+## Correção do caminho semântico MD08 — 2026-12-21
+
+A inspeção atual de `md-assets/src/project_battle.rs` e `md06_compile.rs` confirma consumo da IR carregada pelo Project Core; não há execução de `lcf2xml` nesses caminhos. Registros anteriores sobre o parser XML são históricos de uma tentativa anterior e não descrevem o delta atual. As mudanças em `crates/project-core` permanecem locais na worktree MD08 e requerem revisão coordenada. `cargo check` do binário passou, mas não foi executado export de projeto RM2K3 completo nem runtime multi-entidade da candidata atual.
+
+
+## Gate SRAM — readback observado em 2026-12-21
+
+A tela temporária reportou gravação do slot 1, mas a sessão BlastEm posterior mostrou slots vazios e o `.sram` observado não mudou. Sem correlação de encerramento, flush, ROM e arquivo entre sessões, persistência após cold boot permanece não comprovada.
+
+
+## Qualidade de código MD08 — 2026-12-21
+
+`cargo fmt --all -- --check`, Clippy e `cargo test --workspace` passaram na worktree (363 aprovados, 7 ignorados). O workspace `md-assets` passou formato, Clippy all-targets e 13 testes; `md-battle` passou formato/Clippy e seus 8 testes. Isso fecha somente gates de código/Rust. Exportação completa, runtime/visuais, áudio e persistência SRAM da candidata atual permanecem em aberto.
+
+- O gerador de tabelas C do exporter tem agora teste de ordem/mapeamento para 2 atores e 2 assets Monster; 14 testes de `md-assets`, fmt e Clippy passam. A formação multi-entidade em runtime ainda não foi homologada.
+
+- Implementação local registrada em `62fe40a2f556bc44b51475d7f33c79173d4a63c8`; testes Rust passam, mas integração/CI remota e homologação da ROM candidata não foram concluídas.

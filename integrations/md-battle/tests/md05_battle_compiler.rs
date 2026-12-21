@@ -27,6 +27,9 @@ fn sample_battle_doc() -> IrDocument {
             final_level: Some(50),
             character: None,
             face: None,
+            battle_x: None,
+            battle_y: None,
+            battler_animation_id: None,
             initial_equipment: Some(IrInitialEquipment {
                 weapon_id: Some(1),
                 shield_id: Some(2),
@@ -176,6 +179,7 @@ fn sample_battle_doc() -> IrDocument {
                 },
             ],
         }],
+        battler_animations: Vec::new(),
     }
 }
 
@@ -210,6 +214,26 @@ fn rejects_troop_when_member_records_are_not_decoded() {
 
     assert!(error.contains("troop id=1 declares 2 members"));
     assert!(error.contains("IR contains 0 decoded member records"));
+}
+
+#[test]
+fn rejects_unmodeled_troop_visibility_and_event_pages() {
+    let mut invisible = sample_battle_doc();
+    invisible.troops[0].members[0].invisible = true;
+    let invisible_error = compile_battle_database(&invisible, UnsupportedBattlePolicy::Reject)
+        .expect_err("initially invisible enemies require troop event support");
+    assert!(invisible_error.contains("initially invisible enemies"));
+
+    let mut event_pages = sample_battle_doc();
+    event_pages.troops[0].page_count = 1;
+    let page_error = compile_battle_database(&event_pages, UnsupportedBattlePolicy::Reject)
+        .expect_err("unmodeled troop pages must not be silently dropped");
+    assert!(page_error.contains("does not compile troop events"));
+
+    let compiled = compile_battle_database(&event_pages, UnsupportedBattlePolicy::DiagnosticOnly)
+        .expect("diagnostic-only policy must retain the troop while reporting event pages");
+    assert_eq!(compiled.diagnostics[0].scope, "troop_event_pages");
+    assert_eq!(compiled.diagnostics[0].target_id, 1);
 }
 
 #[test]

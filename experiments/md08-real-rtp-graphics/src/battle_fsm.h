@@ -2,7 +2,11 @@
 #define MD07_BATTLE_FSM_H
 
 #include <genesis.h>
+#if defined(MD08_BATTLE_FSM_TEST_DB)
+#include "../tests/md05_fsm_fixture.h"
+#else
 #include "../build/md06_assets.h"
+#endif
 #include "../build/md07_inventory.h"
 
 typedef enum {

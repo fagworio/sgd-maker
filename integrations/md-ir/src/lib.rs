@@ -6,12 +6,13 @@ pub mod reader;
 pub use compatibility::evaluate_compatibility;
 pub use lmu_events::parse_lmu_events;
 pub use model::{
-    IR_SCHEMA_VERSION, IrActor, IrAttribute, IrAttributeKind, IrBundle, IrChoiceCancelMode,
-    IrClass, IrCompareOp, IrConditionKind, IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrEnemy,
-    IrEquipmentStats, IrEventCommand, IrEventLayer, IrEventPage, IrEventTrigger,
-    IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap, IrMapEvent, IrMapKind,
-    IrNpcGraphic, IrPageCondition, IrPlayerStart, IrProjectMetadata, IrSkill, IrState, IrSwitchOp,
-    IrTroop, IrTroopMember, IrVariableOp, IrVariableOperand,
+    IR_SCHEMA_VERSION, IrActor, IrAttribute, IrAttributeKind, IrBattlerAnimation,
+    IrBattlerAnimationPose, IrBundle, IrChoiceCancelMode, IrClass, IrCompareOp, IrConditionKind,
+    IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrEnemy, IrEquipmentStats, IrEventCommand,
+    IrEventLayer, IrEventPage, IrEventTrigger, IrInitialEquipment, IrItem, IrItemKind,
+    IrLearnedSkill, IrMap, IrMapEvent, IrMapKind, IrNpcGraphic, IrPageCondition, IrPlayerStart,
+    IrProjectMetadata, IrSkill, IrState, IrSwitchOp, IrTroop, IrTroopMember, IrVariableOp,
+    IrVariableOperand,
 };
 pub use reader::{IrError, load_ir_from_project};
 
@@ -140,6 +141,9 @@ mod tests {
                 final_level: Some(99),
                 character: None,
                 face: None,
+                battle_x: None,
+                battle_y: None,
+                battler_animation_id: None,
                 initial_equipment: None,
                 learned_skills: Vec::new(),
             });

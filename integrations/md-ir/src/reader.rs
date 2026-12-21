@@ -1,9 +1,9 @@
 use crate::compatibility::evaluate_compatibility;
 use crate::lmu_events::parse_lmu_events;
 use crate::model::{
-    IR_SCHEMA_VERSION, IrActor, IrBundle, IrClass, IrDocument, IrEnemy, IrEquipmentStats,
-    IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap, IrMapKind, IrPlayerStart,
-    IrProjectMetadata, IrSkill, IrState, IrTroop,
+    IR_SCHEMA_VERSION, IrActor, IrBattlerAnimation, IrBattlerAnimationPose, IrBundle, IrClass,
+    IrDocument, IrEnemy, IrEquipmentStats, IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill,
+    IrMap, IrMapKind, IrPlayerStart, IrProjectMetadata, IrSkill, IrState, IrTroop, IrTroopMember,
 };
 use serde_json::Value;
 use sgd_maker_project_core::ProjectSession;
@@ -76,7 +76,11 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
     let mut items = parse_items(report.get("items").and_then(Value::as_array));
     let mut states = parse_states(report.get("states").and_then(Value::as_array));
     let mut enemies = parse_enemies(report.get("enemies").and_then(Value::as_array));
-    let mut troops = parse_troops(report.get("troops").and_then(Value::as_array));
+    let mut troops = parse_troops(report.get("troops").and_then(Value::as_array), &session)?;
+    let mut battler_animations = parse_battler_animations(
+        report.get("battler_animations").and_then(Value::as_array),
+        &session,
+    )?;
 
     maps.sort_by_key(|m| m.id);
     actors.sort_by_key(|a| a.id);
@@ -86,6 +90,7 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
     states.sort_by_key(|s| s.id);
     enemies.sort_by_key(|e| e.id);
     troops.sort_by_key(|t| t.id);
+    battler_animations.sort_by_key(|animation| animation.id);
 
     let document = IrDocument {
         ir_version: IR_SCHEMA_VERSION.to_string(),
@@ -110,6 +115,7 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
         attributes: Vec::new(),
         enemies,
         troops,
+        battler_animations,
     };
 
     let compatibility_diagnostics = evaluate_compatibility(&document);
@@ -211,6 +217,9 @@ fn parse_actors(arr: Option<&Vec<Value>>) -> Vec<IrActor> {
                 final_level: as_i32(entry.get("final_level")),
                 character: as_opt_str(entry.get("character")),
                 face: as_opt_str(entry.get("face")),
+                battle_x: as_i32(entry.get("battle_x")),
+                battle_y: as_i32(entry.get("battle_y")),
+                battler_animation_id: as_u32(entry.get("battler_animation_id")),
                 initial_equipment,
                 learned_skills,
             })
@@ -364,21 +373,265 @@ fn parse_enemies(arr: Option<&Vec<Value>>) -> Vec<IrEnemy> {
         .collect()
 }
 
-fn parse_troops(arr: Option<&Vec<Value>>) -> Vec<IrTroop> {
+fn parse_troops(
+    arr: Option<&Vec<Value>>,
+    session: &ProjectSession,
+) -> Result<Vec<IrTroop>, IrError> {
     arr.into_iter()
         .flatten()
-        .filter_map(|entry| {
-            let id = as_u32(entry.get("id"))?;
-            Some(IrTroop {
-                id,
-                name: as_opt_str(entry.get("name")).unwrap_or_default(),
-                member_count: entry
-                    .get("member_count")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0) as usize,
-                page_count: entry.get("page_count").and_then(Value::as_u64).unwrap_or(0) as usize,
-                members: Vec::new(),
-            })
+        .map(|entry| {
+            let id = as_u32(entry.get("id")).ok_or_else(|| {
+                IrError::InvalidProjectReport("troop record is missing a valid id".to_owned())
+            })?;
+            let record = read_database_record(session, "troops", id)?;
+            parse_troop_record(entry, &record)
         })
         .collect()
+}
+
+fn parse_troop_record(entry: &Value, record: &Value) -> Result<IrTroop, IrError> {
+    let id = as_u32(entry.get("id")).ok_or_else(|| {
+        IrError::InvalidProjectReport("troop record is missing a valid id".to_owned())
+    })?;
+    let raw_members = record
+        .get("members")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            IrError::InvalidProjectReport(format!(
+                "troop id={id} has no decoded member records in Project Core"
+            ))
+        })?;
+    let declared_count = entry
+        .get("member_count")
+        .and_then(Value::as_u64)
+        .and_then(|count| usize::try_from(count).ok())
+        .ok_or_else(|| {
+            IrError::InvalidProjectReport(format!(
+                "troop id={id} has no valid member_count in Project Core"
+            ))
+        })?;
+    if raw_members.len() != declared_count {
+        return Err(IrError::InvalidProjectReport(format!(
+            "troop id={id} declares {declared_count} members but Project Core returned {} decoded member records",
+            raw_members.len()
+        )));
+    }
+    let members = raw_members
+        .iter()
+        .enumerate()
+        .map(|(index, member)| {
+            let context = format!("troop id={id} member index={index}");
+            Ok(IrTroopMember {
+                id: as_u32(member.get("id")).ok_or_else(|| {
+                    IrError::InvalidProjectReport(format!(
+                        "{context} has no valid id in Project Core"
+                    ))
+                })?,
+                enemy_id: as_u32(member.get("enemy_id")).ok_or_else(|| {
+                    IrError::InvalidProjectReport(format!(
+                        "{context} has no valid enemy_id in Project Core"
+                    ))
+                })?,
+                x: as_i32(member.get("x")).ok_or_else(|| {
+                    IrError::InvalidProjectReport(format!(
+                        "{context} has no valid x coordinate in Project Core"
+                    ))
+                })?,
+                y: as_i32(member.get("y")).ok_or_else(|| {
+                    IrError::InvalidProjectReport(format!(
+                        "{context} has no valid y coordinate in Project Core"
+                    ))
+                })?,
+                invisible: member
+                    .get("invisible")
+                    .and_then(Value::as_bool)
+                    .ok_or_else(|| {
+                        IrError::InvalidProjectReport(format!(
+                            "{context} has no valid invisible flag in Project Core"
+                        ))
+                    })?,
+            })
+        })
+        .collect::<Result<Vec<_>, IrError>>()?;
+    Ok(IrTroop {
+        id,
+        name: as_opt_str(entry.get("name")).unwrap_or_default(),
+        member_count: declared_count,
+        page_count: entry.get("page_count").and_then(Value::as_u64).unwrap_or(0) as usize,
+        members,
+    })
+}
+
+fn parse_battler_animations(
+    arr: Option<&Vec<Value>>,
+    session: &ProjectSession,
+) -> Result<Vec<IrBattlerAnimation>, IrError> {
+    arr.into_iter()
+        .flatten()
+        .map(|entry| {
+            let id = as_u32(entry.get("id")).ok_or_else(|| {
+                IrError::InvalidProjectReport(
+                    "battler animation record is missing a valid id".to_owned(),
+                )
+            })?;
+            let record = read_database_record(session, "battler_animations", id)?;
+            parse_battler_animation_record(entry, &record)
+        })
+        .collect()
+}
+
+fn parse_battler_animation_record(
+    entry: &Value,
+    record: &Value,
+) -> Result<IrBattlerAnimation, IrError> {
+    let id = as_u32(entry.get("id")).ok_or_else(|| {
+        IrError::InvalidProjectReport("battler animation record is missing a valid id".to_owned())
+    })?;
+    let raw_poses = record
+        .get("poses")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            IrError::InvalidProjectReport(format!(
+                "battler animation id={id} has no decoded pose records in Project Core"
+            ))
+        })?;
+    let declared_count = entry
+        .get("pose_count")
+        .and_then(Value::as_u64)
+        .and_then(|count| usize::try_from(count).ok())
+        .ok_or_else(|| {
+            IrError::InvalidProjectReport(format!(
+                "battler animation id={id} has no valid pose_count in Project Core"
+            ))
+        })?;
+    if raw_poses.len() != declared_count {
+        return Err(IrError::InvalidProjectReport(format!(
+            "battler animation id={id} declares {declared_count} poses but Project Core returned {} decoded pose records",
+            raw_poses.len()
+        )));
+    }
+    let poses = raw_poses
+        .iter()
+        .enumerate()
+        .map(|(index, pose)| {
+            let battler_index = match pose.get("battler_index") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(as_i32(Some(value)).ok_or_else(|| {
+                    IrError::InvalidProjectReport(format!(
+                        "battler animation id={id} pose index={index} has invalid battler_index"
+                    ))
+                })?),
+            };
+            Ok(IrBattlerAnimationPose {
+                id: as_u32(pose.get("id")),
+                name: as_opt_str(pose.get("name")),
+                battler_name: as_opt_str(pose.get("battler_name")),
+                battler_index,
+            })
+        })
+        .collect::<Result<Vec<_>, IrError>>()?;
+    Ok(IrBattlerAnimation {
+        id,
+        name: as_opt_str(entry.get("name")).unwrap_or_default(),
+        speed: as_i32(entry.get("speed")),
+        poses,
+    })
+}
+
+fn read_database_record(
+    session: &ProjectSession,
+    category: &str,
+    id: u32,
+) -> Result<Value, IrError> {
+    let response = session
+        .database_record_read(category, id)
+        .map_err(|error| IrError::ProjectCore(error.to_string()))?;
+    response
+        .get("data")
+        .and_then(|data| data.get("record"))
+        .cloned()
+        .ok_or_else(|| {
+            IrError::InvalidProjectReport(format!(
+                "Project Core returned no typed {category} record for id={id}"
+            ))
+        })
+}
+
+#[cfg(test)]
+mod battle_database_tests {
+    use super::{parse_battler_animation_record, parse_troop_record};
+    use serde_json::json;
+
+    #[test]
+    fn troop_record_preserves_member_order_coordinates_and_visibility() {
+        let summary = json!({"id": 7, "name": "Mantis group", "member_count": 2, "page_count": 0});
+        let record = json!({
+            "members": [
+                {"id": 1, "enemy_id": 3, "x": 132, "y": 108, "invisible": false},
+                {"id": 2, "enemy_id": 4, "x": 44, "y": 120, "invisible": true}
+            ]
+        });
+
+        let troop = parse_troop_record(&summary, &record).expect("decoded troop");
+
+        assert_eq!(troop.members[0].enemy_id, 3);
+        assert_eq!((troop.members[0].x, troop.members[0].y), (132, 108));
+        assert!(!troop.members[0].invisible);
+        assert_eq!(troop.members[1].enemy_id, 4);
+        assert_eq!((troop.members[1].x, troop.members[1].y), (44, 120));
+        assert!(troop.members[1].invisible);
+    }
+
+    #[test]
+    fn troop_record_fails_closed_on_incomplete_member_data() {
+        let summary = json!({"id": 7, "name": "Mantis group", "member_count": 1, "page_count": 0});
+        let missing_member = parse_troop_record(&summary, &json!({"members": []}))
+            .expect_err("member count mismatch must fail");
+        assert!(missing_member.to_string().contains("declares 1 members"));
+
+        let missing_position = parse_troop_record(
+            &summary,
+            &json!({"members": [{"id": 1, "enemy_id": 3, "y": 108, "invisible": false}]}),
+        )
+        .expect_err("missing x must fail");
+        assert!(
+            missing_position
+                .to_string()
+                .contains("no valid x coordinate")
+        );
+
+        let count_mismatch = parse_troop_record(
+            &json!({"id": 7, "name": "Mantis group", "member_count": 2, "page_count": 0}),
+            &json!({"members": [{"id": 1, "enemy_id": 3, "x": 132, "y": 108, "invisible": false}]}),
+        )
+        .expect_err("declared and decoded member counts must match");
+        assert!(count_mismatch.to_string().contains("declares 2 members"));
+    }
+
+    #[test]
+    fn battler_animation_record_preserves_battler_index() {
+        let summary = json!({"id": 25, "name": "Hero", "speed": 5, "pose_count": 2});
+        let record = json!({
+            "poses": [
+                {"id": 1, "name": "Idle", "battler_name": "HeroIdle", "battler_index": 2},
+                {"id": 2, "name": "Left Attack", "battler_name": "HeroAttack", "battler_index": 0}
+            ]
+        });
+
+        let animation =
+            parse_battler_animation_record(&summary, &record).expect("decoded battler animation");
+
+        assert_eq!(animation.poses[0].battler_index, Some(2));
+        assert_eq!(animation.poses[1].battler_index, Some(0));
+
+        let invalid_index = parse_battler_animation_record(
+            &summary,
+            &json!({"poses": [
+                {"id": 1, "name": "Idle", "battler_name": "HeroIdle", "battler_index": "unknown"},
+                {"id": 2, "name": "Attack", "battler_name": "HeroAttack", "battler_index": 0}
+            ]}),
+        )
+        .expect_err("non-integer battler index must be rejected");
+        assert!(invalid_index.to_string().contains("battler_index"));
+    }
 }

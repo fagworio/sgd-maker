@@ -26,6 +26,9 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
             final_level: Some(50),
             character: None,
             face: None,
+            battle_x: Some(264),
+            battle_y: Some(96),
+            battler_animation_id: Some(2),
             initial_equipment: Some(IrInitialEquipment {
                 weapon_id: Some(1),
                 shield_id: None,
@@ -128,6 +131,7 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
                 invisible: false,
             }],
         }],
+        battler_animations: Vec::new(),
     };
 
     let json = doc1.to_deterministic_json().expect("json");

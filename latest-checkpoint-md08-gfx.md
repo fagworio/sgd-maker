@@ -1,6 +1,34 @@
-# Checkpoint MD08 — reauditoria e layout de batalha
+# Checkpoint MD08 — composição de batalha e formação dinâmica
 
-# Checkpoint MD08 — complemento de composição de batalha
+**Atualizado:** 2026-12-20
+**Estado:** `IN_PROGRESS`
+**Branch/worktree:** `feat/md08-real-rtp-graphics` — `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
+**HEAD:** `129620dad25643f936c9b30cb00beb58410a6302` (base da retomada; mudanças atuais ainda locais)
+
+## Retomada após adoção do Engineering Standard — 2026-12-20
+
+- A main remota foi consultada: `origin/main@fcc2a371f25bbb38a3548ae7d23a2641129ed148`. Foram relidos `AGENTS.md`, `docs/ENGINEERING_STANDARD.md`, ADR 0029 e `docs/ROADMAP_CONSOLIDADO.md`. MD08 permanece em progresso e os gates de homologação não foram promovidos a PASS.
+- A worktree continha 25 caminhos modificados e dois caminhos não rastreados antes desta retomada; nenhuma alteração anterior foi descartada, staged, commitada ou enviada. `RPG_RT.edb`, R10.12 e o processo BlastEm PID `1550811` foram preservados.
+- Os locks `megadrive` e `shared-architecture` foram adquiridos por esta sessão. A mudança nova ficou limitada a `integrations/md-ir/src/reader.rs`; nenhum arquivo Project Core foi editado nesta retomada.
+- A IR agora rejeita `battler_index` presente com formato inválido, em vez de descartá-lo silenciosamente como `None`. Testes negativos também cobrem divergência entre contagem declarada e membros da tropa.
+- Validação: `cargo fmt --manifest-path integrations/md-ir/Cargo.toml -- --check`; `cargo test --manifest-path integrations/md-ir/Cargo.toml` (8 unitários, 2 eventos e 2 database, sem falhas); `cargo clippy --manifest-path integrations/md-ir/Cargo.toml --all-targets -- -D warnings`; `cargo test --manifest-path integrations/md-assets/Cargo.toml --lib` (3 testes); `cargo test --manifest-path integrations/md-battle/Cargo.toml` (8 testes); `git diff --check` — passaram.
+- Limite: a saída Project Core consumida por esta branch ainda traz `battler_index: null`, então associação real de poses não está demonstrada. O exporter tem alterações locais experimentais e ainda requer revisão arquitetural antes de integrar XML/seleção no runtime.
+- Drive: a autorização cobre os três IDs canônicos, mas a escrita não se efetivou; o roadmap manteve `modifiedTime` `2026-12-19T13:12:36.528Z`. Foi encontrada uma ocorrência de cada nome na pasta plana. Nenhuma permissão foi alterada e nenhuma duplicata criada.
+- A revisão desta retomada também confirmou que `md-assets` lib passou (3 testes) e `md-battle` passou (8 testes), incluindo falhas explícitas para IR incompleta e páginas/eventos de tropa não modelados.
+- Próximo passo: consolidar party, membros de tropa e poses pela IR; remover dependência semântica XML paralela; então validar runtime, assets por entidade, builds reproduzíveis e gates gráficos/auditivos.
+
+## Estado atual desta retomada — evidência consolidada
+
+- A autorização direta do proprietário cobriu mudanças read-only limitadas em `crates/project-core` e lock `shared-architecture`. Os contratos tipados de membros de tropa e `battler_index` agora passam pela Project Core → IR → `md-assets`; o exportador usa essa IR e falha explicitamente quando os dados ou assets reais necessários não existem. Não há parser LCF/XML paralelo em `md-assets`.
+- Auditoria de causa raiz e inventário estão em [docs/MD08_GRAPHICS_RCA.md](docs/MD08_GRAPHICS_RCA.md) e [docs/MD08_ASSET_INVENTORY.md](docs/MD08_ASSET_INVENTORY.md). A fixture QA e o RTP instalado foram usados como fontes. As 12 categorias foram inventariadas; `Battle2` está ausente em ambas as origens. PNG, BMP e `.xyz` XYZ1/zlib têm caminhos de decodificação cobertos, e a resolução mantém precedência projeto > RTP.
+- A exportação estrita da tropa 0002 encontrou 1 ator e 3 membros de tropa, usando superfícies de dois monstros reais. A ROM mostra inimigos à esquerda, herói à direita e flip por hardware conforme a orientação; formação por dimensões, reflow em colisão, alvos individuais e painéis separados foram implementados no runtime existente. O Battle Test do `RPG_RT.exe` e BlastEm usa Brian nível 1, tropa 0002 e Grassland; a prancha rotula os mesmos dados e mantém os cinco estágios asset original → recorte → BGR9 → tiles 8×8 reconstruídos → captura BlastEm.
+- Validação concluída: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` e `make test` passaram. Testes de formação 1×1, 3×2, 4×4, dimensões mistas e geometria inválida são sintéticos; o encontro executado com dados do projeto é 1×3. Não há ainda homologação runtime de 3×2 ou quatro heróis, efeitos/armas individuais simultâneos, mudanças de formação do projeto nem contagem por scanline.
+- Duas builds independentes limpas (`make clean`; `make all QA_AUTODEMO=0`) foram reproduzíveis, sem `-DQA_AUTODEMO`: 262144 bytes e SHA-256 `3e7952874b47c4ce9534c1a745cd7a71a15633584a50190d1a2f614e7d331380` em ambas. A ROM foi exercitada no BlastEm em exploração, battle/menu e menu; comparação visual equivalente foi capturada com RPG_RT. O gameplay MP4 tem captura de áudio Pulse real (não dummy), RMS −23.5088 dB e pico −13.096 dB. SRAM do slot 1 foi salva, o emulador encerrado e reiniciado, então carregada após cold boot; backing file de 32768 bytes SHA-256 `773eb76cd2c3e1231b2b811fb433657b2de737d5732e203c565a54afcd292e18`.
+- As oito saídas solicitadas estão localmente em `experiments/md08-real-rtp-graphics/out/captures/`, e os metadados/hash estão em [sgd-maker-md08-graphics-fix-build-info.md](sgd-maker-md08-graphics-fix-build-info.md). O build-info, este checkpoint, commit/push e readback final do Drive ainda são passos pendentes desta finalização.
+- Locks exclusivos `megadrive` (`md08-multiformation-parity-20261220`) e `shared-architecture` (`md08-project-core-formation-api-20261220`) permanecem retidos até terminar o registro, commit/push e publicação. As alterações de `crates/` limitam-se à API read-only autorizada em `project-core`; `plugins/`, `scripts/` e checkout principal permanecem sem alterações.
+- Estado geral permanece `IN_PROGRESS`: composição e leitura de dados reais têm evidência, mas a matriz completa de formações/animações/efeitos e os limites por scanline ainda não foram homologados. Não promover `MD08.02`, `MD08.05` ou `MD08.07` a `PASS`.
+
+## Registro anterior preservado
 
 **Data:** 2026-12-20
 **Estado:** `IN_PROGRESS`
@@ -112,3 +140,52 @@ Reconciliar o contrato MD08 com o Engineering Standard/P0 sem merge indiscrimina
 - Lock oficial da sessão atual: `megadrive` (`codex-md08-formation-compile-20261220`) e `shared-architecture` (`codex-md08-troop-contract-20261220`) ativos até registrar este checkpoint; liberação em ordem inversa após validar o registro.
 - Commit local: `80f2c28` (`fix(md-battle): reject incomplete troop formation IR`). Push pendente: `git push` falhou sem Username/credenciais no ambiente sem TTY; `gh` não está instalado; o conector GitHub retornou 403 `Resource not accessible by integration` ao criar blob. O remoto permanece em `3b47d3b`, portanto nenhuma CI remota foi iniciada.
 - Estado continua `IN_PROGRESS`. Nenhuma ROM nova, BlastEm, comparação com RPG_RT.exe, medida de sprites por scanline, cold boot SRAM ou homologação auditiva foi executada nesta continuação.
+
+## Retomada após adoção do Engineering Standard — 2026-12-20
+
+- A main remota foi consultada: `origin/main@fcc2a371f25bbb38a3548ae7d23a2641129ed148`. Foram relidos `AGENTS.md`, `docs/ENGINEERING_STANDARD.md`, ADR 0029 e `docs/ROADMAP_CONSOLIDADO.md`. O objetivo MD08 permanece em progresso e os gates de homologação não foram alterados para PASS.
+- Estado preservado: branch `feat/md08-real-rtp-graphics`, worktree `/home/joaofagner/workfolder/sgd-maker-md08-gfx`, baseline/HEAD inicial `129620dad25643f936c9b30cb00beb58410a6302`; 25 caminhos já estavam alterados e `integrations/md-assets/src/project_battle.rs`/fixture C estavam não rastreados. Não houve reset, clean, staging, commit ou push. O checkout principal preserva `RPG_RT.edb` não rastreado e a worktree R10.12 não foi tocada.
+- Os locks `megadrive` e `shared-architecture` foram adquiridos por esta sessão para a inspeção da fronteira. Os edits executados ficaram limitados a `integrations/md-ir/src/reader.rs`; nenhum arquivo Project Core foi alterado nesta continuação. O processo BlastEm PID 1550811 continuou ativo e não foi interrompido.
+- A fonte IR agora rejeita `battler_index` presente com tipo/formato inválido, em vez de descartá-lo silenciosamente como `None`. Testes negativos também cobrem divergência entre contagem declarada e registros de membros de tropa. Membros incompletos continuam falhando de forma explícita.
+- Validação executada: `cargo fmt --manifest-path integrations/md-ir/Cargo.toml`; `cargo test --manifest-path integrations/md-ir/Cargo.toml` (8 unitários + 2 eventos + 2 database passaram; 0 falhas); `cargo clippy --manifest-path integrations/md-ir/Cargo.toml --all-targets -- -D warnings` passou; `git diff --check` passou.
+- Limite atual: o relatório Project Core usado pelo contrato local serializa `battler_index` como `null` porque o campo ainda não é exposto em `BattlerAnimationPoseInfo`. A IR agora falha se esse campo vier com dado malformado, mas a associação de poses reais não está demonstrada. O contrato canônico continua dependendo de coordenação/validação dos campos existentes no checkout compartilhado, cujo estado local não foi alterado.
+- Drive: autorização para os três IDs canônicos foi concedida, mas o conector não aplicou a tentativa anterior: `roadmap-consolidado.md` conservou `modifiedTime` de 2026-12-19T13:12:36.528Z e hash antigo; todos os três arquivos foram encontrados uma vez na pasta plana. Nenhuma permissão foi alterada ou duplicata criada. Atualização administrativa permanece bloqueada pela escrita não efetiva.
+- Próximo passo: após a sessão BlastEm liberar a janela de validação, concluir a associação de party, `TroopMember` e poses pela IR; integrar sem XML semântico paralelo; validar exporter/runtime e as evidências gráficas/auditivas conforme os gates de MD08.00-A. Não usar hashes de builds anteriores como evidência do binário novo.
+
+
+## Auditoria incremental de builds e workspaces — 2026-12-20
+
+- Revisão de estado: `HEAD=129620dad25643f936c9b30cb00beb58410a6302`; `origin/feat/md08-real-rtp-graphics=3b47d3b236328f44c7a44b154a3bb81d19deb82d`; `origin/main=fcc2a371f25bbb38a3548ae7d23a2641129ed148`. Alterações locais mantidas.
+- `cargo check --manifest-path integrations/md-assets/Cargo.toml --bin md06_compile` passou. `cargo test --manifest-path integrations/md-assets/Cargo.toml --bin md06_compile` passou (4); `md-assets --lib` passou (3); `md-battle` passou (8); teste Project Core `database_catalogs_are_typed_paginated_and_equipment_is_a_filtered_item_view` passou (1). Os resultados são unitários/compile checks e não comprovam exportação de um projeto RM2K3 real.
+- Foram encontrados dois artefatos temporários de build limpa em `/tmp/md08-clean-build-{1,2}.bin`, cada um com 262144 bytes e SHA-256 `3e7952874b47c4ce9534c1a745cd7a71a15633584a50190d1a2f614e7d331380`; `cmp` confirmou igualdade entre ambos e o `experiments/md08-real-rtp-graphics/out/rom.bin` presente. Eles precedem a última mudança em `md-ir/src/reader.rs` e não são declarados versão candidata homologada.
+- Um processo BlastEm preexistente (PID `1550811`, container `md08-coldboot-readback`) continuou ativo. Outro processo/container `md08-sram-check` estava vivo e executava uma ROM temporária de `/tmp`; seus resultados não foram assumidos como concluídos nem atribuídos ao binário da worktree. Nenhuma sessão foi encerrada por esta revisão.
+- Permanecem sem demonstração nesta retomada: exporter com projeto fonte completo, duas builds limpas da versão candidata atual, gameplay integrado, leitura SRAM após cold boot para essa candidata, captura de áudio real e comparação equivalente com RPG_RT.exe. MD08 continua `IN_PROGRESS`.
+
+
+## Correção de status do caminho semântico e gate de integração — 2026-12-21
+
+- Inspeção direta do código atual corrigiu dois registros anteriores: `md-assets/src/project_battle.rs` não chama `lcf2xml`; o `md06_compile` consome `load_ir_from_project` e seleciona dados em `ProjectBattleData`. As referências antigas a parsing XML descreviam uma tentativa anterior e não representam os arquivos atuais.
+- O delta local de Project Core/IR agora inclui membros ordenados de tropa e `battler_index`; a IR valida contagem e tipos. `cargo check --manifest-path integrations/md-assets/Cargo.toml --bin md06_compile` passou. Essa alteração compartilhada ainda precisa de revisão coordenada antes de integração.
+- `MD08.00-A` não está bloqueada pela ausência de API no código local. O gate atual é validar exportação com projeto fonte completo, confirmar o código C/runtime com assets da formação selecionada e vincular builds/evidências à candidata final. O BlastEm antigo PID `1550811` permaneceu fora desta sessão e não foi interrompido. O container temporário `md08-sram-check` desapareceu antes do readback final; não foi possível obter seu código de saída/log final e nenhum resultado SRAM foi contado como aprovado.
+
+
+## Readback SRAM temporário — 2026-12-21 (sem PASS)
+
+- A captura `/tmp/md08-sram-saved.png` exibe a mensagem `SAVED SLOT 1 (SEQ #1)` na ROM temporária `/tmp/md08-sram-test-20261220.bin`. Uma sessão BlastEm posterior, também iniciada sobre esse binário temporário, exibiu os dois slots como `EMPTY` em `/tmp/md08-sram-load-screen.png`.
+- O único arquivo SRAM no volume de dados observado foi `/tmp/md08-blastem-userdata/blastem/rom/save.sram` (32768 bytes), SHA-256 `773eb76cd2c3e1231b2b811fb433657b2de737d5732e203c565a54afcd292e18`, com mtime anterior às capturas de gravação.
+- Não há sequência correlacionada de hashes/código de saída que prove que a primeira sessão encerrou normalmente, que a gravação foi descarregada para esse arquivo e que a segunda sessão leu o mesmo estado. Portanto o teste é inconclusivo e não prova cold boot; investigar flush/identidade do arquivo SRAM em uma execução controlada sem concorrer com BlastEm da worktree. As sessões externas não foram interrompidas.
+
+
+## Gates de qualidade Rust — 2026-12-21
+
+- `cargo fmt --all -- --check` na raiz: passou. `cargo clippy --workspace --all-targets -- -D warnings`: passou. `cargo test --workspace`: 363 aprovados, 0 falhas, 7 ignorados. O teste focal de Project Core para `database_record_read` de membros de tropa/poses foi incluído no workspace.
+- No workspace isolado `md-assets`, corrigi 14 diagnósticos Clippy de `md06_compile.rs` em loops de paleta, faixas explícitas, um alias para o tipo de layout e escrita de caractere; comportamento geométrico/dados ficou equivalente. `cargo fmt --manifest-path integrations/md-assets/Cargo.toml -- --check`, Clippy all-targets sem warnings e `cargo test --manifest-path integrations/md-assets/Cargo.toml` passaram (3 lib + 5 bin + 6 integração; 14 aprovados, 0 falhas). Testes negativos imprimem diagnósticos esperados para entrada ausente/inválida.
+- `cargo fmt --manifest-path integrations/md-battle/Cargo.toml -- --check` e Clippy all-targets sem warnings passaram; os 8 testes de `md-battle` tinham passado na verificação anterior.
+- Os gates confirmam qualidade/contratos Rust, não exportação de projeto RM2K3 completo nem gameplay/runtime. O readback SRAM temporário permanece inconclusivo conforme a seção acima.
+
+
+- Novo teste `md08_emits_project_ordered_multi_actor_and_enemy_asset_tables` valida o C gerado para 2 atores, 2 assets Monster com dimensões/chunks diferentes e mapeamento de três registros de inimigo `[0, 1, 0]`. `cargo test --manifest-path integrations/md-assets/Cargo.toml` passou agora com 14 testes no total; fmt e Clippy all-targets também passaram. Isso verifica tabelas geradas, não a execução dessas formações em SGDK/BlastEm.
+
+
+- Commit local desta integração: `62fe40a2f556bc44b51475d7f33c79173d4a63c8` (`feat(md08): compile project-selected battle assets`), 27 arquivos. Inclui o delta Project Core/IR, seleção e geração de tabelas C, runtime de formação, testes e atualização dos registros. É um commit incremental de branch de desenvolvimento; não declara gates de release aprovados.
+- No momento do checkpoint, branch sem alterações locais após o commit; `origin/feat/md08-real-rtp-graphics` está três commits atrás. Push/CI remotos ainda não foram executados nesta retomada.

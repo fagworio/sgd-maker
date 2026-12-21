@@ -23,6 +23,17 @@ Md08U8 md08_layout_party(
     Md08BattleRect *out
 );
 
+Md08U8 md08_layout_party_authored(
+    const Md08S16 *actor_x,
+    const Md08S16 *actor_y,
+    const Md08U16 *widths,
+    const Md08U16 *heights,
+    Md08U8 count,
+    Md08U16 screen_width,
+    Md08U16 field_height,
+    Md08BattleRect *out
+);
+
 Md08U8 md08_layout_enemies(
     const Md08S16 *troop_x,
     const Md08S16 *troop_y,

@@ -16,8 +16,7 @@
 #define BATTLE_FIELD_H_PX 160
 #define BATTLE_HERO_W_PX 48
 #define BATTLE_HERO_H_PX 48
-#define BATTLE_ENEMY_W_PX 48
-#define BATTLE_ENEMY_H_PX 80
+#define MD08_ASSET_DMA_TILES_PER_FRAME 220
 
 #define PASS_DOWN  0x01
 #define PASS_LEFT  0x02
@@ -92,10 +91,10 @@ static u16 hero_vram_tile;
 static u16 npc_vram_tile;
 static u16 ui_vram_tile;
 static u16 system2_vram_tile;
-static u16 battle_hero_vram_tile;
+static u16 battle_hero_vram_tile[MD05_MAX_PARTY];
 static u16 battle_enemy_vram_tile;
 static u8 last_hero_frame = 255;
-static u8 last_battle_pose = 255;
+static u8 last_battle_pose[MD05_MAX_PARTY];
 
 #define UI_TILE_BG0     0
 #define UI_TILE_TL      4
@@ -691,22 +690,35 @@ static const char *battle_state_code(const BattlerSlot *slot) {
     return "  ";
 }
 
-static u8 append_battle_monster(u8 spr_idx, s16 x, s16 y) {
-    const u16 left_tile = battle_enemy_vram_tile;
-    const u16 right_tile = battle_enemy_vram_tile;
-    // Swap the unequal 32px and 16px source columns, then flip each tile in hardware.
-    VDP_setSpriteFull(spr_idx, x, y, SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, right_tile + 16), spr_idx + 1); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x + 16, y, SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, left_tile + 0), spr_idx + 1); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x, y + 32, SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, right_tile + 40), spr_idx + 1); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x + 16, y + 32, SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, left_tile + 24), spr_idx + 1); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x, y + 64, SPRITE_SIZE(2, 2), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, right_tile + 56), spr_idx + 1); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x + 16, y + 64, SPRITE_SIZE(4, 2), TILE_ATTR_FULL(PAL2, 0, FALSE, TRUE, left_tile + 48), spr_idx + 1); spr_idx++;
+static void load_md08_tiles_staggered(const u32 tiles[][8], u16 tile_base, u16 tile_count) {
+    for (u16 offset = 0; offset < tile_count; offset += MD08_ASSET_DMA_TILES_PER_FRAME) {
+        u16 count = (u16)(tile_count - offset);
+        if (count > MD08_ASSET_DMA_TILES_PER_FRAME) count = MD08_ASSET_DMA_TILES_PER_FRAME;
+        VDP_loadTileData((const u32 *)tiles[offset], (u16)(tile_base + offset), count, DMA);
+        VDP_waitVSync();
+    }
+}
+
+static u8 append_battle_monster(u8 spr_idx, u8 asset_index, s16 x, s16 y) {
+    const Md08EnemyAssetSpec *asset = &md08_enemy_assets[asset_index];
+    for (u8 i = 0; i < asset->chunk_count; i++) {
+        const Md08SpriteChunkSpec *chunk = &md08_enemy_sprite_chunks[asset->first_chunk + i];
+        VDP_setSpriteFull(
+            spr_idx,
+            (s16)(x + chunk->x_px),
+            (s16)(y + chunk->y_px),
+            SPRITE_SIZE(chunk->width_tiles, chunk->height_tiles),
+            TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, battle_enemy_vram_tile + chunk->tile_offset),
+            spr_idx + 1
+        );
+        spr_idx++;
+    }
     return spr_idx;
 }
 
-static u8 append_battle_hero(u8 spr_idx, s16 x, s16 y) {
-    const u16 left_tile = battle_hero_vram_tile;
-    const u16 right_tile = battle_hero_vram_tile;
+static u8 append_battle_hero(u8 spr_idx, s16 x, s16 y, u16 hero_tile) {
+    const u16 left_tile = hero_tile;
+    const u16 right_tile = hero_tile;
     VDP_setSpriteFull(spr_idx, x, y, SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, TRUE, right_tile + 16), spr_idx + 1); spr_idx++;
     VDP_setSpriteFull(spr_idx, x + 16, y, SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, TRUE, left_tile + 0), spr_idx + 1); spr_idx++;
     VDP_setSpriteFull(spr_idx, x, y + 32, SPRITE_SIZE(2, 2), TILE_ATTR_FULL(PAL1, 0, FALSE, TRUE, right_tile + 32), spr_idx + 1); spr_idx++;
@@ -723,15 +735,18 @@ static u8 append_battle_target_cursor(u8 spr_idx, s16 x, s16 y) {
     return spr_idx;
 }
 
-static void render_battle_sprites(u8 desired_pose) {
+static void render_battle_sprites(void) {
     u8 hero_slots[MD05_MAX_PARTY];
     u8 enemy_slots[MD05_MAX_ENEMIES];
     u16 hero_widths[MD05_MAX_PARTY];
     u16 hero_heights[MD05_MAX_PARTY];
+    s16 actor_x[MD05_MAX_PARTY];
+    s16 actor_y[MD05_MAX_PARTY];
     u16 enemy_widths[MD05_MAX_ENEMIES];
     u16 enemy_heights[MD05_MAX_ENEMIES];
     s16 troop_x[MD05_MAX_ENEMIES];
     s16 troop_y[MD05_MAX_ENEMIES];
+    u8 enemy_asset_by_slot[MD05_MAX_ENEMIES] = { 0 };
     Md08BattleRect hero_rects[MD05_MAX_PARTY];
     Md08BattleRect enemy_rects[MD05_MAX_ENEMIES];
     Md08BattleRect hero_by_slot[MD05_MAX_PARTY] = { 0 };
@@ -743,23 +758,31 @@ static void render_battle_sprites(u8 desired_pose) {
 
     for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
         if (!battle.party[i].active || battle.party[i].dead) continue;
+        if (battle.party[i].spec_index >= MD08_BATTLE_ACTOR_COUNT) continue;
         hero_slots[hero_count] = i;
         hero_widths[hero_count] = BATTLE_HERO_W_PX;
         hero_heights[hero_count] = BATTLE_HERO_H_PX;
+        actor_x[hero_count] = (s16)md08_battle_actor_x[battle.party[i].spec_index];
+        actor_y[hero_count] = (s16)md08_battle_actor_y[battle.party[i].spec_index];
         hero_count++;
     }
     for (u8 i = 0; i < tr->member_count && i < MD05_MAX_ENEMIES; i++) {
         if (!battle.enemies[i].active || battle.enemies[i].dead) continue;
         enemy_slots[enemy_count] = i;
-        enemy_widths[enemy_count] = BATTLE_ENEMY_W_PX;
-        enemy_heights[enemy_count] = BATTLE_ENEMY_H_PX;
+        enemy_asset_by_slot[i] = md08_enemy_asset_for_enemy[battle.enemies[i].spec_index];
+        enemy_widths[enemy_count] = md08_enemy_assets[enemy_asset_by_slot[i]].width_px;
+        enemy_heights[enemy_count] = md08_enemy_assets[enemy_asset_by_slot[i]].height_px;
         troop_x[enemy_count] = (s16)tr->members[i].x;
         troop_y[enemy_count] = (s16)tr->members[i].y;
         enemy_count++;
     }
 
-    if (hero_count && md08_layout_party(hero_widths, hero_heights, hero_count,
-                                        VIEW_W_PX, BATTLE_FIELD_H_PX, hero_rects)) {
+    if (hero_count && md08_layout_party_authored(
+            actor_x, actor_y, hero_widths, hero_heights, hero_count,
+            VIEW_W_PX, BATTLE_FIELD_H_PX, hero_rects)) {
+        for (u8 i = 0; i < hero_count; i++) hero_by_slot[hero_slots[i]] = hero_rects[i];
+    } else if (hero_count && md08_layout_party(
+            hero_widths, hero_heights, hero_count, VIEW_W_PX, BATTLE_FIELD_H_PX, hero_rects)) {
         for (u8 i = 0; i < hero_count; i++) hero_by_slot[hero_slots[i]] = hero_rects[i];
     }
     if (enemy_count && md08_layout_enemies(troop_x, troop_y, enemy_widths, enemy_heights,
@@ -773,7 +796,12 @@ static void render_battle_sprites(u8 desired_pose) {
         s16 lunge = 0;
         if (battle.state == BATTLE_EXECUTE_ACTION && battle.active_slot == MD05_MAX_PARTY + i
             && battle.chosen_action == ACT_ATTACK && battle.timer_frames > 30) lunge = 16;
-        spr_idx = append_battle_monster(spr_idx, (s16)(r->x + lunge), r->y);
+        spr_idx = append_battle_monster(
+            spr_idx,
+            enemy_asset_by_slot[i],
+            (s16)(r->x + lunge),
+            r->y
+        );
     }
     for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
         Md08BattleRect *r = &hero_by_slot[i];
@@ -783,7 +811,12 @@ static void render_battle_sprites(u8 desired_pose) {
             if (battle.chosen_action == ACT_ATTACK) lunge = -16;
             else if (battle.chosen_action == ACT_SKILL) lunge = -8;
         }
-        spr_idx = append_battle_hero(spr_idx, (s16)(r->x + lunge), r->y);
+        spr_idx = append_battle_hero(
+            spr_idx,
+            (s16)(r->x + lunge),
+            r->y,
+            battle_hero_vram_tile[i]
+        );
     }
 
     if (battle.state == BATTLE_TARGET_SELECT) {
@@ -820,23 +853,30 @@ static void render_battle_ui(void) {
         battle.pending_sfx = BSFX_NONE;
     }
 
-    u8 desired_pose = 0;
-    if (battle.state == BATTLE_VICTORY) {
-        desired_pose = 3;
-    } else if (battle.state == BATTLE_EXECUTE_ACTION && battle.active_slot < MD05_MAX_PARTY) {
-        if (battle.chosen_action == ACT_SKILL) {
-            desired_pose = (battle.timer_frames > 12) ? 2 : 0;
-        } else if (battle.chosen_action == ACT_ATTACK) {
-            if (battle.timer_frames > 33) desired_pose = 1;
-            else if (battle.timer_frames > 18) desired_pose = 2;
+    for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+        if (!battle.party[i].active || battle.party[i].spec_index >= MD08_BATTLE_ACTOR_COUNT) continue;
+        u8 desired_pose = (u8)(battle.state == BATTLE_VICTORY ? 3 : 0);
+        if (battle.state == BATTLE_EXECUTE_ACTION && battle.active_slot == i) {
+            if (battle.chosen_action == ACT_SKILL) {
+                desired_pose = (battle.timer_frames > 12) ? 2 : 0;
+            } else if (battle.chosen_action == ACT_ATTACK) {
+                if (battle.timer_frames > 33) desired_pose = 1;
+                else if (battle.timer_frames > 18) desired_pose = 2;
+            }
+        }
+        if (desired_pose != last_battle_pose[i]) {
+            u16 actor_index = battle.party[i].spec_index;
+            VDP_loadTileData(
+                (const u32 *)md08_battle_hero_poses[actor_index][desired_pose],
+                battle_hero_vram_tile[i],
+                36,
+                DMA
+            );
+            last_battle_pose[i] = desired_pose;
         }
     }
-    if (desired_pose != last_battle_pose) {
-        VDP_loadTileData((const u32 *)md08_battle_hero_poses[desired_pose], battle_hero_vram_tile, 36, DMA);
-        last_battle_pose = desired_pose;
-    }
 
-    render_battle_sprites(desired_pose);
+    render_battle_sprites();
 
     if (!battle.ui_dirty) return;
     battle.ui_dirty = 0;
@@ -954,7 +994,7 @@ static void enter_battle_scene(void) {
     PAL_setPalette(PAL2, md08_battle_pal2, DMA);
     PAL_setPalette(PAL3, md08_system_palette, DMA);
 
-    VDP_loadTileData((const u32 *)md08_bg_tiles, TILE_USER_INDEX, MD08_BG_TILE_COUNT, DMA);
+    load_md08_tiles_staggered(md08_bg_tiles, TILE_USER_INDEX, MD08_BG_TILE_COUNT);
     for (u16 ty = 0; ty < MD08_BG_MAP_HEIGHT; ty++) {
         for (u16 tx = 0; tx < MD08_BG_MAP_WIDTH; tx++) {
             u16 w = md08_bg_map[ty * MD08_BG_MAP_WIDTH + tx];
@@ -963,14 +1003,17 @@ static void enter_battle_scene(void) {
         }
     }
 
-    battle_hero_vram_tile = TILE_USER_INDEX + MD08_BG_TILE_COUNT;
-    battle_enemy_vram_tile = battle_hero_vram_tile + 36;
-    ui_vram_tile = battle_enemy_vram_tile + 60;
-    VDP_loadTileData((const u32 *)md08_enemy_tiles, battle_enemy_vram_tile, 60, DMA);
-    VDP_loadTileData((const u32 *)md08_ui_tiles, ui_vram_tile, MD08_UI_TILE_COUNT, DMA);
+    u16 battle_sprites_base = TILE_USER_INDEX + MD08_BG_TILE_COUNT;
+    for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+        battle_hero_vram_tile[i] = (u16)(battle_sprites_base + i * 36);
+        last_battle_pose[i] = 255;
+    }
+    battle_enemy_vram_tile = (u16)(battle_sprites_base + MD05_MAX_PARTY * 36);
+    load_md08_tiles_staggered(md08_enemy_tiles, battle_enemy_vram_tile, MD08_ENEMY_TILE_COUNT);
+    ui_vram_tile = (u16)(battle_enemy_vram_tile + MD08_ENEMY_TILE_COUNT);
+    load_md08_tiles_staggered(md08_ui_tiles, ui_vram_tile, MD08_UI_TILE_COUNT);
     system2_vram_tile = ui_vram_tile + MD08_UI_TILE_COUNT;
-    VDP_loadTileData((const u32 *)md08_system2_tiles, system2_vram_tile, MD08_SYSTEM2_TILE_COUNT, DMA);
-    last_battle_pose = 255;
+    load_md08_tiles_staggered(md08_system2_tiles, system2_vram_tile, MD08_SYSTEM2_TILE_COUNT);
 
     battle_start_with_party(
         &battle, 0, 0x20260701u,

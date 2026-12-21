@@ -508,7 +508,10 @@ fn decode_bmp_indexed(path: &Path) -> Result<DecodedRaw, String> {
             .and_then(|n| data_offset.checked_add(n))
             .ok_or_else(|| format!("BMP pixel range overflow in {}", path.display()))?;
         if needed > bytes.len() {
-            return Err(format!("truncated 24-bit BMP pixel data in {}", path.display()));
+            return Err(format!(
+                "truncated 24-bit BMP pixel data in {}",
+                path.display()
+            ));
         }
         let mut rgba = Vec::with_capacity(pixels * 4);
         for row in 0..h {

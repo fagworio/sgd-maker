@@ -61,6 +61,7 @@ pub(crate) struct InspectionSnapshot {
     pub switch_usage_scan: StateUsageScan,
     pub variable_usage_scan: StateUsageScan,
     pub battler_animation_poses: BTreeMap<u32, Vec<BattlerAnimationPoseInfo>>,
+    pub troop_members: BTreeMap<u32, Vec<TroopMemberInfo>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -249,6 +250,17 @@ struct TroopInfo {
     name: String,
     member_count: usize,
     page_count: usize,
+    #[serde(skip)]
+    members: Vec<TroopMemberInfo>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct TroopMemberInfo {
+    pub(crate) id: Option<u32>,
+    pub(crate) enemy_id: Option<u32>,
+    pub(crate) x: Option<i32>,
+    pub(crate) y: Option<i32>,
+    pub(crate) invisible: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -289,6 +301,7 @@ pub(crate) struct BattlerAnimationPoseInfo {
     pub(crate) id: Option<u32>,
     pub(crate) name: Option<String>,
     pub(crate) battler_name: Option<String>,
+    pub(crate) battler_index: Option<i32>,
 }
 
 #[derive(Serialize)]
@@ -467,6 +480,11 @@ pub(crate) fn inspect_snapshot_with_encoding(
         .iter()
         .map(|animation| (animation.id, animation.poses.clone()))
         .collect();
+    let troop_members = report
+        .troops
+        .iter()
+        .map(|troop| (troop.id, troop.members.clone()))
+        .collect();
     let report = serde_json::to_value(report).unwrap_or_else(|_| {
         serde_json::json!({
             "schema_version": "1.0",
@@ -484,6 +502,7 @@ pub(crate) fn inspect_snapshot_with_encoding(
         switch_usage_scan,
         variable_usage_scan,
         battler_animation_poses,
+        troop_members,
     }
 }
 
@@ -1259,17 +1278,26 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
         let Some(id) = database_record_id(node, "troop", report) else {
             continue;
         };
+        let members = node
+            .descendants()
+            .filter(|child| child.has_tag_name("TroopMember"))
+            .map(|member| TroopMemberInfo {
+                id: member.attribute("id").and_then(parse_id),
+                enemy_id: child_i32(member, "enemy_id").and_then(|value| u32::try_from(value).ok()),
+                x: child_i32(member, "x"),
+                y: child_i32(member, "y"),
+                invisible: child_bool(member, "invisible"),
+            })
+            .collect::<Vec<_>>();
         report.troops.push(TroopInfo {
             id,
             name: child_text(node, "name").unwrap_or_default(),
-            member_count: node
-                .descendants()
-                .filter(|child| child.has_tag_name("TroopMember"))
-                .count(),
+            member_count: members.len(),
             page_count: node
                 .descendants()
                 .filter(|child| child.has_tag_name("TroopPage"))
                 .count(),
+            members,
         });
     }
 
@@ -1341,6 +1369,7 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
                     id: pose.attribute("id").and_then(parse_id),
                     name: child_text(pose, "name"),
                     battler_name: child_text(pose, "battler_name"),
+                    battler_index: child_i32(pose, "battler_index"),
                 })
                 .collect(),
         });
@@ -3059,10 +3088,10 @@ mod tests {
             <skills><Skill id="0007"><name>Primeiros socorros</name><description>Recupera HP</description><type>0</type><scope>3</scope><sp_cost>2</sp_cost><switch_id>4</switch_id><animation_id>3</animation_id><power>10</power><hit>95</hit></Skill></skills>
             <items><Item id="0008"><name>Kit</name><description>Suprimentos</description><type>6</type><price>50</price><uses>1</uses><skill_id>7</skill_id><switch_id>4</switch_id><occasion_field2>T</occasion_field2><occasion_battle>F</occasion_battle></Item><Item id="0009"><name>Espada</name><type>1</type><price>120</price><actor_set>T F T</actor_set><class_set>F T</class_set></Item></items>
             <enemies><Enemy id="0003"><name>Sentinela</name><battler_name>Monster1</battler_name><max_hp>80</max_hp><max_sp>5</max_sp><attack>12</attack><defense>7</defense><spirit>3</spirit><agility>4</agility><exp>10</exp><gold>2</gold><drop_id>9</drop_id><actions><EnemyAction/></actions></Enemy></enemies>
-            <troops><Troop id="0004"><name>Encontro</name><members><TroopMember id="0001"/><TroopMember id="0002"/></members><pages><TroopPage id="0001"/></pages></Troop></troops>
+            <troops><Troop id="0004"><name>Encontro</name><members><TroopMember id="0001"><enemy_id>3</enemy_id><x>48</x><y>72</y><invisible>F</invisible></TroopMember><TroopMember id="0002"><enemy_id>7</enemy_id><x>120</x><y>96</y><invisible>T</invisible></TroopMember></members><pages><TroopPage id="0001"/></pages></Troop></troops>
             <states><State id="0005"><name>Atordoado</name><type>1</type><priority>80</priority><restriction>1</restriction><persistence>0</persistence></State></states>
             <animations><Animation id="0006"><name>Cura</name><animation_name>Magic1</animation_name><large>F</large><scope>0</scope><position>2</position><frames><AnimationFrame/><AnimationFrame/></frames><timings><AnimationTiming/></timings></Animation></animations>
-            <battleranimations><BattlerAnimation id="0007"><name>Hero classic</name><speed>6</speed><poses><BattlerAnimationPose id="0001"><name>Idle</name><battler_name>Hero1</battler_name></BattlerAnimationPose><BattlerAnimationPose id="0002"><name>Attack</name></BattlerAnimationPose></poses><weapons><BattlerAnimationWeapon id="0001"/></weapons></BattlerAnimation></battleranimations>
+            <battleranimations><BattlerAnimation id="0007"><name>Hero classic</name><speed>6</speed><poses><BattlerAnimationPose id="0001"><name>Idle</name><battler_name>Hero1</battler_name><battler_index>5</battler_index></BattlerAnimationPose><BattlerAnimationPose id="0002"><name>Attack</name></BattlerAnimationPose></poses><weapons><BattlerAnimationWeapon id="0001"/></weapons></BattlerAnimation></battleranimations>
         </Database></LDB>"#;
         let document = roxmltree::Document::parse(xml).unwrap();
         let mut report = InspectReport::default();
@@ -3080,6 +3109,12 @@ mod tests {
         assert_eq!(report.enemies[0].max_hp, Some(80));
         assert_eq!(report.troops[0].member_count, 2);
         assert_eq!(report.troops[0].page_count, 1);
+        assert_eq!(report.troops[0].members[0].id, Some(1));
+        assert_eq!(report.troops[0].members[0].enemy_id, Some(3));
+        assert_eq!(report.troops[0].members[0].x, Some(48));
+        assert_eq!(report.troops[0].members[0].y, Some(72));
+        assert_eq!(report.troops[0].members[0].invisible, Some(false));
+        assert_eq!(report.troops[0].members[1].invisible, Some(true));
         assert_eq!(report.states[0].restriction, Some(1));
         assert_eq!(report.animations[0].frame_count, 2);
         assert_eq!(report.animations[0].timing_count, 1);
@@ -3099,11 +3134,13 @@ mod tests {
                 .as_deref(),
             Some("Hero1")
         );
+        assert_eq!(report.battler_animations[0].poses[0].battler_index, Some(5));
         assert_eq!(
             report.battler_animations[0].poses[1].name.as_deref(),
             Some("Attack")
         );
         assert_eq!(report.battler_animations[0].poses[1].battler_name, None);
+        assert_eq!(report.battler_animations[0].poses[1].battler_index, None);
     }
 
     #[test]

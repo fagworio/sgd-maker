@@ -388,6 +388,28 @@ pub fn compile_battle_database(
                 tr.members.len()
             ));
         }
+        if tr.page_count != 0 {
+            let message = format!(
+                "troop id={} has {} battle event pages; this battle profile does not compile troop events",
+                tr.id, tr.page_count
+            );
+            match policy {
+                UnsupportedBattlePolicy::Reject => return Err(message),
+                UnsupportedBattlePolicy::DiagnosticOnly => {
+                    diagnostics.push(BattleDiagnostic {
+                        scope: "troop_event_pages".to_owned(),
+                        target_id: tr.id,
+                        message,
+                    });
+                }
+            }
+        }
+        if tr.members.iter().any(|member| member.invisible) {
+            return Err(format!(
+                "troop id={} contains initially invisible enemies; troop event appearance is not supported",
+                tr.id
+            ));
+        }
         let mut members = Vec::new();
         for m in &tr.members {
             let eidx = *enemy_idx_by_id.get(&m.enemy_id).ok_or_else(|| {

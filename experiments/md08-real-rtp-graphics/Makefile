@@ -34,7 +34,7 @@ test-layout:
 
 test-battle-fsm:
 	mkdir -p out
-	cc -std=gnu11 -Wall -Wextra -Werror -Itests/stubs -Ibuild tests/battle_fsm_test.c src/battle_fsm.c -o out/battle_fsm_test
+	cc -std=gnu11 -Wall -Wextra -Werror -DMD08_BATTLE_FSM_TEST_DB -Itests/stubs -Ibuild tests/battle_fsm_test.c src/battle_fsm.c -o out/battle_fsm_test
 	./out/battle_fsm_test
 
 test: test-layout test-battle-fsm

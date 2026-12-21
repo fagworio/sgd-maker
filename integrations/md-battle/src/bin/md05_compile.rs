@@ -55,6 +55,9 @@ fn synthetic_battle_doc() -> IrDocument {
             final_level: Some(50),
             character: None,
             face: None,
+            battle_x: None,
+            battle_y: None,
+            battler_animation_id: None,
             initial_equipment: Some(IrInitialEquipment {
                 weapon_id: Some(1),
                 shield_id: Some(2),
@@ -195,6 +198,7 @@ fn synthetic_battle_doc() -> IrDocument {
                 invisible: false,
             }],
         }],
+        battler_animations: Vec::new(),
     }
 }
 

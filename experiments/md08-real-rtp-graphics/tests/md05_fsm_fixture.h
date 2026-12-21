@@ -1,0 +1,100 @@
+#ifndef MD08_MD05_FSM_FIXTURE_H
+#define MD08_MD05_FSM_FIXTURE_H
+
+#define MD05_MAX_PARTY 4
+#define MD05_MAX_ENEMIES 4
+#define MD05_MAX_ACTOR_SKILLS 8
+#define MD05_ATB_MAX 30000
+#define MD05_ACTOR_COUNT 1
+#define MD05_SKILL_COUNT 1
+#define MD05_STATE_COUNT 2
+#define MD05_ENEMY_COUNT 1
+#define MD05_TROOP_COUNT 1
+
+typedef struct {
+    const char *name;
+    u16 max_hp;
+    u16 max_mp;
+    u16 atk;
+    u16 def;
+    u16 spi;
+    u16 agi;
+    u8 hit_rate;
+    u8 crit_rate;
+    u8 super_guard;
+    u8 skill_count;
+    u16 skill_indices[MD05_MAX_ACTOR_SKILLS];
+} Md05ActorSpec;
+
+typedef struct {
+    const char *name;
+    u8 scope;
+    u16 mp_cost;
+    s16 power;
+    u8 hit;
+    u8 is_heal;
+    u8 physical_rate;
+    u8 magical_rate;
+    u8 variance;
+    u16 state_id;
+} Md05SkillSpec;
+
+typedef struct {
+    u16 state_id;
+    const char *name;
+    u8 restriction;
+    u8 hold_turn;
+    u8 auto_release_prob;
+    u8 affect_type;
+    u8 affect_atk;
+    u8 affect_def;
+    u8 affect_spi;
+    u8 affect_agi;
+} Md05StateSpec;
+
+typedef struct {
+    const char *name;
+    u16 max_hp;
+    u16 max_mp;
+    u16 atk;
+    u16 def;
+    u16 spi;
+    u16 agi;
+    u16 exp;
+    u16 gold;
+} Md05EnemySpec;
+
+typedef struct {
+    u16 enemy_index;
+    u16 x;
+    u16 y;
+} Md05TroopMemberSpec;
+
+typedef struct {
+    const char *name;
+    u8 member_count;
+    Md05TroopMemberSpec members[MD05_MAX_ENEMIES];
+} Md05TroopSpec;
+
+static const Md05ActorSpec md05_actors[MD05_ACTOR_COUNT] = {
+    { "TestHero", 100, 30, 20, 15, 18, 20, 95, 5, 0, 1, { 0 } }
+};
+
+static const Md05SkillSpec md05_skills[MD05_SKILL_COUNT] = {
+    { "TestSpell", 0, 4, 20, 100, 0, 3, 4, 2, 0 }
+};
+
+static const Md05StateSpec md05_states[MD05_STATE_COUNT] = {
+    { 1, "Death", 1, 0, 0, 2, 0, 0, 0, 0 },
+    { 2, "Poison", 0, 3, 30, 0, 0, 1, 0, 0 }
+};
+
+static const Md05EnemySpec md05_enemies[MD05_ENEMY_COUNT] = {
+    { "TestEnemy", 50, 5, 12, 8, 6, 10, 20, 10 }
+};
+
+static const Md05TroopSpec md05_troops[MD05_TROOP_COUNT] = {
+    { "TestTroop", 1, { { 0, 72, 64 } } }
+};
+
+#endif
