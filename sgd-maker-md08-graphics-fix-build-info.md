@@ -28,6 +28,8 @@ As capturas NPC atuais vinculadas à mesma ROM são: mensagem (7885 bytes, `f28f
 
 O vídeo atual dura 25 s e contém exploração, menu, início de batalha ATB e uma ação inimiga. Foi gravado do monitor `alsa_output.pci-0000_00_1f.3.analog-stereo.monitor` enquanto BlastEm executava a ROM: H.264/AAC stereo 48 kHz, RMS −23,59 dBFS e pico −13,24 dBFS. Isso confirma sinal não silencioso capturado do emulador com driver XGM2 ativo; não é avaliação subjetiva da música. `MD08.00-A`, `MD08.02`, `MD08.05` e `MD08.07` continuam `IN_PROGRESS`: a party real 3×2/4+, formações especiais, ataques/efeitos simultâneos, medição física de scanline, SRAM cold boot nesta candidata e paridade integral de fundo/UI ainda não foram comprovados.
 
+A correção da janela de evento foi commitada como `30980fcd0428cd271f5270a0ec66d0d7fb1fdd64` (`fix(md08): clear event window on battle transition`) e enviada por SSH. `git ls-remote` leu o mesmo SHA em `feat/md08-real-rtp-graphics`.
+
 ## Snapshot 2×3 de fixture descartável — histórico
 
 ## Atualização canônica — party 2×3 — 2026-12-21
