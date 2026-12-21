@@ -26,7 +26,7 @@ O vídeo tem 20,022 s, H.264 e AAC stereo 48 kHz, capturado do monitor Pulse do 
 
 `make -C experiments/md08-real-rtp-graphics test`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test --manifest-path integrations/md-assets/Cargo.toml` e `git diff --check` passaram. A primeira execução do workspace esbarrou em `editor_open` enquanto o RPG_RT.exe de comparação permanecia aberto; a repetição após fechá-lo passou. O commit desta correção é `bcf729fb7b9dea98ed81f59500cbbfc6d3cbcc6c`.
 
-Os seis binários/visuais foram atualizados in-place nos IDs atuais do Drive. Metadata readback confirmou bytes, SHA-256 e parent `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF` para todos os seis. Os dois documentos serão atualizados/read back após esta anotação, preservando os mesmos IDs. Mantêm-se `IN_PROGRESS`: party real 3×2/4×N, formações especiais, animações/efeitos simultâneos, scanline física, NPC/diálogo, SRAM cold boot e paridade completa de UI/fundo.
+Os seis binários/visuais e os dois documentos canônicos foram atualizados in-place nos IDs existentes do Drive. O readback final de metadata confirmou nome, tamanho, SHA-256 e parent `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF` para os oito; a listagem verificou os mesmos IDs diretamente na pasta plana e nenhuma cópia/subpasta nova. Mantêm-se `IN_PROGRESS`: party real 3×2/4×N, formações especiais, animações/efeitos simultâneos, scanline física, NPC/diálogo, SRAM cold boot e paridade completa de UI/fundo.
 
 ## Snapshot anterior 1×3 — histórico supersedido
 
