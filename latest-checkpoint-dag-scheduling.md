@@ -11,6 +11,13 @@
 **Branch/worktree:** `codex/dag-scheduling` — `/home/joaofagner/.codex/worktrees/codex/dag-scheduling/sgd-maker`
 **Locks adquiridos:** `concurrency-policy`, depois `shared-architecture` (ordem lexical; holders desta sessão mantidos vivos até checkpoint/validação).
 
+## Continuação de publicação — 2026-12-21
+
+- `main` revalidada por fetch em `fcc2a371f25bbb38a3548ae7d23a2641129ed148`; a branch estava 3 commits à frente e o nome ainda não existia no remoto.
+- Revalidação: 59 testes Python passaram; `scripts/verify_architecture_contracts.py` passou; `git diff --check` passou. Nenhum código foi alterado nesta retomada.
+- Push por SSH criou `origin/codex/dag-scheduling`; `git ls-remote` confirmou `dda88d6ff5c6c9be4c34350cf01e69ddc1b56b74`. Nenhuma PR ou CI remota foi criada/observada. Estado segue `REVIEW_REQUIRED` até review e gates de integração.
+- A sessão atual adquiriu `concurrency-policy` + `shared-architecture` para esta atualização de checkpoint. Após commit/push do registro, liberar somente esses dois locks; `megadrive` pertence a outra sessão e permanece ativo.
+
 ## Objetivo e decisão
 
 Revisar a concorrência para que uma tarefa que espera um lock não paralise atividades independentes. Locks legados continuam sendo exclusões reais por recurso. O DAG classifica elegibilidade e dependências; não inicia processos, não adquire locks por conta própria e não contorna exclusividade. Recursos compartilhados só podem receber locks finos depois de migração compatível de todos os clients relevantes.
