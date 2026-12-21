@@ -322,3 +322,11 @@ Leitura read-only de `Map0002.lmu` confirmou que o evento EV0002 em (10,11) já 
 - O CUA desta sessão retornou `apps=[]`; não foi possível abrir ou observar uma janela nativa de RPG Maker/RPG_RT porque `computer.launch_app` não está exposto. Não havia processo Xvfb `:136`, Editor ou RPG_RT ativo.
 - Os hashes LCF da fixture QA descartável continuam correspondentes ao manifesto. Nenhum mapa ou dado LCF foi alterado nesta retomada.
 - [ ] Capturar pelo RPG_RT a rota existente Map0002→Map0003 e comparar água, composição e prioridades contra a ROM. Manter `IN_PROGRESS` até a evidência visual equivalente.
+
+### MD08.01 — build reproduzível e mapa controlado (HEAD 28871fa)
+
+- [x] Duas builds limpas do Map0002 homologado com assets reais obrigatórios e `QA_AUTODEMO=0`; ROMs byte-idênticas, 262.144 B, SHA-256 `006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455`.
+- [x] Relatório Map0002 idêntico nos dois builds: 20×15, 282 tiles, 11 tiles prioritários/44 quadrantes, 680 transparentes e zero água; `real_assets_required=true`.
+- [x] Compilação estrita de Map0003 existente confirma 175 células de água animada; não foi criado ou alterado mapa.
+- [x] Gates Rust/MD-map/C passaram: fmt, Clippy, 365 workspace tests (7 ignored), 13+10 md-map, layout/FSM C.
+- [ ] Executar esta ROM no BlastEm e obter captura atual; compará-la com RPG_RT na cena equivalente e manter os gates de composição/água abertos até evidência.

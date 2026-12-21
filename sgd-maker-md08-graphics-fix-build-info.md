@@ -391,3 +391,15 @@ A amostra Map0003 registrada acima tem 175 entradas de água (4.900 B serializad
 Início LMT (10,6), mesma fixture QA: `sgd-maker-md08-graphics-fix-rpg-rt-map2-exploration.png` (644×484), SHA-256 `31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e`. Comparação com BlastEm no mesmo Map0002: `sgd-maker-md08-map-engine-comparison.png` (1680×820), SHA-256 `3589293bc9c82d78133e7022474cb583b9df480d983f6f5c213149ab0859d8ba`. Fontes: RPG_RT.lmt `de8783a18c05085fb546171133d87694bba113c60b41b5f88050b2c7cfb8d9bc`, RPG_RT.ldb `f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`, Map0002.lmu `b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f`. BlastEm ROM `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331`. A prancha é diagnóstica: composição e escala ainda divergem.
 
 Publicação na pasta plana `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`: captura RPG_RT ID `1aLvq_ldtcTDiZOZFJM_wjJTqZZEyoZMK`; prancha de exploração ID `1yr8bP9BswONbfaZCwNcRK9gQGosJ_1VI`.
+
+## MD08.01 — rebuild reproduzível do HEAD 28871fa (2026-12-21)
+
+A partir do commit `28871fa6dd05df0ea08dd003c5785cbbb36ba2c9`, duas extrações limpas independentes de `git archive HEAD` passaram por `make all QA_AUTODEMO=0`, com `--require-real-assets`, a fixture QA descartável marcada e o RTP instalado. `EXTRA_FLAGS` ficou vazio. As duas ROMs foram byte-idênticas: 262.144 bytes, SHA-256 `006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455`. O relatório Map0002 também foi idêntico nas duas saídas, SHA-256 `b06a107187f46e415f6dd75b85d9c9d6edd38d1917b522e8719c46da1f0ca8aa`.
+
+A cena-base é Map0002 `Brian's House` (20×15, início 10,6, ChipSet Interior). A compilação encontrou 282 tiles, 11 tiles lógicos superiores prioritários (44 quadrantes VDP), 680 quadrantes superiores transparentes e zero células de água. `real_assets_required=true`.
+
+A compilação estrita separada de Map0003 `World Map` (20×15, início 9,6) confirmou 175 células de água animada, 1.196 quadrantes superiores transparentes e zero quadrantes prioritários. Relatório JSON: SHA-256 `9b0c2ca08e60bfb2420e787f3482783d6a9586709b270e9e7244c39e7dd18276`.
+
+Validações na mesma revisão: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace` (365 pass, 0 fail, 7 ignored); `cargo test --manifest-path integrations/md-map/Cargo.toml` (13 unitários + 10 integração); `make test` (battle layout e FSM ATB). Todas passaram.
+
+A ROM candidata está guardada localmente em `/home/joaofagner/.cache/sgd-maker/md08-repro-28871fa-20261221/rom-map0002.bin`; manifesto e SHA-256SUMS acompanham o arquivo. Esta ROM não foi aberta no BlastEm nesta sessão e não tem captura equivalente atual do RPG_RT. Ela não substitui o demo canônico e não comprova paridade visual. MD08.01 permanece `IN_PROGRESS` até a comparação de runtime, composição e água equivalente.

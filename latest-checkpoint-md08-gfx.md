@@ -592,3 +592,16 @@ Publicação da comparação Map0002 na pasta plana: captura RPG_RT ID `1aLvq_ld
 - CUA observou `apps=[]`; `computer.launch_app` não está exposto e não havia Xvfb `:136`, Editor ou RPG_RT ativo. Nenhuma captura nova foi produzida, e não foi possível confirmar navegação pelo EV0002 ou água em Map0003.
 - Os cinco hashes LCF da fixture QA descartável conferem com o manifesto: LMT `de8783a18c05085fb546171133d87694bba113c60b41b5f88050b2c7cfb8d9bc`, LDB `f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`, Map0001 `e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04`, Map0002 `b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f`, Map0003 `70de19e40f49c04ee6be85b44aba83bbdcc2d95f8077bc4a518b0e432948ddc2`. Nenhum arquivo LCF foi escrito.
 - Estado `IN_PROGRESS`; água temporal e paridade visual continuam sem comprovação. Lock exclusivo `megadrive` adquirido para esta atualização documental; liberar após commit/push.
+
+## MD08.01 — build reproduzível da revisão 28871fa (2026-12-21)
+
+- Duas extrações limpas do HEAD `28871fa6dd05df0ea08dd003c5785cbbb36ba2c9` e builds `make all QA_AUTODEMO=0`, `--require-real-assets`, fixture QA marcada e RTP instalado: ROM de 262.144 B idêntica nos dois casos, SHA-256 `006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455`. `EXTRA_FLAGS` vazio.
+- Map0002 `Brian's House` 20×15, start (10,6): 282 tiles, 11 superiores prioritários/44 quadrantes BG_A, 680 quadrantes transparentes, 0 água. AOT report idêntico, SHA-256 `b06a107187f46e415f6dd75b85d9c9d6edd38d1917b522e8719c46da1f0ca8aa`.
+- Compilação estrita separada de Map0003 `World Map` (20×15, start 9,6) na mesma revisão confirma 175 células de água animada; relatório SHA-256 `9b0c2ca08e60bfb2420e787f3482783d6a9586709b270e9e7244c39e7dd18276`.
+- Gates passaram: fmt; Clippy `-D warnings`; workspace 365 passed/0 failed/7 ignored; md-map 13 unit + 10 integration; C layout/FSM. Manifesto e candidata estão em `/home/joaofagner/.cache/sgd-maker/md08-repro-28871fa-20261221/`.
+- Esta candidata ainda não foi executada no BlastEm nem comparada visualmente com RPG_RT. Nenhum demo canônico ou captura foi substituído. Estado `IN_PROGRESS`; falta disponibilizar Test Play/desktop nativo e fechar comparação visual equivalente.
+
+## Publicação do build-info MD08.01 (2026-12-21)
+
+- O arquivo canônico `sgd-maker-md08-graphics-fix-build-info.md` foi atualizado in-place na pasta plana do Drive (ID `18m8FJOYMBXGEj_jv9kmjTqKO_h-evz6k`, pai `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`). Readback confirmou 64.463 bytes. O conteúdo mantém a evidência histórica e acrescenta builds reproduzíveis da revisão `28871fa` e pendência de validação visual.
+- SHA-256 local do markdown publicado: `f2c4f53ac56024011d359321ffa8102cc891046eba5d86b4e9efb86fe8babd39`. O candidato ROM continua local e não substituiu o demo canônico.
