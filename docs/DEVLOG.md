@@ -4,7 +4,7 @@
 
 - Adicionada tarefa `md08-ui-host-compiler`, com locks `aot-runtime` + `shared-architecture`, critérios estritos e estado `COMPLETED` limitado ao host. Evidência: branch `codex/md08-aot-runtime-audit@14fa5ab940f00d025cdf432d7de8de864938fb08`, testes locais Rust/C e `Mega Drive Package CI` run `50708668894` em sucesso.
 - A tarefa não depende do holder `megadrive` porque altera somente o compilador/codec host isolado. O pai maior `aot-compiler-contracts` continua dependente de `ir-consolidation` e `md08-real-assets-runtime`; a prova do runtime permanece pendente. `DAG_SCHEDULING.md` agora exige que subtarefas declarem limites de aceite e não promovam automaticamente o pai.
-- Esta atualização não removeu nem reclassificou o holder MD08 ativo. Validação do DAG e verificador arquitetural pendentes para este diff.
+- Validação: `python3 -m json.tool docs/task-graph.json`, `python3 scripts/dag_scheduler.py docs/task-graph.json`, `python3 scripts/verify_architecture_contracts.py` e `git diff --check` passaram. Após liberar `concurrency-policy` + `shared-architecture`, nova classificação mostrou `md08-ui-host-compiler=COMPLETED`, MD08/parser=`WAITING_LOCK` apenas por `megadrive`, e descendentes AOT/runtime=`WAITING_DEPENDENCY`. O holder MD08 não foi removido nem alterado.
 
 ## 2026-12-21 — Publicação da política DAG — REVIEW_REQUIRED
 
