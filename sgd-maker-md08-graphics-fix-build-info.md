@@ -145,3 +145,11 @@ A atualização in-place dos seis arquivos binários/visuais e dos dois document
 - A pasta `Meu Drive / antigravity / sgdmaker` foi listada após o upload. Os seis artefatos e os dois documentos canônicos continuam nos mesmos IDs existentes e diretamente na pasta.
 - `get_file_metadata` retornou, para cada ID, tamanho e `sha256Checksum` iguais ao arquivo local desta revisão. Os dois documentos receberam esta atualização de estado e serão relidos novamente para confirmar o checksum final.
 - O readback SSH final confirmou `d518e7d06de05a9d3c9c73c6ae43ed6cdb44638b` como HEAD remoto de `feat/md08-real-rtp-graphics`.
+
+
+### Regressão SRAM após reinício limpo — 2026-12-21
+
+- A ROM usada foi `experiments/md08-real-rtp-graphics/out/captures/sgd-maker-md08-graphics-fix-demo.bin`, SHA-256 `78e681f4a8216040d2a964966c9faff519e1f3ea26eb77c984a1321858d1b8a5`. No primeiro processo BlastEm, a UI confirmou `SAVED SLOT 1 (SEQ #1)` e o menu Exit encerrou o emulador. O arquivo persistente ficou em `/tmp/md08-sram-coldboot-2299bc7/.local/share/blastem/rom/save.sram`, com 32768 bytes e SHA-256 `0494b18b2ede37320ce7b86e75afd4d98ad3f3f9c6224d1804d67d79eff5a261`.
+- Um processo BlastEm novo com a mesma ROM e o mesmo diretório persistente exibiu `Slot 1: LV1 HP:120 #1` em LOAD e `LOADED SLOT 1 (LV1 50G)` após leitura. O hash do SRAM permaneceu igual; o log confirmou que BlastEm carregou o arquivo no início do processo.
+- Capturas locais: `experiments/md08-real-rtp-graphics/out/captures/md08-sram-coldboot-load-page.png` (34509 bytes, SHA-256 `90d752ecaf12125b6139f844b4f65c725a5d7b15d2cf5e0f523ef453719f8fa4`) e `md08-sram-coldboot-loaded.png` (35377 bytes, SHA-256 `9483be2f549c4d506e0c6cda53cbb87ab1ddd5240f5492d89dcf313ab823a6b8`). Isso fecha somente a persistência entre processos no BlastEm; hardware físico não foi testado.
+- NPC/diálogo não foi validado neste ciclo: o display Xvfb descartável saiu antes da tentativa de interação. Permanecem `IN_PROGRESS` a matriz real 3×2/4+, formações especiais, efeitos simultâneos, amostragem física de scanline, NPC/diálogo e paridade integral de UI/fundo.

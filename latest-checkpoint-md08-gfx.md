@@ -268,3 +268,11 @@ Reconciliar o contrato MD08 com o Engineering Standard/P0 sem merge indiscrimina
 - `crates/`, `plugins/`, `scripts/` e o checkout principal permanecem fora do diff desta revisão; nenhum RTP/asset proprietário foi adicionado ao Git.
 - O readback final da branch confirmou `d518e7d06de05a9d3c9c73c6ae43ed6cdb44638b` como HEAD remoto de `feat/md08-real-rtp-graphics`; esse commit registra o readback Drive e o status do checkpoint.
 - Os gates amplos seguem `IN_PROGRESS`: formação real 1×3 apenas, matriz 3×2/4×N com assets reais, formação especial, animações/efeitos simultâneos, amostragem física de scanline, SRAM cold boot, NPC/diálogo e rótulos completos ainda pendentes.
+
+
+## Readback SRAM entre processos BlastEm — 2026-12-21
+
+- Na ROM final `78e681f4a8216040d2a964966c9faff519e1f3ea26eb77c984a1321858d1b8a5`, o primeiro processo exibiu `SAVED SLOT 1 (SEQ #1)` e foi encerrado pelo menu Exit do BlastEm. O volume persistente continha `save.sram` com 32768 bytes e SHA-256 `0494b18b2ede37320ce7b86e75afd4d98ad3f3f9c6224d1804d67d79eff5a261`.
+- Num processo BlastEm novo, usando a mesma ROM e pasta de dados, LOAD exibiu `Slot 1: LV1 HP:120 #1`; a confirmação mostrou `LOADED SLOT 1 (LV1 50G)`. O hash do arquivo ficou inalterado depois da leitura, e o log do emulador registrou `Loaded SRAM from .../save.sram`.
+- Capturas: `experiments/md08-real-rtp-graphics/out/captures/md08-sram-coldboot-load-page.png` (34509 bytes, SHA-256 `90d752ecaf12125b6139f844b4f65c725a5d7b15d2cf5e0f523ef453719f8fa4`) e `md08-sram-coldboot-loaded.png` (35377 bytes, SHA-256 `9483be2f549c4d506e0c6cda53cbb87ab1ddd5240f5492d89dcf313ab823a6b8`). A evidência cobre cold start de processo BlastEm com persistência externa, não hardware físico.
+- NPC/diálogo permanece sem validação visual. A tentativa foi interrompida quando o Xvfb descartável terminou; nenhum resultado foi inferido. Formação real 3×2/4+, formações especiais, efeitos simultâneos, scanline física e paridade total de UI/fundo continuam pendentes. MD08 permanece `IN_PROGRESS`.

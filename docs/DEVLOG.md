@@ -562,3 +562,11 @@ A ROM ainda executa apenas um herói contra a tropa real de três inimigos; 3v2/
 - O registro documental intermediário `28936219ed0b1c21959ef9970a8e80ee4ce8b138` também foi enviado e confirmado como HEAD remoto antes desta anotação final. A implementação permanece em `bcf729fb7b9dea98ed81f59500cbbfc6d3cbcc6c`.
 - MD08 continua `IN_PROGRESS`. Party real 3×2/4×N, formações especiais, ataques/efeitos simultâneos, medição física por scanline, NPC/diálogo na candidata e cold boot SRAM seguem sem prova correlacionada.
 - Um probe read-only na fixture `r10-08b2-b201-w01-battle4` foi recusado pelo Project Core com `Map0002.lmu: unexpected EOF reading LCF varint`. A tentativa não escreveu na fixture; não foi contada como validação runtime de party maior.
+
+
+### Regressão SRAM após reinício limpo do BlastEm — 2026-12-21
+
+- Na ROM final `sgd-maker-md08-graphics-fix-demo.bin` (262144 bytes; SHA-256 `78e681f4a8216040d2a964966c9faff519e1f3ea26eb77c984a1321858d1b8a5`), abri SAVE e gravei `Slot 1 (SEQ #1)`. Saí pelo menu do BlastEm; o processo terminou e criou `/tmp/md08-sram-coldboot-2299bc7/.local/share/blastem/rom/save.sram`, 32768 bytes, SHA-256 `0494b18b2ede37320ce7b86e75afd4d98ad3f3f9c6224d1804d67d79eff5a261`.
+- Um processo BlastEm novo abriu a mesma ROM e o mesmo diretório persistente. LOAD exibiu `Slot 1: LV1 HP:120 #1`; A mostrou `LOADED SLOT 1 (LV1 50G)`. O arquivo manteve o mesmo SHA-256 após a leitura. Logs do BlastEm registraram `Loaded SRAM from .../save.sram`.
+- Evidências: `experiments/md08-real-rtp-graphics/out/captures/md08-sram-coldboot-load-page.png` (34509 bytes, SHA-256 `90d752ecaf12125b6139f844b4f65c725a5d7b15d2cf5e0f523ef453719f8fa4`) e `md08-sram-coldboot-loaded.png` (35377 bytes, SHA-256 `9483be2f549c4d506e0c6cda53cbb87ab1ddd5240f5492d89dcf313ab823a6b8`). Isto valida persistência entre processos BlastEm, sem alegar teste em console físico.
+- Uma tentativa independente de NPC/diálogo foi interrompida quando o display Xvfb descartável saiu antes da interação. Esse gate segue pendente; não houve captura que comprove o diálogo. Formação real 3×2/4+, formação especial, efeitos simultâneos e amostragem física por scanline também continuam pendentes. MD08 permanece `IN_PROGRESS`.
