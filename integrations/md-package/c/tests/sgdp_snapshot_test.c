@@ -15,6 +15,43 @@ static int contains_bytes(const uint8_t *haystack, size_t haystack_size,
     return 0;
 }
 
+static void test_initial_party_negative_cases(void) {
+    uint8_t payload[12] = {'P', 'T', 'Y', '1', 1, 0, 0, 1, 0, 0, 0, 1};
+    SgdpSection section = {
+        .type = {'P', 'T', 'Y', '1'},
+        .schema_version = 1,
+        .flags = SGDP_FLAG_REQUIRED,
+        .length = sizeof(payload),
+        .alignment = 4,
+        .bytes = payload,
+    };
+    SgdpInitialPartyV1 party;
+    uint32_t actor_id;
+
+    assert(sgdp_initial_party_v1_open(&section, &party) == SGDP_OK);
+    assert(sgdp_initial_party_v1_actor_at(&party, 0, &actor_id) == SGDP_OK);
+    assert(actor_id == 1);
+    assert(sgdp_initial_party_v1_actor_at(&party, 1, &actor_id) == SGDP_ERR_INITIAL_PARTY);
+
+    payload[4] = 9;
+    assert(sgdp_initial_party_v1_open(&section, &party) == SGDP_ERR_INITIAL_PARTY);
+    payload[4] = 1;
+    payload[5] = 1;
+    assert(sgdp_initial_party_v1_open(&section, &party) == SGDP_ERR_INITIAL_PARTY);
+    payload[5] = 0;
+    memset(payload + 8, 0, 4);
+    assert(sgdp_initial_party_v1_open(&section, &party) == SGDP_ERR_INITIAL_PARTY);
+    payload[11] = 2;
+    payload[4] = 2;
+    assert(sgdp_initial_party_v1_open(&section, &party) == SGDP_ERR_INITIAL_PARTY);
+    payload[4] = 1;
+    payload[6] = 0;
+    payload[7] = 0;
+    section.length = 8;
+    assert(sgdp_initial_party_v1_open(&section, &party) == SGDP_OK);
+    assert(party.actor_count == 0);
+}
+
 int main(int argc, char **argv) {
     FILE *file;
     long file_size;
@@ -28,6 +65,7 @@ int main(int argc, char **argv) {
         {'M','A','N','F'}, {'P','I','N','F'}, {'C','A','T','L'}, {'P','T','Y','1'}
     };
     assert(argc == 2);
+    test_initial_party_negative_cases();
     file = fopen(argv[1], "rb");
     assert(file != NULL);
     assert(fseek(file, 0, SEEK_END) == 0);
