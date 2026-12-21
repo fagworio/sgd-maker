@@ -1,8 +1,8 @@
 # Roadmap consolidado — SGD Maker
 
-**Atualização arquitetural:** 2026-12-20
+**Atualização arquitetural:** 2026-12-21
 **Baseline da trilha AI Studio:** `main@fcc2a37` (P0 arquitetural integrada)
-**Estado de trabalho da trilha Mega Drive:** `feat/md08-real-rtp-graphics@690001a` + registro documental local pendente (2026-12-20); implementação em `30dadc4`, base MD07 `b604809`, remoto observado em `3b47d3b`. Push foi bloqueado por ausência de Username/credencial Git HTTPS. Locks `megadrive` e `shared-architecture` mantidos até a publicação documental e o readback finais.
+**Estado de trabalho da trilha Mega Drive:** `feat/md08-real-rtp-graphics`; correção visual de âncoras centro aplicada, ROM e capturas refeitas em 2026-12-21. Push e sincronização Drive desta revisão ficam registrados no checkpoint mais recente.
 
 ## Prioridades e estado verificável
 
@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | P0 | Auditoria arquitetural | `DONE` — inventário, ADR 0029 e verificações passaram | Mapa de módulos, contratos, dependências, ADRs, divergências e evidência publicados. |
 | P0 | Continuidade multiagente | `DONE` — AGENTS, padrão, checkpoint e CI publicados | `AGENTS.md`, padrão, checkpoint e CI permitem retomar por checkout/contratos/evidência sem histórico de modelo. |
-| P0 | MD08.00-A / MD08.02 / MD08.05 / MD08.07 | `IN_PROGRESS` — Project Core/IR tipada e consumida pelo exporter; assets reais e batalha QA 1×3 executados. Testes Rust/C, duas builds limpas idênticas, áudio real e SRAM cold boot passaram. A matriz real de formações, efeitos/animações simultâneas e medição direta de scanline continua aberta. | Fechar matriz de formações/autoria/efeitos em runtime, validar limites por scanline e diálogos/NPCs; manter as capturas e builds ligadas à mesma ROM candidata e só então reavaliar o gate global. |
+| P0 | MD08.00-A / MD08.02 / MD08.05 / MD08.07 | `IN_PROGRESS` — Project Core/IR tipada e consumida pelo exporter; assets reais e batalha QA 1×3 executados. Testes Rust/C, duas builds limpas idênticas e sinal XGM2/Pulse foram verificados. Cold boot SRAM da candidata atual não está comprovado; a matriz real de formações, efeitos/animações simultâneas e amostragem direta de scanline continua aberta. | Fechar matriz de formações/autoria/efeitos em runtime, validar limites por scanline e diálogos/NPCs; manter capturas e builds ligadas à mesma ROM candidata e só então reavaliar o gate global. |
 | P1 | R10.12 — AI Studio | `IN_PROGRESS` | Fechar `database.class.create` e expansão retrocompatível de Actor em todas as camadas, inclusive Editor e runtime; manter os gates pendentes em DEVLOG. |
 | P1 | Consolidação do parser | `PLANNED` | Centralizar interpretação semântica e diagnósticos; migrar parsers duplicados somente com testes diferenciais. |
 | P1 | Consolidação da IR | `PLANNED` | Versionar a IR neutra, completar campos/diagnósticos e separar origem de destino. |
@@ -36,7 +36,7 @@
 - Causa raiz dos placeholders identificada nos commits MD06 `21e88c5` e MD07 `b604809`; `--require-real-assets` agora falha sem roots/assets reais. A auditoria e testes anti-placeholder estão em [MD08_GRAPHICS_RCA.md](MD08_GRAPHICS_RCA.md).
 - Membros de tropa e vínculos `battler_index` atravessam a projeção read-only de Project Core e a IR versionada. O exporter `md06_compile` consome essa IR; não há parser semântico XML/LDB paralelo em `md-assets`. A mudança limitada de API read-only em `crates/project-core` foi autorizada explicitamente pelo proprietário e ficou sob lock compartilhado.
 - O resolver usou a fixture descartável e o RTP instalado para inventariar 12 categorias e decodificar PNG, BMP e XYZ1/zlib com precedência projeto > RTP. `Battle2` está ausente das duas raízes. Detalhes, origens, transparência, dimensões, cores e hashes estão em [MD08_ASSET_INVENTORY.md](MD08_ASSET_INVENTORY.md).
-- A ROM final foi refeita em duas builds limpas idênticas (`262144` bytes; SHA-256 `3e7952874b47c4ce9534c1a745cd7a71a15633584a50190d1a2f614e7d331380`, sem `-DQA_AUTODEMO`). `cargo fmt`, Clippy, testes do workspace, `make test`, captura Pulse real e teste SRAM cold boot passaram. Consulte [build-info MD08](../sgd-maker-md08-graphics-fix-build-info.md) para hashes e comandos.
+- A candidata mais recente foi refeita em duas builds limpas idênticas (`262144` bytes; SHA-256 `3e9374ce7e4d3d89a354a92d739a643aeb1af4f28c391f04297306a396b3d40a`, sem `-DQA_AUTODEMO`). `cargo fmt`, Clippy, testes do workspace e `make test` passaram; o monitor PipeWire/Pulse da saída BlastEm registrou sinal. A alegação histórica de SRAM cold boot foi corrigida: o readback subsequente mostrou slots vazios e não comprova persistência. Consulte [build-info MD08](../sgd-maker-md08-graphics-fix-build-info.md) para hashes e gates.
 - Os dados reais da tropa 0002 executaram como uma party contra três inimigos; o par de capturas RPG_RT/BlastEm usa mesmo ator, tropa e terreno. A prancha tem cinco estágios reais ligados ao SHA de origem. Os testes sintéticos de 3×2/4×4 não comprovam runtime completo: múltiplos heróis, efeitos/armas simultâneos, formações especiais, scanlines e diálogos/NPC permanecem pendentes. MD08 continua `IN_PROGRESS`.
 
 ## Baseline auditada e limites
@@ -108,4 +108,19 @@ A tela temporária reportou gravação do slot 1, mas a sessão BlastEm posterio
 - Implementação local registrada em `62fe40a2f556bc44b51475d7f33c79173d4a63c8`; testes Rust passam, mas integração/CI remota e homologação da ROM candidata não foram concluídas.
 
 
-Push MD08: commit local `30dadc4319ea32bb46c9f7cc1d8e6450a745226f`; push recusado por ausência de credencial GitHub não interativa, `gh` indisponível e conector anteriormente 403. Remoto permaneceu em `3b47d3b236328f44c7a44b154a3bb81d19deb82d`; sem PR/CI remota.
+Push MD08 no snapshot anterior: commit local `30dadc4319ea32bb46c9f7cc1d8e6450a745226f`; transporte HTTPS sem credencial interativa. Esse estado foi supersedido em 2026-12-21 pelo push SSH documentado abaixo.
+
+## Retomada MD08 — publicação Git e captura atual — 2026-12-21
+
+- Push autorizado por SSH avançou `feat/md08-real-rtp-graphics` de `3b47d3b236328f44c7a44b154a3bb81d19deb82d` para `23fedc4f92b9ff2f2f8129ada4cac573853b8275`; a configuração persistente do remote permaneceu HTTPS. Este registro e o checkpoint/build-info serão enviados em commit subsequente e sincronizados no Drive.
+- Os seis artefatos foram restaurados após `make clean`; tamanhos e SHA-256 correspondem ao build-info. No BlastEm, movimento direcional preservou a renderização do mapa. A captura pós-ação ficou parcialmente preta, sem diálogo legível, e não satisfaz evidência de NPC/diálogo.
+- O estado de MD08 segue `IN_PROGRESS`. A matriz completa de formações reais, efeitos/animações simultâneos, formações especiais, medição física por scanline e diálogo/NPC utilizável permanecem gates abertos. Nenhum PASS foi acrescentado.
+
+
+## MD08.02.01 — fidelidade da composição no runtime — 2026-12-21
+
+A inspeção identificou a causa do deslocamento: coordenadas de ator/membro de tropa são centros, mas o layout anterior as usava como cantos superiores esquerdos. O renderer agora converte centro para retângulos conforme dimensões exportadas, mantém ordem/âncoras dos inimigos e não troca a formação por grade genérica quando há interseção de retângulos. Na captura atual do BlastEm, a tropa 0002 mantém Horse alto e dois Mantis abaixo à esquerda, Brian fica à direita e o flip horizontal é aplicado em runtime. A prancha de cinco estágios liga a imagem original do Horse (SHA-256 `08b5b47d555e01b0d80394e8dae2ba1fb727128192fabbe309daaa12b53cba8f`) à conversão BGR9/tile e à ROM. A cena equivalente de `RPG_RT.exe` foi usada como referência de composição.
+
+Duas builds limpas (`make clean && make all QA_AUTODEMO=0`) produziram ROMs byte idênticas, 262144 bytes, SHA-256 `3e9374ce7e4d3d89a354a92d739a643aeb1af4f28c391f04297306a396b3d40a`; `make test` passou para layouts sintéticos 1v1/3v2/4v4 e FSM ATB. O MP4 novo de 15 s usa H.264/AAC 48 kHz do monitor PipeWire/Pulse; RMS −23.5571 dB, pico −12.6089 dB. O budget de scanline (11 sprites/280 pixels, estimado) não é amostragem física.
+
+A ROM ainda executa apenas um herói contra a tropa real de três inimigos; 3v2/4vN não foi validado com conteúdo real no BlastEm. Formação especial, animações/efeitos simultâneos, scanline de hardware, cold boot SRAM e NPC/diálogo continuam sem evidência correlacionada. Os rótulos de entidade ainda são abreviados. Portanto MD08.00-A, MD08.02, MD08.05 e MD08.07 continuam `IN_PROGRESS`; não houve declaração de PASS amplo.

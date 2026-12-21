@@ -73,10 +73,13 @@ Md08U8 md08_layout_party_authored(
     const Md08S16 left_edge = (Md08S16)(screen_width / 2 + 8);
     const Md08S16 right_edge = (Md08S16)(screen_width - 8);
     for (Md08U8 i = 0; i < count; i++) {
-        Md08S16 x = actor_x[i];
-        Md08S16 y = actor_y[i];
+        Md08S16 x;
+        Md08S16 y;
         if (widths[i] == 0 || heights[i] == 0 || widths[i] > (Md08U16)(right_edge - left_edge)
             || heights[i] > field_height) return 0;
+        /* RPG Maker stores battler coordinates at the sprite center. */
+        x = (Md08S16)(actor_x[i] - (Md08S16)(widths[i] / 2));
+        y = (Md08S16)(actor_y[i] - (Md08S16)(heights[i] / 2));
         if (x < left_edge) x = left_edge;
         if (x + (Md08S16)widths[i] > right_edge) x = (Md08S16)(right_edge - widths[i]);
         if (y < 0) y = 0;
@@ -89,37 +92,9 @@ Md08U8 md08_layout_party_authored(
     return 1;
 }
 
-static Md08U8 enemy_candidates_fit(
-    const Md08S16 *troop_x,
-    const Md08S16 *troop_y,
-    const Md08U16 *widths,
-    const Md08U16 *heights,
-    Md08U8 count,
-    Md08U16 screen_width,
-    Md08U16 field_height,
-    Md08BattleRect *out
-) {
-    Md08S16 left_edge = (Md08S16)(screen_width / 2 - 8);
-    for (Md08U8 i = 0; i < count; i++) {
-        if (widths[i] == 0 || heights[i] == 0 || widths[i] > (Md08U16)(left_edge - 8)) return 0;
-        Md08S16 x = troop_x[i];
-        Md08S16 y = troop_y[i];
-        if (x < 8) x = 8;
-        if (x + (Md08S16)widths[i] > left_edge) x = (Md08S16)(left_edge - widths[i]);
-        if (y < 0) y = 0;
-        if (y + (Md08S16)heights[i] > field_height) y = (Md08S16)(field_height - heights[i]);
-        if (x < 8 || x + (Md08S16)widths[i] > left_edge || y < 0 || y + (Md08S16)heights[i] > field_height) return 0;
-        out[i] = (Md08BattleRect){ x, y, widths[i], heights[i] };
-        for (Md08U8 j = 0; j < i; j++) {
-            if (rects_overlap(&out[i], &out[j])) return 0;
-        }
-    }
-    return 1;
-}
-
 Md08U8 md08_layout_enemies(
-    const Md08S16 *troop_x,
-    const Md08S16 *troop_y,
+    const Md08S16 *troop_center_x,
+    const Md08S16 *troop_center_y,
     const Md08U16 *widths,
     const Md08U16 *heights,
     Md08U8 count,
@@ -127,37 +102,25 @@ Md08U8 md08_layout_enemies(
     Md08U16 field_height,
     Md08BattleRect *out
 ) {
-    if (!troop_x || !troop_y || !widths || !heights || !out || count == 0
+    if (!troop_center_x || !troop_center_y || !widths || !heights || !out || count == 0
         || count > MD08_LAYOUT_MAX_ENTITIES || screen_width < 32 || screen_width > 32767
         || field_height == 0 || field_height > 32767) return 0;
 
-    if (enemy_candidates_fit(troop_x, troop_y, widths, heights, count,
-                             screen_width, field_height, out)) return 1;
-
-    Md08S16 left_edge = (Md08S16)(screen_width / 2 - 8);
+    const Md08S16 left_edge = 8;
+    const Md08S16 right_edge = (Md08S16)(screen_width / 2 + 8);
     for (Md08U8 i = 0; i < count; i++) {
-        if (widths[i] == 0 || heights[i] == 0 || widths[i] > (Md08U16)(left_edge - 8)
+        if (widths[i] == 0 || heights[i] == 0
+            || widths[i] > (Md08U16)(right_edge - left_edge)
             || heights[i] > field_height) return 0;
 
-        Md08U8 placed = 0;
-        for (Md08S16 y = 0; y + (Md08S16)heights[i] <= field_height && !placed; y += 8) {
-            for (Md08S16 x = 8; x + (Md08S16)widths[i] <= left_edge; x += 8) {
-                Md08BattleRect candidate = { x, y, widths[i], heights[i] };
-                Md08U8 blocked = 0;
-                for (Md08U8 j = 0; j < i; j++) {
-                    if (rects_overlap(&candidate, &out[j])) {
-                        blocked = 1;
-                        break;
-                    }
-                }
-                if (!blocked) {
-                    out[i] = candidate;
-                    placed = 1;
-                    break;
-                }
-            }
-        }
-        if (!placed) return 0;
+        /* TroopMember x/y are center anchors. Keep authored overlap and order. */
+        Md08S16 x = (Md08S16)(troop_center_x[i] - (Md08S16)(widths[i] / 2));
+        Md08S16 y = (Md08S16)(troop_center_y[i] - (Md08S16)(heights[i] / 2));
+        if (x < left_edge) x = left_edge;
+        if (x + (Md08S16)widths[i] > right_edge) x = (Md08S16)(right_edge - widths[i]);
+        if (y < 0) y = 0;
+        if (y + (Md08S16)heights[i] > field_height) y = (Md08S16)(field_height - heights[i]);
+        out[i] = (Md08BattleRect){ x, y, widths[i], heights[i] };
     }
     return 1;
 }

@@ -542,6 +542,18 @@ fn rectangles_overlap(left: &SpriteRectSpec, right: &SpriteRectSpec) -> bool {
         && right.y < left.y + left.height_px
 }
 
+fn center_anchors_to_rectangles(anchors: &[SpriteRectSpec]) -> Vec<SpriteRectSpec> {
+    anchors
+        .iter()
+        .map(|anchor| SpriteRectSpec {
+            x: anchor.x - anchor.width_px / 2,
+            y: anchor.y - anchor.height_px / 2,
+            width_px: anchor.width_px,
+            height_px: anchor.height_px,
+        })
+        .collect()
+}
+
 fn clamp_authored_rectangles(
     authored: &[SpriteRectSpec],
     region_left: i32,
@@ -582,8 +594,9 @@ fn layout_party_rectangles(authored: &[SpriteRectSpec]) -> Result<Vec<SpriteRect
     const GAP: i32 = 8;
     let region_left = SCREEN_WIDTH / 2 + 8;
     let region_right = SCREEN_WIDTH - 8;
+    let centered = center_anchors_to_rectangles(authored);
     if let Some(placed) =
-        clamp_authored_rectangles(authored, region_left, region_right, FIELD_HEIGHT)
+        clamp_authored_rectangles(&centered, region_left, region_right, FIELD_HEIGHT)
     {
         return Ok(placed);
     }
@@ -625,17 +638,14 @@ fn layout_party_rectangles(authored: &[SpriteRectSpec]) -> Result<Vec<SpriteRect
 fn layout_enemy_rectangles(authored: &[SpriteRectSpec]) -> Result<Vec<SpriteRectSpec>, String> {
     const SCREEN_WIDTH: i32 = 320;
     const FIELD_HEIGHT: i32 = 160;
-    const LEFT_EDGE: i32 = SCREEN_WIDTH / 2 - 8;
+    const RIGHT_EDGE: i32 = SCREEN_WIDTH / 2 + 8;
     const LEFT_MARGIN: i32 = 8;
-    if let Some(placed) = clamp_authored_rectangles(authored, LEFT_MARGIN, LEFT_EDGE, FIELD_HEIGHT)
-    {
-        return Ok(placed);
-    }
-    let mut placed = Vec::with_capacity(authored.len());
-    for rect in authored {
+    let centered = center_anchors_to_rectangles(authored);
+    let mut placed = Vec::with_capacity(centered.len());
+    for rect in &centered {
         if rect.width_px <= 0
             || rect.height_px <= 0
-            || rect.width_px > LEFT_EDGE - LEFT_MARGIN
+            || rect.width_px > RIGHT_EDGE - LEFT_MARGIN
             || rect.height_px > FIELD_HEIGHT
         {
             return Err(format!(
@@ -643,30 +653,13 @@ fn layout_enemy_rectangles(authored: &[SpriteRectSpec]) -> Result<Vec<SpriteRect
                 rect.width_px, rect.height_px
             ));
         }
-        let mut found = None;
-        'rows: for y in (0..=FIELD_HEIGHT - rect.height_px).step_by(8) {
-            for x in (LEFT_MARGIN..=LEFT_EDGE - rect.width_px).step_by(8) {
-                let candidate = SpriteRectSpec {
-                    x,
-                    y,
-                    width_px: rect.width_px,
-                    height_px: rect.height_px,
-                };
-                if placed
-                    .iter()
-                    .all(|other| !rectangles_overlap(&candidate, other))
-                {
-                    found = Some(candidate);
-                    break 'rows;
-                }
-            }
-        }
-        placed.push(found.ok_or_else(|| {
-            format!(
-                "enemy formation cannot place surface {}x{} in the 320x160 battle field",
-                rect.width_px, rect.height_px
-            )
-        })?);
+        /* TroopMember x/y are center anchors. Preserve authored overlaps and order. */
+        placed.push(SpriteRectSpec {
+            x: rect.x.clamp(LEFT_MARGIN, RIGHT_EDGE - rect.width_px),
+            y: rect.y.clamp(0, FIELD_HEIGHT - rect.height_px),
+            width_px: rect.width_px,
+            height_px: rect.height_px,
+        });
     }
     Ok(placed)
 }
@@ -2144,15 +2137,15 @@ mod tests {
                 .iter()
                 .map(|rect| (rect.x, rect.y))
                 .collect::<Vec<_>>(),
-            [(8, 0), (80, 0), (8, 72)]
+            [(96, 72), (8, 84), (24, 36)]
         );
         let mut entities = party;
         entities.extend(enemies);
 
         let budget = evaluate_project_battle_budget(&entities, 771, 375, 128, 7040).unwrap();
         assert_eq!(budget.max_sprites_active, 35);
-        assert_eq!(budget.max_sprites_on_scanline, 8);
-        assert_eq!(budget.max_sprite_px_on_scanline, 160);
+        assert_eq!(budget.max_sprites_on_scanline, 11);
+        assert_eq!(budget.max_sprite_px_on_scanline, 280);
         assert!(budget.scanline_fits);
     }
 

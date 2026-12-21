@@ -36,20 +36,20 @@ Ambas usaram o SGDK fixado em `ghcr.io/stephane-d/sgdk@sha256:b0bb8a7171f8f8dcbf
 
 | Artefato | Resultado |
 | --- | --- |
-| ROM nas duas builds | 262144 bytes; SHA-256 `3e7952874b47c4ce9534c1a745cd7a71a15633584a50190d1a2f614e7d331380` |
+| ROM nas duas builds | 262144 bytes; SHA-256 `3e9374ce7e4d3d89a354a92d739a643aeb1af4f28c391f04297306a396b3d40a` |
 | `cargo fmt --all -- --check` | passou |
 | `cargo clippy --workspace --all-targets -- -D warnings` | passou |
 | `cargo test --workspace` | passou; saída final sem falhas |
 | `make test` | passou; layout 1×1, 3×2, 4×4, dimensões variadas/geometria inválida e FSM ATB com skill, item e salto de alvo morto |
 | `git diff --check` | passou |
 
-O relatório `experiments/md08-real-rtp-graphics/build/md06_budget_report.json` marca o orçamento estimado de batalha como dentro dos limites: 35 sprites ativos, máximo estimado de 8 por scanline/160 pixels, 54.720 bytes de VRAM e DMA de 7.040 bytes. Isso é uma estimativa do modelo de recursos, não uma amostragem física por scanline.
+O relatório `experiments/md08-real-rtp-graphics/build/md06_budget_report.json` marca o orçamento estimado de batalha como dentro dos limites: 35 sprites ativos, máximo estimado de 11 por scanline/280 pixels, 54.720 bytes de VRAM e DMA de 7.040 bytes. Isso é uma estimativa do modelo de recursos, não uma amostragem física por scanline.
 
 ## Test Play e áudio/SRAM
 
-BlastEm foi usado para exploração, batalha, menus e gameplay. O MP4 de 15 segundos foi capturado com saída Pulse real do BlastEm, não com driver mudo: RMS −23.5088 dB e pico −13.096 dB. O áudio XGM2 convertido aparece na captura; esses números provam sinal capturado, não uma avaliação subjetiva de qualidade musical.
+BlastEm foi usado para exploração, batalha, menus e gameplay. O MP4 de 15 segundos foi capturado com saída Pulse real do BlastEm, não com driver mudo: RMS −23.5571 dB e pico −12.6089 dB. O áudio XGM2 convertido aparece na captura; esses números provam sinal capturado, não uma avaliação subjetiva de qualidade musical.
 
-A SRAM foi testada em sequência controlada: gravar slot 1, encerrar o emulador, reiniciar em cold boot e carregar o slot. Evidências locais: `/tmp/md08-sram-persistent-saved.png`, `/tmp/md08-sram-coldboot-load.png`, `/tmp/md08-sram-coldboot-loaded.png`. O backing file persistido tem 32768 bytes e SHA-256 `773eb76cd2c3e1231b2b811fb433657b2de737d5732e203c565a54afcd292e18`. O arquivo de SRAM e essas capturas auxiliares não são parte da publicação autorizada.
+O cold boot da candidata MD08 permanece sem PASS: o readback observado anteriormente exibiu slots vazios e o arquivo SRAM observado não mudou. Os arquivos temporários/capturas antigas não ligam shutdown, flush, ROM e leitura ao mesmo estado. Nenhum artefato SRAM é parte da publicação autorizada.
 
 ## Artefatos finais e hashes
 
@@ -57,12 +57,12 @@ Os seis artefatos binários/visuais abaixo ficam em `experiments/md08-real-rtp-g
 
 | Nome | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `sgd-maker-md08-graphics-fix-demo.bin` | 262144 | `3e7952874b47c4ce9534c1a745cd7a71a15633584a50190d1a2f614e7d331380` |
-| `sgd-maker-md08-graphics-fix-gameplay.mp4` | 827495 | `b592295879a9e102c7410c0c49f5c562b36da3f3b7411ad3fc79cf58e699a056` |
-| `sgd-maker-md08-graphics-fix-exploration.png` | 8443 | `36bb4bf41400d11c53d04433a9e391dd22549c202aca538ad08c7de525743a1f` |
-| `sgd-maker-md08-graphics-fix-battle.png` | 19605 | `20aa05d4331bb63b3e265d8e329e71d07c1a88dfa88195acae2e13872847c982` |
-| `sgd-maker-md08-graphics-fix-menu.png` | 6370 | `728ff8df498230d8acc1ee08cce74b21371605507c3ed147415e3d4df41809ba` |
-| `sgd-maker-md08-graphics-fix-comparison.png` | 436975 | `a130d95429ce3cf4a919cd5c64bf567cbc2cb0b0785b9c723bcecbb411afda08` |
+| `sgd-maker-md08-graphics-fix-demo.bin` | 262144 | `3e9374ce7e4d3d89a354a92d739a643aeb1af4f28c391f04297306a396b3d40a` |
+| `sgd-maker-md08-graphics-fix-gameplay.mp4` | 695873 | `35cafdf4e65dc15d501068a403b8255fe18d01bcf174f590aad6a5969f6abdf5` |
+| `sgd-maker-md08-graphics-fix-exploration.png` | 30234 | `a20ad8d0623918a11a2015abfb64488711ffdbe83d67265664677e5d9fc77270` |
+| `sgd-maker-md08-graphics-fix-battle.png` | 44756 | `9128674aa530d4801159a946cc38a15680dc6e1437c893c97be9aff2dc327ed6` |
+| `sgd-maker-md08-graphics-fix-menu.png` | 17746 | `c7d3d17b614c1c5bfeaf3acbbe6ff252ff5bc689287de4d3aefdb6313d017569` |
+| `sgd-maker-md08-graphics-fix-comparison.png` | 582347 | `3576c60b7ec5f9e486c84a181d5a4ca831a0bfabe6e57e5018db3b376d72c83d` |
 
 ## Gates que continuam abertos
 
@@ -73,4 +73,22 @@ Os seis artefatos binários/visuais abaixo ficam em `experiments/md08-real-rtp-g
 
 ## Publicação e Git
 
-As saídas autorizadas são os seis artefatos da tabela, este build-info e `latest-checkpoint-md08-gfx.md`, na pasta plana `Meu Drive / antigravity / sgdmaker`. Os oito IDs existentes foram atualizados in-place; o primeiro readback de bytes/tamanhos/SHA-256 conferiu. Os dois documentos receberam atualização posterior e serão regravados após o commit documental final. Sem subpastas, RTP ou SRAM na publicação. `git push origin feat/md08-real-rtp-graphics` foi tentado e falhou com exit 128: `fatal: could not read Username for 'https://github.com': No such device or address`. O remoto permanece em `3b47d3b`; não houve CI remota.
+As saídas autorizadas são os seis artefatos da tabela, este build-info e `latest-checkpoint-md08-gfx.md`, na pasta plana `Meu Drive / antigravity / sgdmaker`. Os oito IDs existentes foram atualizados in-place; o primeiro readback de bytes/tamanhos/SHA-256 conferiu. Sem subpastas, RTP ou SRAM na publicação. O transporte HTTPS sem credencial interativa falhou; o push autorizado por SSH teve sucesso e avançou o remoto para `23fedc4f92b9ff2f2f8129ada4cac573853b8275`. Não houve CI remota.
+
+### Atualização de retomada — 2026-12-21
+
+- O push por HTTPS falhou por falta de Username interativo; o push autorizado por SSH teve sucesso e avançou `feat/md08-real-rtp-graphics` de `3b47d3b236328f44c7a44b154a3bb81d19deb82d` para `23fedc4f92b9ff2f2f8129ada4cac573853b8275`. O remote local permanece configurado como HTTPS.
+- Os seis artefatos existentes foram restaurados após limpeza de build. Tamanhos e SHA-256 continuam idênticos aos listados acima. A ROM continua em `3e7952874b47c4ce9534c1a745cd7a71a15633584a50190d1a2f614e7d331380`.
+- A captura atual após movimento mostra o mapa. A captura após ação fica parcialmente preta e não prova diálogo; não foi publicada nem contabilizada como evidência aprovada.
+- Este documento e o checkpoint serão commitados, enviados por SSH e sincronizados nos dois IDs já existentes no Drive; o readback final precisa confirmar os bytes/SHA-256 dos dois documentos. O gate continua `IN_PROGRESS`, sem PASS para MD08.00-A, MD08.02, MD08.05 ou MD08.07.
+
+
+## Retomada de fidelidade da batalha — 2026-12-21
+
+- A revisão do runtime confirmou que os valores `Actor.battle_x/battle_y` e `TroopMember.x/y` são âncoras centrais; a interpretação anterior como canto superior esquerdo deslocava as dimensões corretas e disparava reflow/fallback, alterando a ordem visual dos membros. `battle_layout.c` agora converte centro para retângulo usando dimensões exportadas, preserva ordem/âncoras dos inimigos e não cai em grade genérica por colisões de bounding boxes.
+- Test Play no BlastEm, com a ROM abaixo, mostrou a tropa 0002: Horse acima, dois Mantis abaixo à esquerda, Brian à direita e voltado à esquerda; o hardware horizontal flip fica no renderer. `md08-rpg-rt-battle-test.png` e `sgd-maker-md08-graphics-fix-battle.png` registram cenas equivalentes de `RPG_RT.exe` e BlastEm. A prancha de cinco estágios foi regenerada a partir de `build/comparison/monster_*.png` e liga `RTP/Monster/Horse.png` ao SHA-256 original já informado.
+- Duas builds limpas consecutivas com `make clean && make all QA_AUTODEMO=0` resultaram em ROMs idênticas, 262144 bytes, SHA-256 `3e9374ce7e4d3d89a354a92d739a643aeb1af4f28c391f04297306a396b3d40a`; `EXTRA_FLAGS` ficou vazio. `make test` passou com layout sintético 1v1/3v2/4v4, dimensões variadas/geometria inválida e FSM ATB/skills/items/target skipping.
+- A ROM atual foi gravada por 15 s no BlastEm com saída PipeWire/Pulse, sem `SDL_AUDIODRIVER=dummy`. O MP4 H.264/AAC stereo 48 kHz tem RMS −23.5571 dB e pico −12.6089 dB medidos no monitor de saída do sistema; o único sink input observado era BlastEm. O vídeo contém a cena e os turnos da batalha; a captura auxiliar `experiments/md08-real-rtp-graphics/out/captures/md08-battle-attack-check.png` registra `Brian hits Mantis 6` imediatamente após o comando. Isso comprova sinal de saída, sem atestar qualidade subjetiva.
+- Evidências locais auxiliares não publicadas no Drive: `experiments/md08-real-rtp-graphics/out/captures/md08-battle-target-check.png` (SHA-256 `7729a87c1c35f30268b69e10e9cefc44b19cc916496378cd1a13c808513533b4`) mostra o cursor de alvo e a linha correspondente; `md08-battle-attack-check.png` (SHA-256 `2e410786ade979367c0fdf3874ba1489ea65c154e08086a6774fcad715c412dd`) mostra `Brian hits Mantis 6` e o lunge.
+- Orçamento estimado atualizado: 54.720 bytes de VRAM, 35 sprites ativos, máximo estimado de 11 sprites/280 pixels por scanline e 7.040 bytes de DMA; é modelo, não leitura física do VDP.
+- Mantêm-se `IN_PROGRESS` MD08.00-A, MD08.02, MD08.05 e MD08.07. A execução com dados reais continua 1 herói contra 3 inimigos; 3v2, 4+ heróis, formações especiais, poses/efeitos simultâneos e variações com assets por entidade não foram validados no runtime. Os testes de layout não substituem esse Test Play; nomes e campos ainda são abreviados no painel. SRAM cold boot e diálogo/NPC continuam sem prova correlacionada nesta candidata.
