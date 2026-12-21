@@ -15,7 +15,7 @@
 - O MP4 de 15 s H.264/AAC 800×600/48 kHz tem SHA-256 `841477b3bd231f972f60eaf82a94eb0598edc2c61739c54d7dba7b7a5f1596e7`; veio do monitor PipeWire/Pulse ativo, com RMS −23,6 dBFS e pico −12,7 dBFS. O sinal capturado comprova saída não silenciosa, sem avaliação subjetiva da música inteira.
 - A captura equivalente no RPG_RT permanece pendente: o LDB da cópia descartável contém a tropa 0002 `Grassland 2` com três membros, mas `RPG_RT.exe BattleTest HideTitle Window 2` retorna `An invalid enemy group was specified`; nenhuma imagem foi usada como par equivalente.
 - Só há prova runtime real de party 1×3. Formações runtime 3×2/4+, formações especiais, efeitos/poses simultâneos, scanline física, NPC/diálogo e SRAM cold boot continuam sem homologação; MD08 segue `IN_PROGRESS`.
-- O próximo passo é commit/push desta revisão, atualização in-place dos oito IDs Drive existentes e readback completo de nomes, tamanhos e SHA-256.
+- Os commits `0fc8d76a6f61ce657949b1bd485cadad783bceeb` (implementação) e `06f0d95448c96986404a8d604d69d1e61ab82e41` (registro do commit) foram enviados; o readback remoto confirmou `06f0d95448c96986404a8d604d69d1e61ab82e41` em `feat/md08-real-rtp-graphics`. Os oito artefatos canônicos foram atualizados nos IDs existentes em `Meu Drive / antigravity / sgdmaker`; a leitura de metadados confirmou nomes, tamanhos e SHA-256 contra os arquivos locais, sem novas cópias ou subpastas.
 
 ## Retomada da seleção de alvo e build atual — 2026-12-21
 
