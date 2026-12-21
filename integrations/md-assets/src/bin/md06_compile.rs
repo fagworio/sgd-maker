@@ -1,7 +1,7 @@
 use serde::Serialize;
 use sgd_maker_md_assets::{
     AssetCategory, DecodedAssetImage, ResourceResolver, SpriteRectSpec, VdpSceneBudget,
-    adapt_image_nearest, encode_sprite_rect_column_major, evaluate_scene_budget,
+    adapt_image_nearest, apply_scene_palette_plan, encode_sprite_rect_column_major, evaluate_scene_budget,
     extract_battlecharset_pose_48x48, extract_charset_frames_24x32, extract_chipset_sheets,
     extract_system_ui_slices, pad_center_image, project_battle::ProjectBattleData,
     project_battle::select_project_battle_data, quantize_to_md_palette15,
@@ -13,7 +13,8 @@ use sgd_maker_md_battle::{
 };
 use sgd_maker_md_event::{UnsupportedOpcodePolicy, compile_events, emit_sgdk_events_header};
 use sgd_maker_md_gfx::{
-    MdPalette, Tile8x8, deduplicate_tiles_with_flips, plan_scene_palettes, rgb_to_md_bgr9,
+    MdPalette, Tile8x8, bgr9_weighted_distance_sq, deduplicate_tiles_with_flips, plan_scene_palettes,
+    plan_scene_palettes_quantized_with_baseline, rgb_to_md_bgr9,
 };
 use sgd_maker_md_ir::{
     IrChoiceCancelMode, IrEventCommand, IrEventLayer, IrEventPage, IrEventTrigger, IrMap,
@@ -21,9 +22,9 @@ use sgd_maker_md_ir::{
     IrVariableOperand,
 };
 use sgd_maker_md_map::{
-    LowerTileKind, MapBudgetReport, MapSource, TilesetInput, VdpCell, audit_project_maps_readonly,
-    compile_maps, decode_lower_tile, emit_sgdk_maps_header, evaluate_map_budget,
-    resolve_autotile_quadrants, validate_portals,
+    LowerTileKind, MapBudgetReport, MapSource, PaletteTileSource, TilesetInput, VdpCell,
+    audit_project_maps_readonly, compile_maps, decode_lower_tile, emit_sgdk_maps_header,
+    evaluate_map_budget, resolve_autotile_quadrants, validate_portals,
 };
 use std::collections::BTreeMap;
 use std::env;
@@ -68,6 +69,15 @@ struct MapUpperLayerUsage {
     y: u32,
     source_tile_id: u32,
     compiled_quadrants: [VdpCell; 4],
+}
+
+#[derive(Debug, Default, Serialize)]
+struct ScenePaletteGroupMetric {
+    tiles: usize,
+    lossy_tiles: usize,
+    distinct_source_colors_mapped: usize,
+    baseline_weighted_distance: u64,
+    quantized_weighted_distance: u64,
 }
 
 fn map_upper_layer_usage(
@@ -151,6 +161,18 @@ struct Md08AssetBuildReport {
     scene_palette_assigned_tiles: usize,
     scene_palette_bank_tile_counts: [usize; 4],
     scene_palette_diagnostics: Vec<String>,
+    scene_palette_v2_assigned_tiles: usize,
+    scene_palette_v2_bank_tile_counts: [usize; 4],
+    scene_palette_v2_lossy_tiles: usize,
+    scene_palette_v2_source_colors_lost: usize,
+    scene_palette_v2_total_weighted_distance: u64,
+    scene_palette_global_baseline_weighted_distance: u64,
+    scene_palette_v2_distance_delta: i64,
+    scene_palette_v2_distance_reduction_ppm: i64,
+    scene_palette_v2_groups: BTreeMap<String, ScenePaletteGroupMetric>,
+    scene_palette_v2_map_compiled: bool,
+    scene_palette_v2_unique_tiles: usize,
+    scene_palette_v2_cells_by_bank: [usize; 4],
     map_storage_budget: MapBudgetReport,
     selected_troop_id: u32,
     selected_troop_members: usize,
@@ -351,6 +373,55 @@ fn bgr9_to_rgb8(bgr9: u16) -> [u8; 3] {
     let g = (((bgr9 >> 5) & 0x07) * 255 / 7) as u8;
     let b = (((bgr9 >> 9) & 0x07) * 255 / 7) as u8;
     [r, g, b]
+}
+
+fn scene_palette_distance(
+    request: &sgd_maker_md_gfx::ScenePaletteRequestV2,
+    palette: &MdPalette,
+) -> u64 {
+    request.tiles.iter().fold(0u64, |scene_total, tile| {
+        let tile_total = tile.color_histogram.iter().fold(0u64, |total, (color, count)| {
+            let nearest = palette
+                .colors
+                .iter()
+                .enumerate()
+                .skip(1)
+                .take(palette.used_colors.saturating_sub(1))
+                .map(|(index, candidate)| (index, bgr9_weighted_distance_sq(*color, *candidate)))
+                .min_by_key(|(index, distance)| (*distance, *index))
+                .map_or(0, |(_, distance)| distance);
+            total.saturating_add(nearest.saturating_mul(u64::from(*count)))
+        });
+        scene_total.saturating_add(tile_total.saturating_mul(u64::from(tile.priority.max(1))))
+    })
+}
+
+fn scene_palette_source_group(source: PaletteTileSource) -> String {
+    match source {
+        PaletteTileSource::Autotile { block, .. } => format!("autotile_block_{block:02}"),
+        PaletteTileSource::LowerStatic { .. } => "lower_static".to_owned(),
+        PaletteTileSource::UpperStatic { .. } => "upper_static".to_owned(),
+        PaletteTileSource::Water { frame, .. } => format!("water_frame_{frame}"),
+    }
+}
+
+fn tile_palette_distance(
+    tile: &sgd_maker_md_gfx::TilePaletteRequestV2,
+    palette: &MdPalette,
+) -> u64 {
+    tile.color_histogram.iter().fold(0u64, |total, (color, count)| {
+        let nearest = palette
+            .colors
+            .iter()
+            .enumerate()
+            .skip(1)
+            .take(palette.used_colors.saturating_sub(1))
+            .map(|(index, candidate)| (index, bgr9_weighted_distance_sq(*color, *candidate)))
+            .min_by_key(|(index, distance)| (*distance, *index))
+            .map_or(0, |(_, distance)| distance);
+        total.saturating_add(nearest.saturating_mul(u64::from(*count)))
+    })
+    .saturating_mul(u64::from(tile.priority.max(1)))
 }
 
 fn write_png_rgb(path: &Path, width: usize, height: usize, rgb: &[u8]) -> Result<(), String> {
@@ -1242,6 +1313,11 @@ fn main() -> Result<(), String> {
         chipset.height,
     )?;
     let exp_pal1 = exp_pal0.clone();
+    let scene_palette_quantized_plan = plan_scene_palettes_quantized_with_baseline(
+        &scene_palette_collection.quantization_request,
+        &exp_pal0,
+        0,
+    );
     let quantized_chipset = DecodedAssetImage {
         indices: quantized_chipset_indices,
         ..chipset.clone()
@@ -1263,6 +1339,33 @@ fn main() -> Result<(), String> {
             palette_ids_by_tile: None,
         },
     )?;
+    let applied_scene_palette =
+        apply_scene_palette_plan(&chipset, &scene_palette_collection, &scene_palette_quantized_plan)?;
+    let scene_palette_v2_sheets = extract_chipset_sheets(&applied_scene_palette.image)?;
+    let scene_palette_v2_maps = compile_maps(
+        &[source_map],
+        &map_audit.chipsets,
+        &TilesetInput {
+            lower_sheet_width: scene_palette_v2_sheets.lower_sheet_width,
+            lower_sheet_height: scene_palette_v2_sheets.lower_sheet_height,
+            lower_sheet_indices: &scene_palette_v2_sheets.lower_sheet_indices,
+            upper_sheet_width: scene_palette_v2_sheets.upper_sheet_width,
+            upper_sheet_height: scene_palette_v2_sheets.upper_sheet_height,
+            upper_sheet_indices: &scene_palette_v2_sheets.upper_sheet_indices,
+            autotile_blocks: &scene_palette_v2_sheets.autotile_blocks,
+            water_sheet_indices: &scene_palette_v2_sheets.water_sheet_indices,
+            palette_id: 0,
+            palette_ids_by_tile: Some(&applied_scene_palette.palette_ids_by_tile),
+        },
+    )?;
+    let mut scene_palette_v2_cells_by_bank = [0usize; 4];
+    for cell in scene_palette_v2_maps.maps[0]
+        .bg_a_cells
+        .iter()
+        .chain(&scene_palette_v2_maps.maps[0].bg_b_cells)
+    {
+        scene_palette_v2_cells_by_bank[cell.palette_id as usize] += 1;
+    }
     let map_tiles_raw: Vec<[u8; 32]> = compiled_maps
         .unique_tiles
         .iter()
@@ -2102,6 +2205,55 @@ fn main() -> Result<(), String> {
     }
     fs::write(&cfg.assets_h, out).map_err(|e| format!("write {}: {e}", cfg.assets_h.display()))?;
 
+    let scene_palette_global_baseline_weighted_distance =
+        scene_palette_distance(&scene_palette_collection.quantization_request, &exp_pal0);
+    let scene_palette_v2_distance_delta = i64::try_from(
+        i128::from(scene_palette_global_baseline_weighted_distance)
+            - i128::from(scene_palette_quantized_plan.total_weighted_distance),
+    )
+    .unwrap_or_else(|_| {
+        if scene_palette_global_baseline_weighted_distance
+            >= scene_palette_quantized_plan.total_weighted_distance
+        {
+            i64::MAX
+        } else {
+            i64::MIN
+        }
+    });
+    let scene_palette_v2_distance_reduction_ppm = if scene_palette_global_baseline_weighted_distance == 0 {
+        0
+    } else {
+        (i128::from(scene_palette_v2_distance_delta) * 1_000_000
+            / i128::from(scene_palette_global_baseline_weighted_distance))
+            .clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+    };
+    let requests_by_id = scene_palette_collection
+        .quantization_request
+        .tiles
+        .iter()
+        .map(|tile| (tile.tile_id, tile))
+        .collect::<BTreeMap<_, _>>();
+    let mut scene_palette_v2_groups = BTreeMap::<String, ScenePaletteGroupMetric>::new();
+    for assignment in &scene_palette_quantized_plan.tiles {
+        let request_tile = requests_by_id
+            .get(&assignment.tile_id)
+            .ok_or_else(|| format!("scene palette plan references missing request tile {}", assignment.tile_id))?;
+        let source = scene_palette_collection
+            .source_by_tile_id
+            .get(&assignment.tile_id)
+            .copied()
+            .ok_or_else(|| format!("scene palette plan lacks source identity for tile {}", assignment.tile_id))?;
+        let group = scene_palette_v2_groups
+            .entry(scene_palette_source_group(source))
+            .or_default();
+        group.tiles += 1;
+        group.lossy_tiles += usize::from(assignment.weighted_distance > 0);
+        group.distinct_source_colors_mapped += assignment
+            .source_colors
+            .saturating_sub(assignment.output_colors);
+        group.baseline_weighted_distance += tile_palette_distance(request_tile, &exp_pal0);
+        group.quantized_weighted_distance += assignment.weighted_distance;
+    }
     let report = Md08AssetBuildReport {
         real_assets_required: cfg.require_real_assets,
         selected_map_id: source_map.id,
@@ -2135,6 +2287,33 @@ fn main() -> Result<(), String> {
             scene_palette_plan.tiles.iter().filter(|tile| tile.bank as usize == bank).count()
         }),
         scene_palette_diagnostics: scene_palette_plan.diagnostics,
+        scene_palette_v2_assigned_tiles: scene_palette_quantized_plan.tiles.len(),
+        scene_palette_v2_bank_tile_counts: std::array::from_fn(|bank| {
+            scene_palette_quantized_plan
+                .tiles
+                .iter()
+                .filter(|tile| tile.bank as usize == bank)
+                .count()
+        }),
+        scene_palette_v2_lossy_tiles: scene_palette_quantized_plan
+            .tiles
+            .iter()
+            .filter(|tile| tile.weighted_distance > 0)
+            .count(),
+        scene_palette_v2_source_colors_lost: scene_palette_quantized_plan
+            .tiles
+            .iter()
+            .map(|tile| tile.source_colors.saturating_sub(tile.output_colors))
+            .sum(),
+        scene_palette_v2_total_weighted_distance: scene_palette_quantized_plan
+            .total_weighted_distance,
+        scene_palette_global_baseline_weighted_distance,
+        scene_palette_v2_distance_delta,
+        scene_palette_v2_distance_reduction_ppm,
+        scene_palette_v2_groups,
+        scene_palette_v2_map_compiled: true,
+        scene_palette_v2_unique_tiles: scene_palette_v2_maps.unique_tiles.len(),
+        scene_palette_v2_cells_by_bank,
         map_storage_budget: evaluate_map_budget(&compiled_maps, 0),
         selected_troop_id: project_battle.selected_troop_id,
         selected_troop_members: project_battle

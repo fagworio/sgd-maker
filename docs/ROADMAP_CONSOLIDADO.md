@@ -2,6 +2,12 @@
 
 **Atualização arquitetural:** 2026-12-21
 
+### PAL.02 — planejador quantizado por tile com baseline — IN_PROGRESS (2026-12-21)
+
+Em Map0002 QA, o pedido V2 atribui os 334 tiles-fonte usados às duas paletas disponíveis para o mapa (241 PAL0, 93 PAL1), preservando PAL.01 como baseline de comparação. O erro ponderado RGB3/luminância BGR9 agregado cai 41,3924% (111124→65127); D11 cai 19716→0, enquanto D1, D2 e D5 não pioram nesta métrica. Uma candidata em memória compila (282 padrões, 2027/373 células PAL0/PAL1), sem substituir a ROM de produção.
+
+**Limite e próximo gate:** a função objetivo atual não é OKLab e os números não comprovam aparência perceptual, composição no VDP nem paridade com RPG_RT. Manter ativa a medição; fechar gates Rust, gerar/inspecionar reconstrução dos tiles com dados compilados, separar erro cromático de reconstrução, e fazer comparação equivalente BlastEm/RPG_RT antes de ativar a candidata no caminho de ROM. Futuro PAL.02 pode então evoluir o allocator sem reservas permanentes de banco, mantendo transparência e orçamento de hardware.
+
 ### MD08.01-A — preservar banco atribuído por tile no compilador (2026-12-21)
 
 `TilesetInput` agora aceita opcionalmente atribuições por identidade da folha fonte (tile lower/upper, subtile de autotile ou tile de água/frame), e a nametable preserva bancos 0–3 na deduplicação mesmo para padrões 4bpp iguais. O fallback anterior continua em uso na ROM de Map0002: auditoria real passou sem mudança no header SHA `0e80af45…31fad32`; o teste controlado 1×1 verifica todos os quatro bancos e seus bits no word VDP. Esta alteração abre o contrato do compilador, mas ainda não quantiza/remapeia pixels por tile e não demonstra ganho visual.

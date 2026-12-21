@@ -1,5 +1,13 @@
 # Checkpoint MD08 — composição de batalha e formação dinâmica
 
+## PAL.02 — quantização de tiles de cena, estado 2026-12-21
+
+- Analisado o anexo de perda de rampas: a primeira diferença de cor é atribuída à quantização/remapeamento quando cores-fonte são substituídas; erro de reconstrução de índices é um sinal separado. As imagens são conceituais e não homologam a ROM corrente.
+- Implementado pedido V2 por tile 8×8 com histograma, máscara de bancos, prioridade e transparência; refinamento determinístico de duas paletas do mapa com baseline PAL.01 fixa e regra de não aumento de erro por tile. `md-assets` aplica plano completo em cópia e compila a candidata em memória pelas atribuições existentes de banco no `md-map`.
+- Map0002 QA/RTP: 334 tiles atribuídos, PAL0/PAL1 241/93; baseline ponderada 111124, candidata 65127 (−41,3924%); 212 tiles lossy e 243 cores-fonte remapeadas. Candidata `compile_maps` passou com 282 padrões e 2027/373 células nos bancos 0/1. D1 0→0, D2 13266→13266, D5 616→616, D11 19716→0.
+- Relatório `experiments/md08-real-rtp-graphics/build/md06_budget_report.json`, SHA `f40661930daca38a0ddecd5990af7401d92ae4b6f53a75e67dc08d2147c5d20b`; header/ROM de produção não mudou. Métrica é RGB3 + luminância BGR9 ponderada; não é OKLab e não prova fidelidade visual. Não ativar a candidata sem conferir saída reconstruída e runtime.
+- Gates após as alterações: `git diff --check`, fmt, Clippy workspace e testes workspace passaram (365 aprovados, 0 falhas, 7 ignorados). Em seguida PAL.02 precisa produzir prancha dos cinco estágios a partir do plano candidato e homologar a mesma cena/ROM no BlastEm e RPG_RT. Sem paridade visual nesta revisão. Estado PAL.02 e MD08 `IN_PROGRESS`.
+
 ## Identidade de origem por tile e bancos VDP — 2026-12-21
 
 - Refinado o contrato iniciado em `8eac185`: atribuições agora usam `PaletteTileSource` (tile estático lower/upper, subtile de autotile por bloco, ou subtile de água por frame), não bytes 4bpp. Assim, um padrão de índices idêntico em duas regiões pode selecionar paletas diferentes.

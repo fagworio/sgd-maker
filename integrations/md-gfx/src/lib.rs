@@ -16,9 +16,13 @@ pub use palette::{
     QuantizedImage, USABLE_COLORS_PER_PALETTE, compile_palettes, rgb_to_md_bgr9,
 };
 pub use scene_palette::{
-    PlannedTilePaletteV1, SCENE_PALETTE_PLAN_SCHEMA, SCENE_PALETTE_REQUEST_SCHEMA,
-    ScenePalettePlanV1, ScenePaletteRequestV1, TilePaletteRequestV1, plan_scene_palettes,
+    PlannedTilePaletteV1, PlannedTilePaletteV2, SCENE_PALETTE_PLAN_SCHEMA,
+    SCENE_PALETTE_PLAN_V2_SCHEMA, SCENE_PALETTE_REQUEST_SCHEMA, SCENE_PALETTE_REQUEST_V2_SCHEMA,
+    ScenePalettePlanV1, ScenePalettePlanV2, ScenePaletteRequestV1, ScenePaletteRequestV2,
+    TilePaletteRequestV1, TilePaletteRequestV2, plan_scene_palettes,
+    plan_scene_palettes_quantized, plan_scene_palettes_quantized_with_baseline,
 };
+pub use palette::bgr9_weighted_distance_sq;
 pub use tiles::{
     BYTES_PER_TILE_4BPP, DeduplicatedTiles, RM2K3_TILE_SIZE, TILE_SIZE, Tile8x8, TileRef,
     deduplicate_tiles_with_flips, slice_16x16_to_8x8,
@@ -82,6 +86,102 @@ mod tests {
         assert!(plan.tiles.is_empty());
         assert_eq!(plan.palettes.len(), MAX_PALETTES);
         assert_eq!(plan.diagnostics, vec!["unsupported_request_schema:future.unsupported"]);
+    }
+
+    #[test]
+    fn pal02_quantized_scene_plan_assigns_each_tile_and_is_deterministic() {
+        let request = ScenePaletteRequestV2 {
+            schema: SCENE_PALETTE_REQUEST_V2_SCHEMA.to_string(),
+            scene_id: "quantized-scene".to_string(),
+            tiles: vec![
+                TilePaletteRequestV2 {
+                    tile_id: 2,
+                    color_histogram: (1..=20).map(|color| (color, 3)).collect(),
+                    has_transparency: true,
+                    allowed_banks: 0b0011,
+                    priority: 1,
+                },
+                TilePaletteRequestV2 {
+                    tile_id: 1,
+                    color_histogram: (40..=60).map(|color| (color, 2)).collect(),
+                    has_transparency: false,
+                    allowed_banks: 0b0011,
+                    priority: 2,
+                },
+            ],
+        };
+        let plan = plan_scene_palettes_quantized(&request);
+        assert_eq!(plan.schema, SCENE_PALETTE_PLAN_V2_SCHEMA);
+        assert_eq!(plan.tiles.len(), 2);
+        assert!(plan.tiles.iter().all(|tile| tile.bank < 2));
+        assert!(plan.tiles.iter().all(|tile| tile.color_indices.iter().all(|(_, index)| *index > 0)));
+        assert!(plan.tiles.iter().all(|tile| tile.output_colors <= USABLE_COLORS_PER_PALETTE));
+        assert_eq!(plan, plan_scene_palettes_quantized(&request));
+    }
+
+    #[test]
+    fn pal02_quantized_scene_plan_splits_distinct_tile_color_families_across_banks() {
+        let red_family = (0..8u16).flat_map(|r| [
+            ((r << 1), 8),
+            ((1 << 5) | (r << 1), 8),
+        ]).collect::<Vec<_>>();
+        let blue_family = (0..8u16).flat_map(|b| [
+            ((b << 9) | (5 << 5), 8),
+            ((b << 9) | (6 << 5), 8),
+        ]).collect::<Vec<_>>();
+        let request = ScenePaletteRequestV2 {
+            schema: SCENE_PALETTE_REQUEST_V2_SCHEMA.to_string(),
+            scene_id: "two-families".to_string(),
+            tiles: vec![
+                TilePaletteRequestV2 { tile_id: 10, color_histogram: red_family.clone(), has_transparency: false, allowed_banks: 3, priority: 1 },
+                TilePaletteRequestV2 { tile_id: 11, color_histogram: red_family, has_transparency: false, allowed_banks: 3, priority: 1 },
+                TilePaletteRequestV2 { tile_id: 20, color_histogram: blue_family.clone(), has_transparency: false, allowed_banks: 3, priority: 1 },
+                TilePaletteRequestV2 { tile_id: 21, color_histogram: blue_family, has_transparency: false, allowed_banks: 3, priority: 1 },
+            ],
+        };
+        let plan = plan_scene_palettes_quantized(&request);
+        assert_eq!(plan.tiles.len(), 4);
+        assert_eq!(plan.tiles.iter().map(|tile| tile.bank).collect::<std::collections::BTreeSet<_>>().len(), 2);
+        assert!(plan.tiles.iter().all(|tile| tile.weighted_distance > 0));
+    }
+
+    #[test]
+    fn pal02_preserved_baseline_never_worsens_tiles_that_can_use_its_bank() {
+        let colors = (0..8u16)
+            .flat_map(|r| [(r << 1, 8), ((1 << 5) | (r << 1), 8)])
+            .collect::<Vec<_>>();
+        let mut baseline_colors = [0; COLORS_PER_PALETTE];
+        for (index, (color, _)) in colors.iter().take(USABLE_COLORS_PER_PALETTE).enumerate() {
+            baseline_colors[index + 1] = *color;
+        }
+        let baseline = MdPalette { colors: baseline_colors, used_colors: COLORS_PER_PALETTE };
+        let request = ScenePaletteRequestV2 {
+            schema: SCENE_PALETTE_REQUEST_V2_SCHEMA.to_string(),
+            scene_id: "baseline-guard".to_string(),
+            tiles: vec![TilePaletteRequestV2 {
+                tile_id: 1,
+                color_histogram: colors.clone(),
+                has_transparency: true,
+                allowed_banks: 0b0011,
+                priority: 4,
+            }],
+        };
+        let plan = plan_scene_palettes_quantized_with_baseline(&request, &baseline, 0);
+        let assignment = &plan.tiles[0];
+        let baseline_error = colors.iter().fold(0u64, |total, (color, count)| {
+            let nearest = baseline
+                .colors
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(index, candidate)| (index, bgr9_weighted_distance_sq(*color, *candidate)))
+                .min_by_key(|(index, distance)| (*distance, *index))
+                .unwrap()
+                .1;
+            total + nearest * u64::from(*count) * 4
+        });
+        assert!(assignment.weighted_distance <= baseline_error);
+        assert_eq!(plan.palettes[0], baseline);
     }
 
     #[test]

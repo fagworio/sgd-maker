@@ -44,7 +44,7 @@ pub const fn rgb_to_md_bgr9(r: u8, g: u8, b: u8) -> u16 {
     (b3 << 9) | (g3 << 5) | (r3 << 1)
 }
 
-fn bgr9_distance_sq(a: u16, b: u16) -> u32 {
+pub(crate) fn bgr9_distance_sq(a: u16, b: u16) -> u32 {
     let ar = ((a >> 1) & 0x07) as i32;
     let ag = ((a >> 5) & 0x07) as i32;
     let ab = ((a >> 9) & 0x07) as i32;
@@ -55,6 +55,18 @@ fn bgr9_distance_sq(a: u16, b: u16) -> u32 {
     let dg = ag - bg;
     let db = ab - bb;
     (dr * dr + dg * dg + db * db) as u32
+}
+
+/// RGB3 squared distance plus the local-contrast luminance term used by PAL.02.
+pub fn bgr9_weighted_distance_sq(a: u16, b: u16) -> u64 {
+    let luminance = |color: u16| -> i32 {
+        let r = i32::from((color >> 1) & 7);
+        let g = i32::from((color >> 5) & 7);
+        let b = i32::from((color >> 9) & 7);
+        (299 * r + 587 * g + 114 * b + 500) / 1000
+    };
+    let delta = luminance(a) - luminance(b);
+    u64::from(bgr9_distance_sq(a, b)) + 2 * (delta * delta) as u64
 }
 
 /// Deterministically converts RGBA8 images into up to `4 × 16` Mega Drive BGR9 palettes.

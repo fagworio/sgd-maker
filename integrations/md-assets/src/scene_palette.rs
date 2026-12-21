@@ -2,19 +2,29 @@
 
 use crate::resolver::DecodedAssetImage;
 use sgd_maker_md_gfx::{
-    SCENE_PALETTE_REQUEST_SCHEMA, ScenePaletteRequestV1, TilePaletteRequestV1, rgb_to_md_bgr9,
+    MdPalette, SCENE_PALETTE_PLAN_V2_SCHEMA, SCENE_PALETTE_REQUEST_SCHEMA,
+    SCENE_PALETTE_REQUEST_V2_SCHEMA, ScenePalettePlanV2, ScenePaletteRequestV1,
+    ScenePaletteRequestV2, TilePaletteRequestV1, TilePaletteRequestV2, rgb_to_md_bgr9,
 };
 use sgd_maker_md_map::{
     LowerTileKind, MapSource, PaletteTileSource, UpperTile, decode_lower_tile, decode_upper_tile,
     resolve_autotile_quadrants, resolve_water_quadrants,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScenePaletteCollectionV1 {
     pub request: ScenePaletteRequestV1,
+    pub quantization_request: ScenePaletteRequestV2,
     /// Stable request tile ID to the md-map identity used by `TilesetInput`.
     pub source_by_tile_id: BTreeMap<u32, PaletteTileSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedScenePaletteV2 {
+    pub image: DecodedAssetImage,
+    pub palettes: Vec<MdPalette>,
+    pub palette_ids_by_tile: BTreeMap<PaletteTileSource, u8>,
 }
 
 fn add_source(usage: &mut BTreeMap<PaletteTileSource, usize>, source: PaletteTileSource) {
@@ -47,6 +57,7 @@ pub fn collect_scene_palette_request(
     map: &MapSource,
     allowed_banks: u8,
 ) -> Result<ScenePaletteCollectionV1, String> {
+    let scene_id = scene_id.into();
     if map.width.checked_mul(map.height).map(|n| n as usize)
         != Some(map.lower_layer.len())
         || map.lower_layer.len() != map.upper_layer.len()
@@ -93,11 +104,12 @@ pub fn collect_scene_palette_request(
     }
 
     let mut requests = Vec::with_capacity(usage.len());
+    let mut quantization_requests = Vec::with_capacity(usage.len());
     let mut source_by_tile_id = BTreeMap::new();
     for (tile_id, (source, uses)) in usage.into_iter().enumerate() {
         let tile_id = tile_id as u32;
         let regions = source_regions(source);
-        let mut colors = std::collections::BTreeSet::new();
+        let mut color_histogram = BTreeMap::<u16, u32>::new();
         let mut has_transparency = false;
         for (tile_x, tile_y) in regions {
             for y in tile_y..tile_y + 8 {
@@ -110,13 +122,20 @@ pub fn collect_scene_palette_request(
                     let [r, g, b] = *chipset.palette_rgb.get(palette_index as usize).ok_or_else(|| {
                         format!("ChipSet '{}' pixel index {palette_index} exceeds its source palette", chipset.name)
                     })?;
-                    colors.insert(rgb_to_md_bgr9(r, g, b));
+                    *color_histogram.entry(rgb_to_md_bgr9(r, g, b)).or_default() += 1;
                 }
             }
         }
         requests.push(TilePaletteRequestV1 {
             tile_id,
-            opaque_bgr9: colors.into_iter().collect(),
+            opaque_bgr9: color_histogram.keys().copied().collect(),
+            has_transparency,
+            allowed_banks: allowed_banks & 0x0f,
+            priority: uses.min(usize::from(u8::MAX)) as u8,
+        });
+        quantization_requests.push(TilePaletteRequestV2 {
+            tile_id,
+            color_histogram: color_histogram.into_iter().collect(),
             has_transparency,
             allowed_banks: allowed_banks & 0x0f,
             priority: uses.min(usize::from(u8::MAX)) as u8,
@@ -127,17 +146,89 @@ pub fn collect_scene_palette_request(
     Ok(ScenePaletteCollectionV1 {
         request: ScenePaletteRequestV1 {
             schema: SCENE_PALETTE_REQUEST_SCHEMA.to_owned(),
-            scene_id: scene_id.into(),
+            scene_id: scene_id.clone(),
             tiles: requests,
+        },
+        quantization_request: ScenePaletteRequestV2 {
+            schema: SCENE_PALETTE_REQUEST_V2_SCHEMA.to_owned(),
+            scene_id,
+            tiles: quantization_requests,
         },
         source_by_tile_id,
     })
 }
 
+/// Applies a complete version-2 scene plan to a private copy of the indexed ChipSet.
+/// The original decoded asset is never mutated; incomplete/invalid plans fail closed.
+pub fn apply_scene_palette_plan(
+    chipset: &DecodedAssetImage,
+    collection: &ScenePaletteCollectionV1,
+    plan: &ScenePalettePlanV2,
+) -> Result<AppliedScenePaletteV2, String> {
+    if plan.schema != SCENE_PALETTE_PLAN_V2_SCHEMA {
+        return Err(format!("unsupported scene palette plan schema {}", plan.schema));
+    }
+    if plan.tiles.len() != collection.quantization_request.tiles.len() {
+        return Err(format!(
+            "incomplete scene palette plan: {} assignments for {} requested tiles",
+            plan.tiles.len(),
+            collection.quantization_request.tiles.len()
+        ));
+    }
+    let expected_ids: BTreeSet<u32> = collection
+        .quantization_request
+        .tiles
+        .iter()
+        .map(|tile| tile.tile_id)
+        .collect();
+    let actual_ids: BTreeSet<u32> = plan.tiles.iter().map(|tile| tile.tile_id).collect();
+    if actual_ids.len() != plan.tiles.len() || actual_ids != expected_ids {
+        return Err("scene palette plan tile identities do not match its request".to_owned());
+    }
+    let mut remapped = chipset.clone();
+    let mut palette_ids_by_tile = BTreeMap::new();
+    for assignment in &plan.tiles {
+        let source = collection
+            .source_by_tile_id
+            .get(&assignment.tile_id)
+            .copied()
+            .ok_or_else(|| format!("palette plan references unknown tile {}", assignment.tile_id))?;
+        let mapping: BTreeMap<u16, u8> = assignment.color_indices.iter().copied().collect();
+        if mapping.values().any(|index| *index == 0 || *index > 15) {
+            return Err(format!("plan for tile {} has an invalid 4bpp color index", assignment.tile_id));
+        }
+        if assignment.bank >= 4 || plan.palettes.len() != 4 {
+            return Err(format!("invalid palette bank {} for tile {}", assignment.bank, assignment.tile_id));
+        }
+        for (tile_x, tile_y) in source_regions(source) {
+            for y in tile_y..tile_y + 8 {
+                for x in tile_x..tile_x + 8 {
+                    let source_offset = y * chipset.width + x;
+                    let source_index = chipset.indices[source_offset];
+                    if source_index == 0 {
+                        remapped.indices[source_offset] = 0;
+                        continue;
+                    }
+                    let [r, g, b] = *chipset.palette_rgb.get(source_index as usize).ok_or_else(|| {
+                        format!("ChipSet '{}' pixel index {source_index} exceeds its source palette", chipset.name)
+                    })?;
+                    let color = rgb_to_md_bgr9(r, g, b);
+                    remapped.indices[source_offset] = *mapping.get(&color).ok_or_else(|| {
+                        format!("plan for tile {} omits source color 0x{color:03X}", assignment.tile_id)
+                    })?;
+                }
+            }
+        }
+        palette_ids_by_tile.insert(source, assignment.bank);
+    }
+    Ok(AppliedScenePaletteV2 { image: remapped, palettes: plan.palettes.clone(), palette_ids_by_tile })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{collect_scene_palette_request, source_regions};
+    use super::{apply_scene_palette_plan, collect_scene_palette_request, source_regions};
     use crate::resolver::{AssetCategory, AssetOrigin, DecodedAssetImage};
+    use sgd_maker_md_gfx::plan_scene_palettes_quantized;
     use sgd_maker_md_map::MapSource;
     use std::path::PathBuf;
 
@@ -176,6 +267,44 @@ mod tests {
         assert_eq!(collection.request.tiles[0].opaque_bgr9.len(), 1);
         assert!(collection.request.tiles[0].has_transparency);
         assert!(collection.request.tiles[1..].iter().all(|tile| !tile.has_transparency));
+        assert_eq!(collection.quantization_request.tiles[0].color_histogram[0].1, 63);
+    }
+
+    #[test]
+    fn scene_palette_application_remaps_a_copy_and_preserves_transparency_zero() {
+        let mut indices = vec![1; 480 * 256];
+        indices[192] = 0;
+        let image = DecodedAssetImage {
+            category: AssetCategory::ChipSet,
+            name: "palette-apply-probe".to_owned(),
+            width: 480,
+            height: 256,
+            palette_rgb: vec![[0, 0, 0], [32, 64, 96]],
+            indices,
+            origin: AssetOrigin::ProjectLocal,
+            source_path: PathBuf::from("fixture-only"),
+            source_sha256: String::new(),
+        };
+        let map = MapSource {
+            id: 1,
+            name: "probe".to_owned(),
+            width: 1,
+            height: 1,
+            chipset_id: 1,
+            scroll_type: 0,
+            lower_layer: vec![5000],
+            upper_layer: vec![10000],
+        };
+        let collection = collect_scene_palette_request("apply-probe", &image, &map, 1)
+            .expect("collection");
+        let plan = plan_scene_palettes_quantized(&collection.quantization_request);
+        let applied = apply_scene_palette_plan(&image, &collection, &plan).expect("complete plan");
+
+        assert_eq!(image.indices[192], 0);
+        assert_eq!(applied.image.indices[192], 0);
+        assert_eq!(applied.image.indices[193], 1);
+        assert_eq!(applied.palette_ids_by_tile.len(), 4);
+        assert_eq!(applied.palettes.len(), 4);
     }
 
     #[test]
