@@ -4,9 +4,9 @@
 
 O ranking de até 15 cores BGR9 usa `frequência + 2×exposição a bordas locais + 24×número de tiles-fonte 8×8 distintos`; níveis de luminância ausentes só são preenchidos substituindo um nível duplicado. A auditoria real de Map0002 (ChipSet Interior SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`) mediu 32 padrões, 47.872 pixels opacos e zero divergências na reconstrução. D1 preserva 3/3 cores; D5 8/9. D2 mantém 2–3/4–5 e D11 4/6; a parede ainda tem perda visível.
 
-Duas builds limpas independentes (`make clean` + `make all QA_AUTODEMO=0`, fixture QA e RTP instalado) produziram ROMs byte-idênticas de 262144 bytes, SHA-256 `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331`. `EXTRA_FLAGS` vazio; nenhum `-DQA_AUTODEMO`. Header compilado SHA `513efd92feecbf7095fe439d1ccbaf78bb0f633ab2d48b135a64b341352d6108`. Prancha PAL.01 atual SHA `f37bd68e90524d4250517f230a4f4bb81a170cadad5270ce12566a306fcac4e5`. A captura BlastEm ainda não foi refeita com esta ROM, portanto ela não confirma o comportamento visual final; MD08 continua `IN_PROGRESS`.
+Duas builds limpas independentes (`make clean` + `make all QA_AUTODEMO=0`, fixture QA e RTP instalado) produziram ROMs byte-idênticas de 262144 bytes, SHA-256 `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331`. `EXTRA_FLAGS` vazio; nenhum `-DQA_AUTODEMO`. Header compilado SHA `513efd92feecbf7095fe439d1ccbaf78bb0f633ab2d48b135a64b341352d6108`. Prancha PAL.01 SHA `f37bd68e90524d4250517f230a4f4bb81a170cadad5270ce12566a306fcac4e5`. Captura atual BlastEm 800×600 SHA `3fb961b500a2823bba34baf28fa56227f3df96b233d98270c6d8741bc8e79002`; comparação RPG_RT/BlastEm + 5 estágios, 2000×1670 SHA `17cb99a142d853283ca1f7481282943f10b7074b3d8c06455de2bb0dabd243ae`. A prancha registra diferenças de composição/UI e não atesta paridade; MD08 continua `IN_PROGRESS`.
 
-Revisão de código: `8b3a5de4e43b49c98edf923615c98ae0dbb58fba`, branch `feat/md08-real-rtp-graphics`, enviada via SSH e confirmada com `git ls-remote`.
+Revisão de código e evidência associada: `ce2cf638a1e5c5e590008e445b7729ae91dce1ca`, branch `feat/md08-real-rtp-graphics`, enviada via SSH e confirmada com `git ls-remote`. Captura e pranchas foram renovadas em seguida para essa mesma ROM.
 
 ## PAL.01 — quantização local de rampa — 2026-12-21
 
