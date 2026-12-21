@@ -6,6 +6,8 @@
 
 Incluída cobertura para dois tons frios de uma rampa lilás competindo com cores de outros grupos de tiles. A seleção mantém ambos sob suporte primário equivalente; os cinco testes focados de contraste/rampa passaram. A auditoria real Map0002 não foi alterada nesta fatia. A parede continua limitada pela paleta global anterior à composição, então a próxima alteração mínima permanece PAL.02: contrato de pedidos por cena e tile 8×8, sem fixar bancos a materiais.
 
+Uma ordem alternativa de desempate e um bônus de rampa limitado a 24 pontos não mudaram header, métricas ou prancha do ChipSet homologado; ambas foram descartadas. Não atribuir ganho de imagem a essas tentativas.
+
 ### PAL.01 — desempate conservador de rampas (2026-12-21)
 
 O seletor usa pares cromáticos suaves como desempate final, somente depois da pontuação anterior e da frequência. Teste sintético confirma seleção conjunta dos níveis de uma rampa sob condições equivalentes. No ChipSet Interior homologado, D1/D2/D5/D11, a paleta e a reconstrução permaneceram iguais à baseline (47.872 pixels, 0 divergências); portanto este incremento não muda a imagem observada. Uma proposta de peso aditivo foi descartada porque regrediu D1 e D2. A paleta continua global; PAL.02 ainda precisa introduzir contexto de cena/tile para resolver a competição entre materiais.
