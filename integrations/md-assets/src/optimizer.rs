@@ -89,9 +89,9 @@ fn bgr9_ramp_distance(left: u16, right: u16) -> u64 {
     let dg = channel(left, 5) - channel(right, 5);
     let db = channel(left, 9) - channel(right, 9);
     let luma = |color: u16| {
-        let r = i32::from(channel(color, 1));
-        let g = i32::from(channel(color, 5));
-        let b = i32::from(channel(color, 9));
+        let r = channel(color, 1);
+        let g = channel(color, 5);
+        let b = channel(color, 9);
         (299 * r + 587 * g + 114 * b + 500) / 1000
     };
     let dy = luma(left) - luma(right);

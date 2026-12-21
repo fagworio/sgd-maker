@@ -1,7 +1,8 @@
 use serde::Serialize;
 use sgd_maker_md_assets::{
     AssetCategory, DecodedAssetImage, ResourceResolver, SpriteRectSpec, VdpSceneBudget,
-    adapt_image_nearest, apply_scene_palette_plan, encode_sprite_rect_column_major, evaluate_scene_budget,
+    adapt_image_nearest, adapt_scene_palette_plan_v3, apply_scene_palette_plan,
+    encode_sprite_rect_column_major, evaluate_scene_budget,
     extract_battlecharset_pose_48x48, extract_charset_frames_24x32, extract_chipset_sheets,
     extract_system_ui_slices, pad_center_image, render_scene_palette_preview_rgb,
     project_battle::ProjectBattleData,
@@ -14,8 +15,9 @@ use sgd_maker_md_battle::{
 };
 use sgd_maker_md_event::{UnsupportedOpcodePolicy, compile_events, emit_sgdk_events_header};
 use sgd_maker_md_gfx::{
-    MdPalette, Tile8x8, bgr9_weighted_distance_sq, deduplicate_tiles_with_flips, plan_scene_palettes,
-    plan_scene_palettes_quantized_with_baseline, rgb_to_md_bgr9,
+    MdPalette, PaletteAssetIdentityV1, PaletteDiagnosticV1, Tile8x8,
+    bgr9_weighted_distance_sq, deduplicate_tiles_with_flips, plan_scene_palettes,
+    plan_scene_palettes_v3_with_baseline, rgb_to_md_bgr9,
 };
 use sgd_maker_md_ir::{
     IrChoiceCancelMode, IrEventCommand, IrEventLayer, IrEventPage, IrEventTrigger, IrMap,
@@ -175,6 +177,10 @@ struct Md08AssetBuildReport {
     scene_palette_v2_unique_tiles: usize,
     scene_palette_v2_cells_by_bank: [usize; 4],
     scene_palette_output_mode: String,
+    scene_palette_v3_request_schema: String,
+    scene_palette_v3_asset_provenance: Vec<PaletteAssetIdentityV1>,
+    scene_palette_v3_tile_identity_count: usize,
+    scene_palette_v3_diagnostics: Vec<PaletteDiagnosticV1>,
     map_storage_budget: MapBudgetReport,
     selected_troop_id: u32,
     selected_troop_members: usize,
@@ -203,15 +209,15 @@ struct CliConfig {
     start_y: Option<u32>,
 }
 
-fn resolve_map_selection<'a>(
-    maps: &'a BTreeMap<u32, MapSource>,
+fn resolve_map_selection(
+    maps: &BTreeMap<u32, MapSource>,
     project_start_map_id: u32,
     project_start_x: u32,
     project_start_y: u32,
     map_id_override: Option<u32>,
     start_x_override: Option<u32>,
     start_y_override: Option<u32>,
-) -> Result<(&'a MapSource, u32, u32), String> {
+) -> Result<(&MapSource, u32, u32), String> {
     if start_x_override.is_some() != start_y_override.is_some() {
         return Err("--start-x and --start-y must be provided together".to_owned());
     }
@@ -1322,11 +1328,14 @@ fn main() -> Result<(), String> {
     )?;
     let baseline_exp_pal0 = exp_pal0.clone();
     let mut exp_pal1 = exp_pal0.clone();
-    let scene_palette_quantized_plan = plan_scene_palettes_quantized_with_baseline(
-        &scene_palette_collection.quantization_request,
+    let scene_palette_plan_v3 = plan_scene_palettes_v3_with_baseline(
+        &scene_palette_collection.request_v3,
         &baseline_exp_pal0,
         0,
-    );
+    )
+    .map_err(|diagnostics| format!("scene palette v3 planning failed: {diagnostics:?}"))?;
+    let scene_palette_quantized_plan =
+        adapt_scene_palette_plan_v3(&scene_palette_collection, &scene_palette_plan_v3)?;
     let quantized_chipset = DecodedAssetImage {
         indices: quantized_chipset_indices,
         ..chipset.clone()
@@ -2269,7 +2278,7 @@ fn main() -> Result<(), String> {
         i128::from(scene_palette_global_baseline_weighted_distance)
             - i128::from(scene_palette_quantized_plan.total_weighted_distance),
     )
-    .unwrap_or_else(|_| {
+    .unwrap_or({
         if scene_palette_global_baseline_weighted_distance
             >= scene_palette_quantized_plan.total_weighted_distance
         {
@@ -2377,6 +2386,10 @@ fn main() -> Result<(), String> {
         } else {
             "pal01_global_baseline".to_owned()
         },
+        scene_palette_v3_request_schema: scene_palette_collection.request_v3.schema.clone(),
+        scene_palette_v3_asset_provenance: scene_palette_collection.request_v3.assets.clone(),
+        scene_palette_v3_tile_identity_count: scene_palette_collection.request_v3.tiles.len(),
+        scene_palette_v3_diagnostics: scene_palette_plan_v3.diagnostics.clone(),
         map_storage_budget: evaluate_map_budget(&compiled_maps, 0),
         selected_troop_id: project_battle.selected_troop_id,
         selected_troop_members: project_battle

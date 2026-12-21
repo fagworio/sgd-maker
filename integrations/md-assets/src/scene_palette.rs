@@ -1,10 +1,13 @@
 //! Builds versioned palette requests from the exact 8x8 ChipSet tiles referenced by a map.
 
-use crate::resolver::DecodedAssetImage;
+use crate::resolver::{AssetCategory, AssetOrigin, DecodedAssetImage};
 use sgd_maker_md_gfx::{
-    MdPalette, SCENE_PALETTE_PLAN_V2_SCHEMA, SCENE_PALETTE_REQUEST_SCHEMA,
-    SCENE_PALETTE_REQUEST_V2_SCHEMA, ScenePalettePlanV2, ScenePaletteRequestV1,
-    ScenePaletteRequestV2, TilePaletteRequestV1, TilePaletteRequestV2, rgb_to_md_bgr9,
+    MdPalette, PaletteAssetCategoryV1, PaletteAssetIdentityV1, PaletteAssetOriginV1,
+    PaletteAssignmentPlanV3, PaletteConstraintsV1, PaletteTileIdentityV1, PaletteTileRegionV1,
+    SCENE_PALETTE_PLAN_V2_SCHEMA, SCENE_PALETTE_PLAN_V3_SCHEMA, SCENE_PALETTE_REQUEST_SCHEMA,
+    SCENE_PALETTE_REQUEST_V2_SCHEMA, SCENE_PALETTE_REQUEST_V3_SCHEMA, ScenePalettePlanV2,
+    ScenePaletteRequestV1, ScenePaletteRequestV2, ScenePaletteRequestV3, TilePaletteRequestV1,
+    TilePaletteRequestV2, TilePaletteRequestV3, rgb_to_md_bgr9,
 };
 use sgd_maker_md_map::{
     LowerTileKind, MapSource, PaletteTileSource, UpperTile, decode_lower_tile, decode_upper_tile,
@@ -16,8 +19,60 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct ScenePaletteCollectionV1 {
     pub request: ScenePaletteRequestV1,
     pub quantization_request: ScenePaletteRequestV2,
+    /// Provenance-rich PAL.02 request; the v1/v2 fields remain compatibility adapters.
+    pub request_v3: ScenePaletteRequestV3,
     /// Stable request tile ID to the md-map identity used by `TilesetInput`.
     pub source_by_tile_id: BTreeMap<u32, PaletteTileSource>,
+    pub source_by_identity: BTreeMap<PaletteTileIdentityV1, PaletteTileSource>,
+}
+
+fn palette_asset_identity(image: &DecodedAssetImage) -> PaletteAssetIdentityV1 {
+    let category = match image.category {
+        AssetCategory::ChipSet => PaletteAssetCategoryV1::ChipSet,
+        AssetCategory::CharSet => PaletteAssetCategoryV1::CharSet,
+        AssetCategory::BattleCharSet => PaletteAssetCategoryV1::BattleCharSet,
+        AssetCategory::Monster => PaletteAssetCategoryV1::Monster,
+        AssetCategory::Backdrop => PaletteAssetCategoryV1::Backdrop,
+        AssetCategory::System => PaletteAssetCategoryV1::System,
+        AssetCategory::System2 => PaletteAssetCategoryV1::System2,
+        AssetCategory::Battle => PaletteAssetCategoryV1::Battle,
+        AssetCategory::Battle2 => PaletteAssetCategoryV1::Battle2,
+        AssetCategory::FaceSet => PaletteAssetCategoryV1::FaceSet,
+        AssetCategory::Weapon => PaletteAssetCategoryV1::Weapon,
+        AssetCategory::Panorama => PaletteAssetCategoryV1::Panorama,
+    };
+    let origin = match &image.origin {
+        AssetOrigin::ProjectLocal => PaletteAssetOriginV1::Project,
+        AssetOrigin::RtpRoot(root_index) => PaletteAssetOriginV1::Rtp {
+            root_index: (*root_index).min(u32::MAX as usize) as u32,
+        },
+    };
+    PaletteAssetIdentityV1 {
+        category,
+        logical_name: image.name.clone(),
+        source_sha256: image.source_sha256.clone(),
+        origin,
+    }
+}
+
+fn palette_tile_identity(
+    asset: &PaletteAssetIdentityV1,
+    source: PaletteTileSource,
+) -> PaletteTileIdentityV1 {
+    let (region, source_tile_index) = match source {
+        PaletteTileSource::LowerStatic { tile_index } if tile_index / 4 >= 144 => {
+            (PaletteTileRegionV1::CAnimation, tile_index)
+        }
+        PaletteTileSource::LowerStatic { tile_index } => (PaletteTileRegionV1::LowerStatic, tile_index),
+        PaletteTileSource::UpperStatic { tile_index } => (PaletteTileRegionV1::UpperStatic, tile_index),
+        PaletteTileSource::Autotile { block, tile_index } => {
+            (PaletteTileRegionV1::Autotile { block }, u16::from(tile_index))
+        }
+        PaletteTileSource::Water { frame, tile_index } => {
+            (PaletteTileRegionV1::Water { frame }, u16::from(tile_index))
+        }
+    };
+    PaletteTileIdentityV1 { asset: asset.clone(), region, source_tile_index }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,7 +160,10 @@ pub fn collect_scene_palette_request(
 
     let mut requests = Vec::with_capacity(usage.len());
     let mut quantization_requests = Vec::with_capacity(usage.len());
+    let mut versioned_requests = Vec::with_capacity(usage.len());
     let mut source_by_tile_id = BTreeMap::new();
+    let mut source_by_identity = BTreeMap::new();
+    let asset_identity = palette_asset_identity(chipset);
     for (tile_id, (source, uses)) in usage.into_iter().enumerate() {
         let tile_id = tile_id as u32;
         // The existing C-animation overlay writes its four frame tiles with PAL0.
@@ -141,12 +199,24 @@ pub fn collect_scene_palette_request(
             allowed_banks: tile_allowed_banks,
             priority: uses.min(usize::from(u8::MAX)) as u8,
         });
+        let color_histogram: Vec<_> = color_histogram.into_iter().collect();
         quantization_requests.push(TilePaletteRequestV2 {
             tile_id,
-            color_histogram: color_histogram.into_iter().collect(),
+            color_histogram: color_histogram.clone(),
             has_transparency,
             allowed_banks: tile_allowed_banks,
             priority: uses.min(usize::from(u8::MAX)) as u8,
+        });
+        let identity = palette_tile_identity(&asset_identity, source);
+        source_by_identity.insert(identity.clone(), source);
+        versioned_requests.push(TilePaletteRequestV3 {
+            identity,
+            color_histogram,
+            constraints: PaletteConstraintsV1 {
+                allowed_bank_mask: tile_allowed_banks,
+                transparent_index: has_transparency.then_some(0),
+                priority: uses.min(usize::from(u8::MAX)) as u8,
+            },
         });
         source_by_tile_id.insert(tile_id, source);
     }
@@ -159,10 +229,92 @@ pub fn collect_scene_palette_request(
         },
         quantization_request: ScenePaletteRequestV2 {
             schema: SCENE_PALETTE_REQUEST_V2_SCHEMA.to_owned(),
-            scene_id,
+            scene_id: scene_id.clone(),
             tiles: quantization_requests,
         },
+        request_v3: ScenePaletteRequestV3 {
+            schema: SCENE_PALETTE_REQUEST_V3_SCHEMA.to_owned(),
+            scene_id,
+            assets: vec![asset_identity],
+            tiles: versioned_requests,
+        },
         source_by_tile_id,
+        source_by_identity,
+    })
+}
+
+/// Adapts a provenance-rich v3 plan to the current md-map tile identity only after checking
+/// that the plan covers exactly this scene's source identities and preserves explicit constraints.
+pub fn adapt_scene_palette_plan_v3(
+    collection: &ScenePaletteCollectionV1,
+    plan: &PaletteAssignmentPlanV3,
+) -> Result<ScenePalettePlanV2, String> {
+    if plan.schema != SCENE_PALETTE_PLAN_V3_SCHEMA {
+        return Err(format!("unsupported scene palette v3 plan schema {}", plan.schema));
+    }
+    if plan.scene_id != collection.request_v3.scene_id {
+        return Err(format!("scene palette v3 plan belongs to another scene: {}", plan.scene_id));
+    }
+    if plan.palettes.len() != 4 {
+        return Err(format!("scene palette v3 plan has {} banks, expected 4", plan.palettes.len()));
+    }
+    let expected: BTreeSet<_> = collection.request_v3.tiles.iter().map(|tile| tile.identity.clone()).collect();
+    let actual: BTreeSet<_> = plan.tiles.iter().map(|tile| tile.identity.clone()).collect();
+    if expected.len() != collection.request_v3.tiles.len()
+        || actual.len() != plan.tiles.len()
+        || actual != expected
+    {
+        return Err("scene palette v3 plan identities do not match its request".to_owned());
+    }
+
+    let mut tiles = Vec::with_capacity(plan.tiles.len());
+    for assignment in &plan.tiles {
+        let request = collection
+            .request_v3
+            .tiles
+            .iter()
+            .find(|tile| tile.identity == assignment.identity)
+            .ok_or_else(|| "scene palette v3 plan contains an unknown tile identity".to_owned())?;
+        if assignment.bank >= 4
+            || request.constraints.allowed_bank_mask & (1 << assignment.bank) == 0
+            || assignment.transparent_index != request.constraints.transparent_index
+        {
+            return Err(format!("scene palette v3 plan violates constraints for {:?}", assignment.identity));
+        }
+        let source = *collection
+            .source_by_identity
+            .get(&assignment.identity)
+            .ok_or_else(|| "scene palette v3 identity has no md-map source mapping".to_owned())?;
+        let tile_id = collection
+            .source_by_tile_id
+            .iter()
+            .find_map(|(tile_id, candidate)| (*candidate == source).then_some(*tile_id))
+            .ok_or_else(|| "scene palette v3 source has no compatibility tile ID".to_owned())?;
+        let output_colors = assignment
+            .color_indices
+            .iter()
+            .map(|(_, index)| *index)
+            .collect::<BTreeSet<_>>()
+            .len();
+        tiles.push(sgd_maker_md_gfx::PlannedTilePaletteV2 {
+            tile_id,
+            bank: assignment.bank,
+            color_indices: assignment.color_indices.clone(),
+            has_transparency: assignment.transparent_index.is_some(),
+            weighted_distance: assignment.weighted_distance,
+            source_colors: assignment.color_indices.len(),
+            output_colors,
+        });
+    }
+    tiles.sort_by_key(|tile| tile.tile_id);
+    Ok(ScenePalettePlanV2 {
+        schema: SCENE_PALETTE_PLAN_V2_SCHEMA.to_owned(),
+        scene_id: plan.scene_id.clone(),
+        palettes: plan.palettes.clone(),
+        tiles,
+        diagnostics: plan.diagnostics.iter().map(|item| item.detail.clone()).collect(),
+        iterations: plan.iterations,
+        total_weighted_distance: plan.total_weighted_distance,
     })
 }
 
@@ -354,6 +506,57 @@ pub fn render_scene_palette_preview_rgb(
     Ok(rgb)
 }
 
+fn source_regions(source: PaletteTileSource) -> Vec<(usize, usize)> {
+    match source {
+        PaletteTileSource::LowerStatic { tile_index } => {
+            let meta = usize::from(tile_index) / 4;
+            let quadrant = usize::from(tile_index) % 4;
+            if meta >= 144 {
+                let block = meta - 144;
+                return (0..4)
+                    .map(|frame| {
+                        (
+                            (3 + block) * 16 + quadrant % 2 * 8,
+                            (4 + frame) * 16 + quadrant / 2 * 8,
+                        )
+                    })
+                    .collect();
+            }
+            let (mx, my) = if meta < 96 {
+                (12 + meta % 6, meta / 6)
+            } else {
+                (18 + (meta - 96) % 6, (meta - 96) / 6)
+            };
+            vec![(mx * 16 + quadrant % 2 * 8, my * 16 + quadrant / 2 * 8)]
+        }
+        PaletteTileSource::UpperStatic { tile_index } => {
+            let meta = usize::from(tile_index) / 4;
+            let quadrant = usize::from(tile_index) % 4;
+            let (mx, my) = if meta < 48 {
+                (18 + meta % 6, 8 + meta / 6)
+            } else {
+                (24 + (meta - 48) % 6, (meta - 48) / 6)
+            };
+            vec![(mx * 16 + quadrant % 2 * 8, my * 16 + quadrant / 2 * 8)]
+        }
+        PaletteTileSource::Autotile { block, tile_index } => {
+            let (bx, by) = if block < 4 {
+                (usize::from(block % 2) * 3, usize::from(block / 2) * 4 + 8)
+            } else {
+                let adjusted = usize::from(block - 4);
+                (adjusted % 2 * 3 + 6, adjusted / 2 * 4)
+            };
+            vec![(
+                bx * 16 + usize::from(tile_index % 6) * 8,
+                by * 16 + usize::from(tile_index / 6) * 8,
+            )]
+        }
+        PaletteTileSource::Water { tile_index, .. } => {
+            vec![(usize::from(tile_index % 12) * 8, usize::from(tile_index / 12) * 8)]
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -361,7 +564,7 @@ mod tests {
         source_regions,
     };
     use crate::resolver::{AssetCategory, AssetOrigin, DecodedAssetImage};
-    use sgd_maker_md_gfx::plan_scene_palettes_quantized;
+    use sgd_maker_md_gfx::{PaletteTileRegionV1, plan_scene_palettes_quantized, plan_scene_palettes_v3};
     use sgd_maker_md_map::MapSource;
     use std::collections::BTreeSet;
     use std::path::PathBuf;
@@ -402,6 +605,28 @@ mod tests {
         assert!(collection.request.tiles[0].has_transparency);
         assert!(collection.request.tiles[1..].iter().all(|tile| !tile.has_transparency));
         assert_eq!(collection.quantization_request.tiles[0].color_histogram[0].1, 63);
+        assert_eq!(collection.request_v3.scene_id, "scene-probe");
+        assert_eq!(collection.request_v3.assets.len(), 1);
+        assert_eq!(collection.request_v3.assets[0].category, sgd_maker_md_gfx::PaletteAssetCategoryV1::ChipSet);
+        assert_eq!(collection.request_v3.assets[0].logical_name, "palette-collector-probe");
+        assert_eq!(collection.request_v3.assets[0].origin, sgd_maker_md_gfx::PaletteAssetOriginV1::Project);
+        assert_eq!(collection.request_v3.tiles.len(), 4);
+        assert!(collection
+            .request_v3
+            .tiles
+            .iter()
+            .all(|tile| tile.identity.region == PaletteTileRegionV1::LowerStatic));
+        assert!(collection
+            .request_v3
+            .tiles
+            .iter()
+            .all(|tile| tile.constraints.allowed_bank_mask == 0b0011));
+        let plan_v3 = plan_scene_palettes_v3(&collection.request_v3).expect("v3 plan");
+        assert_eq!(plan_v3.tiles.len(), 4);
+        assert!(plan_v3.tiles.iter().all(|tile| {
+            tile.identity.asset.logical_name == "palette-collector-probe"
+                && tile.identity.region == PaletteTileRegionV1::LowerStatic
+        }));
     }
 
     #[test]
@@ -571,48 +796,5 @@ mod tests {
             .tiles
             .iter()
             .all(|tile| tile.allowed_banks == 0b0001));
-    }
-}
-
-fn source_regions(source: PaletteTileSource) -> Vec<(usize, usize)> {
-    match source {
-        PaletteTileSource::LowerStatic { tile_index } => {
-            let meta = usize::from(tile_index) / 4;
-            let quadrant = usize::from(tile_index) % 4;
-            if meta >= 144 {
-                let block = meta - 144;
-                return (0..4)
-                    .map(|frame| ((3 + block) * 16 + quadrant % 2 * 8, (4 + frame) * 16 + quadrant / 2 * 8))
-                    .collect();
-            }
-            let (mx, my) = if meta < 96 {
-                (12 + meta % 6, meta / 6)
-            } else {
-                (18 + (meta - 96) % 6, (meta - 96) / 6)
-            };
-            vec![(mx * 16 + quadrant % 2 * 8, my * 16 + quadrant / 2 * 8)]
-        }
-        PaletteTileSource::UpperStatic { tile_index } => {
-            let meta = usize::from(tile_index) / 4;
-            let quadrant = usize::from(tile_index) % 4;
-            let (mx, my) = if meta < 48 {
-                (18 + meta % 6, 8 + meta / 6)
-            } else {
-                (24 + (meta - 48) % 6, (meta - 48) / 6)
-            };
-            vec![(mx * 16 + quadrant % 2 * 8, my * 16 + quadrant / 2 * 8)]
-        }
-        PaletteTileSource::Autotile { block, tile_index } => {
-            let (bx, by) = if block < 4 {
-                (usize::from(block % 2) * 3, usize::from(block / 2) * 4 + 8)
-            } else {
-                let adjusted = usize::from(block - 4);
-                (adjusted % 2 * 3 + 6, adjusted / 2 * 4)
-            };
-            vec![(bx * 16 + usize::from(tile_index % 6) * 8, by * 16 + usize::from(tile_index / 6) * 8)]
-        }
-        PaletteTileSource::Water { tile_index, .. } => {
-            vec![(usize::from(tile_index % 12) * 8, usize::from(tile_index / 12) * 8)]
-        }
     }
 }

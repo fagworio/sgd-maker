@@ -14,6 +14,8 @@ pub const SCENE_PALETTE_REQUEST_SCHEMA: &str = "sgd.scene_palette_request.v1";
 pub const SCENE_PALETTE_PLAN_SCHEMA: &str = "sgd.scene_palette_plan.v1";
 pub const SCENE_PALETTE_REQUEST_V2_SCHEMA: &str = "sgd.scene_palette_request.v2";
 pub const SCENE_PALETTE_PLAN_V2_SCHEMA: &str = "sgd.scene_palette_plan.v2";
+pub const SCENE_PALETTE_REQUEST_V3_SCHEMA: &str = "sgd.scene_palette_request.v3";
+pub const SCENE_PALETTE_PLAN_V3_SCHEMA: &str = "sgd.scene_palette_plan.v3";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TilePaletteRequestV1 {
@@ -89,6 +91,127 @@ pub struct ScenePalettePlanV2 {
     pub palettes: Vec<MdPalette>,
     pub tiles: Vec<PlannedTilePaletteV2>,
     pub diagnostics: Vec<String>,
+    pub iterations: u8,
+    pub total_weighted_distance: u64,
+}
+
+/// Asset category carried across the palette-planner boundary without depending on md-assets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaletteAssetCategoryV1 {
+    ChipSet,
+    CharSet,
+    BattleCharSet,
+    Monster,
+    Backdrop,
+    System,
+    System2,
+    Battle,
+    Battle2,
+    FaceSet,
+    Weapon,
+    Panorama,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaletteAssetOriginV1 {
+    Project,
+    Rtp { root_index: u32 },
+}
+
+/// Paths are deliberately omitted: content hash + logical name + origin provide provenance
+/// without leaking machine-specific project/RTP locations into generated reports.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PaletteAssetIdentityV1 {
+    pub category: PaletteAssetCategoryV1,
+    pub logical_name: String,
+    pub source_sha256: String,
+    pub origin: PaletteAssetOriginV1,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PaletteTileRegionV1 {
+    LowerStatic,
+    UpperStatic,
+    Autotile { block: u8 },
+    Water { frame: u8 },
+    CAnimation,
+    SpriteFrame { frame: u16 },
+    ImageRegion,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PaletteTileIdentityV1 {
+    pub asset: PaletteAssetIdentityV1,
+    pub region: PaletteTileRegionV1,
+    /// 8x8 source-sheet tile index within `region`, before deduplication/VRAM packing.
+    pub source_tile_index: u16,
+}
+
+/// Constraints stay per tile and do not assign a bank to an asset category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaletteConstraintsV1 {
+    pub allowed_bank_mask: u8,
+    /// Explicit output index for transparent source pixels; `None` means opaque source.
+    pub transparent_index: Option<u8>,
+    /// Relative semantic importance used by the quantizer, not a palette-bank identifier.
+    pub priority: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TilePaletteRequestV3 {
+    pub identity: PaletteTileIdentityV1,
+    pub color_histogram: Vec<(u16, u32)>,
+    pub constraints: PaletteConstraintsV1,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScenePaletteRequestV3 {
+    pub schema: String,
+    pub scene_id: String,
+    pub assets: Vec<PaletteAssetIdentityV1>,
+    pub tiles: Vec<TilePaletteRequestV3>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaletteDiagnosticCodeV1 {
+    UnsupportedSchema,
+    DuplicateAssetIdentity,
+    UnknownAssetIdentity,
+    DuplicateTileIdentity,
+    InvalidConstraints,
+    TileColorOverflow,
+    BankConflict,
+    NoPermittedBank,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaletteDiagnosticV1 {
+    pub code: PaletteDiagnosticCodeV1,
+    pub tile: Option<PaletteTileIdentityV1>,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlannedTilePaletteV3 {
+    pub identity: PaletteTileIdentityV1,
+    pub bank: u8,
+    pub color_indices: Vec<(u16, u8)>,
+    pub transparent_index: Option<u8>,
+    pub weighted_distance: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaletteAssignmentPlanV3 {
+    pub schema: String,
+    pub scene_id: String,
+    pub palettes: Vec<MdPalette>,
+    pub tiles: Vec<PlannedTilePaletteV3>,
+    pub diagnostics: Vec<PaletteDiagnosticV1>,
     pub iterations: u8,
     pub total_weighted_distance: u64,
 }
@@ -294,6 +417,160 @@ pub fn plan_scene_palettes_quantized_with_baseline(
     plan_scene_palettes_quantized_inner(request, Some((baseline, usize::from(baseline_bank))))
 }
 
+/// Plans a provenance-rich v3 request through the existing deterministic BGR9 quantizer.
+/// This adapter keeps fitting/allocation independent from asset import while preserving the
+/// exact source identity in every assignment and diagnostic.
+pub fn plan_scene_palettes_v3(
+    request: &ScenePaletteRequestV3,
+) -> Result<PaletteAssignmentPlanV3, Vec<PaletteDiagnosticV1>> {
+    plan_scene_palettes_v3_inner(request, None)
+}
+
+pub fn plan_scene_palettes_v3_with_baseline(
+    request: &ScenePaletteRequestV3,
+    baseline: &MdPalette,
+    baseline_bank: u8,
+) -> Result<PaletteAssignmentPlanV3, Vec<PaletteDiagnosticV1>> {
+    plan_scene_palettes_v3_inner(request, Some((baseline, baseline_bank)))
+}
+
+fn plan_scene_palettes_v3_inner(
+    request: &ScenePaletteRequestV3,
+    baseline: Option<(&MdPalette, u8)>,
+) -> Result<PaletteAssignmentPlanV3, Vec<PaletteDiagnosticV1>> {
+    let diagnostic = |code, tile, detail: String| PaletteDiagnosticV1 { code, tile, detail };
+    if request.schema != SCENE_PALETTE_REQUEST_V3_SCHEMA {
+        return Err(vec![diagnostic(
+            PaletteDiagnosticCodeV1::UnsupportedSchema,
+            None,
+            format!("unsupported request schema {}", request.schema),
+        )]);
+    }
+
+    let declared_assets: BTreeSet<_> = request.assets.iter().cloned().collect();
+    if declared_assets.len() != request.assets.len() {
+        return Err(vec![diagnostic(
+            PaletteDiagnosticCodeV1::DuplicateAssetIdentity,
+            None,
+            "request repeats an asset identity".to_owned(),
+        )]);
+    }
+    let mut tiles = request.tiles.clone();
+    tiles.sort_by(|a, b| a.identity.cmp(&b.identity));
+    let mut tile_identities = BTreeSet::new();
+    let mut validation_diagnostics = Vec::new();
+    let mut legacy_tiles = Vec::with_capacity(tiles.len());
+    let mut identity_by_id = BTreeMap::new();
+    for (index, tile) in tiles.iter().enumerate() {
+        if !declared_assets.contains(&tile.identity.asset) {
+            validation_diagnostics.push(diagnostic(
+                PaletteDiagnosticCodeV1::UnknownAssetIdentity,
+                Some(tile.identity.clone()),
+                "tile references an asset absent from the scene request".to_owned(),
+            ));
+            continue;
+        }
+        if !tile_identities.insert(tile.identity.clone()) {
+            validation_diagnostics.push(diagnostic(
+                PaletteDiagnosticCodeV1::DuplicateTileIdentity,
+                Some(tile.identity.clone()),
+                "request repeats a source tile identity".to_owned(),
+            ));
+            continue;
+        }
+        let mask = tile.constraints.allowed_bank_mask;
+        let transparent_index = tile.constraints.transparent_index;
+        if mask == 0 || mask & !0x0f != 0 || transparent_index.is_some_and(|index| index != 0) {
+            validation_diagnostics.push(diagnostic(
+                PaletteDiagnosticCodeV1::InvalidConstraints,
+                Some(tile.identity.clone()),
+                format!(
+                    "unsupported constraints: allowed_bank_mask=0x{mask:X}, transparent_index={transparent_index:?}; current tile compiler supports bank bits 0..3 and transparent index 0"
+                ),
+            ));
+            continue;
+        }
+        let mut histogram = BTreeSet::new();
+        if tile.color_histogram.iter().any(|(color, count)| {
+            *color & !0x0eee != 0 || *count == 0 || !histogram.insert(*color)
+        }) {
+            validation_diagnostics.push(diagnostic(
+                PaletteDiagnosticCodeV1::InvalidConstraints,
+                Some(tile.identity.clone()),
+                "histogram contains duplicate, zero-frequency, or non-BGR9 entries".to_owned(),
+            ));
+            continue;
+        }
+        let id = index as u32;
+        identity_by_id.insert(id, tile.identity.clone());
+        legacy_tiles.push(TilePaletteRequestV2 {
+            tile_id: id,
+            color_histogram: tile.color_histogram.clone(),
+            has_transparency: transparent_index.is_some(),
+            allowed_banks: mask,
+            priority: tile.constraints.priority,
+        });
+    }
+    if !validation_diagnostics.is_empty() {
+        return Err(validation_diagnostics);
+    }
+
+    let legacy_request = ScenePaletteRequestV2 {
+        schema: SCENE_PALETTE_REQUEST_V2_SCHEMA.to_owned(),
+        scene_id: request.scene_id.clone(),
+        tiles: legacy_tiles,
+    };
+    let legacy = match baseline {
+        Some((palette, bank)) => plan_scene_palettes_quantized_with_baseline(
+            &legacy_request,
+            palette,
+            bank,
+        ),
+        None => plan_scene_palettes_quantized(&legacy_request),
+    };
+    let mut diagnostics = Vec::new();
+    for detail in legacy.diagnostics {
+        let tile_id_text = detail
+            .strip_prefix("tile_color_overflow:")
+            .or_else(|| detail.strip_prefix("tile_bank_conflict:"))
+            .or_else(|| detail.strip_prefix("tile_has_no_permitted_palette:"));
+        let tile_id = tile_id_text
+            .and_then(|rest| rest.split(':').next())
+            .and_then(|part| part.parse::<u32>().ok());
+        let tile = tile_id.and_then(|id| identity_by_id.get(&id).cloned());
+        let code = if detail.starts_with("tile_color_overflow:") {
+            PaletteDiagnosticCodeV1::TileColorOverflow
+        } else if detail.starts_with("tile_bank_conflict:") {
+            PaletteDiagnosticCodeV1::BankConflict
+        } else if detail.starts_with("tile_has_no_permitted_palette:") {
+            PaletteDiagnosticCodeV1::NoPermittedBank
+        } else {
+            PaletteDiagnosticCodeV1::Other
+        };
+        diagnostics.push(diagnostic(code, tile, detail));
+    }
+    let planned = legacy
+        .tiles
+        .into_iter()
+        .map(|tile| PlannedTilePaletteV3 {
+            identity: identity_by_id[&tile.tile_id].clone(),
+            bank: tile.bank,
+            color_indices: tile.color_indices,
+            transparent_index: tile.has_transparency.then_some(0),
+            weighted_distance: tile.weighted_distance,
+        })
+        .collect();
+    Ok(PaletteAssignmentPlanV3 {
+        schema: SCENE_PALETTE_PLAN_V3_SCHEMA.to_owned(),
+        scene_id: legacy.scene_id,
+        palettes: legacy.palettes,
+        tiles: planned,
+        diagnostics,
+        iterations: legacy.iterations,
+        total_weighted_distance: legacy.total_weighted_distance,
+    })
+}
+
 fn plan_scene_palettes_quantized_inner(
     request: &ScenePaletteRequestV2,
     baseline: Option<(&MdPalette, usize)>,
@@ -337,10 +614,10 @@ fn plan_scene_palettes_quantized_inner(
                 u64::from(*count) * u64::from(tile.priority.max(1));
         }
     }
-    if fixed_baseline_bank.is_none() {
-        if let Some(first) = bank_ids.iter().find(|bank| banks[**bank].is_empty()) {
+    if fixed_baseline_bank.is_none()
+        && let Some(first) = bank_ids.iter().find(|bank| banks[**bank].is_empty())
+    {
         banks[*first] = fit_palette(&all_histogram);
-        }
     }
     for &bank in &bank_ids {
         if !banks[bank].is_empty() {

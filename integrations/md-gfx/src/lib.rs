@@ -16,10 +16,15 @@ pub use palette::{
     QuantizedImage, USABLE_COLORS_PER_PALETTE, compile_palettes, rgb_to_md_bgr9,
 };
 pub use scene_palette::{
-    PlannedTilePaletteV1, PlannedTilePaletteV2, SCENE_PALETTE_PLAN_SCHEMA,
-    SCENE_PALETTE_PLAN_V2_SCHEMA, SCENE_PALETTE_REQUEST_SCHEMA, SCENE_PALETTE_REQUEST_V2_SCHEMA,
-    ScenePalettePlanV1, ScenePalettePlanV2, ScenePaletteRequestV1, ScenePaletteRequestV2,
-    TilePaletteRequestV1, TilePaletteRequestV2, plan_scene_palettes,
+    PaletteAssignmentPlanV3, PaletteAssetCategoryV1, PaletteAssetIdentityV1,
+    PaletteAssetOriginV1, PaletteConstraintsV1, PaletteDiagnosticCodeV1, PaletteDiagnosticV1,
+    PaletteTileIdentityV1, PaletteTileRegionV1, PlannedTilePaletteV1, PlannedTilePaletteV2,
+    PlannedTilePaletteV3, SCENE_PALETTE_PLAN_SCHEMA, SCENE_PALETTE_PLAN_V2_SCHEMA,
+    SCENE_PALETTE_PLAN_V3_SCHEMA, SCENE_PALETTE_REQUEST_SCHEMA,
+    SCENE_PALETTE_REQUEST_V2_SCHEMA, SCENE_PALETTE_REQUEST_V3_SCHEMA, ScenePalettePlanV1,
+    ScenePalettePlanV2, ScenePaletteRequestV1, ScenePaletteRequestV2, ScenePaletteRequestV3,
+    TilePaletteRequestV1, TilePaletteRequestV2, TilePaletteRequestV3, plan_scene_palettes,
+    plan_scene_palettes_v3, plan_scene_palettes_v3_with_baseline,
     plan_scene_palettes_quantized, plan_scene_palettes_quantized_with_baseline,
 };
 pub use palette::bgr9_weighted_distance_sq;
@@ -318,5 +323,77 @@ mod tests {
             vec![0, 1, 2, 3]
         );
         assert!(dedup.tile_refs.iter().all(|tile| tile.tile_index == 0));
+    }
+
+    #[test]
+    fn pal02_v3_keeps_asset_tile_provenance_through_deterministic_planning() {
+        let asset = PaletteAssetIdentityV1 {
+            category: PaletteAssetCategoryV1::ChipSet,
+            logical_name: "Interior".to_owned(),
+            source_sha256: "a".repeat(64),
+            origin: PaletteAssetOriginV1::Project,
+        };
+        let tile = PaletteTileIdentityV1 {
+            asset: asset.clone(),
+            region: PaletteTileRegionV1::Autotile { block: 5 },
+            source_tile_index: 17,
+        };
+        let request = ScenePaletteRequestV3 {
+            schema: SCENE_PALETTE_REQUEST_V3_SCHEMA.to_owned(),
+            scene_id: "interior-map".to_owned(),
+            assets: vec![asset],
+            tiles: vec![TilePaletteRequestV3 {
+                identity: tile.clone(),
+                color_histogram: vec![(0x002, 19), (0x0e0, 13)],
+                constraints: PaletteConstraintsV1 {
+                    allowed_bank_mask: 0b0011,
+                    transparent_index: Some(0),
+                    priority: 4,
+                },
+            }],
+        };
+        let plan = plan_scene_palettes_v3(&request).expect("valid v3 request");
+        assert_eq!(plan.schema, SCENE_PALETTE_PLAN_V3_SCHEMA);
+        assert_eq!(plan.tiles.len(), 1);
+        assert_eq!(plan.tiles[0].identity, tile);
+        assert_eq!(plan.tiles[0].transparent_index, Some(0));
+        assert_eq!(plan.tiles[0].bank & !0b0011, 0);
+        assert_eq!(plan, plan_scene_palettes_v3(&request).expect("deterministic plan"));
+    }
+
+    #[test]
+    fn pal02_v3_returns_typed_diagnostics_for_invalid_identity_and_constraints() {
+        let asset = PaletteAssetIdentityV1 {
+            category: PaletteAssetCategoryV1::CharSet,
+            logical_name: "Hero".to_owned(),
+            source_sha256: "b".repeat(64),
+            origin: PaletteAssetOriginV1::Rtp { root_index: 0 },
+        };
+        let request = ScenePaletteRequestV3 {
+            schema: SCENE_PALETTE_REQUEST_V3_SCHEMA.to_owned(),
+            scene_id: "battle".to_owned(),
+            assets: vec![asset.clone()],
+            tiles: vec![TilePaletteRequestV3 {
+                identity: PaletteTileIdentityV1 {
+                    asset: asset.clone(),
+                    region: PaletteTileRegionV1::SpriteFrame { frame: 2 },
+                    source_tile_index: 11,
+                },
+                color_histogram: vec![(0x004, 1)],
+                constraints: PaletteConstraintsV1 {
+                    allowed_bank_mask: 0b1_0000,
+                    transparent_index: None,
+                    priority: 1,
+                },
+            }],
+        };
+        let diagnostics = plan_scene_palettes_v3(&request).expect_err("invalid constraints rejected");
+        assert_eq!(diagnostics[0].code, PaletteDiagnosticCodeV1::InvalidConstraints);
+        assert!(diagnostics[0].tile.is_some());
+
+        let mut unknown_asset = request;
+        unknown_asset.assets.clear();
+        let diagnostics = plan_scene_palettes_v3(&unknown_asset).expect_err("unknown asset rejected");
+        assert_eq!(diagnostics[0].code, PaletteDiagnosticCodeV1::UnknownAssetIdentity);
     }
 }
