@@ -572,6 +572,9 @@ mod tests {
     #[test]
     fn scene_palette_collection_uses_only_map_tiles_and_keeps_source_identity() {
         let mut indices = vec![1; 480 * 256];
+        // This color exists in the source ChipSet but lies outside every tile
+        // referenced by the map. It must not compete for a scene palette entry.
+        indices[0] = 2;
         indices[192] = 0;
         let image = DecodedAssetImage {
             category: AssetCategory::ChipSet,
@@ -605,6 +608,12 @@ mod tests {
         assert!(collection.request.tiles[0].has_transparency);
         assert!(collection.request.tiles[1..].iter().all(|tile| !tile.has_transparency));
         assert_eq!(collection.quantization_request.tiles[0].color_histogram[0].1, 63);
+        let unreferenced_color = sgd_maker_md_gfx::rgb_to_md_bgr9(64, 96, 128);
+        assert!(collection.request_v3.tiles.iter().all(|tile| {
+            tile.color_histogram
+                .iter()
+                .all(|(color, _)| *color != unreferenced_color)
+        }));
         assert_eq!(collection.request_v3.scene_id, "scene-probe");
         assert_eq!(collection.request_v3.assets.len(), 1);
         assert_eq!(collection.request_v3.assets[0].category, sgd_maker_md_gfx::PaletteAssetCategoryV1::ChipSet);
