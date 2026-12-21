@@ -159,7 +159,8 @@ pub fn collect_scene_palette_request(
 }
 
 /// Applies a complete version-2 scene plan to a private copy of the indexed ChipSet.
-/// The original decoded asset is never mutated; incomplete/invalid plans fail closed.
+/// The original decoded asset is never mutated; incomplete/invalid plans and conflicting
+/// assignments to overlapping source pixels fail closed.
 pub fn apply_scene_palette_plan(
     chipset: &DecodedAssetImage,
     collection: &ScenePaletteCollectionV1,
@@ -187,6 +188,7 @@ pub fn apply_scene_palette_plan(
     }
     let mut remapped = chipset.clone();
     let mut palette_ids_by_tile = BTreeMap::new();
+    let mut pixel_assignments = BTreeMap::<usize, (u8, u8)>::new();
     for assignment in &plan.tiles {
         let source = collection
             .source_by_tile_id
@@ -206,6 +208,13 @@ pub fn apply_scene_palette_plan(
                     let source_offset = y * chipset.width + x;
                     let source_index = chipset.indices[source_offset];
                     if source_index == 0 {
+                        if let Some(previous) = pixel_assignments.insert(source_offset, (assignment.bank, 0))
+                            && previous != (assignment.bank, 0)
+                        {
+                            return Err(format!(
+                                "overlapping scene palette tiles disagree at transparent pixel ({x},{y})"
+                            ));
+                        }
                         remapped.indices[source_offset] = 0;
                         continue;
                     }
@@ -213,9 +222,17 @@ pub fn apply_scene_palette_plan(
                         format!("ChipSet '{}' pixel index {source_index} exceeds its source palette", chipset.name)
                     })?;
                     let color = rgb_to_md_bgr9(r, g, b);
-                    remapped.indices[source_offset] = *mapping.get(&color).ok_or_else(|| {
+                    let output_index = *mapping.get(&color).ok_or_else(|| {
                         format!("plan for tile {} omits source color 0x{color:03X}", assignment.tile_id)
                     })?;
+                    if let Some(previous) = pixel_assignments.insert(source_offset, (assignment.bank, output_index))
+                        && previous != (assignment.bank, output_index)
+                    {
+                        return Err(format!(
+                            "overlapping scene palette tiles disagree at pixel ({x},{y})"
+                        ));
+                    }
+                    remapped.indices[source_offset] = output_index;
                 }
             }
         }
@@ -224,12 +241,82 @@ pub fn apply_scene_palette_plan(
     Ok(AppliedScenePaletteV2 { image: remapped, palettes: plan.palettes.clone(), palette_ids_by_tile })
 }
 
+/// Reconstructs the scene-planned ChipSet preview from compiled BGR9 palette data.
+/// Pixels outside referenced source tiles retain the PAL.01 BGR9 baseline for context.
+pub fn render_scene_palette_preview_rgb(
+    chipset: &DecodedAssetImage,
+    collection: &ScenePaletteCollectionV1,
+    applied: &AppliedScenePaletteV2,
+    baseline_indices: &[u8],
+    baseline_palette: &sgd_maker_md_gfx::MdPalette,
+) -> Result<Vec<u8>, String> {
+    if applied.image.width != chipset.width
+        || applied.image.height != chipset.height
+        || baseline_indices.len() != chipset.indices.len()
+    {
+        return Err("scene palette preview dimensions differ from the source ChipSet".to_owned());
+    }
+    let to_rgb = |bgr9: u16| {
+        [
+            (((bgr9 >> 1) & 7) * 255 / 7) as u8,
+            (((bgr9 >> 5) & 7) * 255 / 7) as u8,
+            (((bgr9 >> 9) & 7) * 255 / 7) as u8,
+        ]
+    };
+    let mut rgb = Vec::with_capacity(baseline_indices.len() * 3);
+    for &index in baseline_indices {
+        if index == 0 {
+            rgb.extend_from_slice(&[24, 16, 40]);
+            continue;
+        }
+        let bgr9 = *baseline_palette.colors.get(index as usize).ok_or_else(|| {
+            format!("baseline palette preview index {index} is outside the BGR9 palette")
+        })?;
+        rgb.extend_from_slice(&to_rgb(bgr9));
+    }
+    for (&tile_id, &source) in &collection.source_by_tile_id {
+        let bank = *applied.palette_ids_by_tile.get(&source).ok_or_else(|| {
+            format!("scene palette preview lacks bank for tile {tile_id}")
+        })? as usize;
+        let palette = applied.palettes.get(bank).ok_or_else(|| {
+            format!("scene palette preview references missing bank {bank}")
+        })?;
+        for (tile_x, tile_y) in source_regions(source) {
+            for y in tile_y..tile_y + 8 {
+                for x in tile_x..tile_x + 8 {
+                    let offset = y * chipset.width + x;
+                    let index = applied.image.indices[offset] as usize;
+                    if index == 0 {
+                        rgb[offset * 3..offset * 3 + 3].copy_from_slice(&[24, 16, 40]);
+                        continue;
+                    }
+                    let bgr9 = *palette.colors.get(index).ok_or_else(|| {
+                        format!("scene palette preview index {index} is outside bank {bank}")
+                    })?;
+                    let reconstructed = to_rgb(bgr9);
+                    if rgb_to_md_bgr9(reconstructed[0], reconstructed[1], reconstructed[2]) != bgr9 {
+                        return Err(format!(
+                            "scene palette preview failed BGR9 reconstruction at pixel ({x},{y})"
+                        ));
+                    }
+                    rgb[offset * 3..offset * 3 + 3].copy_from_slice(&reconstructed);
+                }
+            }
+        }
+    }
+    Ok(rgb)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{apply_scene_palette_plan, collect_scene_palette_request, source_regions};
+    use super::{
+        apply_scene_palette_plan, collect_scene_palette_request, render_scene_palette_preview_rgb,
+        source_regions,
+    };
     use crate::resolver::{AssetCategory, AssetOrigin, DecodedAssetImage};
     use sgd_maker_md_gfx::plan_scene_palettes_quantized;
     use sgd_maker_md_map::MapSource;
+    use std::collections::BTreeSet;
     use std::path::PathBuf;
 
     #[test]
@@ -305,6 +392,17 @@ mod tests {
         assert_eq!(applied.image.indices[193], 1);
         assert_eq!(applied.palette_ids_by_tile.len(), 4);
         assert_eq!(applied.palettes.len(), 4);
+        let preview = render_scene_palette_preview_rgb(
+            &image,
+            &collection,
+            &applied,
+            &image.indices,
+            &applied.palettes[0],
+        )
+            .expect("reconstruct from scene CRAM data");
+        assert_eq!(preview.len(), 480 * 256 * 3);
+        assert_eq!(&preview[192 * 3..192 * 3 + 3], &[24, 16, 40]);
+        assert_eq!(&preview[193 * 3..193 * 3 + 3], &[36, 72, 109]);
     }
 
     #[test]
@@ -331,6 +429,16 @@ mod tests {
             source_regions(PaletteTileSource::LowerStatic { tile_index: 576 }),
             vec![(48, 64), (48, 80), (48, 96), (48, 112)]
         );
+
+        let mut occupied = BTreeSet::new();
+        for block in 0..12 {
+            for tile_index in 0..48 {
+                let regions = source_regions(PaletteTileSource::Autotile { block, tile_index });
+                assert_eq!(regions.len(), 1);
+                let (x, y) = regions[0];
+                assert!(occupied.insert((x, y)), "autotile blocks overlap at ({x},{y})");
+            }
+        }
     }
 }
 

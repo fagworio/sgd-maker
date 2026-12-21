@@ -3,7 +3,8 @@ use sgd_maker_md_assets::{
     AssetCategory, DecodedAssetImage, ResourceResolver, SpriteRectSpec, VdpSceneBudget,
     adapt_image_nearest, apply_scene_palette_plan, encode_sprite_rect_column_major, evaluate_scene_budget,
     extract_battlecharset_pose_48x48, extract_charset_frames_24x32, extract_chipset_sheets,
-    extract_system_ui_slices, pad_center_image, project_battle::ProjectBattleData,
+    extract_system_ui_slices, pad_center_image, render_scene_palette_preview_rgb,
+    project_battle::ProjectBattleData,
     project_battle::select_project_battle_data, quantize_to_md_palette15,
     quantize_to_md_palette15_local_contrast,
     collect_scene_palette_request,
@@ -1341,6 +1342,31 @@ fn main() -> Result<(), String> {
     )?;
     let applied_scene_palette =
         apply_scene_palette_plan(&chipset, &scene_palette_collection, &scene_palette_quantized_plan)?;
+    if let Some(cmp_dir) = &cfg.comparison_dir {
+        write_png_rgb(
+            &cmp_dir.join("chipset_global_bgr9_full.png"),
+            chipset.width,
+            chipset.height,
+            &quantized_to_rgb(
+                chipset.width,
+                chipset.height,
+                &exp_pal0,
+                &quantized_chipset.indices,
+            ),
+        )?;
+        write_png_rgb(
+            &cmp_dir.join("chipset_4_tiles_scene_palette_v2.png"),
+            chipset.width,
+            chipset.height,
+            &render_scene_palette_preview_rgb(
+                &chipset,
+                &scene_palette_collection,
+                &applied_scene_palette,
+                &quantized_chipset.indices,
+                &exp_pal0,
+            )?,
+        )?;
+    }
     let scene_palette_v2_sheets = extract_chipset_sheets(&applied_scene_palette.image)?;
     let scene_palette_v2_maps = compile_maps(
         &[source_map],

@@ -16,7 +16,7 @@ pub use resolver::{
 };
 pub use scene_palette::{
     AppliedScenePaletteV2, ScenePaletteCollectionV1, apply_scene_palette_plan,
-    collect_scene_palette_request,
+    collect_scene_palette_request, render_scene_palette_preview_rgb,
 };
 pub use sheets::{
     ChipsetSheets, SystemUiSlices, adapt_image_nearest, encode_sprite_rect_column_major,

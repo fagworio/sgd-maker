@@ -58,6 +58,16 @@ Esta seção substitui o estado operacional anterior acima. A coleta evoluiu par
 - Estado de artefato: header/ROM real não foi substituído. Não foi feita reconstrução visual do candidato compilado nem comparação atual RPG_RT/BlastEm nesta fatia. Os anexos analisados contêm ilustrações e diagnóstico, não evidência visual da ROM gerada por esta revisão.
 - Estado de verificação: `git diff --check`, `cargo fmt --all -- --check`, `TMPDIR=/dev/shm cargo clippy --workspace --all-targets -- -D warnings` e `TMPDIR=/dev/shm cargo test --workspace --quiet` passaram após as alterações: 365 aprovados, 0 falhas, 7 ignorados. Estado permanece `IN_PROGRESS` pelo gate visual/runtime.
 
+### Reconstrução visual dos tiles compilados
+
+O preview agora usa PAL.01 BGR9 como fundo do atlas e substitui somente os pixels dos tiles usados pelo mapa com índices 4bpp e CRAM PAL.02. Isso evita misturar pixels-fonte 8-bit em regiões não usadas com cores reconstruídas. Para cada pixel atribuído, a rotina converte CRAM→RGB8→BGR9 e falha se o valor BGR9 reconstruído divergir do banco selecionado. A aplicação também falha se duas identidades-fonte sobrepostas tentarem escrever bancos/índices diferentes; a build QA estrita passou com ambos os gates ligados.
+
+A prancha D11 comparativa foi gerada por `python3 experiments/md08-real-rtp-graphics/tools/pal02_scene_palette_comparison.py`. Fonte ChipSet `Interior.png` SHA-256 `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`; saída `experiments/md08-real-rtp-graphics/build/comparison/pal02-d11-comparison.png` SHA-256 `abea163208e045bf627e916c2b84c61d1349457c34ac54a3deb0ab273340b025`. O crop contém todas as 48×64 posições físicas do bloco D11, mas pixels não referenciados na cena ficam na baseline PAL.01. A métrica D11 19716→0 cobre os tiles usados reportados, não cada pixel do crop inteiro.
+
+Isso localiza melhor quantização e reconstrução, mas não prova composição BlastEm: a candidata ainda é compilada em memória e a ROM de produção usa PAL.01. A prancha não é a prancha obrigatória de cinco estágios com captura da candidata; runtime e RPG_RT equivalente continuam pendentes.
+
+Após essa alteração passaram `cargo fmt --all -- --check`, `TMPDIR=/dev/shm cargo clippy --workspace --all-targets -- -D warnings`, `TMPDIR=/dev/shm cargo test --workspace --quiet` (365 aprovados, 7 ignorados, 0 falhas), `git diff --check`, o teste focado de paleta (4/4) e nova build QA/RTP estrita.
+
 ### Relatório dos anexos e ponto atual do conversor
 
 O relatório textual anexado diagnostica uma rampa lilás que perde tons intermediários no estágio de quantização BGR9 e recomenda preservação de rampa/contraste por material. A imagem de fluxo de PAL.02 propõe parser da paleta original, planejamento simultâneo da cena, quantização em tiles 8×8 e allocator; a imagem da parede D11 é um exemplo explicativo esquemático, não uma captura de origem verificável. A primeira prancha do histórico (cinco estágios) ajudou a atribuir a primeira diferença ao estágio de paleta, mas não elimina diferenças posteriores do renderer.
