@@ -1246,6 +1246,7 @@ fn main() -> Result<(), String> {
             autotile_blocks: &chipset_sheets.autotile_blocks,
             water_sheet_indices: &chipset_sheets.water_sheet_indices,
             palette_id: 0,
+            palette_ids_by_tile: None,
         },
     )?;
     let map_tiles_raw: Vec<[u8; 32]> = compiled_maps

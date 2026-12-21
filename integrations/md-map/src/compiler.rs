@@ -87,7 +87,24 @@ pub struct TilesetInput<'a> {
     pub autotile_blocks: &'a BTreeMap<u8, Vec<u8>>,
     /// RM2K3 water region A1/A2/B (96x128 indexed pixels from the ChipSet).
     pub water_sheet_indices: &'a [u8],
+    /// Default VDP palette used when a source tile has no explicit bank assignment.
     pub palette_id: u8,
+    /// Optional bank assignments keyed by the exact remapped 8x8 4bpp tile bytes.
+    /// This allows scene planners to preserve different banks through map deduplication.
+    pub palette_ids_by_tile: Option<&'a BTreeMap<Tile8x8, u8>>,
+}
+
+fn palette_id_for_tile(tile: &Tile8x8, tileset: &TilesetInput<'_>) -> Result<u8, String> {
+    let palette_id = tileset
+        .palette_ids_by_tile
+        .and_then(|assignments| assignments.get(tile).copied())
+        .unwrap_or(tileset.palette_id);
+    if palette_id >= 4 {
+        return Err(format!(
+            "palette id {palette_id} for a map tile is outside the VDP range 0..=3"
+        ));
+    }
+    Ok(palette_id)
 }
 
 fn blank_transparent_tile() -> Tile8x8 {
@@ -224,7 +241,15 @@ pub fn compile_maps(
     tileset: &TilesetInput<'_>,
 ) -> Result<CompiledMapSet, String> {
     // Tile 0 is reserved as the transparent empty tile in VRAM.
-    let mut raw_tiles: Vec<(Tile8x8, u8)> = vec![(blank_transparent_tile(), tileset.palette_id)];
+    let default_palette = if tileset.palette_id < 4 {
+        tileset.palette_id
+    } else {
+        return Err(format!(
+            "default map palette id {} is outside the VDP range 0..=3",
+            tileset.palette_id
+        ));
+    };
+    let mut raw_tiles: Vec<(Tile8x8, u8)> = vec![(blank_transparent_tile(), default_palette)];
 
     struct PendingMap {
         id: u32,
@@ -318,7 +343,7 @@ pub fn compile_maps(
 
                 let base_b = raw_tiles.len();
                 for sub in lower_subs {
-                    raw_tiles.push((sub, tileset.palette_id));
+                    raw_tiles.push((sub.clone(), palette_id_for_tile(&sub, tileset)?));
                 }
 
                 if let LowerTileKind::Water {
@@ -345,7 +370,7 @@ pub fn compile_maps(
                         })?;
                         let frame_base = raw_tiles.len();
                         for tile in frame_tiles {
-                            raw_tiles.push((tile, tileset.palette_id));
+                            raw_tiles.push((tile.clone(), palette_id_for_tile(&tile, tileset)?));
                         }
                         frames[usize::from(frame)] =
                             [frame_base, frame_base + 1, frame_base + 2, frame_base + 3];
@@ -391,7 +416,7 @@ pub fn compile_maps(
                 })?;
                 let base_a = raw_tiles.len();
                 for sub in upper_subs {
-                    raw_tiles.push((sub, tileset.palette_id));
+                    raw_tiles.push((sub.clone(), palette_id_for_tile(&sub, tileset)?));
                 }
                 bg_a_raw_indices[py * pw + px] = (base_a, high_pri);
                 bg_a_raw_indices[py * pw + px + 1] = (base_a + 1, high_pri);
@@ -484,7 +509,60 @@ mod water_tests {
     use super::{TilesetInput, compile_maps, water_subtiles};
     use crate::audit::{ChipsetSpec, MapSource};
     use std::collections::BTreeMap;
+    use sgd_maker_md_gfx::Tile8x8;
     use sgd_maker_md_gfx::MdPalette;
+
+    #[test]
+    fn map_compiler_preserves_optional_per_tile_palette_assignments() {
+        let chipset = ChipsetSpec {
+            id: 1,
+            name: "palette probe".to_owned(),
+            chipset_name: "palette probe".to_owned(),
+            lower_masks: vec![0; 162],
+            upper_masks: vec![0; 144],
+        };
+        let map = MapSource {
+            id: 1,
+            name: "palette probe".to_owned(),
+            width: 1,
+            height: 1,
+            chipset_id: 1,
+            scroll_type: 0,
+            lower_layer: vec![5000],
+            upper_layer: vec![10000],
+        };
+        let assigned_tile = Tile8x8 { bytes: [0x11; 32] };
+        let palette_assignments = BTreeMap::from([(assigned_tile, 2)]);
+        let lower = vec![1u8; 16 * 16];
+        let upper = vec![0u8; 16 * 16];
+        let empty_tiles = BTreeMap::new();
+        let compiled = compile_maps(
+            &[&map],
+            &BTreeMap::from([(1, chipset)]),
+            &TilesetInput {
+                lower_sheet_width: 16,
+                lower_sheet_height: 16,
+                lower_sheet_indices: &lower,
+                upper_sheet_width: 16,
+                upper_sheet_height: 16,
+                upper_sheet_indices: &upper,
+                autotile_blocks: &empty_tiles,
+                water_sheet_indices: &[],
+                palette_id: 0,
+                palette_ids_by_tile: Some(&palette_assignments),
+            },
+        )
+        .expect("per-tile palette map compiles");
+
+        assert_eq!(
+            compiled.maps[0]
+                .bg_b_cells
+                .iter()
+                .map(|cell| cell.palette_id)
+                .collect::<Vec<_>>(),
+            vec![2; 4]
+        );
+    }
 
     #[test]
     fn water_tiles_are_assembled_from_a1_a2_and_deep_chipset_regions() {
@@ -540,6 +618,7 @@ mod water_tests {
             autotile_blocks: &BTreeMap::new(),
             water_sheet_indices: &water,
             palette_id: 0,
+            palette_ids_by_tile: None,
         };
 
         for water_type in 0..=2u8 {

@@ -2,6 +2,12 @@
 
 **Atualização arquitetural:** 2026-12-21
 
+### MD08.01-A — preservar banco atribuído por tile no compilador (2026-12-21)
+
+`TilesetInput` agora aceita opcionalmente atribuições por tile 8×8 compilado (`Tile8x8 → palette_id`), e a nametable preserva o banco na deduplicação. O fallback anterior continua em uso na ROM de Map0002: auditoria real passou sem mudança no header SHA `0e80af45…31fad32`; a nova atribuição foi provada em teste controlado 1×1 (quatro quadrantes no banco 2). Esta alteração abre o contrato do compilador, mas ainda não quantiza/remapeia por tile e não demonstra ganho visual.
+
+**Próxima fatia:** gerar planos de paleta e pixels remapeados por tile para Map0002, auditar paredes e piso separadamente e só então habilitar no build da ROM. Manter água, oclusão/prioridade em runtime e paridade RPG_RT/BlastEm como gates independentes.
+
 ### PAL.01 — hipótese de pesos por rampa e amostragem da cena (2026-12-21)
 
 Foram avaliadas e rejeitadas duas alterações ao plano global: a amostragem ponderada pelos usos de Map0002 melhorou D2, mas regrediu D5 e achatou D11; um peso aditivo de rampas reduziu erro médio em D11, mas perdeu cores efetivas e contraste e também regrediu D5. O código da ROM foi restaurado ao baseline quantizador homologado. Um helper determinístico para remapear índices usando uma paleta já planejada foi adicionado e testado, ainda sem consumidor no compilador.

@@ -361,6 +361,7 @@ fn main() -> Result<(), String> {
             autotile_blocks: &autotiles,
             water_sheet_indices: &[],
             palette_id: 0,
+            palette_ids_by_tile: None,
         },
     )?;
 

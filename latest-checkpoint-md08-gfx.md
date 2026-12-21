@@ -1,5 +1,13 @@
 # Checkpoint MD08 — composição de batalha e formação dinâmica
 
+## Retomada MD08.01-A — atribuição opcional de paleta por tile — 2026-12-21
+
+- HEAD inicial: `2215a320dbc2d458e699342a432266d7631c2a16`; branch/worktree: `feat/md08-real-rtp-graphics` / `/home/joaofagner/workfolder/sgd-maker-md08-gfx`. Lock exclusivo `megadrive` adquirido pela sessão `md08-pal02-tile-contract-20261221`.
+- `integrations/md-map::TilesetInput` agora aceita `palette_ids_by_tile: Option<&BTreeMap<Tile8x8,u8>>`. O compilador aplica os IDs 0–3 ao registrar tiles, e `deduplicate_tiles_with_flips` mantém referências separadas quando os bancos diferem. A compilação atual configura `None`, preservando comportamento e ROM até a quantização conjunta por tile estar pronta.
+- Teste controlado 1×1 verifica quatro referências BG_B com banco 2; `md-map`: 12 unitários + 10 integração passaram. `cargo fmt --all -- --check`, Clippy workspace e `cargo test --workspace` passaram; 1 teste depende de fixture local e ficou ignorado.
+- `LD_LIBRARY_PATH=/home/joaofagner/.local/lib TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics assets` passou com `--require-real-assets`; Map0002 continua 20×15, header SHA `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a2f31fad32`. Nenhuma ROM, captura ou mapa foi editado nesta fatia.
+- Estado `IN_PROGRESS`: o contrato por banco chegou à nametable, mas ainda falta planejar as paletas, remapear os pixels por tile, medir paredes/piso, gerar ROM/capturas atualizadas e homologar composição no BlastEm/RPG_RT. Nenhuma paridade é declarada.
+
 ## Atualização PAL.01 — desempate conservador de rampas — 2026-12-21
 
 - Anexo avaliado contra a implementação real. A seleção continua global por ChipSet e já pondera frequência, exposição a bordas e suporte de tiles; a reconstrução de tiles/CRAM estava exata.

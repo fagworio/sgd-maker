@@ -73,6 +73,7 @@ fn p1_asymmetric_directional_collision() {
             autotile_blocks: &autotiles,
             water_sheet_indices: &[],
             palette_id: 0,
+            palette_ids_by_tile: None,
         },
     )
     .expect("compile");
@@ -123,6 +124,7 @@ fn p1_combined_lower_upper_passability() {
             autotile_blocks: &autotiles,
             water_sheet_indices: &[],
             palette_id: 0,
+            palette_ids_by_tile: None,
         },
     )
     .expect("compile");
@@ -164,6 +166,7 @@ fn p1_invalid_portal_destination_rejected() {
             autotile_blocks: &autotiles,
             water_sheet_indices: &[],
             palette_id: 0,
+            palette_ids_by_tile: None,
         },
     )
     .expect("compile");
@@ -207,6 +210,7 @@ fn p1_missing_tile_and_missing_chipset_diagnostic() {
         autotile_blocks: &autotiles,
         water_sheet_indices: &[],
         palette_id: 0,
+        palette_ids_by_tile: None,
     };
 
     let missing_chipset_map = MapSource {
@@ -288,6 +292,7 @@ fn p1_unsupported_autotile_diagnostic() {
             autotile_blocks: &autotiles,
             water_sheet_indices: &[],
             palette_id: 0,
+            palette_ids_by_tile: None,
         },
     )
     .unwrap_err();
@@ -351,6 +356,7 @@ fn p2_visual_priority_pass_above_bg_a() {
             autotile_blocks: &autotiles,
             water_sheet_indices: &[],
             palette_id: 0,
+            palette_ids_by_tile: None,
         },
     )
     .expect("compile");
@@ -396,6 +402,7 @@ fn p2_vram_overflow_budget_detection() {
             autotile_blocks: &autotiles,
             water_sheet_indices: &[],
             palette_id: 0,
+            palette_ids_by_tile: None,
         },
     )
     .expect("compile");
@@ -439,6 +446,7 @@ fn p2_large_map_exceeds_320x224_viewport() {
             autotile_blocks: &autotiles,
             water_sheet_indices: &[],
             palette_id: 0,
+            palette_ids_by_tile: None,
         },
     )
     .expect("compile large map");

@@ -360,6 +360,7 @@ fn main() -> Result<(), String> {
             upper_sheet_indices: &upper_sheet,
             autotile_blocks: &autotiles,
             palette_id: 0,
+            palette_ids_by_tile: None,
         },
     )?;
     validate_portals(&compiled_maps, &[])?;
