@@ -1,5 +1,12 @@
 # Diário de desenvolvimento
 
+## 2026-12-21 — MD08.01-C cobertura de padrões D — IN_PROGRESS
+
+- Acrescentado teste de faixa para os padrões 0–49, além dos casos semânticos já cobertos: D46 usa as quatro bordas exteriores, D47/48 equivalem ao centro e D49 ao preview. O teste valida todos os quatro índices dentro da folha 6×8; não afirma equivalência visual dos 50 padrões sem uma referência de imagem por variante.
+- `cargo fmt --all -- --check` passou. A primeira execução do pacote `md-map` falhou no teste read-only por erro de inspeção provocado por temporários em `/tmp`; `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-map/Cargo.toml` passou (11 unitários + 10 integração). `git diff --check` passou.
+- Diagnóstico do lock: PID 2842142 é o `session_lock.py hold` da própria meta `01a29323-7aa7-7a63-b446-6e48ce070a94`, sessão `md08-map-c-animation-20261221`, branch/worktree corretos. `flock` exclusivo fica aberto intencionalmente durante a sessão e não expira por idade; checkpoint revision é metadado antigo, não causa do bloqueio. Mantido ativo.
+- Nenhuma ROM/captura foi regenerada: a alteração é apenas teste. MD08.01 segue `IN_PROGRESS`; água no mapa homologado, comparação visual equivalente e cobertura visual completa ainda estão abertas.
+
 ## 2026-12-21 — MD08.01 água A1/A2/B — IN_PROGRESS
 
 - O compilador de mapa agora decodifica os IDs de água (tipo, máscara de profundidade e padrão), extrai a região A1/A2/B do ChipSet original e compõe quadrantes 8×8. As células guardam três quadros VDP; o runtime avança quadro a cada 6 VBlanks junto da animação C, mantendo a troca de mapa existente.

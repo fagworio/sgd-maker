@@ -176,6 +176,11 @@ Os oito artefatos autorizados foram atualizados in-place na pasta `Meu Drive / a
 - BlastEm `md08-map-corrected-e-f-c.png` SHA `74edc06eafabbeea5e58b91c21ccda563f5570358d270a245e28fb786a7f44ce`; RPG_RT reference `md08-map-rpg-rt-qa-standard-testplay.png` SHA `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`. A prancha vinculada ao ChipSet fonte está em `md08-map-five-stage-interior.png` (1800×1780; SHA `0d612b2de00bb3149eeef7795471f46fdcf5f81c90494e11ecaf350e3e02f0cb`). O arranjo principal de piso/mobília agora acompanha melhor a referência. Diferenças de sprite/HUD/detalhes e animação C/water continuam gates; sem PASS de paridade.
 # MD08.01-C — animação C da cena homologada (2026-12-21)
 
+### Cobertura dos padrões de autotile D
+
+- O teste exercita todos os IDs 0–49 e assegura índices dentro da folha 6×8; as afirmações semânticas explícitas cobrem D46 (quatro bordas), D47/48 (centro) e D49 (preview). Isso é validação de índice/contrato, não substitui evidência visual por variante. `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-map/Cargo.toml`: 11 unitários e 10 integração aprovados.
+- O lock exclusivo pertence ao holder desta meta (`md08-map-c-animation-20261221`, PID 2842142). O `flock` persiste até a sessão fechar, independentemente do tempo; a revisão de checkpoint no metadata não altera o kernel lock. Mantido ativo durante a fatia.
+
 ## MD08.01 — compilação da água A1/A2/B (2026-12-21)
 
 - `md-map` agora decodifica e monta tiles de água A1/A2/B a partir do ChipSet original, incluindo padrão de borda/profundidade e três quadros de animação. `md-assets` exporta a região de água; codegen armazena quadrantes por quadro; runtime os repõe no BG_B a cada 6 VBlanks, integrado ao ciclo já usado por C.

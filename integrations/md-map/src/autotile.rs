@@ -207,6 +207,18 @@ mod tests {
     use super::{resolve_autotile_quadrants, resolve_water_quadrants};
 
     #[test]
+    fn all_ground_autotile_patterns_resolve_inside_the_chipset_sheet() {
+        for id in 0..=49 {
+            let quadrants = resolve_autotile_quadrants(id);
+            assert!(quadrants.into_iter().all(|index| index < 48), "pattern {id}: {quadrants:?}");
+        }
+        assert_eq!(resolve_autotile_quadrants(46), [12, 17, 42, 47]);
+        assert_eq!(resolve_autotile_quadrants(47), resolve_autotile_quadrants(0));
+        assert_eq!(resolve_autotile_quadrants(48), resolve_autotile_quadrants(0));
+        assert_eq!(resolve_autotile_quadrants(49), [0, 1, 6, 7]);
+    }
+
+    #[test]
     fn rm2k3_special_ground_variants_keep_full_border_center_and_preview_distinct() {
         let center = resolve_autotile_quadrants(0);
         let preview = resolve_autotile_quadrants(49);

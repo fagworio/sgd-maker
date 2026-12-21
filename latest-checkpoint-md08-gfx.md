@@ -402,3 +402,10 @@ ROM atual: 262144 bytes; duas builds limpas `QA_AUTODEMO=0` idênticas, SHA-256 
 - Correção de auditoria posterior: D ID 46 deve compor as quatro bordas exteriores (`[12,17,42,47]` no bloco 6×8); 47–48 usam centro e 49 preview. O relato anterior que agrupou 46–48 como centro estava errado. Map0002 atual não usa ID 46; portanto a comparação visual homologada não é evidência desse caso. O teste dedicado cobre a distinção.
 - Contrato RM2K/2003 consultado em [Makerpendium AutoTile](https://www.makerpendium.de/wiki/AutoTile) e [tile_rules.h](https://github.com/depuschm/godot-lcf-editor/blob/main/extension/src/tile_rules.h). Água A1/A2/B ainda cai no caminho estático; não foi corrigida nem homologada nesta fatia.
 - Sem build ou captura da ROM após esse patch. Pendências: água/bordas e frames, renderização de variantes especiais, autotiles D em cena real, substituição de tiles e scroll. MD08.01 e MD08 continuam `IN_PROGRESS`.
+
+## Retomada de teste MD08.01-C — 2026-12-21
+
+- O teste novo agora percorre D0–D49 e verifica que os quatro quadrantes permanecem nos 48 subtiles do bloco; as expectativas explícitas continuam distinguindo D46 `[12,17,42,47]`, D47/48 centro e D49 preview. A tentativa de algoritmo geométrico genérico foi descartada porque a hipótese independente divergiu do layout RM2K3 em D16; não era evidência de defeito no conversor.
+- `cargo fmt --all -- --check` passou. `cargo test --manifest-path integrations/md-map/Cargo.toml` sob `/tmp` falhou no teste de inspeção por quota `EDQUOT`; repetido com `TMPDIR=/dev/shm`, passou: 11 unitários + 10 integração. `git diff --check` passou. Nenhum build ROM/captura nesta mudança de teste.
+- O lock continua no PID 2842142, sessão `md08-map-c-animation-20261221`, com goal ID desta tarefa, branch e worktree corretos. Ele é um `fcntl.flock` exclusivo intencional mantido aberto; não há TTL. O checkpoint revision do metadata está defasado e não libera nem cria o lock. Mantido ativo.
+- Estado `IN_PROGRESS`; validação visual de variantes/autotiles e água no mapa homologado continua pendente.

@@ -268,6 +268,11 @@ Duas builds limpas `TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics c
 
 ## Atualização MD08.01 — água A1/A2/B — 2026-12-21
 
+### Teste de cobertura de padrões D e diagnóstico de lock
+
+- O teste de autotile valida faixa para todos os padrões 0–49 e mantém expectativas explícitas para D46 (`[12,17,42,47]`), D47/48 (centro) e D49 (preview). `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-map/Cargo.toml` passou com 11 testes unitários e 10 de integração. Não houve mudança na ROM nem nas capturas nesta revisão.
+- PID 2842142 mantém o lock exclusivo `megadrive` para esta mesma meta/sessão (`md08-map-c-animation-20261221`). O holder abre `fcntl.flock(LOCK_EX)` e o segura até sinal de encerramento; não existe expiração automática. A revisão antiga no metadata é informativa e não causa nem perpetua o lock. O holder permanece ativo.
+
 - Build manual atualizado com `make -C experiments/md08-real-rtp-graphics assets` e `make -C experiments/md08-real-rtp-graphics build QA_AUTODEMO=0`, usando `--require-real-assets`, fixture QA e RTP local; `EXTRA_FLAGS` vazio, sem `-DQA_AUTODEMO`. ROM: 262144 bytes, SHA-256 `5943ec081db58d54db78db6935dcfcbc6804bfce659502b552ea337f48dbb995`. O SHA permaneceu igual à rodada limpa reproduzível anterior porque Map0002 não contém tiles de água e a nova composição de água não adiciona dados a esta cena.
 - `build/md06_budget_report.json`: Map 2 `Brian's House`, `map_tile_count=266`, `map_water_animation_cells=0`. Esse zero é um gate visual explícito: a ROM atual não serve para afirmar água animada observável em BlastEm.
 - `map_storage_budget` (abstração reutilizada de `md-map`): 266 tiles únicos, 1.721 tiles brutos; 8.512 B de tiles + 8.192 B das duas nametables = 16.704 B VRAM map-only (sem sprites); 13.612 B de dados de mapa na ROM; 300 B de colisão + 256 B de estado = 556 B RAM; 256 B DMA estimados por passo de scroll. O modelo marca VRAM/RAM/DMA como fit. A cena completa reporta 32.096 B VRAM, 1.152 B/frame de DMA estimados e 278 BG tiles, dentro dos limites modelados.
