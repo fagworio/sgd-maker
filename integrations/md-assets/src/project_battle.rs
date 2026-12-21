@@ -402,20 +402,33 @@ mod tests {
     #[test]
     fn selects_only_the_ordered_project_party_and_keeps_database_indices() {
         let mut source = document();
-        let mut actor_two = source.actors[0].clone();
-        actor_two.id = 2;
-        actor_two.name = "Second hero".to_owned();
-        source.actors.push(actor_two);
-        source.source.starting_party_actor_ids = vec![2, 1];
+        for actor_id in 2..=4 {
+            let mut actor = source.actors[0].clone();
+            actor.id = actor_id;
+            actor.name = format!("Hero {actor_id}");
+            source.actors.push(actor);
+        }
+        source.source.starting_party_actor_ids = vec![4, 2, 1, 3];
 
         let battle = select_project_battle_data(&source, Some(2)).expect("battle data");
 
-        assert_eq!(battle.actor_assets.len(), 2);
-        assert_eq!(battle.actor_assets[0].actor_id, 2);
-        assert_eq!(battle.actor_assets[0].actor_spec_index, 1);
-        assert_eq!(battle.actor_assets[1].actor_id, 1);
-        assert_eq!(battle.actor_assets[1].actor_spec_index, 0);
-        assert_eq!(battle.document.actors.len(), 2);
+        assert_eq!(
+            battle
+                .actor_assets
+                .iter()
+                .map(|actor| actor.actor_id)
+                .collect::<Vec<_>>(),
+            vec![4, 2, 1, 3]
+        );
+        assert_eq!(
+            battle
+                .actor_assets
+                .iter()
+                .map(|actor| actor.actor_spec_index)
+                .collect::<Vec<_>>(),
+            vec![3, 1, 0, 2]
+        );
+        assert_eq!(battle.document.actors.len(), 4);
     }
 
     #[test]
