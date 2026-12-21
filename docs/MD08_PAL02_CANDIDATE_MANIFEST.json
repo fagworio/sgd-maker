@@ -1,0 +1,46 @@
+{
+  "schema": "sgd.md08.pal02.candidate-manifest.v1",
+  "status": "IN_PROGRESS",
+  "source": {
+    "branch": "feat/md08-real-rtp-graphics",
+    "code_revision": "3f8edc5",
+    "current_documentation_revision": "60a39ba70757eb083ddf523c775a83f866937d83",
+    "build_affecting_changes_after_code_revision": false,
+    "real_assets_required": true,
+    "qa_autodemo": false
+  },
+  "build": {
+    "command": "LD_LIBRARY_PATH=/home/joaofagner/.local/lib TMPDIR=/dev/shm make clean all QA_AUTODEMO=0 MD08_SCENE_PALETTE_V2=1",
+    "rom_bytes": 262144,
+    "rom_sha256": "666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5",
+    "repeat_build_sha256": "666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5",
+    "header_sha256": "7e6b958936fb7d2c8f9fa715c7ee8d73fc4707c1cef729276fc4d5688d979955",
+    "report_sha256": "e44b3ef0b4e8f0d4def5291c1351fb3559ab0ca1b4f7fd06f28c31b703541bea",
+    "report_schema": "sgd.scene_palette_plan.v1",
+    "report_mode": "scene_palette_v2_baseline_protected",
+    "request_count": 334,
+    "assignments_by_palette": [241, 93, 0, 0],
+    "unique_compiled_tiles": 282,
+    "baseline_rom_sha256": "006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455"
+  },
+  "runtime_capture": {
+    "runner": "BlastEm under isolated Xvfb using existing QaDisplaySession",
+    "palette_v1_capture_sha256": "1beda3cc92f5b52b1fe835593d8e8bc32587a1bca12b767596286c6b00d73bda",
+    "palette_v2_capture_sha256": "3902fefbb7dff210bddf2ccc9154b46e5865fef46229a93bcced2425d5debeda",
+    "visual_observation": "Same exploration scene and geometry; visible wall/floor palette differences.",
+    "limitations": [
+      "This is a PAL.01-versus-PAL.02 BlastEm comparison, not strict RPG_RT parity.",
+      "PAL.02 candidate limits map assignment to PAL0/PAL1 because actor/UI bank ownership remains in the existing runtime.",
+      "The objective is weighted RGB3/luminance distance, not OKLab; 212 tiles remain lossy in the measured map.",
+      "The managed RPG_RT capture currently available is a fade-in frame and is not suitable as a homologation reference.",
+      "The capture is visual only; SDL dummy audio provides no XGM2 evidence."
+    ]
+  },
+  "reconciliation": {
+    "requested_diff": "git diff --stat 28871fa..954aaed",
+    "requested_diff_result": "4 documentation files, 41 insertions; no build-affecting changes.",
+    "local_source_since_954aaed": "PAL.02 implementation changes affect Rust compiler/planner and optional experimental build path; no crates/, plugins/, root scripts/, or main.c changes.",
+    "branch_remote_head": "ec9f3746e8ff393a9b64bab0891f7003af01876d",
+    "push_status": "not confirmed; local commits are ahead and prior HTTPS push lacked credentials"
+  }
+}
