@@ -322,12 +322,32 @@ pub fn quantize_to_md_palette15_local_contrast(
         colors[slot + 1] = color;
     }
     let used = selected.len() + 1;
+    let palette = MdPalette {
+        colors,
+        used_colors: used,
+    };
+    let out_indices = remap_indices_to_palette15(palette_rgb, indices, &palette);
+    Ok((
+        palette,
+        out_indices,
+    ))
+}
+
+/// Remaps indexed pixels to an already selected BGR9 palette. Source index zero remains
+/// transparent. Scene planners can reuse it to apply a selected palette consistently to the
+/// source indices consumed by a map compiler.
+pub fn remap_indices_to_palette15(
+    palette_rgb: &[[u8; 3]],
+    indices: &[u8],
+    palette: &MdPalette,
+) -> Vec<u8> {
     let mut remap = [0u8; 256];
+    let used = palette.used_colors.min(16);
     for (source_index, &rgb) in palette_rgb.iter().enumerate().skip(1).take(255) {
         let target = rgb_to_md_bgr9(rgb[0], rgb[1], rgb[2]);
         let mut best_slot = 1u8;
         let mut best_distance = i32::MAX;
-        for (slot, &candidate) in colors.iter().enumerate().take(used).skip(1) {
+        for (slot, &candidate) in palette.colors.iter().enumerate().take(used).skip(1) {
             let distance = bgr9_ramp_distance(target, candidate) as i32;
             if distance < best_distance {
                 best_distance = distance;
@@ -336,15 +356,16 @@ pub fn quantize_to_md_palette15_local_contrast(
         }
         remap[source_index] = best_slot;
     }
-
-    let out_indices = indices.iter().map(|&index| remap[index as usize]).collect();
-    Ok((
-        MdPalette {
-            colors,
-            used_colors: used,
-        },
-        out_indices,
-    ))
+    indices
+        .iter()
+        .map(|&source_index| {
+            if source_index == 0 {
+                0
+            } else {
+                remap[source_index as usize]
+            }
+        })
+        .collect()
 }
 
 /// Evaluates full VDP budget for a scene (Explore or Battle).
@@ -395,7 +416,9 @@ pub fn evaluate_scene_budget(
 
 #[cfg(test)]
 mod tests {
-    use super::{bgr9_ramp_distance, quantize_to_md_palette15_local_contrast};
+    use super::{
+        MdPalette, bgr9_ramp_distance, quantize_to_md_palette15_local_contrast, rgb_to_md_bgr9,
+    };
 
     fn luma_level(bgr9: u16) -> u8 {
         let r = (bgr9 >> 1) & 7;
@@ -450,6 +473,22 @@ mod tests {
         let second = quantize_to_md_palette15_local_contrast(&palette, &indices, 4, 2).unwrap();
         assert_eq!(first, second);
         assert!(quantize_to_md_palette15_local_contrast(&palette, &indices, 3, 2).is_err());
+    }
+
+    #[test]
+    fn remap_uses_the_scene_palette_and_keeps_zero_transparent() {
+        let source_palette = vec![[0, 0, 0], [255, 0, 0], [0, 0, 255], [128, 0, 0]];
+        let mut colors = [0u16; 16];
+        colors[1] = rgb_to_md_bgr9(255, 0, 0);
+        colors[2] = rgb_to_md_bgr9(0, 0, 255);
+        let selected = MdPalette {
+            colors,
+            used_colors: 3,
+        };
+        assert_eq!(
+            super::remap_indices_to_palette15(&source_palette, &[0, 1, 2, 3], &selected),
+            vec![0, 1, 2, 1]
+        );
     }
 
     #[test]

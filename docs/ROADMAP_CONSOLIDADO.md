@@ -2,6 +2,12 @@
 
 **Atualização arquitetural:** 2026-12-21
 
+### PAL.01 — hipótese de pesos por rampa e amostragem da cena (2026-12-21)
+
+Foram avaliadas e rejeitadas duas alterações ao plano global: a amostragem ponderada pelos usos de Map0002 melhorou D2, mas regrediu D5 e achatou D11; um peso aditivo de rampas reduziu erro médio em D11, mas perdeu cores efetivas e contraste e também regrediu D5. O código da ROM foi restaurado ao baseline quantizador homologado. Um helper determinístico para remapear índices usando uma paleta já planejada foi adicionado e testado, ainda sem consumidor no compilador.
+
+**Próxima alteração mínima:** PAL.02 deve definir pedido/resultado versionado por tile 8×8 e cena, para que cada referência possa carregar seu banco; medir Pareto de materiais (cores efetivas, ΔOKLab, contraste e reconstrução) antes de aplicar. Não fixar bancos por material e não antecipar dithering/efeitos. Não declarar ganho visual nesta revisão.
+
 ### PAL.01 — regressão sintética de rampa lilás (2026-12-21)
 
 Incluída cobertura para dois tons frios de uma rampa lilás competindo com cores de outros grupos de tiles. A seleção mantém ambos sob suporte primário equivalente; os cinco testes focados de contraste/rampa passaram. A auditoria real Map0002 não foi alterada nesta fatia. A parede continua limitada pela paleta global anterior à composição, então a próxima alteração mínima permanece PAL.02: contrato de pedidos por cena e tile 8×8, sem fixar bancos a materiais.
