@@ -537,4 +537,39 @@ mod tests {
         assert!(effective.contains(&sgd_maker_md_gfx::rgb_to_md_bgr9(96, 96, 96)));
         assert!(effective.contains(&sgd_maker_md_gfx::rgb_to_md_bgr9(96, 128, 96)));
     }
+
+    #[test]
+    fn local_contrast_quantizer_preserves_a_cool_lilac_ramp_pair() {
+        // Keep a cool, low-contrast ramp together when both levels have equal primary support.
+        // This guards the wall-like material class that is easy to lose beside larger flat areas.
+        let mut palette_rgb = vec![[0, 0, 0]; 17];
+        palette_rgb[1] = [96, 96, 128];
+        palette_rgb[16] = [128, 96, 160];
+        for (index, color) in (2..=15).zip([
+            [0, 0, 255], [0, 64, 255], [0, 128, 255], [0, 192, 255], [0, 255, 255],
+            [0, 0, 128], [0, 64, 128], [0, 128, 128], [0, 192, 128], [0, 255, 128],
+            [128, 0, 255], [128, 64, 255], [128, 128, 255], [128, 192, 255],
+        ]) {
+            palette_rgb[index] = color;
+        }
+
+        let mut indices = vec![0u8; 15 * 8 * 8];
+        for y in 0..8 {
+            for x in 0..8 {
+                indices[y * 15 * 8 + x] = if (x + y) % 2 == 0 { 1 } else { 16 };
+            }
+        }
+        for tile in 1..15 {
+            for y in 0..8 {
+                let start = y * 15 * 8 + tile * 8;
+                indices[start..start + 4].fill(tile as u8 + 1);
+            }
+        }
+
+        let (palette, _) =
+            quantize_to_md_palette15_local_contrast(&palette_rgb, &indices, 15 * 8, 8).unwrap();
+        let effective = &palette.colors[1..palette.used_colors];
+        assert!(effective.contains(&sgd_maker_md_gfx::rgb_to_md_bgr9(96, 96, 128)));
+        assert!(effective.contains(&sgd_maker_md_gfx::rgb_to_md_bgr9(128, 96, 160)));
+    }
 }
