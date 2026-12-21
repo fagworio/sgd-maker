@@ -11,6 +11,7 @@
 - Aplicação PAL.02 também rejeita atribuições conflitantes caso fontes sobrepostas escrevam banco/índice diferente no mesmo pixel; teste cobre não sobreposição geométrica dos 12 blocos autotile e compilação QA real passou com o gate.
 - Gates repetidos depois do preview passaram: fmt, Clippy workspace, workspace 365 aprovados/7 ignorados, teste focado de paleta 4/4, build QA/RTP `--require-real-assets` e `git diff --check`.
 - Código em commits locais `ab6b4ef` (planejador V2) e `99b738d` (preview/reconstrução e comparação D11). Push não concluído: `git push origin feat/md08-real-rtp-graphics` falhou por falta de usuário/credencial HTTPS; GitHub connector também recusou criação de blob com HTTP 403 `Resource not accessible by integration`. Ref remoto observado continua em `ec9f3746e8ff393a9b64bab0891f7003af01876d`; ambos os commits locais seguem não publicados.
+- Gate de ativação: auditoria de `main.c` mostra `PAL_setPalette(PAL0, md08_explore_pal0, DMA)` na exploração e nenhuma carga de PAL1, embora células compiladas mantenham bits PAL. A saída V2 usa PAL1; não ativar na ROM sem carregar o banco. A instrução vigente manda manter `main` intacto, então contrato de carregamento compatível ou revisão explícita dessa restrição é necessário. Não houve mudança em `main`.
 
 ## Identidade de origem por tile e bancos VDP — 2026-12-21
 

@@ -70,6 +70,10 @@ Após essa alteração passaram `cargo fmt --all -- --check`, `TMPDIR=/dev/shm c
 
 Commits locais: `ab6b4ef` e `99b738d`. Push permaneceu pendente: Git retornou `could not read Username for 'https://github.com'`; o conector de GitHub, usando o mesmo repositório, retornou 403 `Resource not accessible by integration` ao criar blob. A referência remota permaneceu em `ec9f3746e8ff393a9b64bab0891f7003af01876d`; nenhum push foi confirmado.
 
+## Gate adicional para ativação na ROM
+
+Auditoria read-only de `experiments/md08-real-rtp-graphics/src/main.c`: a exploração chama `PAL_setPalette(PAL0, md08_explore_pal0, DMA)` na linha 325 e não há carga de `md08_explore_pal1`; ao desenhar células, o runtime preserva os bits de paleta nos words BG_A/BG_B (linhas 351–357). Logo, ativar a candidata, que atribui tiles PAL1, sem contrato de carregamento do banco 1 renderizaria cores incorretas. A restrição original pede que `main` permaneça intacto. Não ativei a saída de duas paletas: o próximo gate arquitetural precisa prover a carga explícita de bancos na cena sem alterar `main`, ou renegociar essa restrição antes de qualquer alteração runtime.
+
 ### Relatório dos anexos e ponto atual do conversor
 
 O relatório textual anexado diagnostica uma rampa lilás que perde tons intermediários no estágio de quantização BGR9 e recomenda preservação de rampa/contraste por material. A imagem de fluxo de PAL.02 propõe parser da paleta original, planejamento simultâneo da cena, quantização em tiles 8×8 e allocator; a imagem da parede D11 é um exemplo explicativo esquemático, não uma captura de origem verificável. A primeira prancha do histórico (cinco estágios) ajudou a atribuir a primeira diferença ao estágio de paleta, mas não elimina diferenças posteriores do renderer.
