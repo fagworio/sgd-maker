@@ -177,6 +177,21 @@ pub fn apply_scene_palette_plan(
     if plan.schema != SCENE_PALETTE_PLAN_V2_SCHEMA {
         return Err(format!("unsupported scene palette plan schema {}", plan.schema));
     }
+    if plan.scene_id != collection.quantization_request.scene_id {
+        return Err(format!(
+            "scene palette plan belongs to scene '{}', expected '{}'",
+            plan.scene_id, collection.quantization_request.scene_id
+        ));
+    }
+    if collection.quantization_request.schema != SCENE_PALETTE_REQUEST_V2_SCHEMA {
+        return Err(format!(
+            "unsupported scene palette request schema {}",
+            collection.quantization_request.schema
+        ));
+    }
+    if plan.palettes.len() != 4 {
+        return Err(format!("scene palette plan has {} banks, expected 4", plan.palettes.len()));
+    }
     if plan.tiles.len() != collection.quantization_request.tiles.len() {
         return Err(format!(
             "incomplete scene palette plan: {} assignments for {} requested tiles",
@@ -194,21 +209,45 @@ pub fn apply_scene_palette_plan(
     if actual_ids.len() != plan.tiles.len() || actual_ids != expected_ids {
         return Err("scene palette plan tile identities do not match its request".to_owned());
     }
+    let requests_by_id: BTreeMap<u32, &TilePaletteRequestV2> = collection
+        .quantization_request
+        .tiles
+        .iter()
+        .map(|request| (request.tile_id, request))
+        .collect();
     let mut remapped = chipset.clone();
     let mut palette_ids_by_tile = BTreeMap::new();
     let mut pixel_assignments = BTreeMap::<usize, (u8, u8)>::new();
     for assignment in &plan.tiles {
+        let request = requests_by_id
+            .get(&assignment.tile_id)
+            .ok_or_else(|| format!("palette plan references unknown tile {}", assignment.tile_id))?;
+        if assignment.bank >= 4 || request.allowed_banks & (1 << assignment.bank) == 0 {
+            return Err(format!(
+                "plan for tile {} uses forbidden palette bank {} (allowed mask 0x{:X})",
+                assignment.tile_id, assignment.bank, request.allowed_banks
+            ));
+        }
+        if assignment.has_transparency != request.has_transparency {
+            return Err(format!("plan for tile {} changed its transparency contract", assignment.tile_id));
+        }
         let source = collection
             .source_by_tile_id
             .get(&assignment.tile_id)
             .copied()
             .ok_or_else(|| format!("palette plan references unknown tile {}", assignment.tile_id))?;
         let mapping: BTreeMap<u16, u8> = assignment.color_indices.iter().copied().collect();
-        if mapping.values().any(|index| *index == 0 || *index > 15) {
-            return Err(format!("plan for tile {} has an invalid 4bpp color index", assignment.tile_id));
+        if mapping.len() != assignment.color_indices.len() {
+            return Err(format!("plan for tile {} repeats a source color", assignment.tile_id));
         }
-        if assignment.bank >= 4 || plan.palettes.len() != 4 {
-            return Err(format!("invalid palette bank {} for tile {}", assignment.bank, assignment.tile_id));
+        let source_colors: BTreeSet<u16> = request.color_histogram.iter().map(|(color, _)| *color).collect();
+        if mapping.keys().copied().collect::<BTreeSet<_>>() != source_colors {
+            return Err(format!("plan for tile {} does not map exactly its requested source colors", assignment.tile_id));
+        }
+        if mapping.values().any(|index| {
+            *index == 0 || *index > 15 || usize::from(*index) >= plan.palettes[assignment.bank as usize].used_colors
+        }) {
+            return Err(format!("plan for tile {} has an invalid 4bpp color index", assignment.tile_id));
         }
         for (tile_x, tile_y) in source_regions(source) {
             for y in tile_y..tile_y + 8 {
@@ -411,6 +450,58 @@ mod tests {
         assert_eq!(preview.len(), 480 * 256 * 3);
         assert_eq!(&preview[192 * 3..192 * 3 + 3], &[24, 16, 40]);
         assert_eq!(&preview[193 * 3..193 * 3 + 3], &[36, 72, 109]);
+    }
+
+    #[test]
+    fn scene_palette_application_rejects_plan_scene_bank_and_transparency_mismatches() {
+        let image = DecodedAssetImage {
+            category: AssetCategory::ChipSet,
+            name: "palette-contract-probe".to_owned(),
+            width: 480,
+            height: 256,
+            palette_rgb: vec![[0, 0, 0], [32, 64, 96]],
+            indices: vec![1; 480 * 256],
+            origin: AssetOrigin::ProjectLocal,
+            source_path: PathBuf::from("fixture-only"),
+            source_sha256: String::new(),
+        };
+        let map = MapSource {
+            id: 2,
+            name: "contract probe".to_owned(),
+            width: 1,
+            height: 1,
+            chipset_id: 1,
+            scroll_type: 0,
+            lower_layer: vec![5000],
+            upper_layer: vec![10000],
+        };
+        let collection = collect_scene_palette_request("scene-contract", &image, &map, 1)
+            .expect("collection");
+        let plan = plan_scene_palettes_quantized(&collection.quantization_request);
+
+        let mut wrong_scene = plan.clone();
+        wrong_scene.scene_id = "another-scene".to_owned();
+        assert!(apply_scene_palette_plan(&image, &collection, &wrong_scene)
+            .expect_err("a plan from another scene must be rejected")
+            .contains("belongs to scene"));
+
+        let mut forbidden_bank = plan.clone();
+        forbidden_bank.tiles[0].bank = 1;
+        assert!(apply_scene_palette_plan(&image, &collection, &forbidden_bank)
+            .expect_err("a disallowed bank must be rejected")
+            .contains("forbidden palette bank"));
+
+        let mut changed_transparency = plan.clone();
+        changed_transparency.tiles[0].has_transparency = true;
+        assert!(apply_scene_palette_plan(&image, &collection, &changed_transparency)
+            .expect_err("transparency semantics must match the request")
+            .contains("transparency contract"));
+
+        let mut unexpected_source_color = plan;
+        unexpected_source_color.tiles[0].color_indices.push((0x3ff, 1));
+        assert!(apply_scene_palette_plan(&image, &collection, &unexpected_source_color)
+            .expect_err("a plan cannot introduce source colors outside the request")
+            .contains("exactly its requested source colors"));
     }
 
     #[test]

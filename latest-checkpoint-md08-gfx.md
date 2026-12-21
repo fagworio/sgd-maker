@@ -644,3 +644,9 @@ RPG_RT QA fixture reference was captured under Wine with the RTP path in a dispo
 - Frames estáveis PAL.01/PAL.02 em BlastEm apresentam a mesma exploração e geometria com mudança visível de paleta. A captura RPG_RT gerenciada está no fade-in; a comparação equivalente permanece pendente. Áudio dummy não homologa XGM2.
 - Preservar status `IN_PROGRESS`: PAL.02 segue opt-in, usa métrica ponderada RGB3/luminância (não OKLab), 212 tiles são lossy e mapa usa PAL0/PAL1 devido à posse atual das outras paletas pelo runtime. Manifesto de correspondência: [`docs/MD08_PAL02_CANDIDATE_MANIFEST.json`](docs/MD08_PAL02_CANDIDATE_MANIFEST.json).
 - HEAD local `60a39ba70757eb083ddf523c775a83f866937d83`; remoto observado `ec9f3746e8ff393a9b64bab0891f7003af01876d`. Push continua sem confirmação por indisponibilidade de credenciais HTTPS.
+## PAL.02 — hardening do contrato request/plan (2026-12-21)
+
+- Mudança em `integrations/md-assets/src/scene_palette.rs`: o consumidor do plano verifica schema e cena, formato de quatro bancos, permissão do banco por tile, transparência, mapeamento fonte exato e intervalo de índices. Planos incompatíveis agora falham antes de remapear pixels.
+- Novo teste negativo cobre cena incorreta, banco não permitido, transparência divergente e cor-fonte extra. Focais scene_palette 6 passaram; fmt, Clippy workspace e testes workspace passaram (365 aprovados, 7 ignorados). Builds `make assets` estritas com assets reais passaram com PAL.01 e PAL.02 opt-in.
+- PAL.02 ainda atribui os 334 pedidos do Map0002 a PAL0/PAL1 (241/93); 212 tiles têm perda e o objetivo continua sendo proxy ponderada, não OKLab. Proveniência rica, cena completa (mapa+atores+HUD+fontes+animações) e paridade RPG_RT seguem pendentes.
+- Não declarar PASS global. Registrar esta alteração no commit, reconstruir ROM da revisão final e manter o checkpoint/manifesto alinhados ao SHA resultante.
