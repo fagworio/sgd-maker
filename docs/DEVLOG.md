@@ -15,6 +15,7 @@
 - O dado reduz a ambiguidade do próximo diferencial visual: padrões fora das 32 combinações precisam de vetor sintético/teste de tile ou fixture QA pequena; não devem ser inferidos como visualmente homologados por contagem ou compilação.
 - O relatório inclui as coordenadas LMU de cada célula. `tools/md08_autotile_evidence.py` usou esses pontos para montar atlas original × tiles compilados: 32 variantes, 187 usos, ChipSet fonte SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`, header SHA `d64eeb371adee900bdbedbac068d089f013f35831c549f0314a08d1c12913809`. A reconstituição do tilemap comparou 8.192 pixels após a paleta BGR9, com zero divergências.
 - Artefato `sgd-maker-md08-graphics-fix-autotiles.png`: 1584×1360, 117873 bytes, SHA-256 `7c48aec852a7a1fb8084e7a452255ce73cd3e23feb43d9f5639d738188db9e33`. O resultado valida a saída de dados compilados nas coordenadas reais; não substitui inspeção do runtime no BlastEm. MD08.01 continua `IN_PROGRESS`.
+- Upload Drive plano confirmado: ID `1Y0PKOPCseo6d2RykcfvKWRGt5Z8tQSqL`, parent `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`; tamanho e `sha256Checksum` conferem com o arquivo local.
 
 ## 2026-12-21 — MD08.01 água A1/A2/B — IN_PROGRESS
 
