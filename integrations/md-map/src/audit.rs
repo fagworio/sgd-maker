@@ -217,14 +217,14 @@ fn decode_u16_le_vec(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// Parses `ChipSet` records (`0x1b` in `RPG_RT.ldb`) in read-only mode.
+/// Parses `ChipSet` records (`0x14` in `RPG_RT.ldb`) in read-only mode.
 pub fn parse_ldb_chipsets(ldb_bytes: &[u8]) -> Result<BTreeMap<u32, ChipsetSpec>, String> {
     let mut pos = skip_lcf_header(ldb_bytes)?;
     let root_chunks = read_chunks(ldb_bytes, &mut pos)?;
     let mut chipsets = BTreeMap::new();
 
     for (tag, payload) in root_chunks {
-        if tag != 0x1b {
+        if tag != 0x14 {
             continue;
         }
         let mut cpos = 0usize;
@@ -232,12 +232,15 @@ pub fn parse_ldb_chipsets(ldb_bytes: &[u8]) -> Result<BTreeMap<u32, ChipsetSpec>
         for _ in 0..count {
             let id = read_varint(payload, &mut cpos)?;
             let fields = read_chunks(payload, &mut cpos)?;
+            // These match liblcf's defaults when optional passability chunks are absent.
+            let mut upper_masks = vec![0x0f; UPPER_PASSABILITY_COUNT];
+            upper_masks[0] = PASS_ABOVE | PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP;
             let mut spec = ChipsetSpec {
                 id,
                 name: String::new(),
                 chipset_name: String::new(),
                 lower_masks: vec![0x0f; LOWER_PASSABILITY_COUNT],
-                upper_masks: vec![0x1f; UPPER_PASSABILITY_COUNT],
+                upper_masks,
             };
             for (ftag, fval) in fields {
                 match ftag {
@@ -253,6 +256,77 @@ pub fn parse_ldb_chipsets(ldb_bytes: &[u8]) -> Result<BTreeMap<u32, ChipsetSpec>
     }
 
     Ok(chipsets)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn encode_varint(mut value: usize) -> Vec<u8> {
+        let mut bytes = vec![(value & 0x7f) as u8];
+        value >>= 7;
+        while value != 0 {
+            bytes.push(0x80 | (value & 0x7f) as u8);
+            value >>= 7;
+        }
+        bytes.reverse();
+        bytes
+    }
+
+    fn chunk(tag: u32, payload: &[u8]) -> Vec<u8> {
+        let mut bytes = encode_varint(tag as usize);
+        bytes.extend(encode_varint(payload.len()));
+        bytes.extend(payload);
+        bytes
+    }
+
+    #[test]
+    fn parses_real_ldb_chipset_chunk_and_ignores_empty_1b_chunk() {
+        let mut record = encode_varint(1);
+        record.extend(chunk(0x01, b"Dungeon"));
+        record.extend(chunk(0x02, b"Dungeon"));
+        let lower: Vec<u8> = (0..LOWER_PASSABILITY_COUNT)
+            .map(|i| (i % 0x40) as u8)
+            .collect();
+        let upper: Vec<u8> = (0..UPPER_PASSABILITY_COUNT)
+            .map(|i| (i % 0x20) as u8)
+            .collect();
+        record.extend(chunk(0x04, &lower));
+        record.extend(chunk(0x05, &upper));
+        record.push(0); // end of chipset record fields
+
+        let mut chipset_table = encode_varint(1);
+        chipset_table.extend(record);
+        let mut ldb = encode_varint(11);
+        ldb.extend(b"LcfDataBase");
+        ldb.extend(chunk(0x14, &chipset_table));
+        ldb.extend([0x1b, 0]); // Empty non-ChipSet root chunk in real LDB files.
+
+        let chipsets = parse_ldb_chipsets(&ldb).expect("ChipSet chunk should parse");
+        let parsed = chipsets.get(&1).expect("ChipSet 1");
+        assert_eq!(parsed.name, "Dungeon");
+        assert_eq!(parsed.chipset_name, "Dungeon");
+        assert_eq!(parsed.lower_masks, lower);
+        assert_eq!(parsed.upper_masks, upper);
+    }
+
+    #[test]
+    fn absent_chipset_masks_use_liblcf_defaults() {
+        let mut record = encode_varint(1);
+        record.extend(chunk(0x01, b"Default"));
+        record.push(0);
+        let mut chipset_table = encode_varint(1);
+        chipset_table.extend(record);
+        let mut ldb = encode_varint(11);
+        ldb.extend(b"LcfDataBase");
+        ldb.extend(chunk(0x14, &chipset_table));
+
+        let chipsets = parse_ldb_chipsets(&ldb).expect("ChipSet chunk should parse");
+        let parsed = chipsets.get(&1).expect("ChipSet 1");
+        assert_eq!(parsed.lower_masks, vec![0x0f; LOWER_PASSABILITY_COUNT]);
+        assert_eq!(parsed.upper_masks[0], 0x1f);
+        assert!(parsed.upper_masks[1..].iter().all(|&mask| mask == 0x0f));
+    }
 }
 
 /// Parses `Map*.lmu` dimensions, chipset_id, `lower_layer`, and `upper_layer` in read-only mode.

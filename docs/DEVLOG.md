@@ -1,5 +1,15 @@
 # Diário de desenvolvimento
 
+## 2026-12-21 — MD08.01 mapa LMT real — IN_PROGRESS
+
+- A fonte selecionada foi `Map0002.lmu` (20×15, ChipSet 3 “Interior”), definida como início do jogador em `RPG_RT.lmt` nas coordenadas (10,6). A origem continua sendo a fixture QA descartável; o arquivo do projeto e o RTP instalado não foram adicionados ao Git.
+- A auditoria encontrou uma leitura incorreta do chunk superior de ChipSets: o parser usava `0x1b`, vazio nesta LDB, quando liblcf identifica `0x14` como tabela de ChipSets. O parser agora lê `0x14` e usa os defaults de máscaras de passabilidade de liblcf quando os campos opcionais faltam. Dois testes sintéticos cobrem chunk correto e defaults.
+- `md06_compile` agora resolve o ChipSet real pelo nome declarado no mapa (precedência projeto > RTP), compila as camadas e colisões via `md03_maps`, e emite o início LMT. A seleção anterior de mapas geométricos Village/Shrine foi removida. O runtime lê `bg_a`/`bg_b` gerados e inicializa pela posição do LMT; conteúdo antigo de eventos/demo ainda não foi conciliado nesta fatia.
+- Build de assets com `--require-real-assets` e RTP instalado passou. O relatório selecionou Map 2, 241 tiles únicos, 11 tiles de prioridade superior e 680 células superiores transparentes; budget calculado indicou VRAM 30912/fit e DMA 1024/fit. ROM manual `QA_AUTODEMO=0`, sem `-DQA_AUTODEMO`, compilou; SHA-256 `a294fa6c9dded0bd4c151eaace5bb7a4195c9856709f40e0c84ca305f1933ba2`.
+- Captura BlastEm `experiments/md08-real-rtp-graphics/out/captures/md08-map-blastem-20261221.png` (640×480), SHA-256 `416445d3533e51574628293feb10ef7db81e8c21e2d14a180ad7dee9ad01c920`, mostra o interior derivado do ChipSet real. Uma tentativa de `RPG_RT.exe TestPlay Window` em cópia descartável resultou em quadro preto; foi encerrada e não conta como comparação. RPG_RT/BlastEm equivalente do mapa continua pendente.
+- `cargo fmt --all -- --check`, Clippy do workspace e `git diff --check` passaram. `cargo test --workspace` falhou em 35 testes por `EDQUOT` ao criar dados temporários; os testes de integração `md-assets` também falharam por `EDQUOT`. `md-map` teve 3/4 testes passando; o teste restante recebeu `inspection status=error`, ainda sem causa isolada. Portanto os gates de teste não estão verdes nesta retomada.
+- Lock `megadrive` permanece mantido por esta sessão. `RPG_RT.edb` não rastreado foi preservado e excluído do staging; `crates/`, `plugins/`, `scripts/` e o checkout principal não foram alterados. MD08 permanece `IN_PROGRESS`.
+
 ## 2026-12-21 — MD08 formação real 4×3 em BlastEm — IN_PROGRESS
 
 - Auditoria do runtime/exporter e uma fixture QA descartável confirmaram `System.party=[1,2,3,4]` (Zack, Albert, Vance e Craise) contra a tropa 0002 (Horse + dois Mantis; três membros, dois assets Monster). O `RPG_RT.ldb` da fixture tem SHA-256 `764d04d7f6ff16b2d9db8473cdd667271b5ef12160c464206d75e371493288fa`; nenhum arquivo da fixture foi alterado.

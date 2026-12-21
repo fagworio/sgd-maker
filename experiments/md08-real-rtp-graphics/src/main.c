@@ -65,10 +65,10 @@ static BattleContext battle;
 static PartyRuntime party;
 
 static u8 map_index = 0;
-static u16 logical_x = 3;
-static u16 logical_y = 5;
-static s16 pixel_x = 48;
-static s16 pixel_y = 80;
+static u16 logical_x = MD08_START_LOGICAL_X;
+static u16 logical_y = MD08_START_LOGICAL_Y;
+static s16 pixel_x = MD08_START_LOGICAL_X * METATILE_PX;
+static s16 pixel_y = MD08_START_LOGICAL_Y * METATILE_PX;
 static s16 cam_x = 0;
 static s16 cam_y = 0;
 static s8 facing_dx = 1;
@@ -311,8 +311,8 @@ static void enter_explore_scene(void) {
     VDP_loadTileData((const u32 *)md08_system2_tiles, system2_vram_tile, MD08_SYSTEM2_TILE_COUNT, DMA);
 
     const Md03MapAsset *m = &md03_maps[map_index];
-    const u16 *bg_b_src = (map_index == 0) ? md08_village_bg_b : md08_shrine_bg_b;
-    const u16 *bg_a_src = (map_index == 0) ? md08_village_bg_a : md08_shrine_bg_a;
+    const u16 *bg_b_src = m->bg_b;
+    const u16 *bg_a_src = m->bg_a;
     for (u16 py = 0; py < m->phys_h; py++) {
         for (u16 px = 0; px < m->phys_w; px++) {
             u16 off = py * m->phys_w + px;
@@ -537,7 +537,7 @@ static void render_menu_window(void) {
 
 static void set_menu_backdrop(u8 enable) {
     const Md03MapAsset *m = &md03_maps[map_index];
-    const u16 *bg_b_src = (map_index == 0) ? md08_village_bg_b : md08_shrine_bg_b;
+    const u16 *bg_b_src = m->bg_b;
     u16 sx = (u16)(cam_x >> 3);
     u16 sy = (u16)(cam_y >> 3);
     u16 bg_attr = TILE_ATTR_FULL(PAL3, 0, FALSE, FALSE, ui_vram_tile + UI_TILE_BG);

@@ -1,5 +1,14 @@
 # Checkpoint MD08 — composição de batalha e formação dinâmica
 
+## Retomada MD08.01 — mapa real da posição inicial — 2026-12-21
+
+- Estado de entrada: branch `feat/md08-real-rtp-graphics`, HEAD `76c55a8b8a41eb54a4c5ba3b1858a48da587b987`; lock `megadrive` adquirido pela sessão `md08-map-engine-20261221` (holder PID 2756479). O holder antigo desta própria tarefa foi autorizado pelo usuário a ser encerrado; a tentativa descartável `RPG_RT.exe` PID 2775721 foi encerrada após screenshot preto.
+- No projeto QA, o LMT seleciona Map 2 “Brian's House”, 20×15, início lógico (10,6), ChipSet 3 “Interior”. `md06_compile` passou em modo estrito com RTP instalado e reportou 241 tiles únicos, 11 tiles superiores prioritários e 680 células superiores transparentes. O ChipSet selecionado é o recurso real de projeto; resolução mantém precedência projeto > RTP.
+- Causa do mapa geométrico: o parser procurava LDB chunk `0x1b`, enquanto a tabela ChipSets real é `0x14`; então o mapa compilado não recebia a tabela correta e a ROM selecionava dados demonstrativos. Corrigido em `integrations/md-map/src/audit.rs`, junto dos defaults de máscaras liblcf; `md06_compile.rs` passa a selecionar mapa LMT e gerar camadas do mapa real. `main.c` lê `bg_a`/`bg_b` e macros de início.
+- ROM manual `QA_AUTODEMO=0` construída, sem `-DQA_AUTODEMO`: 262144 bytes, SHA-256 `a294fa6c9dded0bd4c151eaace5bb7a4195c9856709f40e0c84ca305f1933ba2`. Captura BlastEm 640×480 em `experiments/md08-real-rtp-graphics/out/captures/md08-map-blastem-20261221.png`, SHA-256 `416445d3533e51574628293feb10ef7db81e8c21e2d14a180ad7dee9ad01c920`. Test Play RPG_RT resultou preto e foi descartado; comparação equivalente pendente.
+- `cargo fmt --all -- --check`, Clippy workspace e `git diff --check` passaram. `cargo test --workspace` falhou (35 testes) criando temporários com `EDQUOT`; `cargo test` de `md-assets` também teve falhas `EDQUOT`; `md-map` passou 3/4 (um erro de status de inspeção ainda não explicado). Falta reproduzir testes após resolver quota/erro de fixture.
+- Limites: mapa real renderizado em BlastEm, mas navegação, comparação com RPG_RT, cobertura de autotiles/IDs por cena e dissolução do overlay demo de eventos não estão homologadas. Não se altera o escopo de Event VM/FSM/menu/XGM2/SRAM nesta fatia. `crates/`, `plugins/`, `scripts/`, `main` e RTP versionado seguem intactos; `RPG_RT.edb` ficou fora do staging. Status geral `IN_PROGRESS`.
+
 **Atualizado:** 2026-12-21
 **Estado:** `IN_PROGRESS`
 **Branch/worktree:** `feat/md08-real-rtp-graphics` — `/home/joaofagner/workfolder/sgd-maker-md08-gfx`

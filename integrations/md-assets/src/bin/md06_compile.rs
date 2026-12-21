@@ -14,11 +14,10 @@ use sgd_maker_md_gfx::{MdPalette, Tile8x8, deduplicate_tiles_with_flips, rgb_to_
 use sgd_maker_md_ir::{
     IrChoiceCancelMode, IrEventCommand, IrEventLayer, IrEventPage, IrEventTrigger, IrMap,
     IrMapEvent, IrMapKind, IrNpcGraphic, IrPageCondition, IrSwitchOp, IrVariableOp,
-    IrVariableOperand, load_ir_from_project,
+    IrVariableOperand,
 };
 use sgd_maker_md_map::{
-    ChipsetSpec, LOWER_PASSABILITY_COUNT, MapSource, PASS_ABOVE, PASS_DOWN, PASS_LEFT, PASS_RIGHT,
-    PASS_UP, TilesetInput, UPPER_PASSABILITY_COUNT, compile_maps, emit_sgdk_maps_header,
+    TilesetInput, audit_project_maps_readonly, compile_maps, emit_sgdk_maps_header,
     validate_portals,
 };
 use std::collections::BTreeMap;
@@ -52,6 +51,17 @@ struct AssetSourceProvenance {
 #[derive(Serialize)]
 struct Md08AssetBuildReport {
     real_assets_required: bool,
+    selected_map_id: u32,
+    selected_map_name: String,
+    selected_map_start_x: u32,
+    selected_map_start_y: u32,
+    selected_map_width: u32,
+    selected_map_height: u32,
+    selected_map_chipset_id: u32,
+    selected_map_chipset_name: String,
+    map_tile_count: usize,
+    map_upper_priority_tiles: usize,
+    map_transparent_upper_cells: usize,
     selected_troop_id: u32,
     selected_troop_members: usize,
     enemy_asset_count: usize,
@@ -819,161 +829,6 @@ fn assert_non_trivial_tiles(label: &str, tiles: &[[u8; 32]]) -> Result<(), Strin
     Ok(())
 }
 
-type RealMapLayouts = (
-    MdPalette,
-    MdPalette,
-    Vec<Tile8x8>,
-    Vec<u16>,
-    Vec<u16>,
-    Vec<u16>,
-    Vec<u16>,
-);
-
-fn build_real_map_layouts(chipset: &DecodedAssetImage) -> Result<RealMapLayouts, String> {
-    if chipset.width < 480 || chipset.height < 256 {
-        return Err(format!(
-            "ChipSet '{}' dimensions {}x{} smaller than RM2K3 480x256",
-            chipset.name, chipset.width, chipset.height
-        ));
-    }
-    // Direct 16x16 metatile coordinates (col,row) of the real RM2K3 Exterior ChipSet.
-    let meta_px = |c: usize, r: usize| -> Vec<u8> {
-        let mut out = Vec::with_capacity(256);
-        for py in 0..16 {
-            let off = (r * 16 + py) * chipset.width + c * 16;
-            out.extend_from_slice(&chipset.indices[off..off + 16]);
-        }
-        out
-    };
-    // PAL0 = ground/structure tiles; PAL1 = upper objects (bush/tree with transparency)
-    let ground_coords: [(usize, usize); 6] = [(0, 8), (1, 4), (15, 10), (7, 13), (12, 5), (14, 13)];
-    let upper_coords: [(usize, usize); 5] = [(19, 9), (22, 8), (23, 8), (22, 9), (23, 9)];
-    let quant_group = |coords: &[(usize, usize)]| -> (MdPalette, Vec<u8>) {
-        let mut idx = Vec::new();
-        for &(c, r) in coords {
-            idx.extend(meta_px(c, r));
-        }
-        let img = DecodedAssetImage {
-            width: 16,
-            height: 16 * coords.len(),
-            indices: idx,
-            ..chipset.clone()
-        };
-        let (pal, mut rem) = quantize_shared_palette15(&[&img]);
-        (pal, rem.remove(0))
-    };
-    let (pal0, ground_q) = quant_group(&ground_coords);
-    let (pal1, upper_q) = quant_group(&upper_coords);
-
-    // Tile pool: index 0 = empty transparent tile
-    let mut raw_tiles: Vec<(Tile8x8, u8)> = vec![(Tile8x8 { bytes: [0u8; 32] }, 0u8)];
-
-    let mut add_metatile_4 = |px_buf: &[u8], slot: usize, pal_id: u8| -> [usize; 4] {
-        let mut ids = [0usize; 4];
-        for sy in 0..2 {
-            for sx in 0..2 {
-                let bytes = tile_from_indices(px_buf, 16, sx * 8, slot * 16 + sy * 8);
-                let id = raw_tiles.len();
-                raw_tiles.push((Tile8x8 { bytes }, pal_id));
-                ids[sy * 2 + sx] = id;
-            }
-        }
-        ids
-    };
-
-    let mt_grass = add_metatile_4(&ground_q, 0, 0);
-    let mt_water = add_metatile_4(&ground_q, 1, 0);
-    let mt_road = add_metatile_4(&ground_q, 2, 0);
-    let mt_stone = add_metatile_4(&ground_q, 3, 0);
-    let mt_wall = add_metatile_4(&ground_q, 4, 0);
-    let mt_roof = add_metatile_4(&ground_q, 5, 0);
-    let mt_bush = add_metatile_4(&upper_q, 0, 1);
-    let mt_tree_tl = add_metatile_4(&upper_q, 1, 1);
-    let mt_tree_tr = add_metatile_4(&upper_q, 2, 1);
-    let mt_tree_bl = add_metatile_4(&upper_q, 3, 1);
-    let mt_tree_br = add_metatile_4(&upper_q, 4, 1);
-
-    let dedup = deduplicate_tiles_with_flips(&raw_tiles);
-
-    let make_attr = |raw_id: usize, pal_id: u8| -> u16 {
-        let m = &dedup.tile_refs[raw_id];
-        let mut attr = m.tile_index & 0x07FF;
-        attr |= ((pal_id as u16) & 0x03) << 13;
-        if m.h_flip {
-            attr |= 1 << 11;
-        }
-        if m.v_flip {
-            attr |= 1 << 12;
-        }
-        attr
-    };
-
-    let put_metatile =
-        |plane: &mut [u16], pw: usize, mx: usize, my: usize, mt: [usize; 4], pal_id: u8| {
-            for sy in 0..2 {
-                for sx in 0..2 {
-                    plane[(my * 2 + sy) * pw + (mx * 2 + sx)] = make_attr(mt[sy * 2 + sx], pal_id);
-                }
-            }
-        };
-
-    // Village: 24x18 metatiles -> 48x36 tiles 8x8
-    let vw = 48usize;
-    let vh = 36usize;
-    let mut v_bg_b = vec![0u16; vw * vh];
-    let mut v_bg_a = vec![0u16; vw * vh];
-    for my in 0..18 {
-        for mx in 0..24 {
-            let base = if my <= 1 || my >= 16 || mx == 0 || mx == 23 {
-                mt_water
-            } else if my == 8 || mx == 10 {
-                mt_road
-            } else {
-                mt_grass
-            };
-            put_metatile(&mut v_bg_b, vw, mx, my, base, 0);
-            if ((4..=7).contains(&mx) && (3..=4).contains(&my))
-                || ((15..=18).contains(&mx) && (3..=4).contains(&my))
-            {
-                put_metatile(&mut v_bg_a, vw, mx, my, mt_roof, 1);
-            } else if ((4..=7).contains(&mx) && my == 5) || ((15..=18).contains(&mx) && my == 5) {
-                put_metatile(&mut v_bg_a, vw, mx, my, mt_wall, 1);
-            } else if (mx == 2 || mx == 20) && my % 3 == 0 && my > 2 && my < 15 {
-                put_metatile(&mut v_bg_a, vw, mx, my, mt_tree_tl, 1);
-                put_metatile(&mut v_bg_a, vw, mx + 1, my, mt_tree_tr, 1);
-                put_metatile(&mut v_bg_a, vw, mx, my + 1, mt_tree_bl, 1);
-                put_metatile(&mut v_bg_a, vw, mx + 1, my + 1, mt_tree_br, 1);
-            } else if (mx == 12 || mx == 16) && my == 12 {
-                put_metatile(&mut v_bg_a, vw, mx, my, mt_bush, 1);
-            }
-        }
-    }
-
-    // Shrine: 20x15 metatiles -> 40x30 tiles 8x8
-    let sw = 40usize;
-    let sh = 30usize;
-    let mut s_bg_b = vec![0u16; sw * sh];
-    let mut s_bg_a = vec![0u16; sw * sh];
-    for my in 0..15 {
-        for mx in 0..20 {
-            put_metatile(&mut s_bg_b, sw, mx, my, mt_stone, 0);
-            if my == 0 || my == 14 || mx == 0 || mx == 19 {
-                put_metatile(&mut s_bg_a, sw, mx, my, mt_wall, 1);
-            }
-        }
-    }
-
-    Ok((
-        pal0,
-        pal1,
-        dedup.unique_tiles,
-        v_bg_b,
-        v_bg_a,
-        s_bg_b,
-        s_bg_a,
-    ))
-}
-
 fn write_palette_c(out: &mut String, name: &str, pal: &MdPalette) {
     out.push_str(&format!("static const u16 {name}[16] = {{\n    "));
     for (i, c) in pal.colors.iter().enumerate() {
@@ -1110,8 +965,33 @@ fn main() -> Result<(), String> {
         "missing --project-dir (real RM2K3 project directory is required; placeholder fallback disabled)",
     )?;
     let resolver = ResourceResolver::new(&project_dir, cfg.rtp_dirs.clone());
-    let ir_bundle = load_ir_from_project(&project_dir).map_err(|error| error.to_string())?;
-    let project_battle = select_project_battle_data(&ir_bundle.document, cfg.troop_id)?;
+    let map_audit = audit_project_maps_readonly(&project_dir)?;
+    let ir_document = &map_audit.ir;
+    let player_start = ir_document.source.player_start.as_ref().ok_or_else(|| {
+        "project has no validated LMT player start; refusing to select a synthetic map".to_owned()
+    })?;
+    let source_map = map_audit.maps.get(&player_start.map_id).ok_or_else(|| {
+        format!(
+            "LMT player start references unavailable map {}",
+            player_start.map_id
+        )
+    })?;
+    if player_start.x >= source_map.width || player_start.y >= source_map.height {
+        return Err(format!(
+            "LMT player start ({},{}) is outside map {} ({}x{})",
+            player_start.x, player_start.y, source_map.id, source_map.width, source_map.height
+        ));
+    }
+    let source_chipset = map_audit
+        .chipsets
+        .get(&source_map.chipset_id)
+        .ok_or_else(|| {
+            format!(
+                "map {} references missing ChipSet {}",
+                source_map.id, source_map.chipset_id
+            )
+        })?;
+    let project_battle = select_project_battle_data(ir_document, cfg.troop_id)?;
     let selected_actor = project_battle.actor_assets.first().ok_or_else(|| {
         "project battle database has no actor battler animation; real-asset mode refuses placeholders".to_owned()
     })?;
@@ -1122,7 +1002,8 @@ fn main() -> Result<(), String> {
         ));
     }
 
-    let chipset = resolver.load_indexed_image(AssetCategory::ChipSet, "Exterior")?;
+    let chipset =
+        resolver.load_indexed_image(AssetCategory::ChipSet, &source_chipset.chipset_name)?;
     let charset = resolver.load_indexed_image(AssetCategory::CharSet, "Actor1")?;
     let mut actor_pose_images = Vec::with_capacity(project_battle.actor_assets.len() * 4);
     for actor in &project_battle.actor_assets {
@@ -1190,11 +1071,39 @@ fn main() -> Result<(), String> {
         })
         .collect::<Vec<_>>();
 
-    // 1. ChipSet -> Explore PAL0/PAL1 + Map tiles + Village/Shrine planes
-    let (exp_pal0, exp_pal1, map_tiles, v_bg_b, v_bg_a, s_bg_b, s_bg_a) =
-        build_real_map_layouts(&chipset)?;
-    let map_tiles_raw: Vec<[u8; 32]> = map_tiles.iter().map(|t| t.bytes).collect();
-    assert_non_trivial_tiles("ChipSet/Exterior", &map_tiles_raw)?;
+    // 1. Compile the LMT player-start map from its referenced real ChipSet.
+    let (exp_pal0, quantized_chipset_indices) =
+        quantize_to_md_palette15(&chipset.palette_rgb, &chipset.indices);
+    let exp_pal1 = exp_pal0.clone();
+    let quantized_chipset = DecodedAssetImage {
+        indices: quantized_chipset_indices,
+        ..chipset.clone()
+    };
+    let chipset_sheets = extract_chipset_sheets(&quantized_chipset)?;
+    let compiled_maps = compile_maps(
+        &[source_map],
+        &map_audit.chipsets,
+        &TilesetInput {
+            lower_sheet_width: chipset_sheets.lower_sheet_width,
+            lower_sheet_height: chipset_sheets.lower_sheet_height,
+            lower_sheet_indices: &chipset_sheets.lower_sheet_indices,
+            upper_sheet_width: chipset_sheets.upper_sheet_width,
+            upper_sheet_height: chipset_sheets.upper_sheet_height,
+            upper_sheet_indices: &chipset_sheets.upper_sheet_indices,
+            autotile_blocks: &chipset_sheets.autotile_blocks,
+            palette_id: 0,
+        },
+    )?;
+    let map_tiles_raw: Vec<[u8; 32]> = compiled_maps
+        .unique_tiles
+        .iter()
+        .map(|tile| tile.bytes)
+        .collect();
+    assert_non_trivial_tiles(
+        &format!("ChipSet/{} map {}", chipset.name, source_map.id),
+        &map_tiles_raw,
+    )?;
+    let compiled_start_map = &compiled_maps.maps[0];
 
     // 2. CharSet (Actor1) -> Explore PAL2 + 24x32 column-major frames for Hero (idx 0) & NPC (idx 4)
     let (exp_pal2, char_remapped_list) = quantize_shared_palette15(&[&charset]);
@@ -1673,7 +1582,7 @@ fn main() -> Result<(), String> {
     // Evaluate VDP scene budgets (per-frame DMA: active sprite frame swap + SAT)
     let explore_budget = evaluate_scene_budget(
         "exploration",
-        map_tiles.len(),
+        map_tiles_raw.len(),
         24 + ui_tiles.len() + system2_tiles.len(),
         128,
         12 * 32 + 640,
@@ -1712,67 +1621,6 @@ fn main() -> Result<(), String> {
         (36 * 32 + 640).max(battle_upload_dma_bytes),
     )?;
 
-    // Compile logic data (maps collision, Event VM, Battle DB)
-    let mut lower_masks = vec![0x0f; LOWER_PASSABILITY_COUNT];
-    lower_masks[18 + 1] = 0x00;
-    let mut upper_masks = vec![0x1f; UPPER_PASSABILITY_COUNT];
-    upper_masks[1] = 0x00;
-    upper_masks[2] = PASS_ABOVE | PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP;
-
-    let mut chipsets = BTreeMap::new();
-    chipsets.insert(
-        1,
-        ChipsetSpec {
-            id: 1,
-            name: "Exterior".to_owned(),
-            chipset_name: "Exterior".to_owned(),
-            lower_masks,
-            upper_masks,
-        },
-    );
-    let mut l1 = vec![5000u32; 24 * 18];
-    let mut u1 = vec![10000u32; 24 * 18];
-    for my in 0..18 {
-        for mx in 0..24 {
-            if my <= 1 || my >= 16 || mx == 0 || mx == 23 {
-                l1[my * 24 + mx] = 5001; // water impassable border
-            } else if ((4..=7).contains(&mx) && (3..=5).contains(&my))
-                || ((15..=18).contains(&mx) && (3..=5).contains(&my))
-            {
-                u1[my * 24 + mx] = 10001; // house walls/roof impassable
-            } else if ((mx == 2 || mx == 3 || mx == 20 || mx == 21)
-                && ((my % 3 == 0 && my > 2 && my < 15) || ((my - 1) % 3 == 0 && my > 3 && my < 16)))
-                || ((mx == 12 || mx == 16) && my == 12)
-            {
-                u1[my * 24 + mx] = 10001; // trees impassable
-            }
-        }
-    }
-    let map1 = MapSource {
-        id: 1,
-        name: "Village".to_owned(),
-        width: 24,
-        height: 18,
-        chipset_id: 1,
-        scroll_type: 0,
-        lower_layer: l1,
-        upper_layer: u1,
-    };
-    let chipset_sheets = extract_chipset_sheets(&chipset)?;
-    let compiled_maps = compile_maps(
-        &[&map1],
-        &chipsets,
-        &TilesetInput {
-            lower_sheet_width: chipset_sheets.lower_sheet_width,
-            lower_sheet_height: chipset_sheets.lower_sheet_height,
-            lower_sheet_indices: &chipset_sheets.lower_sheet_indices,
-            upper_sheet_width: chipset_sheets.upper_sheet_width,
-            upper_sheet_height: chipset_sheets.upper_sheet_height,
-            upper_sheet_indices: &chipset_sheets.upper_sheet_indices,
-            autotile_blocks: &chipset_sheets.autotile_blocks,
-            palette_id: 0,
-        },
-    )?;
     validate_portals(&compiled_maps, &[])?;
 
     let ir_map = IrMap {
@@ -1938,11 +1786,11 @@ fn main() -> Result<(), String> {
         "#define MD08_MAP_TILE_COUNT {}\n",
         map_tiles_raw.len()
     ));
+    out.push_str(&format!(
+        "#define MD08_START_LOGICAL_X {}\n#define MD08_START_LOGICAL_Y {}\n",
+        player_start.x, player_start.y
+    ));
     write_tiles_c(&mut out, "md08_map_tiles_data", &map_tiles_raw);
-    write_u16_array_c(&mut out, "md08_village_bg_b", &v_bg_b);
-    write_u16_array_c(&mut out, "md08_village_bg_a", &v_bg_a);
-    write_u16_array_c(&mut out, "md08_shrine_bg_b", &s_bg_b);
-    write_u16_array_c(&mut out, "md08_shrine_bg_a", &s_bg_a);
 
     out.push_str("static const u32 md08_hero_anim_tiles[12][12][8] = {\n");
     for f in &hero_frames_cm {
@@ -2039,6 +1887,17 @@ fn main() -> Result<(), String> {
 
     let report = Md08AssetBuildReport {
         real_assets_required: cfg.require_real_assets,
+        selected_map_id: source_map.id,
+        selected_map_name: source_map.name.clone(),
+        selected_map_start_x: player_start.x,
+        selected_map_start_y: player_start.y,
+        selected_map_width: source_map.width,
+        selected_map_height: source_map.height,
+        selected_map_chipset_id: source_chipset.id,
+        selected_map_chipset_name: source_chipset.chipset_name.clone(),
+        map_tile_count: map_tiles_raw.len(),
+        map_upper_priority_tiles: compiled_start_map.high_priority_upper_tiles,
+        map_transparent_upper_cells: compiled_start_map.transparent_upper_cells,
         selected_troop_id: project_battle.selected_troop_id,
         selected_troop_members: project_battle
             .document
