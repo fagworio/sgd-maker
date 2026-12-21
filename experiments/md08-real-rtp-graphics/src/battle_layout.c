@@ -29,7 +29,7 @@ Md08U8 md08_layout_party(
     const Md08U16 gap = 8;
     const Md08U16 right_edge = (Md08U16)(screen_width - 8);
     const Md08U16 right_region_left = (Md08U16)(screen_width / 2 + 8);
-    Md08U8 columns = (Md08U8)(((right_edge - right_region_left + gap) / (max_width + gap)) > 2
+    Md08U8 columns = count == 2 ? 1 : (Md08U8)(((right_edge - right_region_left + gap) / (max_width + gap)) > 2
         ? 2 : ((right_edge - right_region_left + gap) / (max_width + gap)));
     if (columns == 0) return 0;
 

@@ -613,7 +613,11 @@ fn layout_party_rectangles(authored: &[SpriteRectSpec]) -> Result<Vec<SpriteRect
         .map(|rect| rect.height_px)
         .max()
         .unwrap_or(0);
-    let columns = ((region_right - region_left + GAP) / (max_width + GAP)).clamp(1, 2);
+    let columns = if authored.len() == 2 {
+        1
+    } else {
+        ((region_right - region_left + GAP) / (max_width + GAP)).clamp(1, 2)
+    };
     let rows = (authored.len() as i32 + columns - 1) / columns;
     let group_height = rows * max_height + (rows - 1) * GAP;
     if group_height > FIELD_HEIGHT {
@@ -2230,6 +2234,48 @@ mod tests {
         assert!(
             one_vs_one.scanline_fits && three_vs_two.scanline_fits && four_vs_four.scanline_fits
         );
+    }
+
+    #[test]
+    fn md08_two_member_party_avoids_vdp_overflow_against_real_troop_dimensions() {
+        let actor = |x, y| SpriteRectSpec {
+            x,
+            y,
+            width_px: 48,
+            height_px: 48,
+        };
+        let mut entities = layout_party_rectangles(&[actor(264, 96), actor(220, 120)])
+            .expect("two-member project party should fit the battle viewport");
+        assert_eq!((entities[0].x, entities[0].y), (264, 20));
+        assert_eq!((entities[1].x, entities[1].y), (264, 76));
+
+        let enemies = layout_enemy_rectangles(&[
+            SpriteRectSpec {
+                x: 132,
+                y: 108,
+                width_px: 72,
+                height_px: 72,
+            },
+            SpriteRectSpec {
+                x: 44,
+                y: 120,
+                width_px: 72,
+                height_px: 72,
+            },
+            SpriteRectSpec {
+                x: 68,
+                y: 80,
+                width_px: 88,
+                height_px: 88,
+            },
+        ])
+        .expect("real Mantis and Horse dimensions should fit the left region");
+        entities.extend(enemies);
+
+        let budget = evaluate_project_battle_budget(&entities, 771, 375, 128, 7040)
+            .expect("two heroes against three real enemy surfaces should fit VDP scanline limits");
+        assert_eq!(budget.max_sprite_px_on_scanline, 280);
+        assert!(budget.scanline_fits);
     }
 
     #[test]
