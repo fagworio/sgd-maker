@@ -2,6 +2,7 @@ pub mod budget;
 pub mod codegen;
 pub mod inventory;
 pub mod palette;
+pub mod scene_palette;
 pub mod tiles;
 
 pub use budget::{VRAM_BUDGET_BYTES, VramBudgetReport, evaluate_vram_budget};
@@ -14,6 +15,10 @@ pub use palette::{
     COLORS_PER_PALETTE, GfxDiagnostic, MAX_PALETTES, MdPalette, PaletteCompileResult,
     QuantizedImage, USABLE_COLORS_PER_PALETTE, compile_palettes, rgb_to_md_bgr9,
 };
+pub use scene_palette::{
+    PlannedTilePaletteV1, SCENE_PALETTE_PLAN_SCHEMA, SCENE_PALETTE_REQUEST_SCHEMA,
+    ScenePalettePlanV1, ScenePaletteRequestV1, TilePaletteRequestV1, plan_scene_palettes,
+};
 pub use tiles::{
     BYTES_PER_TILE_4BPP, DeduplicatedTiles, RM2K3_TILE_SIZE, TILE_SIZE, Tile8x8, TileRef,
     deduplicate_tiles_with_flips, slice_16x16_to_8x8,
@@ -24,6 +29,60 @@ mod tests {
     use super::*;
     use sgd_maker_md_ir::load_ir_from_project;
     use std::path::PathBuf;
+
+    #[test]
+    fn pal02_scene_planner_assigns_banks_per_tile_deterministically() {
+        let request = ScenePaletteRequestV1 {
+            schema: SCENE_PALETTE_REQUEST_SCHEMA.to_string(),
+            scene_id: "scene-a".to_string(),
+            tiles: vec![
+                TilePaletteRequestV1 { tile_id: 2, opaque_bgr9: (1..=8).collect(), has_transparency: true, allowed_banks: 0b1111, priority: 1 },
+                TilePaletteRequestV1 { tile_id: 1, opaque_bgr9: (9..=15).collect(), has_transparency: false, allowed_banks: 0b1111, priority: 2 },
+            ],
+        };
+        let plan = plan_scene_palettes(&request);
+        assert_eq!(plan.schema, SCENE_PALETTE_PLAN_SCHEMA);
+        assert_eq!(plan.tiles.len(), 2);
+        assert_eq!(plan.tiles[0].bank, plan.tiles[1].bank);
+        assert!(plan.tiles.iter().all(|tile| tile.color_indices.iter().all(|(_, index)| *index > 0)));
+        assert_eq!(plan, plan_scene_palettes(&request));
+    }
+
+    #[test]
+    fn pal02_scene_planner_reports_unsatisfied_bank_and_color_constraints() {
+        let request = ScenePaletteRequestV1 {
+            schema: SCENE_PALETTE_REQUEST_SCHEMA.to_string(),
+            scene_id: "scene-overflow".to_string(),
+            tiles: vec![
+                TilePaletteRequestV1 { tile_id: 7, opaque_bgr9: (1..=16).collect(), has_transparency: false, allowed_banks: 1, priority: 0 },
+                TilePaletteRequestV1 { tile_id: 8, opaque_bgr9: (17..=31).collect(), has_transparency: false, allowed_banks: 1, priority: 0 },
+                TilePaletteRequestV1 { tile_id: 9, opaque_bgr9: vec![32], has_transparency: false, allowed_banks: 1, priority: 0 },
+            ],
+        };
+        let plan = plan_scene_palettes(&request);
+        assert_eq!(plan.tiles.len(), 1);
+        assert!(plan.diagnostics.iter().any(|item| item.starts_with("tile_color_overflow:7:")));
+        assert!(plan.diagnostics.iter().any(|item| item == "tile_bank_conflict:9"));
+    }
+
+    #[test]
+    fn pal02_scene_planner_fails_closed_on_unknown_request_schema() {
+        let request = ScenePaletteRequestV1 {
+            schema: "future.unsupported".to_string(),
+            scene_id: "scene-a".to_string(),
+            tiles: vec![TilePaletteRequestV1 {
+                tile_id: 1,
+                opaque_bgr9: vec![0],
+                has_transparency: false,
+                allowed_banks: 0b1111,
+                priority: 0,
+            }],
+        };
+        let plan = plan_scene_palettes(&request);
+        assert!(plan.tiles.is_empty());
+        assert_eq!(plan.palettes.len(), MAX_PALETTES);
+        assert_eq!(plan.diagnostics, vec!["unsupported_request_schema:future.unsupported"]);
+    }
 
     #[test]
     fn md02_04_graphic_inventory_resolves_synthetic_and_reports_missing() {

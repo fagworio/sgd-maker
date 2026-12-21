@@ -330,3 +330,8 @@ Leitura read-only de `Map0002.lmu` confirmou que o evento EV0002 em (10,11) já 
 - [x] Compilação estrita de Map0003 existente confirma 175 células de água animada; não foi criado ou alterado mapa.
 - [x] Gates Rust/MD-map/C passaram: fmt, Clippy, 365 workspace tests (7 ignored), 13+10 md-map, layout/FSM C.
 - [ ] Executar esta ROM no BlastEm e obter captura atual; compará-la com RPG_RT na cena equivalente e manter os gates de composição/água abertos até evidência.
+### PAL.02 — contrato inicial de pedidos por tile (2026-12-21)
+
+O material de auditoria reporta 748/748 quadrantes no PAL0, quantização anterior à seleção dos tiles usados e perdas cromáticas concentradas em D2/D11. A ROM `006d9142…b825de455` foi reproduzida, mas as capturas disponíveis pertencem à ROM `c2179c6c…948331`; por isso não constituem homologação da candidata.
+
+Foi iniciado um contrato versionado de pedidos de paleta por tile 8×8 e um planejador determinístico de cores BGR9 exatas com máscara de bancos, prioridade, transparência explícita e diagnóstico de conflito. Dois testes focados passaram. Ainda não integra a coleta de cena nem `md-map`, não altera a ROM e não prova melhoria visual. Próximo passo: selecionar apenas tiles referenciados na cena real, ligar o banco calculado às referências/atributos VDP e comparar com baseline PAL.01. Estado PAL.02: `IN_PROGRESS`.
