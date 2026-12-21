@@ -2,7 +2,7 @@
 
 **Atualização arquitetural:** 2026-12-20
 **Baseline da trilha AI Studio:** `main@fcc2a37` (P0 arquitetural integrada)
-**Baseline da trilha Mega Drive:** `feat/md08-real-rtp-graphics@3b47d3b` (confirmada contra origin em 2026-12-20; lock exclusivo ativo nesta continuação).
+**Estado de trabalho da trilha Mega Drive:** `feat/md08-real-rtp-graphics@b0f5e59` + atualização documental em revisão (2026-12-20); implementação em `30dadc4`, base MD07 `b604809`, remoto observado em `3b47d3b` (push pendente). Locks `megadrive` e `shared-architecture` mantidos durante a finalização.
 
 ## Prioridades e estado verificável
 
@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | P0 | Auditoria arquitetural | `DONE` — inventário, ADR 0029 e verificações passaram | Mapa de módulos, contratos, dependências, ADRs, divergências e evidência publicados. |
 | P0 | Continuidade multiagente | `DONE` — AGENTS, padrão, checkpoint e CI publicados | `AGENTS.md`, padrão, checkpoint e CI permitem retomar por checkout/contratos/evidência sem histórico de modelo. |
-| P0 | MD08.00-A / MD08.02 | `IN_PROGRESS` — layout e contratos semânticos têm testes; alterações locais de Project Core/IR expõem membros e `battler_index`, e `md06_compile` consome a IR (checagem do binário passou). O delta compartilhado ainda não está integrado/revisado, e exportação de projeto completo/runtime multi-entidade com a ROM candidata atual não foi comprovada. | Coordenar/revisar o delta Project Core/IR; executar exportação reproduzível de projeto fonte completo e validar assets por entidade no runtime; vincular gates de gráficos, funcionalidade, áudio e builds à mesma candidata. |
+| P0 | MD08.00-A / MD08.02 / MD08.05 / MD08.07 | `IN_PROGRESS` — Project Core/IR tipada e consumida pelo exporter; assets reais e batalha QA 1×3 executados. Testes Rust/C, duas builds limpas idênticas, áudio real e SRAM cold boot passaram. A matriz real de formações, efeitos/animações simultâneas e medição direta de scanline continua aberta. | Fechar matriz de formações/autoria/efeitos em runtime, validar limites por scanline e diálogos/NPCs; manter as capturas e builds ligadas à mesma ROM candidata e só então reavaliar o gate global. |
 | P1 | R10.12 — AI Studio | `IN_PROGRESS` | Fechar `database.class.create` e expansão retrocompatível de Actor em todas as camadas, inclusive Editor e runtime; manter os gates pendentes em DEVLOG. |
 | P1 | Consolidação do parser | `PLANNED` | Centralizar interpretação semântica e diagnósticos; migrar parsers duplicados somente com testes diferenciais. |
 | P1 | Consolidação da IR | `PLANNED` | Versionar a IR neutra, completar campos/diagnósticos e separar origem de destino. |
@@ -31,18 +31,13 @@
 
 `P0` de arquitetura/continuidade está concluída sem alterar as trilhas de implementação. `MD08.00-A` e `R10.12` seguem independentes. A ordem P1–P3 continua sujeita aos gates de R10.12, MD08, parser e IR acima.
 
-## Reauditoria MD08.02 — 2026-12-20
+## Retomada de implementação MD08 — 2026-12-20
 
-- A captura de batalha da baseline anterior sobrepunha status, barras HP/MP/ATB e comandos. O ajuste local separa essas linhas e organiza os comandos em grid 2×2 com navegação D-pad.
-- Uma build temporária `make all QA_AUTODEMO=0` (sem `-DQA_AUTODEMO`) e um Test Play no BlastEm/Xvfb confirmaram o menu sem sobreposição, navegação e transição Attack → seleção de alvo → dano. ROM temporária: 262144 bytes, SHA-256 `0ec7ede4054b59298985c70ea0d7c3f7fed7e27a5112a806e9caf4343347169c`.
-- Captura ligada a essa build: [md08-battle-ui-layout-check-20261220.png](../experiments/md08-real-rtp-graphics/out/captures/md08-battle-ui-layout-check-20261220.png), SHA-256 `20c72d1131e4b4e89901374005e9b0225ae3a392ebf5a751a4a973df115ebe76`.
-- A branch MD08 segue divergente de `main`; nenhum merge geral foi feito. O seletor de assets e mapas fixos, segunda build limpa, gameplay integral, SRAM/audio e publicação seguem pendentes. Consulte [checkpoint MD08](../latest-checkpoint-md08-gfx.md); não declarar `PASS` da etapa.
-
-## Retomada do contrato de formação — 2026-12-20
-
-- `project_battle.rs` local foi corrigido e seus dois testes unitários passam; o módulo ainda não alimenta `md06_compile`.
-- Clippy do crate `md-assets --all-targets` continua bloqueado por 14 warnings em `md06_compile.rs`; o `cargo fmt --check` do crate aponta formatação anterior nesses arquivos. A validação focada da lib passou. Nenhuma ROM ou sessão BlastEm nova foi produzida.
-- O parsing complementar de XML dentro de `md-assets` não está de acordo com a fronteira do Engineering Standard. Dependência de saída: a Trilha A concluir/confirmar a API semântica do Project Core para membros de tropa e vínculos de animação. Estado e evidências: [checkpoint MD08](../latest-checkpoint-md08-gfx.md).
+- Causa raiz dos placeholders identificada nos commits MD06 `21e88c5` e MD07 `b604809`; `--require-real-assets` agora falha sem roots/assets reais. A auditoria e testes anti-placeholder estão em [MD08_GRAPHICS_RCA.md](MD08_GRAPHICS_RCA.md).
+- Membros de tropa e vínculos `battler_index` atravessam a projeção read-only de Project Core e a IR versionada. O exporter `md06_compile` consome essa IR; não há parser semântico XML/LDB paralelo em `md-assets`. A mudança limitada de API read-only em `crates/project-core` foi autorizada explicitamente pelo proprietário e ficou sob lock compartilhado.
+- O resolver usou a fixture descartável e o RTP instalado para inventariar 12 categorias e decodificar PNG, BMP e XYZ1/zlib com precedência projeto > RTP. `Battle2` está ausente das duas raízes. Detalhes, origens, transparência, dimensões, cores e hashes estão em [MD08_ASSET_INVENTORY.md](MD08_ASSET_INVENTORY.md).
+- A ROM final foi refeita em duas builds limpas idênticas (`262144` bytes; SHA-256 `3e7952874b47c4ce9534c1a745cd7a71a15633584a50190d1a2f614e7d331380`, sem `-DQA_AUTODEMO`). `cargo fmt`, Clippy, testes do workspace, `make test`, captura Pulse real e teste SRAM cold boot passaram. Consulte [build-info MD08](../sgd-maker-md08-graphics-fix-build-info.md) para hashes e comandos.
+- Os dados reais da tropa 0002 executaram como uma party contra três inimigos; o par de capturas RPG_RT/BlastEm usa mesmo ator, tropa e terreno. A prancha tem cinco estágios reais ligados ao SHA de origem. Os testes sintéticos de 3×2/4×4 não comprovam runtime completo: múltiplos heróis, efeitos/armas simultâneos, formações especiais, scanlines e diálogos/NPC permanecem pendentes. MD08 continua `IN_PROGRESS`.
 
 ## Baseline auditada e limites
 
