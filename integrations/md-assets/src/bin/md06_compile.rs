@@ -2008,7 +2008,7 @@ fn main() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        EncodedBattleSprite, EncodedBattleSpriteChunk, MD08_BATTLE_BACKDROP_HEIGHT,
+        bgr9_to_rgb8, rgb_to_md_bgr9, EncodedBattleSprite, EncodedBattleSpriteChunk, MD08_BATTLE_BACKDROP_HEIGHT,
         MD08_BATTLE_BACKDROP_MAP_HEIGHT, MD08_BATTLE_BACKDROP_MAP_WIDTH,
         MD08_BATTLE_BACKDROP_WIDTH, adapt_battle_backdrop, assert_non_trivial_tiles,
         evaluate_project_battle_budget, layout_enemy_rectangles, layout_party_rectangles,
@@ -2017,6 +2017,25 @@ mod tests {
     use sgd_maker_md_assets::project_battle::{ActorBattleAssets, BattlePoseAsset};
     use sgd_maker_md_assets::{AssetCategory, AssetOrigin, DecodedAssetImage, SpriteRectSpec};
     use std::path::PathBuf;
+
+    #[test]
+    fn md08_bgr9_cram_codes_reconstruct_exactly_for_all_512_colors() {
+        for red in 0..8u8 {
+            for green in 0..8u8 {
+                for blue in 0..8u8 {
+                    let packed = (u16::from(blue) << 9)
+                        | (u16::from(green) << 5)
+                        | (u16::from(red) << 1);
+                    let reconstructed = bgr9_to_rgb8(packed);
+                    assert_eq!(
+                        rgb_to_md_bgr9(reconstructed[0], reconstructed[1], reconstructed[2]),
+                        packed,
+                        "CRAM color 0x{packed:03X}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn map_autotile_usage_counts_each_real_block_and_pattern_deterministically() {

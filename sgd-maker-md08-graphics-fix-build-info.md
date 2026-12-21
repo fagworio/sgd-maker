@@ -312,3 +312,12 @@ A tabela manual anterior atribuía subtiles errados a vários autotiles D. A cor
 
 A prancha mostra diferenças de renderização e não representa paridade integral. Map0002 não contém água nem todos os padrões D. Estado MD08.01 `IN_PROGRESS`; gameplay MP4 H.264 800×600, 6 s, SHA-256 `469c59c73deb78b94806ad6f760b6bcc3d20cd02e1318b908e027459256b3de5`, mostra input direcional e scroll da câmera; sem faixa de áudio. Água continua pendente.
 - Gameplay atualizado pós-rebuild: H.264 800×600, 10 fps, 6 s, 425964 bytes, SHA-256 `469c59c73deb78b94806ad6f760b6bcc3d20cd02e1318b908e027459256b3de5`. A gravação mostra entrada direcional e scrolling da Map0002; foi capturada sem faixa de áudio e com o cursor oculto. Não serve como validação XGM2.
+
+## PAL.01 baseline (2026-12-21)
+
+- Ferramenta: `make -C experiments/md08-real-rtp-graphics palette-audit`.
+- Fonte: Map0002 / ChipSet Interior, SHA-256 `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`; header do baseline SHA-256 `73f7adc42e1798df88ce2e2b16993c12fff65333d56d55b66a9bd2c953bac05c`.
+- D1/D2/D5/D11: 32 padrões, 187 células, 47.872 pixels opacos; 748 quadrantes usam banco 0. Reconstrução por tiles/atributos: 0 divergências. Roundtrip BGR9 cobre 512/512 códigos.
+- Limite: evidência da composição compilada em assets/map header, não leitura direta de VRAM nem homologação de paleta dinâmica. PAL.01 não altera o algoritmo de produção.
+- Detalhes: `docs/PAL01_PALETTE_AUDIT.md`; JSON e prancha `sgd-maker-md08-pal01-palette-audit.json` / `.png` após publicação.
+- Google Drive (pasta `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`): prancha ID `1A37xz6iqjVp9J1rwk9EP9qgeKrnc-eZi`, JSON ID `17NW028fYCUaUDxLM4k0_gOO5QnALznDU`, relatório ID `1ygPvXehhsIdJ3mfBX_Venkx6mTuSuLEL`. Readback confirmou pais, tamanhos e SHA-256 dos três artefatos.

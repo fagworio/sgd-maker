@@ -144,4 +144,20 @@ mod tests {
         assert!(header.contains("0x12121212UL"));
         assert!(header.contains("0x0EEE"));
     }
+
+    #[test]
+    fn md02_palette_bank_is_preserved_per_tile_across_deduplication() {
+        let tile = Tile8x8 {
+            bytes: [0x12; BYTES_PER_TILE_4BPP],
+        };
+        let tagged = vec![(tile.clone(), 0), (tile.clone(), 1), (tile.clone(), 2), (tile, 3)];
+        let dedup = deduplicate_tiles_with_flips(&tagged);
+
+        assert_eq!(dedup.unique_tiles_count, 1);
+        assert_eq!(
+            dedup.tile_refs.iter().map(|tile| tile.palette_index).collect::<Vec<_>>(),
+            vec![0, 1, 2, 3]
+        );
+        assert!(dedup.tile_refs.iter().all(|tile| tile.tile_index == 0));
+    }
 }

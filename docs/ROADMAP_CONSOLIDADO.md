@@ -8,6 +8,12 @@
 **Baseline da trilha AI Studio:** `main@fcc2a37` (P0 arquitetural integrada)
 **Estado de trabalho da trilha Mega Drive:** `feat/md08-real-rtp-graphics`; correção visual de âncoras centro aplicada, ROM e capturas refeitas em 2026-12-21. Push e sincronização Drive desta revisão ficam registrados no checkpoint mais recente.
 
+### PAL.01 — auditoria e baseline do Palette Compiler (2026-12-21)
+
+Implementado somente o baseline/auditor PAL.01, conectado por `make ... palette-audit`. A revisão atual seleciona cores por frequência sobre o ChipSet completo, quantiza pixels para os 15 códigos BGR9 selecionados por distância euclidiana quadrática sem peso, e só depois compõe tiles/mapa. O consumidor `md-map` recebe um banco escalar por tileset, embora `md-gfx::TileRef` consiga expressar bancos por tile 8×8. Não foi presumida associação universal de PAL0–PAL3. Evidências para D1/D2/D5/D11, comparação de perda vs reconstrução, frequências e erros estão em [`PAL01_PALETTE_AUDIT.md`](PAL01_PALETTE_AUDIT.md) e nas saídas reproduzíveis da ferramenta. 512 códigos CRAM roundtrip exatos; 47.872 pixels reconstruídos sem divergência, todos os 748 quadrantes observados no banco 0. O baseline documenta cores sacrificadas e mudança de luminância por padrão.
+
+O próximo passo mínimo, PAL.02, é um contrato versionado de pedidos/alocação por cena e tile 8×8 (transparência, prioridade semântica, bancos possíveis e diagnóstico), ainda sem impor algoritmo perceptual, dithering ou efeitos. A PAL.01 não altera quantização de runtime. `PAL.01` baseline concluído; alterações, teste completo e publicação desta revisão ainda são gates do checkpoint atual.
+
 ## Prioridades e estado verificável
 
 | Prioridade | Etapa | Estado auditado | Objetivo e gate de saída |
