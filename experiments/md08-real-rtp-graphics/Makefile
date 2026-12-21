@@ -2,6 +2,8 @@ SGDK_IMAGE := ghcr.io/stephane-d/sgdk@sha256:b0bb8a7171f8dcbf1625685b3a839d23c5c
 EMU_IMAGE  := md00-blastem-emu
 QA_AUTODEMO ?= 0
 EXTRA_CFLAGS := $(if $(filter 1,$(QA_AUTODEMO)),-DQA_AUTODEMO,)
+MD08_SCENE_PALETTE_V2 ?= 0
+SCENE_PALETTE_FLAG := $(if $(filter 1,$(MD08_SCENE_PALETTE_V2)),--scene-palette-v2,)
 RM2K3_PROJECT_DIR ?= $(HOME)/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture
 RM2K3_RTP_DIR ?= $(HOME)/.local/share/Steam/steamapps/common/RPG Maker 2003/RTP
 
@@ -13,6 +15,7 @@ assets:
 	mkdir -p build/comparison res
 	cargo run --quiet --manifest-path ../../integrations/md-assets/Cargo.toml --bin md06_compile -- \
 		--require-real-assets \
+		$(SCENE_PALETTE_FLAG) \
 		--project-dir "$(RM2K3_PROJECT_DIR)" \
 		--rtp-dir "$(RM2K3_RTP_DIR)" \
 		--out-h build/md06_assets.h \

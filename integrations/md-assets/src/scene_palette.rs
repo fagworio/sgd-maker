@@ -108,6 +108,14 @@ pub fn collect_scene_palette_request(
     let mut source_by_tile_id = BTreeMap::new();
     for (tile_id, (source, uses)) in usage.into_iter().enumerate() {
         let tile_id = tile_id as u32;
+        // The existing C-animation overlay writes its four frame tiles with PAL0.
+        // Keep all four source frames in that bank so the runtime overlay stays coherent.
+        let tile_allowed_banks = match source {
+            PaletteTileSource::LowerStatic { tile_index } if tile_index / 4 >= 144 => {
+                allowed_banks & 0b0001
+            }
+            _ => allowed_banks & 0x0f,
+        };
         let regions = source_regions(source);
         let mut color_histogram = BTreeMap::<u16, u32>::new();
         let mut has_transparency = false;
@@ -130,14 +138,14 @@ pub fn collect_scene_palette_request(
             tile_id,
             opaque_bgr9: color_histogram.keys().copied().collect(),
             has_transparency,
-            allowed_banks: allowed_banks & 0x0f,
+            allowed_banks: tile_allowed_banks,
             priority: uses.min(usize::from(u8::MAX)) as u8,
         });
         quantization_requests.push(TilePaletteRequestV2 {
             tile_id,
             color_histogram: color_histogram.into_iter().collect(),
             has_transparency,
-            allowed_banks: allowed_banks & 0x0f,
+            allowed_banks: tile_allowed_banks,
             priority: uses.min(usize::from(u8::MAX)) as u8,
         });
         source_by_tile_id.insert(tile_id, source);
@@ -439,6 +447,39 @@ mod tests {
                 assert!(occupied.insert((x, y)), "autotile blocks overlap at ({x},{y})");
             }
         }
+    }
+
+    #[test]
+    fn c_animation_palette_bank_is_pinned_to_pal0_for_runtime_overlay() {
+        let image = DecodedAssetImage {
+            category: AssetCategory::ChipSet,
+            name: "c-animation-probe".to_owned(),
+            width: 480,
+            height: 256,
+            palette_rgb: vec![[0, 0, 0], [32, 64, 96]],
+            indices: vec![1; 480 * 256],
+            origin: AssetOrigin::ProjectLocal,
+            source_path: PathBuf::from("fixture-only"),
+            source_sha256: String::new(),
+        };
+        let map = MapSource {
+            id: 1,
+            name: "c-animation-probe".to_owned(),
+            width: 1,
+            height: 1,
+            chipset_id: 1,
+            scroll_type: 0,
+            lower_layer: vec![3000],
+            upper_layer: vec![10000],
+        };
+        let collection = collect_scene_palette_request("c-animation", &image, &map, 0b0011)
+            .expect("valid C-animation probe");
+        assert_eq!(collection.quantization_request.tiles.len(), 4);
+        assert!(collection
+            .quantization_request
+            .tiles
+            .iter()
+            .all(|tile| tile.allowed_banks == 0b0001));
     }
 }
 

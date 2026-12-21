@@ -10,7 +10,7 @@ Em Map0002 QA, o pedido V2 atribui os 334 tiles-fonte usados às duas paletas di
 
 **Evidência de reconstrução:** `md06_compile` emite preview PAL.01 full-sheet e preview dos tiles usados com bancos PAL.02. Preview e build real agora verificam que cada cor reconstruída dos índices compilados converte de volta ao mesmo BGR9. A prancha localizada D11 (script `experiments/md08-real-rtp-graphics/tools/pal02_scene_palette_comparison.py`, source SHA `48ce422b…9ce2901b`, PNG SHA `abea1632…3340b025`) mostra original, baseline e plano; regiões não referenciadas retêm baseline. É evidência do compilador/reconstrução, não de runtime.
 
-**Gate de runtime:** `main.c` só carrega PAL0 na exploração, embora os words compilados conservem bits de banco. A candidata usa PAL1; não ligá-la ao runtime sem carga de PAL1 comprovada. Preservar `main` até existir contrato compatível com essa restrição.
+**Gate de runtime:** auditoria corrigida: `main.c` já carrega PAL0–PAL3 e conserva bits de banco nas células BG_A/B. Adicionado modo opt-in `--scene-palette-v2`/`MD08_SCENE_PALETTE_V2=1`, sem editar `main`; C-animation permanece em PAL0 e usa seus frames remapeados. Cabeçalho candidato QA/RTP gerado e hash registrado no relatório. Próximo gate: build ROM isolada e execução em BlastEm.
 
 ### MD08.01-A — preservar banco atribuído por tile no compilador (2026-12-21)
 

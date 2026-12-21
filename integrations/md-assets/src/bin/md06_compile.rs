@@ -174,6 +174,7 @@ struct Md08AssetBuildReport {
     scene_palette_v2_map_compiled: bool,
     scene_palette_v2_unique_tiles: usize,
     scene_palette_v2_cells_by_bank: [usize; 4],
+    scene_palette_output_mode: String,
     map_storage_budget: MapBudgetReport,
     selected_troop_id: u32,
     selected_troop_members: usize,
@@ -194,6 +195,7 @@ struct CliConfig {
     project_dir: Option<PathBuf>,
     rtp_dirs: Vec<PathBuf>,
     require_real_assets: bool,
+    use_scene_palette_v2: bool,
     comparison_dir: Option<PathBuf>,
     troop_id: Option<u32>,
     map_id: Option<u32>,
@@ -249,6 +251,7 @@ fn parse_cli() -> Result<CliConfig, String> {
         .map(|s| vec![PathBuf::from(s)])
         .unwrap_or_default();
     let mut require_real_assets = false;
+    let mut use_scene_palette_v2 = false;
     let mut comparison_dir = None;
     let mut troop_id = None;
     let mut map_id = None;
@@ -270,6 +273,9 @@ fn parse_cli() -> Result<CliConfig, String> {
             }
             "--require-real-assets" => {
                 require_real_assets = true;
+            }
+            "--scene-palette-v2" => {
+                use_scene_palette_v2 = true;
             }
             "--comparison-dir" => {
                 i += 1;
@@ -361,6 +367,7 @@ fn parse_cli() -> Result<CliConfig, String> {
         project_dir,
         rtp_dirs,
         require_real_assets,
+        use_scene_palette_v2,
         comparison_dir,
         troop_id,
         map_id,
@@ -1307,16 +1314,17 @@ fn main() -> Result<(), String> {
         .collect::<Vec<_>>();
 
     // 1. Compile the LMT player-start map from its referenced real ChipSet.
-    let (exp_pal0, quantized_chipset_indices) = quantize_to_md_palette15_local_contrast(
+    let (mut exp_pal0, quantized_chipset_indices) = quantize_to_md_palette15_local_contrast(
         &chipset.palette_rgb,
         &chipset.indices,
         chipset.width,
         chipset.height,
     )?;
-    let exp_pal1 = exp_pal0.clone();
+    let baseline_exp_pal0 = exp_pal0.clone();
+    let mut exp_pal1 = exp_pal0.clone();
     let scene_palette_quantized_plan = plan_scene_palettes_quantized_with_baseline(
         &scene_palette_collection.quantization_request,
-        &exp_pal0,
+        &baseline_exp_pal0,
         0,
     );
     let quantized_chipset = DecodedAssetImage {
@@ -1324,7 +1332,7 @@ fn main() -> Result<(), String> {
         ..chipset.clone()
     };
     let chipset_sheets = extract_chipset_sheets(&quantized_chipset)?;
-    let compiled_maps = compile_maps(
+    let mut compiled_maps = compile_maps(
         &[source_map],
         &map_audit.chipsets,
         &TilesetInput {
@@ -1350,7 +1358,7 @@ fn main() -> Result<(), String> {
             &quantized_to_rgb(
                 chipset.width,
                 chipset.height,
-                &exp_pal0,
+                &baseline_exp_pal0,
                 &quantized_chipset.indices,
             ),
         )?;
@@ -1363,7 +1371,7 @@ fn main() -> Result<(), String> {
                 &scene_palette_collection,
                 &applied_scene_palette,
                 &quantized_chipset.indices,
-                &exp_pal0,
+                &baseline_exp_pal0,
             )?,
         )?;
     }
@@ -1391,6 +1399,26 @@ fn main() -> Result<(), String> {
         .chain(&scene_palette_v2_maps.maps[0].bg_b_cells)
     {
         scene_palette_v2_cells_by_bank[cell.palette_id as usize] += 1;
+    }
+    let scene_palette_v2_unique_tiles = scene_palette_v2_maps.unique_tiles.len();
+    for assignment in &scene_palette_quantized_plan.tiles {
+        let source = scene_palette_collection
+            .source_by_tile_id
+            .get(&assignment.tile_id)
+            .ok_or_else(|| format!("palette plan references unknown tile {}", assignment.tile_id))?;
+        if matches!(source, PaletteTileSource::LowerStatic { tile_index } if tile_index / 4 >= 144)
+            && assignment.bank != 0
+        {
+            return Err(format!(
+                "C-animation tile {} must use PAL0 for the existing runtime overlay",
+                assignment.tile_id
+            ));
+        }
+    }
+    if cfg.use_scene_palette_v2 {
+        exp_pal0 = scene_palette_quantized_plan.palettes[0].clone();
+        exp_pal1 = scene_palette_quantized_plan.palettes[1].clone();
+        compiled_maps = scene_palette_v2_maps;
     }
     let map_tiles_raw: Vec<[u8; 32]> = compiled_maps
         .unique_tiles
@@ -2135,7 +2163,11 @@ fn main() -> Result<(), String> {
     write_tiles_c(
         &mut out,
         "md08_c_animation_tiles",
-        &chipset_sheets.c_animation_tiles,
+        if cfg.use_scene_palette_v2 {
+            &scene_palette_v2_sheets.c_animation_tiles
+        } else {
+            &chipset_sheets.c_animation_tiles
+        },
     );
 
     out.push_str("static const u32 md08_hero_anim_tiles[12][12][8] = {\n");
@@ -2232,7 +2264,7 @@ fn main() -> Result<(), String> {
     fs::write(&cfg.assets_h, out).map_err(|e| format!("write {}: {e}", cfg.assets_h.display()))?;
 
     let scene_palette_global_baseline_weighted_distance =
-        scene_palette_distance(&scene_palette_collection.quantization_request, &exp_pal0);
+        scene_palette_distance(&scene_palette_collection.quantization_request, &baseline_exp_pal0);
     let scene_palette_v2_distance_delta = i64::try_from(
         i128::from(scene_palette_global_baseline_weighted_distance)
             - i128::from(scene_palette_quantized_plan.total_weighted_distance),
@@ -2277,7 +2309,7 @@ fn main() -> Result<(), String> {
         group.distinct_source_colors_mapped += assignment
             .source_colors
             .saturating_sub(assignment.output_colors);
-        group.baseline_weighted_distance += tile_palette_distance(request_tile, &exp_pal0);
+        group.baseline_weighted_distance += tile_palette_distance(request_tile, &baseline_exp_pal0);
         group.quantized_weighted_distance += assignment.weighted_distance;
     }
     let report = Md08AssetBuildReport {
@@ -2338,8 +2370,13 @@ fn main() -> Result<(), String> {
         scene_palette_v2_distance_reduction_ppm,
         scene_palette_v2_groups,
         scene_palette_v2_map_compiled: true,
-        scene_palette_v2_unique_tiles: scene_palette_v2_maps.unique_tiles.len(),
+        scene_palette_v2_unique_tiles,
         scene_palette_v2_cells_by_bank,
+        scene_palette_output_mode: if cfg.use_scene_palette_v2 {
+            "scene_palette_v2_baseline_protected".to_owned()
+        } else {
+            "pal01_global_baseline".to_owned()
+        },
         map_storage_budget: evaluate_map_budget(&compiled_maps, 0),
         selected_troop_id: project_battle.selected_troop_id,
         selected_troop_members: project_battle

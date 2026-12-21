@@ -70,9 +70,13 @@ Após essa alteração passaram `cargo fmt --all -- --check`, `TMPDIR=/dev/shm c
 
 Commits locais: `ab6b4ef` e `99b738d`. Push permaneceu pendente: Git retornou `could not read Username for 'https://github.com'`; o conector de GitHub, usando o mesmo repositório, retornou 403 `Resource not accessible by integration` ao criar blob. A referência remota permaneceu em `ec9f3746e8ff393a9b64bab0891f7003af01876d`; nenhum push foi confirmado.
 
-## Gate adicional para ativação na ROM
+## Correção de auditoria do consumidor runtime e compilação opt-in
 
-Auditoria read-only de `experiments/md08-real-rtp-graphics/src/main.c`: a exploração chama `PAL_setPalette(PAL0, md08_explore_pal0, DMA)` na linha 325 e não há carga de `md08_explore_pal1`; ao desenhar células, o runtime preserva os bits de paleta nos words BG_A/BG_B (linhas 351–357). Logo, ativar a candidata, que atribui tiles PAL1, sem contrato de carregamento do banco 1 renderizaria cores incorretas. A restrição original pede que `main` permaneça intacto. Não ativei a saída de duas paletas: o próximo gate arquitetural precisa prover a carga explícita de bancos na cena sem alterar `main`, ou renegociar essa restrição antes de qualquer alteração runtime.
+Inspecionei novamente `experiments/md08-real-rtp-graphics/src/main.c`: a exploração carrega PAL0, PAL1, PAL2 e PAL3 nas linhas 325–328, e o desenho preserva os bits de paleta nas células BG_A/B nas linhas 351–357. A hipótese anterior de ausência de carga PAL1 estava errada e foi retirada.
+
+Implementado `--scene-palette-v2` no compilador e `MD08_SCENE_PALETTE_V2=1` no Makefile experimental. O modo continua opt-in; o fluxo padrão permanece PAL.01. Ao ativar, o compilador coloca as paletas V2 em `md08_explore_pal0/pal1` e usa `compile_maps` com os índices/bancos remapeados. C-animation é restrita a PAL0 porque o overlay de animação do runtime escreve seus tiles com PAL0 explicitamente; o compilador emite os frames remapeados do candidato. Teste focado confirma que os quatro frames permanecem nesse banco.
+
+Executado contra a fixture QA e RTP com `--require-real-assets --scene-palette-v2`, usando saídas isoladas `build/md06_assets_scene_v2.h` e `build/md06_budget_report_scene_v2.json`: modo `scene_palette_v2_baseline_protected`, 334 requests, bancos [241,93,0,0], cells [2027,373,0,0], 282 padrões. Header SHA-256 `7e6b958936fb7d2c8f9fa715c7ee8d73fc4707c1cef729276fc4d5688d979955`; report SHA-256 `e44b3ef0b4e8f0d4def5291c1351fb3559ab0ca1b4f7fd06f28c31b703541bea`. Ainda é uma saída de cabeçalho; falta compilar e executar uma ROM candidata.
 
 ### Relatório dos anexos e ponto atual do conversor
 
