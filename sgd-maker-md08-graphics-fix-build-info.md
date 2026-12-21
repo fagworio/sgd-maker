@@ -343,3 +343,7 @@ A prancha mostra diferenças de renderização e não representa paridade integr
 - Relatório: 121440 bytes; SHA-256 `61ff21faf2fbb19fda14ec64030c9e0f0b23ff37432b96129b7ac38c31fa1ad2`.
 - Teste focal `map_upper_layer_usage_records_source_coords_and_four_vdp_quadrants`: passou. Nenhuma ROM foi gerada; runtime e resultado visual permanecem inalterados.
 - Status de homologação: `IN_PROGRESS`; prioridade compilada rastreável não comprova prioridade física/paridade visual. Água não é demonstrável no mapa homologado atual.
+
+## Atualização da prancha MD08.01
+
+O gerador agora seleciona o BlastEm disponível por padrão e publica as dimensões reais das capturas. Prancha: 2000×1670, 919378 bytes, SHA-256 `1f3dc21f4e5649b17af27716586afed0920e390ad5fb994b089a0748913b1c64`. RPG_RT: 960×672, SHA `20089e6d5836c6f9154167c6ec7d2b05bc754872dab0e89f428ad23ab53a0209`; BlastEm: 800×600, SHA `2d7b75aa58107efaed49cd256bf4b05ba23b742db95e2293a621ea5dc5e90c03`. ROM: SHA `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089`. O incremento é de evidência e não altera runtime nem comprova paridade visual.

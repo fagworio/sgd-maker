@@ -754,3 +754,9 @@ A ROM ainda executa apenas um herói contra a tropa real de três inimigos; 3v2/
 - `LD_LIBRARY_PATH=/home/joaofagner/.local/lib TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics assets` passou com fixture QA e RTP local. Relatório local `sgd-maker-md08-graphics-fix-budget-report.json`: 121440 bytes, SHA-256 `61ff21faf2fbb19fda14ec64030c9e0f0b23ff37432b96129b7ac38c31fa1ad2`.
 - Esta é evidência de rastreabilidade da composição AOT, não de prioridade física observada nem de paridade RPG_RT/BlastEm. Runtime/ROM não foram alterados. Water visual continua sem prova por não existir célula animada neste mapa; MD08.01 permanece `IN_PROGRESS`.
 - Verificações deste incremento: teste focal passou e `git diff --check` passou. Gates amplos de Rust, nova homologação visual, sincronização Drive, commit e push ainda pendentes nesta atualização.
+
+## 2026-12-21 — MD08.01: correção da prancha comparativa — IN_PROGRESS
+
+- A ferramenta `md08_map_evidence_board.py` apontava por padrão para uma captura BlastEm inexistente e fixava o subtítulo RPG_RT em 644×484. Agora usa a captura presente `md08-map-blastem-new.png` e lê as dimensões dos dois arquivos em tempo de geração.
+- Prancha regenerada a partir do ChipSet Interior (SHA-256 `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`), ROM `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089`, captura RPG_RT 960×672 (SHA-256 `20089e6d5836c6f9154167c6ec7d2b05bc754872dab0e89f428ad23ab53a0209`) e BlastEm 800×600 (SHA-256 `2d7b75aa58107efaed49cd256bf4b05ba23b742db95e2293a621ea5dc5e90c03`). Resultado 2000×1670, 919378 bytes, SHA-256 `1f3dc21f4e5649b17af27716586afed0920e390ad5fb994b089a0748913b1c64`.
+- A prancha foi aberta e inspecionada; continua sendo evidência diagnóstica, não de paridade. Nenhuma ROM ou lógica runtime mudou.

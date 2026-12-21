@@ -234,3 +234,8 @@ A tabela anterior de quadrantes não correspondia exatamente às regras dos lado
 - [ ] Validar a oclusão numa captura runtime equivalente a RPG_RT. A contagem compilada não prova o resultado do VDP.
 - [ ] Validar água animada numa cena homologada com células de água; Map0002 contém zero.
 - [ ] Manter comparação visual de cena equivalente e demais gates MD08.01 abertos até evidência real.
+
+### Evidência comparativa MD08.01 — atualização
+
+- [x] Corrigir o gerador da prancha para selecionar uma captura BlastEm que existe e registrar dimensões reais de RPG_RT/BlastEm. Prancha 2000×1670, SHA-256 `1f3dc21f4e5649b17af27716586afed0920e390ad5fb994b089a0748913b1c64`.
+- [ ] Manter aberta a homologação de paridade de composição, prioridade e transparência; a prancha atual continua diagnóstica.

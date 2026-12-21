@@ -42,19 +42,21 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--comparison-dir", type=Path, default=ROOT / "build/comparison")
-    parser.add_argument("--blastem", type=Path, default=CAPTURES / "md08-map-c-frame-a.png")
+    parser.add_argument("--blastem", type=Path, default=CAPTURES / "md08-map-blastem-new.png")
     parser.add_argument("--rpg-rt", type=Path, default=CAPTURES / "md08-map-rpg-rt-qa-standard-testplay.png")
     parser.add_argument("--rom-sha256", required=True)
     parser.add_argument("--output", type=Path, default=CAPTURES / "md08-map-five-stage-interior.png")
     args = parser.parse_args()
 
     source_hash = hashlib.sha256(args.source.read_bytes()).hexdigest()
+    blastem_image = Image.open(args.blastem)
+    rpg_rt_image = Image.open(args.rpg_rt)
     stages = [
         ("01  CHIPSET ORIGINAL", "Projeto QA · Interior · 480×256", Image.open(args.source), True),
         ("02  REGIÃO EXTRAÍDA", "Folha inferior real · saída md-assets", Image.open(args.comparison_dir / "chipset_2_ext.png"), True),
         ("03  QUANTIZADO BGR9", "Paleta Mega Drive · saída md-assets", Image.open(args.comparison_dir / "chipset_3_bgr9.png"), True),
         ("04  TILES 8×8", "Preview reconstruído da folha compilada", Image.open(args.comparison_dir / "chipset_4_tiles.png"), True),
-        ("05  CAPTURA BLASTEM", "ROM candidata · Map0002 · frame C ao vivo", Image.open(args.blastem), False),
+        ("05  CAPTURA BLASTEM", f"ROM candidata · Map0002 · {blastem_image.width}×{blastem_image.height}", blastem_image, False),
     ]
 
     width, height = 2000, 1670
@@ -78,15 +80,16 @@ def main() -> None:
     draw.text((32, comparison_y), "CENA EQUIVALENTE · RPG_RT.exe × BLASTEM", font=font(26, True), fill="#eef4ff")
     draw.text((34, comparison_y + 36), "Mesma fixture QA, Map0002 e ponto inicial; diferenças de composição permanecem registradas, sem alegar paridade.", font=font(15), fill="#aab9ce")
     pair_y, pair_h, pair_w, pair_gap = comparison_y + 74, 700, 950, 36
-    for index, (title, subtitle, path) in enumerate([
-        ("RPG Maker 2003 · RPG_RT.exe", "Test Play da cópia QA · 644×484", args.rpg_rt),
-        ("Mega Drive · BlastEm", "Captura ao vivo · chama C2 animada", args.blastem),
+    for index, (title, subtitle) in enumerate([
+        ("RPG Maker 2003 · RPG_RT.exe", f"Test Play da cópia QA · {rpg_rt_image.width}×{rpg_rt_image.height}"),
+        ("Mega Drive · BlastEm", f"Captura do runtime · {blastem_image.width}×{blastem_image.height}"),
     ]):
         x = 32 + index * (pair_w + pair_gap)
         draw.rounded_rectangle((x, pair_y, x + pair_w, pair_y + pair_h), 14, fill="#111a2a", outline="#384962", width=2)
         draw.text((x + 18, pair_y + 14), title, font=font(20, True), fill="#eef4ff")
         draw.text((x + 20, pair_y + 44), subtitle, font=font(14), fill="#aab9ce")
-        paste_fit(canvas, Image.open(path), (x + 16, pair_y + 74, x + pair_w - 16, pair_y + pair_h - 16))
+        image = rpg_rt_image if index == 0 else blastem_image
+        paste_fit(canvas, image, (x + 16, pair_y + 74, x + pair_w - 16, pair_y + pair_h - 16))
 
     draw.text((34, 1440), "Animação C: duas capturas a 120 ms mudaram 333 pixels somente na caixa da chama (bbox 408,182–430,213).", font=font(15), fill="#b5c5da")
     draw.text((34, 1470), "Orçamento exploração: 278 tiles BG reservados (12 para C), VRAM 32.096 B, DMA máximo estimado 1.152 B/frame.", font=font(15), fill="#b5c5da")

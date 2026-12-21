@@ -463,3 +463,9 @@ ROM atual: 262144 bytes; duas builds limpas `QA_AUTODEMO=0` idênticas, SHA-256 
 - Teste focal de mapeamento passou. `make assets` real passou com `--require-real-assets`, fixture `SGD Maker QA Fixture` e RTP instalado. JSON: 121440 bytes, SHA-256 `61ff21faf2fbb19fda14ec64030c9e0f0b23ff37432b96129b7ac38c31fa1ad2`.
 - ROM/runtime/capturas não foram reconstruídos neste incremento. A rastreabilidade AOT não homologa visualmente a oclusão; comparação de paridade e água permanecem pendentes. Estado MD08.01: `IN_PROGRESS`.
 - Pendentes desta sessão: executar gates completos, atualizar artefatos nos IDs canônicos Drive, commit/push e liberar lock exclusivo.
+
+## Checkpoint — 2026-12-21 — evidência comparativa MD08.01
+
+- Corrigido `tools/md08_map_evidence_board.py`: default de BlastEm agora aponta para o arquivo existente `md08-map-blastem-new.png`; dimensões dos dois runtimes são lidas dos arquivos.
+- Prancha regenerada e inspecionada: 2000×1670, 919378 bytes, SHA-256 `1f3dc21f4e5649b17af27716586afed0920e390ad5fb994b089a0748913b1c64`; fonte ChipSet SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`. RPG_RT 960×672/SHA `20089e6d5836c6f9154167c6ec7d2b05bc754872dab0e89f428ad23ab53a0209`; BlastEm 800×600/SHA `2d7b75aa58107efaed49cd256bf4b05ba23b742db95e2293a621ea5dc5e90c03`. ROM SHA permanece `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089`.
+- A prancha só atualiza proveniência/rotulagem e não prova paridade de tiles, prioridades, transparência ou water. MD08.01 continua `IN_PROGRESS`.
