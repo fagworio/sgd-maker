@@ -329,3 +329,10 @@ A prancha mostra diferenças de renderização e não representa paridade integr
 - A1/A2/B: teste de compilação unitário 1×1 in-memory verifica 3 frames e primeiro frame BG_B nos 4 quadrantes. `cargo test --manifest-path integrations/md-map/Cargo.toml` passou com 11 unitários + 10 integração. É evidência de compilação, não captura de água no runtime.
 - ROM unchanged: 262144 bytes / SHA-256 `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089`. Prancha atual `763e52361eca0f5c842299ed17d140f17f4cc25bf5510ff384ed5aa45a648eb6`; RPG_RT capture `20089e6d5836c6f9154167c6ec7d2b05bc754872dab0e89f428ad23ab53a0209`. Nenhum deles foi regenerado nesta alteração focada só em teste.
 - Estado: MD08.01 `IN_PROGRESS`. Água temporal e paridade visual permanecem sem comprovação.
+
+## Orçamento / prioridade de camadas — atualização MD08.01
+
+- Map0002, 284 tiles únicos, 11 tiles lógicos de layer superior 16×16 de alta prioridade, correspondentes a 44 quadrantes 8×8 no VDP; 680 quadrantes transparentes. O relatório JSON inclui os dois níveis da contagem.
+- Budget: mapa 17.280 B VRAM; cena de exploração registrada anteriormente 32.096 B; 556 B RAM estimada; DMA/scroll estimado conforme relatório. `map_water_animation_cells=0`.
+- Esta alteração verifica atributos compilados; não muda runtime nem comprova visualmente oclusão.
+- `sgd-maker-md08-graphics-fix-budget-report.json` (Drive ID `176_Qt1lm-DdhkkEbp5Dm4VXAs_kp9SjH`), 22.456 bytes, SHA-256 `3b6078916c954b841efee408089d456f30b401fbddeabf297767dbb3c703ec04`; inclui 11 tiles prioritários 16×16 e 44 quadrantes BG_A prioritários 8×8.

@@ -165,8 +165,16 @@ mod tests {
         assert!(cm.collision.allows_direction(2, 0, PASS_RIGHT));
         assert!(cm.collision.allows_direction(3, 0, PASS_UP));
 
-        // Cell (3,0) upper tile (10002) has high_priority=true in BG_A
-        assert!(cm.bg_a_cells[3 * 2].high_priority);
+        // Cell (3,0) upper tile (10002) marks all four 8x8 BG_A quadrants
+        // high priority, matching its single 16x16 RM2K3 upper tile.
+        let high_priority_quadrants = [6, 7, 14, 15];
+        assert!(high_priority_quadrants
+            .iter()
+            .all(|&index| cm.bg_a_cells[index].high_priority));
+        assert_eq!(
+            cm.bg_a_cells.iter().filter(|cell| cell.high_priority).count(),
+            4
+        );
         // Cell (2,0) upper tile (10003) has high_priority=false in BG_A
         assert!(!cm.bg_a_cells[2 * 2].high_priority);
         // Cell (0,0) upper tile (10000) is transparent empty

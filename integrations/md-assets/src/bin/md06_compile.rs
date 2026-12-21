@@ -97,6 +97,7 @@ struct Md08AssetBuildReport {
     map_tile_count: usize,
     map_autotile_usage: Vec<MapAutotileUsage>,
     map_upper_priority_tiles: usize,
+    map_upper_priority_quadrants: usize,
     map_transparent_upper_cells: usize,
     map_water_animation_cells: usize,
     map_storage_budget: MapBudgetReport,
@@ -1976,6 +1977,11 @@ fn main() -> Result<(), String> {
         map_tile_count: map_tiles_raw.len(),
         map_autotile_usage: map_autotile_usage(&source_map.lower_layer, source_map.width),
         map_upper_priority_tiles: compiled_start_map.high_priority_upper_tiles,
+        map_upper_priority_quadrants: compiled_start_map
+            .bg_a_cells
+            .iter()
+            .filter(|cell| cell.high_priority)
+            .count(),
         map_transparent_upper_cells: compiled_start_map.transparent_upper_cells,
         map_water_animation_cells: compiled_start_map.water_animation_cells.len(),
         map_storage_budget: evaluate_map_budget(&compiled_maps, 0),
