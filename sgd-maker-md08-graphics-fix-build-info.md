@@ -15,10 +15,10 @@ Esta seção e a tabela de hashes abaixo descrevem a candidata atual e substitue
 - Duas builds independentes limpas, com `QA_AUTODEMO=0`, `--require-real-assets` e RTP instalado, produziram ROMs idênticas de 262144 bytes: SHA-256 `178022a753d0d2920e91360e48009956a38f9ee5535b40c02f2750472b079d48`. `EXTRA_FLAGS` ficou vazio; não foi usado `-DQA_AUTODEMO`.
 - Passaram `cargo fmt --all -- --check`, formato do workspace `md-assets`, Clippy all-targets do workspace raiz e `md-assets`, testes Rust do workspace (365 aprovados, 7 ignorados), testes de `md-assets` (16 aprovados), `make test` (layout 1v1/3v2/4v4 e FSM ATB) e `git diff --check`.
 - O commit `f3b5050eed299fffba7132b73270441ffb9fbfb8` foi enviado via SSH e `git ls-remote` confirmou o mesmo SHA em `feat/md08-real-rtp-graphics`.
-- Captura atual do BlastEm: exploração `36bb4bf4…`, batalha `aaf008f4…`, menu de exploração `728ff8df…`; a prancha `c31a3157…` liga BattleCharSet/Man2 B e Monster/Horse aos cinco estágios até a captura desta ROM. O SHA-256 de `RTP/Monster/Horse.png` é `08b5b47d555e01b0d80394e8dae2ba1fb727128192fabbe309daaa12b53cba8f`.
+- Captura atual do BlastEm: exploração `36bb4bf4…`, batalha `aaf008f4…`, menu de exploração `728ff8df…`; a prancha `b63b48f2…` liga BattleCharSet/Man2 B e Monster/Horse aos cinco estágios e, abaixo, compara RPG_RT.exe com esta ROM. O par usa Brian nível 1, tropa 0002 e Grassland e confirma inimigos à esquerda/herói à direita; não prova paridade pixel a pixel da UI e do fundo. O SHA-256 de `RTP/Monster/Horse.png` é `08b5b47d555e01b0d80394e8dae2ba1fb727128192fabbe309daaa12b53cba8f`.
 - O vídeo atual foi capturado por 15 s da ROM `178022…` com X11 e monitor de saída PipeWire/Pulse real, AAC stereo 48 kHz, RMS −23,7 dB e pico −13,2 dB. Ele registra exploração e a janela de menu, não uma sequência de batalha; não conta como prova de batalha ou de toda a trilha XGM2.
 - Os oito artefatos autorizados foram atualizados in-place nos IDs existentes de `Meu Drive / antigravity / sgdmaker`. Metadata readback confirmou tamanho/SHA-256 dos bytes locais; a listagem confirmou os nomes canônicos diretamente na pasta plana.
-- Os dados reais confirmam a orientação inimigos à esquerda / herói à direita. A matriz 3×2, quatro heróis contra múltiplos inimigos, formações especiais, animações/efeitos simultâneos e assets mistos continuam cobertos apenas em parte ou por testes sintéticos. Diálogo/NPC, SRAM cold boot e leitura física de sprites por scanline seguem sem evidência. O board novo mostra proveniência dos assets, mas não substitui uma captura pareada atual de `RPG_RT.exe`.
+- Os dados reais confirmam a orientação inimigos à esquerda / herói à direita. A matriz 3×2, quatro heróis contra múltiplos inimigos, formações especiais, animações/efeitos simultâneos e assets mistos continuam cobertos apenas em parte ou por testes sintéticos. Diálogo/NPC, SRAM cold boot e leitura física de sprites por scanline seguem sem evidência. A prancha atual contém proveniência em cinco estágios e par visual atual `RPG_RT.exe`/BlastEm para 1×3; o par confirma posição/orientação, mas não equivalência total da UI, do fundo ou dos pixels.
 - MD08 permanece `IN_PROGRESS`. Não declarar `PASS` para MD08.00-A, MD08.02, MD08.05 ou MD08.07.
 
 ## Causa raiz e dados de entrada
@@ -74,7 +74,7 @@ Os seis artefatos binários/visuais abaixo ficam em `experiments/md08-real-rtp-g
 | `sgd-maker-md08-graphics-fix-exploration.png` | 8443 | `36bb4bf41400d11c53d04433a9e391dd22549c202aca538ad08c7de525743a1f` |
 | `sgd-maker-md08-graphics-fix-battle.png` | 19407 | `aaf008f4690d4eaac4614b3be658ba7040bae65298c9b36e497a18f258c43358` |
 | `sgd-maker-md08-graphics-fix-menu.png` | 6370 | `728ff8df498230d8acc1ee08cce74b21371605507c3ed147415e3d4df41809ba` |
-| `sgd-maker-md08-graphics-fix-comparison.png` | 2050558 | `c31a315748d7ac4a6f70a782c212219cbdd6e941fbf82680567bdd644679acad` |
+| `sgd-maker-md08-graphics-fix-comparison.png` | 4566646 | `b63b48f28673110051561c1bc705bd7a95eca3a8b4b5fc35370c77cedc7f4764` |
 
 ## Gates que continuam abertos
 
