@@ -1,5 +1,15 @@
 # Checkpoint — DAG Scheduling e concorrência incremental
 
+## Relatório de bloqueio MD08 — 2026-12-21
+
+- **Objetivo/trilha:** registrar evidência do lock sem owner e solicitar reconciliação segura; `concurrency-policy` + `shared-architecture` adquiridos em ordem lexical para esta mudança documental.
+- **Baseline:** branch `codex/dag-scheduling`, HEAD `81cc5d1c83f4a460ba736bef5564d86c6234b65a`; worktree `/home/joaofagner/.codex/worktrees/codex/dag-scheduling/sgd-maker`.
+- **Evidência:** `scripts/session_lock.py probe --track megadrive` retornou `available=false, owner=null`; processo kernel `flock` ativo, sem arquivo `.lock.json`. Worktree titular aparente `/home/joaofagner/workfolder/sgd-maker-md08-gfx`, HEAD `5e6b935063fdc9b0bc88ad861bc1720f10e4d7b1`, 21 arquivos sujos e `RPG_RT.edb` não rastreado. Não foi editada nem atribuída ao processo.
+- **Arquivos:** `docs/MD08_LOCK_BLOCKER_REPORT_2026-12-21.md`, `docs/ROADMAP_CONSOLIDADO.md`, `docs/DEVLOG.md` e este checkpoint.
+- **Decisão:** não matar PID/filho nem remover lock; titular deve checkpointar e liberar normalmente, depois revalidar locks compartilhados e reexecutar scheduler. Branch e PR/CI têm os limites descritos no relatório.
+- **Gate:** relatório e consistência documental local; MD08 runtime, semantic IR, AOT end-to-end e downstream continuam pendentes. `git diff --check` executado; sem testes de runtime por ser mudança documental.
+- **Commits/push:** a registrar após commit e confirmação remota desta atualização. Locks próprios devem ser liberados após publicação; lock `megadrive` permanece de terceiro.
+
 ## Tarefa AOT independente — compilador de UI host (2026-12-21)
 
 - O DAG agora contém `md08-ui-host-compiler` como tarefa separada, com `aot-runtime` + `shared-architecture` e aceite restrito à conversão determinística JSON autoral→SGDP binário, validação C host de `PRES` v1/v2 e referências, negativos de entrada e preservação de output existente.

@@ -2,7 +2,7 @@
 
 **Atualização arquitetural:** 2026-12-20
 **Baseline da trilha AI Studio:** `main@fcc2a371` (P0 arquitetural integrada)
-**Snapshot da trilha Mega Drive:** `feat/md08-real-rtp-graphics@23fedc4` (consultado em 2026-12-20; esta branch não alterou aquela worktree).
+**Snapshot da trilha Mega Drive:** `feat/md08-real-rtp-graphics@5e6b935` (consultado em 2026-12-21; worktree permanece sem alterações nesta branch; 21 arquivos locais modificados e `RPG_RT.edb` não rastreado; lock `megadrive` ocupado sem metadata identificável; ver [relatório do bloqueio](MD08_LOCK_BLOCKER_REPORT_2026-12-21.md)).
 
 ## Prioridades e estado verificável
 
