@@ -4,7 +4,7 @@
 
 ### MD08.01-A — preservar banco atribuído por tile no compilador (2026-12-21)
 
-`TilesetInput` agora aceita opcionalmente atribuições por tile 8×8 compilado (`Tile8x8 → palette_id`), e a nametable preserva o banco na deduplicação. O fallback anterior continua em uso na ROM de Map0002: auditoria real passou sem mudança no header SHA `0e80af45…31fad32`; a nova atribuição foi provada em teste controlado 1×1 (quatro quadrantes no banco 2). Esta alteração abre o contrato do compilador, mas ainda não quantiza/remapeia por tile e não demonstra ganho visual.
+`TilesetInput` agora aceita opcionalmente atribuições por identidade da folha fonte (tile lower/upper, subtile de autotile ou tile de água/frame), e a nametable preserva bancos 0–3 na deduplicação mesmo para padrões 4bpp iguais. O fallback anterior continua em uso na ROM de Map0002: auditoria real passou sem mudança no header SHA `0e80af45…31fad32`; o teste controlado 1×1 verifica todos os quatro bancos e seus bits no word VDP. Esta alteração abre o contrato do compilador, mas ainda não quantiza/remapeia pixels por tile e não demonstra ganho visual.
 
 **Próxima fatia:** gerar planos de paleta e pixels remapeados por tile para Map0002, auditar paredes e piso separadamente e só então habilitar no build da ROM. Manter água, oclusão/prioridade em runtime e paridade RPG_RT/BlastEm como gates independentes.
 

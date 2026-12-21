@@ -1,10 +1,17 @@
 # Checkpoint MD08 — composição de batalha e formação dinâmica
 
+## Identidade de origem por tile e bancos VDP — 2026-12-21
+
+- Refinado o contrato iniciado em `8eac185`: atribuições agora usam `PaletteTileSource` (tile estático lower/upper, subtile de autotile por bloco, ou subtile de água por frame), não bytes 4bpp. Assim, um padrão de índices idêntico em duas regiões pode selecionar paletas diferentes.
+- Teste controlado Map0002-like 1×1 aplica bancos 0,1,2,3 nos quatro quadrantes que têm os mesmos bytes e comprova os bits PAL `0x0000/0x2000/0x4000/0x6000`; caso inválido banco 4 é rejeitado. Nenhuma atribuição está ativa no build real (lookup `None`).
+- Verificação atual: formato, Clippy workspace, `cargo test --workspace`, 13 unitários + 10 integração `md-map`; `make assets` estrito sobre Map0002 passou, header SHA continua `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a2f31fad32`. Sem ROM/captura nova nem alegação de ganho visual.
+- Próximo gate: integrar um planejador que gere em conjunto paletas, índices remapeados e mapa `PaletteTileSource -> palette_id`; medir materiais por tiles na cena pequena antes de ativar o lookup.
+
 ## Retomada MD08.01-A — atribuição opcional de paleta por tile — 2026-12-21
 
 - HEAD inicial: `2215a320dbc2d458e699342a432266d7631c2a16`; branch/worktree: `feat/md08-real-rtp-graphics` / `/home/joaofagner/workfolder/sgd-maker-md08-gfx`. Lock exclusivo `megadrive` adquirido pela sessão `md08-pal02-tile-contract-20261221`.
-- `integrations/md-map::TilesetInput` agora aceita `palette_ids_by_tile: Option<&BTreeMap<Tile8x8,u8>>`. O compilador aplica os IDs 0–3 ao registrar tiles, e `deduplicate_tiles_with_flips` mantém referências separadas quando os bancos diferem. A compilação atual configura `None`, preservando comportamento e ROM até a quantização conjunta por tile estar pronta.
-- Teste controlado 1×1 verifica quatro referências BG_B com banco 2; `md-map`: 12 unitários + 10 integração passaram. `cargo fmt --all -- --check`, Clippy workspace e `cargo test --workspace` passaram; 1 teste depende de fixture local e ficou ignorado.
+- `integrations/md-map::TilesetInput` agora aceita `palette_ids_by_tile: Option<&BTreeMap<PaletteTileSource,u8>>`, com identidade por tile lower/upper, autotile ou água/frame. O compilador aplica os IDs 0–3 ao registrar tiles, e `deduplicate_tiles_with_flips` mantém referências separadas quando os bancos diferem, inclusive para bytes 4bpp idênticos. A compilação atual configura `None`, preservando comportamento e ROM até a quantização conjunta por tile estar pronta.
+- Teste controlado 1×1 verifica quatro referências BG_B com bancos 0–3, codificação PAL `0x0000/0x2000/0x4000/0x6000` na palavra VDP e rejeição de banco inválido 4; `md-map`: 13 unitários + 10 integração passaram. `cargo fmt --all -- --check`, Clippy workspace e `cargo test --workspace` passaram; testes dependentes de fixture local ficaram ignorados.
 - `LD_LIBRARY_PATH=/home/joaofagner/.local/lib TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics assets` passou com `--require-real-assets`; Map0002 continua 20×15, header SHA `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a2f31fad32`. Nenhuma ROM, captura ou mapa foi editado nesta fatia.
 - Estado `IN_PROGRESS`: o contrato por banco chegou à nametable, mas ainda falta planejar as paletas, remapear os pixels por tile, medir paredes/piso, gerar ROM/capturas atualizadas e homologar composição no BlastEm/RPG_RT. Nenhuma paridade é declarada.
 

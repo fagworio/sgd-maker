@@ -18,7 +18,9 @@ pub use budget::{
 };
 pub use codegen::{MapPortalSpec, emit_sgdk_maps_header, validate_portals};
 pub use collision::{CollisionMatrix, build_collision_matrix};
-pub use compiler::{CompiledMap, CompiledMapSet, TilesetInput, VdpCell, compile_maps};
+pub use compiler::{
+    CompiledMap, CompiledMapSet, PaletteTileSource, TilesetInput, VdpCell, compile_maps,
+};
 
 #[cfg(test)]
 mod tests {

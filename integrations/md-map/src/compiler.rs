@@ -89,15 +89,26 @@ pub struct TilesetInput<'a> {
     pub water_sheet_indices: &'a [u8],
     /// Default VDP palette used when a source tile has no explicit bank assignment.
     pub palette_id: u8,
-    /// Optional bank assignments keyed by the exact remapped 8x8 4bpp tile bytes.
-    /// This allows scene planners to preserve different banks through map deduplication.
-    pub palette_ids_by_tile: Option<&'a BTreeMap<Tile8x8, u8>>,
+    /// Optional bank assignments keyed by stable source-sheet tile identity. This distinguishes
+    /// identical 4bpp index patterns that refer to different colors in different palettes.
+    pub palette_ids_by_tile: Option<&'a BTreeMap<PaletteTileSource, u8>>,
 }
 
-fn palette_id_for_tile(tile: &Tile8x8, tileset: &TilesetInput<'_>) -> Result<u8, String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PaletteTileSource {
+    LowerStatic { tile_index: u16 },
+    UpperStatic { tile_index: u16 },
+    Autotile { block: u8, tile_index: u8 },
+    Water { frame: u8, tile_index: u8 },
+}
+
+fn palette_id_for_tile(
+    source: PaletteTileSource,
+    tileset: &TilesetInput<'_>,
+) -> Result<u8, String> {
     let palette_id = tileset
         .palette_ids_by_tile
-        .and_then(|assignments| assignments.get(tile).copied())
+        .and_then(|assignments| assignments.get(&source).copied())
         .unwrap_or(tileset.palette_id);
     if palette_id >= 4 {
         return Err(format!(
@@ -105,6 +116,17 @@ fn palette_id_for_tile(tile: &Tile8x8, tileset: &TilesetInput<'_>) -> Result<u8,
         ));
     }
     Ok(palette_id)
+}
+
+fn static_tile_sources(meta_index: u16, upper: bool) -> [PaletteTileSource; 4] {
+    std::array::from_fn(|quadrant| {
+        let tile_index = meta_index * 4 + quadrant as u16;
+        if upper {
+            PaletteTileSource::UpperStatic { tile_index }
+        } else {
+            PaletteTileSource::LowerStatic { tile_index }
+        }
+    })
 }
 
 fn blank_transparent_tile() -> Tile8x8 {
@@ -289,61 +311,93 @@ pub fn compile_maps(
                         map.id
                     )
                 })?;
-                let lower_subs = match lower_kind {
-                    LowerTileKind::Static { index } => metatile_subtiles_from_sheet(
-                        tileset.lower_sheet_width,
-                        tileset.lower_sheet_height,
-                        tileset.lower_sheet_indices,
-                        index as usize,
-                    )
-                    .map_err(|e| {
-                        format!(
-                            "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
-                            map.id
-                        )
-                    })?,
-                    LowerTileKind::Autotile { block, autotile_id } => {
-                        autotile_subtiles(block, autotile_id, tileset.autotile_blocks).map_err(
-                            |e| {
-                                format!(
-                                    "unsupported autotile in map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
-                                    map.id
-                                )
-                            },
-                        )?
-                    }
-                    LowerTileKind::Water { water_type, deep_mask, pattern } => water_subtiles(
-                        water_type,
-                        deep_mask,
-                        pattern,
-                        0,
-                        tileset.water_sheet_indices,
-                    )
-                    .map_err(|e| {
-                        format!(
-                            "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
-                            map.id
-                        )
-                    })?,
-                    LowerTileKind::Animated { block, .. } => {
+                let (lower_subs, lower_sources) = match lower_kind {
+                    LowerTileKind::Static { index } => (
                         metatile_subtiles_from_sheet(
                             tileset.lower_sheet_width,
                             tileset.lower_sheet_height,
                             tileset.lower_sheet_indices,
-                            144 + block as usize,
+                            index as usize,
                         )
                         .map_err(|e| {
                             format!(
                                 "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
                                 map.id
                             )
-                        })?
+                        })?,
+                        static_tile_sources(index, false),
+                    ),
+                    LowerTileKind::Autotile { block, autotile_id } => {
+                        let quads = resolve_autotile_quadrants(autotile_id);
+                        (
+                            autotile_subtiles(block, autotile_id, tileset.autotile_blocks)
+                                .map_err(|e| {
+                                format!(
+                                    "unsupported autotile in map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
+                                    map.id
+                                )
+                                })?,
+                            quads.map(|tile_index| PaletteTileSource::Autotile {
+                                block,
+                                tile_index,
+                            }),
+                        )
+                    }
+                    LowerTileKind::Water {
+                        water_type,
+                        deep_mask,
+                        pattern,
+                    } => {
+                        let quads = resolve_water_quadrants(water_type, deep_mask, pattern, 0)
+                            .ok_or_else(|| {
+                                format!(
+                                    "unsupported water in map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}",
+                                    map.id
+                                )
+                            })?;
+                        (
+                            water_subtiles(
+                                water_type,
+                                deep_mask,
+                                pattern,
+                                0,
+                                tileset.water_sheet_indices,
+                            )
+                            .map_err(|e| {
+                                format!(
+                                    "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
+                                    map.id
+                                )
+                            })?,
+                            quads.map(|tile_index| PaletteTileSource::Water {
+                                frame: 0,
+                                tile_index,
+                            }),
+                        )
+                    }
+                    LowerTileKind::Animated { block, .. } => {
+                        let meta_index = 144 + block as usize;
+                        (
+                            metatile_subtiles_from_sheet(
+                                tileset.lower_sheet_width,
+                                tileset.lower_sheet_height,
+                                tileset.lower_sheet_indices,
+                                meta_index,
+                            )
+                            .map_err(|e| {
+                            format!(
+                                "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
+                                map.id
+                            )
+                            })?,
+                            static_tile_sources(meta_index as u16, false),
+                        )
                     }
                 };
 
                 let base_b = raw_tiles.len();
-                for sub in lower_subs {
-                    raw_tiles.push((sub.clone(), palette_id_for_tile(&sub, tileset)?));
+                for (sub, source) in lower_subs.into_iter().zip(lower_sources) {
+                    raw_tiles.push((sub, palette_id_for_tile(source, tileset)?));
                 }
 
                 if let LowerTileKind::Water {
@@ -369,8 +423,21 @@ pub fn compile_maps(
                             )
                         })?;
                         let frame_base = raw_tiles.len();
-                        for tile in frame_tiles {
-                            raw_tiles.push((tile.clone(), palette_id_for_tile(&tile, tileset)?));
+                        let frame_quads = resolve_water_quadrants(
+                            water_type,
+                            deep_mask,
+                            pattern,
+                            frame,
+                        )
+                        .ok_or_else(|| {
+                            format!(
+                                "unsupported water animation frame {frame} for map {}",
+                                map.id
+                            )
+                        })?;
+                        for (tile, tile_index) in frame_tiles.into_iter().zip(frame_quads) {
+                            let source = PaletteTileSource::Water { frame, tile_index };
+                            raw_tiles.push((tile, palette_id_for_tile(source, tileset)?));
                         }
                         frames[usize::from(frame)] =
                             [frame_base, frame_base + 1, frame_base + 2, frame_base + 3];
@@ -414,9 +481,10 @@ pub fn compile_maps(
                         map.id
                     )
                 })?;
+                let upper_sources = static_tile_sources(upper.index, true);
                 let base_a = raw_tiles.len();
-                for sub in upper_subs {
-                    raw_tiles.push((sub.clone(), palette_id_for_tile(&sub, tileset)?));
+                for (sub, source) in upper_subs.into_iter().zip(upper_sources) {
+                    raw_tiles.push((sub, palette_id_for_tile(source, tileset)?));
                 }
                 bg_a_raw_indices[py * pw + px] = (base_a, high_pri);
                 bg_a_raw_indices[py * pw + px + 1] = (base_a + 1, high_pri);
@@ -506,10 +574,9 @@ pub fn compile_maps(
 
 #[cfg(test)]
 mod water_tests {
-    use super::{TilesetInput, compile_maps, water_subtiles};
+    use super::{PaletteTileSource, TilesetInput, compile_maps, water_subtiles};
     use crate::audit::{ChipsetSpec, MapSource};
     use std::collections::BTreeMap;
-    use sgd_maker_md_gfx::Tile8x8;
     use sgd_maker_md_gfx::MdPalette;
 
     #[test]
@@ -531,8 +598,14 @@ mod water_tests {
             lower_layer: vec![5000],
             upper_layer: vec![10000],
         };
-        let assigned_tile = Tile8x8 { bytes: [0x11; 32] };
-        let palette_assignments = BTreeMap::from([(assigned_tile, 2)]);
+        let palette_assignments = (0..4)
+            .map(|tile_index| {
+                (
+                    PaletteTileSource::LowerStatic { tile_index },
+                    tile_index as u8,
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
         let lower = vec![1u8; 16 * 16];
         let upper = vec![0u8; 16 * 16];
         let empty_tiles = BTreeMap::new();
@@ -560,8 +633,61 @@ mod water_tests {
                 .iter()
                 .map(|cell| cell.palette_id)
                 .collect::<Vec<_>>(),
-            vec![2; 4]
+            vec![0, 1, 2, 3]
         );
+        assert_eq!(
+            compiled.maps[0]
+                .bg_b_cells
+                .iter()
+                .map(|cell| cell.to_vdp_word() & 0x6000)
+                .collect::<Vec<_>>(),
+            vec![0x0000, 0x2000, 0x4000, 0x6000]
+        );
+    }
+
+    #[test]
+    fn map_compiler_rejects_palette_assignments_outside_vdp_range() {
+        let chipset = ChipsetSpec {
+            id: 1,
+            name: "invalid palette probe".to_owned(),
+            chipset_name: "invalid palette probe".to_owned(),
+            lower_masks: vec![0; 162],
+            upper_masks: vec![0; 144],
+        };
+        let map = MapSource {
+            id: 1,
+            name: "invalid palette probe".to_owned(),
+            width: 1,
+            height: 1,
+            chipset_id: 1,
+            scroll_type: 0,
+            lower_layer: vec![5000],
+            upper_layer: vec![10000],
+        };
+        let assignments = BTreeMap::from([(
+            PaletteTileSource::LowerStatic { tile_index: 0 },
+            4,
+        )]);
+        let lower = vec![1u8; 16 * 16];
+        let upper = vec![0u8; 16 * 16];
+        let empty_tiles = BTreeMap::new();
+        let result = compile_maps(
+            &[&map],
+            &BTreeMap::from([(1, chipset)]),
+            &TilesetInput {
+                lower_sheet_width: 16,
+                lower_sheet_height: 16,
+                lower_sheet_indices: &lower,
+                upper_sheet_width: 16,
+                upper_sheet_height: 16,
+                upper_sheet_indices: &upper,
+                autotile_blocks: &empty_tiles,
+                water_sheet_indices: &[],
+                palette_id: 0,
+                palette_ids_by_tile: Some(&assignments),
+            },
+        );
+        assert!(result.unwrap_err().contains("outside the VDP range 0..=3"));
     }
 
     #[test]
