@@ -17,6 +17,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
     -o "$tmp_dir/sgdp_reader_test"
 "$tmp_dir/sgdp_reader_test" "$tmp_dir/sample.sgp"
 
+cargo run --quiet --manifest-path "$manifest_dir/Cargo.toml" \
+    --example max_sections_fixture -- "$tmp_dir/max-sections.sgp"
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+    -I "$manifest_dir/c/include" \
+    "$manifest_dir/c/src/sgd_package.c" \
+    "$manifest_dir/c/tests/sgdp_max_sections_test.c" \
+    -o "$tmp_dir/sgdp_max_sections_test"
+"$tmp_dir/sgdp_max_sections_test" "$tmp_dir/max-sections.sgp"
+
 mkdir "$tmp_dir/project"
 printf '[RPG_RT]\nGameTitle=Package Fixture\n' > "$tmp_dir/project/RPG_RT.ini"
 printf 'db' > "$tmp_dir/project/RPG_RT.ldb"
