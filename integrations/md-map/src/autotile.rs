@@ -4,7 +4,7 @@
 ///
 /// Quadrant index encoding: `row * 6 + col`, where `col in 0..6`, `row in 0..8`.
 /// Sub-quadrant layout in a standard RM2K3 48x64 autotile block:
-/// - Rows 0..2: single/isolated tile (0, 1, 6, 7)
+/// - Rows 0..2: inner-corner quarters and the 16x16 preview tile
 /// - Rows 2..8, Cols 0..6: border/corner/fill combinations assembled per autotile ID.
 pub fn resolve_autotile_quadrants(autotile_id: u8) -> [u8; 4] {
     // Corner fill indices in the 6x8 subtile sheet (center fill at rows 4..6, cols 2..4)
@@ -88,7 +88,25 @@ pub fn resolve_autotile_quadrants(autotile_id: u8) -> [u8; 4] {
         43 => [OUT_TL, EDGE_TOP_R, OUT_BL, EDGE_BOT_R],
         44 => [EDGE_LEFT_T, EDGE_RIGHT_T, OUT_BL, OUT_BR],
         45 => [EDGE_TOP_L, OUT_TR, EDGE_BOT_L, OUT_BR],
-        46..=49 => [ISO_TL, ISO_TR, ISO_BL, ISO_BR],
+        46..=48 => [FILL_TL, FILL_TR, FILL_BL, FILL_BR],
+        49 => [ISO_TL, ISO_TR, ISO_BL, ISO_BR],
         _ => [ISO_TL, ISO_TR, ISO_BL, ISO_BR],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_autotile_quadrants;
+
+    #[test]
+    fn rm2k3_special_ground_variants_do_not_fall_back_to_isolated_tile() {
+        let center = resolve_autotile_quadrants(0);
+        let preview = resolve_autotile_quadrants(49);
+
+        assert_eq!(resolve_autotile_quadrants(46), center);
+        assert_eq!(resolve_autotile_quadrants(47), center);
+        assert_eq!(resolve_autotile_quadrants(48), center);
+        assert_eq!(preview, [0, 1, 6, 7]);
+        assert_ne!(preview, center);
     }
 }

@@ -163,7 +163,7 @@ mod tests {
         assert_eq!(cm.bg_a_cells[0], VdpCell::EMPTY);
 
         // Autotile quadrants differ for border vs fill
-        assert_ne!(
+        assert_eq!(
             resolve_autotile_quadrants(0),
             resolve_autotile_quadrants(46)
         );

@@ -381,3 +381,9 @@ ROM atual: 262144 bytes; duas builds limpas `QA_AUTODEMO=0` idênticas, SHA-256 
 - Publicação Drive e readback de checksum/tamanho ainda serão registrados depois da confirmação do conector. A estrutura permanece plana, sem duplicatas.
 - Estado: `IN_PROGRESS`; a chama C2 animada está comprovada, mas cobertura integral do mapa, paridade visual com RPG_RT e gates globais de MD08 não estão fechados.
 - Readback Drive concluído nos seis IDs atualizados: tamanhos e `sha256Checksum` conferem com ROM, exploração, prancha, build-info, checkpoint e MP4 locais; todos retornam parent `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`. Ex.: ROM 262144 B/SHA `db902f…3549d`; comparação 482665 B/SHA `554a6d…607ac`; gameplay 105577 B/SHA `78df6f…79812d`.
+
+## Autotile D — padrões especiais corrigidos (2026-12-21)
+
+- `resolve_autotile_quadrants` agora resolve D IDs 46–48 como centro preenchido e 49 como preview do bloco, em vez de retornar o tile isolado para todos. Teste focal e `cargo test --manifest-path integrations/md-map/Cargo.toml` passaram (15 unitários/integração, zero falhas); check de formatação do crate passou.
+- Contrato RM2K/2003 consultado em [Makerpendium AutoTile](https://www.makerpendium.de/wiki/AutoTile) e [tile_rules.h](https://github.com/depuschm/godot-lcf-editor/blob/main/extension/src/tile_rules.h). Água A1/A2/B ainda cai no caminho estático; não foi corrigida nem homologada nesta fatia.
+- Sem build ou captura da ROM após esse patch. Pendências: água/bordas e frames, renderização de variantes especiais, autotiles D em cena real, substituição de tiles e scroll. MD08.01 e MD08 continuam `IN_PROGRESS`.
