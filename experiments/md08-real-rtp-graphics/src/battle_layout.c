@@ -137,3 +137,31 @@ Md08U8 md08_layout_enemies(
     }
     return 1;
 }
+
+Md08S16 md08_battle_attack_lunge_x(
+    const Md08BattleRect *attacker,
+    const Md08BattleRect *target,
+    Md08U16 max_lunge_px
+) {
+    if (!attacker || !target || attacker->width == 0 || target->width == 0
+        || max_lunge_px == 0 || max_lunge_px > 32767) return 0;
+
+    const long attacker_center = (long)attacker->x + (long)attacker->width / 2;
+    const long target_center = (long)target->x + (long)target->width / 2;
+    long gap;
+    Md08S16 direction;
+
+    if (target_center > attacker_center) {
+        gap = (long)target->x - ((long)attacker->x + attacker->width);
+        direction = 1;
+    } else if (target_center < attacker_center) {
+        gap = (long)attacker->x - ((long)target->x + target->width);
+        direction = -1;
+    } else {
+        return 0;
+    }
+
+    if (gap <= 0) return 0;
+    if (gap > (long)max_lunge_px) gap = max_lunge_px;
+    return (Md08S16)(direction * (Md08S16)gap);
+}

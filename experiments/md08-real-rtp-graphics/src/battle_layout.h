@@ -45,4 +45,10 @@ Md08U8 md08_layout_enemies(
     Md08BattleRect *out
 );
 
+Md08S16 md08_battle_attack_lunge_x(
+    const Md08BattleRect *attacker,
+    const Md08BattleRect *target,
+    Md08U16 max_lunge_px
+);
+
 #endif

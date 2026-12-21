@@ -65,6 +65,20 @@ static void test_four_member_authored_formation_is_preserved(void) {
     assert_no_overlap(actors, 4);
 }
 
+static void test_attack_lunge_uses_target_edges_and_direction(void) {
+    const Md08BattleRect hero = { 220, 16, 48, 48 };
+    const Md08BattleRect enemy = { 100, 12, 88, 88 };
+    const Md08BattleRect close_enemy = { 150, 12, 60, 88 };
+    const Md08BattleRect touching_enemy = { 172, 12, 48, 48 };
+
+    assert(md08_battle_attack_lunge_x(&hero, &enemy, 16) == -16);
+    assert(md08_battle_attack_lunge_x(&enemy, &hero, 16) == 16);
+    assert(md08_battle_attack_lunge_x(&hero, &close_enemy, 16) == -10);
+    assert(md08_battle_attack_lunge_x(&hero, &touching_enemy, 16) == 0);
+    assert(md08_battle_attack_lunge_x(&hero, &enemy, 0) == 0);
+    assert(md08_battle_attack_lunge_x(NULL, &enemy, 16) == 0);
+}
+
 static void test_3v2_dynamic_formation(void) {
     const Md08U16 hero_w[] = { 48, 48, 48 };
     const Md08U16 hero_h[] = { 48, 48, 48 };
@@ -222,6 +236,7 @@ int main(void) {
     test_1v1_and_project_mirror();
     test_authored_actor_positions_are_preserved();
     test_four_member_authored_formation_is_preserved();
+    test_attack_lunge_uses_target_edges_and_direction();
     test_3v2_dynamic_formation();
     test_2v3_real_asset_scanline_budget();
     test_mixed_enemy_sizes_keep_authored_positions();

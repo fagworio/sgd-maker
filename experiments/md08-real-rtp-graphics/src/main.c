@@ -795,7 +795,10 @@ static void render_battle_sprites(void) {
         if (r->width == 0) continue;
         s16 lunge = 0;
         if (battle.state == BATTLE_EXECUTE_ACTION && battle.active_slot == MD05_MAX_PARTY + i
-            && battle.chosen_action == ACT_ATTACK && battle.timer_frames > 30) lunge = 16;
+            && battle.chosen_action == ACT_ATTACK && battle.timer_frames > 30
+            && battle.target_cursor < MD05_MAX_PARTY && hero_by_slot[battle.target_cursor].width) {
+            lunge = md08_battle_attack_lunge_x(r, &hero_by_slot[battle.target_cursor], 16);
+        }
         spr_idx = append_battle_monster(
             spr_idx,
             enemy_asset_by_slot[i],
@@ -808,8 +811,18 @@ static void render_battle_sprites(void) {
         if (r->width == 0) continue;
         s16 lunge = 0;
         if (battle.state == BATTLE_EXECUTE_ACTION && battle.active_slot == i && battle.timer_frames > 30) {
-            if (battle.chosen_action == ACT_ATTACK) lunge = -16;
-            else if (battle.chosen_action == ACT_SKILL) lunge = -8;
+            u8 attack_target = (u8)(battle.chosen_action == ACT_ATTACK);
+            u8 damaging_skill = (u8)(battle.chosen_action == ACT_SKILL
+                && battle.chosen_skill_idx < MD05_SKILL_COUNT
+                && !md05_skills[battle.chosen_skill_idx].is_heal);
+            if ((attack_target || damaging_skill) && battle.target_cursor < MD05_MAX_ENEMIES
+                && enemy_by_slot[battle.target_cursor].width) {
+                lunge = md08_battle_attack_lunge_x(
+                    r,
+                    &enemy_by_slot[battle.target_cursor],
+                    attack_target ? 16 : 8
+                );
+            }
         }
         spr_idx = append_battle_hero(
             spr_idx,

@@ -79,7 +79,7 @@ def main() -> None:
         ("02  REGIÃO EXTRAÍDA", "Idle pose row 0 · saída real do exporter", region, True),
         ("03  QUANTIZADO BGR9", "Paleta de cena · saída real do exporter", bgr9, True),
         ("04  PREVIEW DE TILES 8×8", "36 tiles reconstruídos · 48 × 48 px", reconstructed, True),
-        ("05  CAPTURA NO BLASTEM", "ROM atual · evento NPC → batalha", Image.open(args.battle_capture).convert("RGB"), False),
+        ("05  CAPTURA NO BLASTEM", "ROM atual · composição de batalha", Image.open(args.battle_capture).convert("RGB"), False),
     ]
     card_x, card_y, card_w, card_h, gap = 32, 132, 448, 564, 20
     for index, (title, subtitle, image, nearest) in enumerate(cards):
@@ -107,7 +107,7 @@ def main() -> None:
     pair_y, pair_h, pair_w, pair_gap = comparison_y + 72, 660, 1152, 32
     for index, (title, subtitle, path) in enumerate([
         ("RPG Maker 2003 · RPG_RT.exe", "BattleTest nativo · mesma fixture e tropa", args.rpg_rt_capture),
-        ("Mega Drive · BlastEm", "Captura ao vivo · mensagem do Event VM e UI de batalha", args.battle_capture),
+        ("Mega Drive · BlastEm", "Captura ao vivo · batalha e UI em execução", args.battle_capture),
     ]):
         x = 32 + index * (pair_w + pair_gap)
         draw.rounded_rectangle((x, pair_y, x + pair_w, pair_y + pair_h), 14, fill="#111a2a", outline="#384962", width=2)
