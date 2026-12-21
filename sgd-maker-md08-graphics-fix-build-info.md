@@ -4,10 +4,12 @@
 
 Esta execução suplementar usa uma fixture QA descartável cuja party RM2K3 é `[1,2,3,4]`, contra a tropa 0002 (Horse + dois Mantis). Não substitui os seis artefatos canônicos de ROM/gameplay 1×3 da tabela abaixo: não há vídeo 4×3 com áudio real nem cena equivalente RPG_RT.exe 4×3 nesta execução.
 
+Commit da correção do layout/exporter e dos testes: `421d2e17c4b3aa85e32e2892ab0922e2975d8c48` (`fix(md08): fit four-member party against real troop`).
+
 | Evidência | Bytes/valor | SHA-256 |
 | --- | ---: | --- |
-| ROM 4×3, duas builds limpas idênticas | 262144 | `2116bcf685692abc9ebad95bd5622b2996656b9054db6f8ed7325f9b05e7abcc` |
-| Captura BlastEm com menu e quatro status | 37282 | `b593ede4368f245a73c39f9fb5b85d5699d09c3991be729abac768624a97e459` |
+| `md08-party4-3enemy-demo.bin` — duas builds limpas idênticas | 262144 | `2116bcf685692abc9ebad95bd5622b2996656b9054db6f8ed7325f9b05e7abcc` |
+| `md08-party4-3enemy-battle-menu.png` — captura BlastEm com menu e quatro status | 37282 | `b593ede4368f245a73c39f9fb5b85d5699d09c3991be729abac768624a97e459` |
 | `RPG_RT.ldb` da fixture QA | 388574 | `764d04d7f6ff16b2d9db8473cdd667271b5ef12160c464206d75e371493288fa` |
 
 Comando do exporter: `md06_compile --require-real-assets --project-dir <fixture-4x-party> --rtp-dir <RTP-RM2K3> --out-h <temp>/md06_assets.h --out-report <temp>/md08-party4-3enemy-budget.json --comparison-dir <temp>/md08-party4-3enemy-comparison`. Build SGDK manual sem `-DQA_AUTODEMO`; as duas execuções após limpeza independente usaram `make all QA_AUTODEMO=0` e `EXTRA_FLAGS` vazio.
