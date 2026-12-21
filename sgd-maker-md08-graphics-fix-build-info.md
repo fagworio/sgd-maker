@@ -367,3 +367,9 @@ A prancha mostra diferenças de renderização e não representa paridade integr
 ## Atualização da prancha MD08.01
 
 O gerador agora seleciona o BlastEm disponível por padrão e publica as dimensões reais das capturas. Prancha: 2000×1670, 919378 bytes, SHA-256 `1f3dc21f4e5649b17af27716586afed0920e390ad5fb994b089a0748913b1c64`. RPG_RT: 960×672, SHA `20089e6d5836c6f9154167c6ec7d2b05bc754872dab0e89f428ad23ab53a0209`; BlastEm: 800×600, SHA `2d7b75aa58107efaed49cd256bf4b05ba23b742db95e2293a621ea5dc5e90c03`. ROM: SHA `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089`. O incremento é de evidência e não altera runtime nem comprova paridade visual.
+
+## Evidência complementar MD08.01 — água em Map0003 existente
+
+Map0003 `World Map` (20×15) da fixture QA contém 175 células de água. Uma ROM experimental `QA_AUTODEMO=0`, spawn em (9,6), foi construída duas vezes e resultou em SHA-256 `40ab0732ae618e3e785c23e4c80e0b4a2941162ca2dd1731c7b565d18f50b052` (262144 bytes). BlastEm apresentou três estados de água em quinze capturas. Prancha `sgd-maker-md08-map3-water-cycle.png`: 1920×524, SHA-256 `1da346e852ff560df72fa15663f20420fcc86e1ba225bd57fc968d105a072d61`.
+
+Relatório de orçamento Map0003: 5.600 B tiles + 8.192 B plane tables = 13.792 B VRAM; 10.700 B ROM; 556 B RAM; 256 B DMA estimado por scroll. Cabeçalho de compilação restaurado para Map0002 pelo alvo `make assets` padrão. RPG_RT TestPlay não criou uma janela visível no Xvfb desta rodada; comparação equivalente de água permanece pendente. Esta evidência não muda o status `IN_PROGRESS`.

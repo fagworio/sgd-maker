@@ -247,3 +247,13 @@ A tabela anterior de quadrantes não correspondia exatamente às regras dos lado
 
 - [x] Corrigir o gerador da prancha para selecionar uma captura BlastEm que existe e registrar dimensões reais de RPG_RT/BlastEm. Prancha 2000×1670, SHA-256 `1f3dc21f4e5649b17af27716586afed0920e390ad5fb994b089a0748913b1c64`.
 - [ ] Manter aberta a homologação de paridade de composição, prioridade e transparência; a prancha atual continua diagnóstica.
+
+### MD08.01 — evidência temporal de água em mapa QA existente (2026-12-21)
+
+- Map0003 `World Map` já existe na fixture QA, mede 20×15 e contém 175 células de água; não foi criado ou editado. Map0002 `Brian's House` permanece o cenário-base controlado de produção.
+- `md06_compile --require-real-assets` reportou 13.792 B VRAM, 10.700 B ROM, 556 B RAM e 256 B de DMA estimado por scroll. Build manual experimental `QA_AUTODEMO=0`, spawn Map0003 (9,6), repetida duas vezes: ROM 262.144 B, SHA-256 `40ab0732ae618e3e785c23e4c80e0b4a2941162ca2dd1731c7b565d18f50b052`.
+- BlastEm exibiu a água animada e três estados distintos foram capturados entre 15 frames. A prancha de evidência local `sgd-maker-md08-map3-water-cycle.png` (1920×524) tem SHA-256 `1da346e852ff560df72fa15663f20420fcc86e1ba225bd57fc968d105a072d61`.
+- RPG_RT TestPlay não criou janela visível no Xvfb usado nesta execução; comparação temporal equivalente segue bloqueada. Não tratar as capturas do BlastEm isoladamente como paridade ou PASS.
+- [x] Exercitar água real do Map0003 no BlastEm.
+- [ ] Capturar RPG_RT e BlastEm na mesma posição da mesma água.
+- [ ] Validar em runtime as prioridades/oclusão das camadas superiores e completar os gates de MD08.01.
