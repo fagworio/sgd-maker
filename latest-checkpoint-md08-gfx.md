@@ -3,9 +3,20 @@
 **Atualizado:** 2026-12-21
 **Estado:** `IN_PROGRESS`
 **Branch/worktree:** `feat/md08-real-rtp-graphics` — `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
-**Commit de implementação mais recente:** `0fc8d76a6f61ce657949b1bd485cadad783bceeb` (`fix(md08): align battle field and party inspection`).
+**Commit de implementação mais recente:** `bcf729fb7b9dea98ed81f59500cbbfc6d3cbcc6c` (`fix(md08): fit two party members against three enemies`).
 
-## Retomada atual — Project Core, viewport, builds e evidência — 2026-12-21
+## Retomada canônica — batalha real 2×3 — 2026-12-21
+
+- A QA Fixture descartável usa `System.party=[1,2]` contra tropa 0002 (Horse 88×88 e dois Mantis 72×72); os dois atores usam poses 48×48. Antes da correção, a geometria real excedia o modelo de largura de scanline em 328 px. A party de dois agora usa uma coluna vertical no lado direito (y=20 e y=76); a composição mede no máximo 280 px estimados por scanline e passa o limite de 320 px. Esse valor é cálculo estático, não leitura física do VDP.
+- A mesma fixture/LDB QA foi executada no RPG_RT.exe e no BlastEm. As capturas mostram os dois heróis à direita e os três inimigos à esquerda; a prancha comparativa atual inclui essa cena adicional depois da comparação de cinco estágios. Escala, fundo e organização da UI ainda diferem, portanto isto comprova lados e composição da party, sem paridade pixel a pixel.
+- O Test Play do BlastEm também verificou navegação individual entre alvos Mantis, estado de comando e retorno visual após ação inimiga. A captura final de batalha mantém os dois heróis visíveis. O vídeo H.264/AAC de 20,022 s foi gravado pela saída Pulse real do BlastEm; a faixa não é muda, mas a verificação não julga qualidade musical.
+- Duas builds limpas independentes, com `--require-real-assets`, RTP instalado, `QA_AUTODEMO=0` e `EXTRA_FLAGS` vazio, geraram ROMs de 262144 bytes com SHA-256 idêntico `78e681f4a8216040d2a964966c9faff519e1f3ea26eb77c984a1321858d1b8a5`. Nenhum `-DQA_AUTODEMO` foi usado.
+- Verificações desta alteração: `make -C experiments/md08-real-rtp-graphics test`; `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace`; `cargo test --manifest-path integrations/md-assets/Cargo.toml` (18 testes); `git diff --check`. A primeira execução de workspace encontrou `editor_open` porque RPG_RT.exe permanecia aberto; após encerrar esse processo, a repetição passou.
+- Artefatos atualizados: ROM `262144` bytes / SHA-256 `78e681f4a8216040d2a964966c9faff519e1f3ea26eb77c984a1321858d1b8a5`; gameplay `909300` bytes / `f9f25123068b7a3aa3a7da2e54c622c51ffbcde8cd5da400ec5ce378afe0aff4`; exploração `58350` bytes / `a53322016f36974d9e5c91c4d538303f7bb6e4d7dc5163083e9ea9491994b4a2`; batalha `91696` bytes / `98e1310c478113d6c9fd0baed5dcf86c3de6c3dfeac1c7a603c62cb99cc7154a`; menu `33711` bytes / `f7fa9e2e1afbc55105a74fe19022886747fca695bfd09084cd24dd9cdb5ea9ba`; prancha `1661701` bytes / `5150c5893d9ade3e8fe324c23870a9a17e7fbac0865aa2543ca18bcc5d532a74`.
+- O commit `bcf729fb7b9dea98ed81f59500cbbfc6d3cbcc6c` foi enviado via SSH; `git ls-remote` confirmou o mesmo SHA em `feat/md08-real-rtp-graphics`. Os seis binários/visuais foram atualizados in-place nos IDs existentes. Metadata readback confirmou tamanho, SHA-256 e parent `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF` para cada um. A atualização/readback final dos dois documentos segue após esta anotação.
+- Gates ainda abertos: party real 3×2 e 4×N, formações especiais do projeto, animações/efeitos simultâneos e posições completas de ataque, amostragem física por scanline, NPC/diálogo na candidata, cold boot SRAM correlacionado e comparação integral de UI/fundo. MD08 continua `IN_PROGRESS`; não declarar `PASS` amplo.
+
+## Snapshot anterior 1×3 — histórico supersedido
 
 - Project Core expõe, por inspeção read-only, os registros `TroopMember` (`enemy_id`, X/Y, `invisible`) e poses com `battler_index`; `md-ir` e `md-assets` recebem os campos tipados. A compilação real selecionou a tropa 0002 com 3 membros e 2 assets Monster.
 - O viewport de sprites usa 144 px, alinhado ao início da janela na linha 18; o backdrop permanece 320×160. Test Play mostra Horse e dois Mantis à esquerda, Brian à direita e Mantis selecionado; os sprites não invadem os painéis.

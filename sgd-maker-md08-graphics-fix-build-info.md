@@ -5,9 +5,30 @@
 **Branch:** `feat/md08-real-rtp-graphics`
 **Worktree:** `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
 **Base:** `feat/md07-audio-menus-sram@b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d`
-**Commit de implementação atual:** `0fc8d76a6f61ce657949b1bd485cadad783bceeb` (`fix(md08): align battle field and party inspection`).
+**Commit de implementação atual:** `bcf729fb7b9dea98ed81f59500cbbfc6d3cbcc6c` (`fix(md08): fit two party members against three enemies`).
 
-## Retomada canônica — Project Core, viewport e evidência — 2026-12-21
+## Atualização canônica — party 2×3 — 2026-12-21
+
+Esta atualização substitui a candidata 1×3 descrita no registro histórico logo abaixo. A QA Fixture descartável declara `System.party=[1,2]` e executa a tropa 0002, composta por Horse 88×88 e dois Mantis 72×72. As duas poses de party são 48×48. O layout anterior colocava os dois heróis lado a lado e o modelo de scanline acusava 328 px. Agora os dois atores ocupam uma coluna no lado direito, em y=20/76, com a tropa à esquerda; o maior total estimado por linha cai para 280 px. É uma estimativa do layout, sem amostragem física do VDP.
+
+RPG_RT.exe e BlastEm executaram a mesma fixture QA/LDB, party, tropa 0002 e terreno. A prancha atual conserva os cinco estágios vinculados ao SHA-256 original `580adedab1eddfc93031aa3cdf945cbc5c9666a7ffbfd6569cc43964752cb2c4` de `BattleCharSet/Man2 B.png` e acrescenta a comparação 2×3. Heróis à direita e inimigos à esquerda são observáveis em ambos. Escala, fundo e UI diferem; não há alegação de paridade pixel a pixel. Test Play navegou entre alvos Mantis e mostrou a party após ação de inimigo.
+
+| Artefato | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `sgd-maker-md08-graphics-fix-demo.bin` | 262144 | `78e681f4a8216040d2a964966c9faff519e1f3ea26eb77c984a1321858d1b8a5` |
+| `sgd-maker-md08-graphics-fix-gameplay.mp4` | 909300 | `f9f25123068b7a3aa3a7da2e54c622c51ffbcde8cd5da400ec5ce378afe0aff4` |
+| `sgd-maker-md08-graphics-fix-exploration.png` | 58350 | `a53322016f36974d9e5c91c4d538303f7bb6e4d7dc5163083e9ea9491994b4a2` |
+| `sgd-maker-md08-graphics-fix-battle.png` | 91696 | `98e1310c478113d6c9fd0baed5dcf86c3de6c3dfeac1c7a603c62cb99cc7154a` |
+| `sgd-maker-md08-graphics-fix-menu.png` | 33711 | `f7fa9e2e1afbc55105a74fe19022886747fca695bfd09084cd24dd9cdb5ea9ba` |
+| `sgd-maker-md08-graphics-fix-comparison.png` | 1661701 | `5150c5893d9ade3e8fe324c23870a9a17e7fbac0865aa2543ca18bcc5d532a74` |
+
+O vídeo tem 20,022 s, H.264 e AAC stereo 48 kHz, capturado do monitor Pulse do BlastEm com saída de áudio real. A análise encontrou sinal não silencioso (média −23,6 dBFS, pico −13,5 dBFS); isso não é avaliação subjetiva da música completa. Duas builds limpas independentes com `--require-real-assets`, RTP instalado, `QA_AUTODEMO=0` e `EXTRA_FLAGS` vazio geraram ROMs byte idênticas, SHA-256 `78e681f4a8216040d2a964966c9faff519e1f3ea26eb77c984a1321858d1b8a5`.
+
+`make -C experiments/md08-real-rtp-graphics test`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test --manifest-path integrations/md-assets/Cargo.toml` e `git diff --check` passaram. A primeira execução do workspace esbarrou em `editor_open` enquanto o RPG_RT.exe de comparação permanecia aberto; a repetição após fechá-lo passou. O commit desta correção é `bcf729fb7b9dea98ed81f59500cbbfc6d3cbcc6c`.
+
+Os seis binários/visuais foram atualizados in-place nos IDs atuais do Drive. Metadata readback confirmou bytes, SHA-256 e parent `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF` para todos os seis. Os dois documentos serão atualizados/read back após esta anotação, preservando os mesmos IDs. Mantêm-se `IN_PROGRESS`: party real 3×2/4×N, formações especiais, animações/efeitos simultâneos, scanline física, NPC/diálogo, SRAM cold boot e paridade completa de UI/fundo.
+
+## Snapshot anterior 1×3 — histórico supersedido
 
 Esta seção e a tabela de hashes de artefatos descrevem a candidata atual e substituem os hashes de ROM/capturas anteriores preservados no histórico abaixo.
 
