@@ -1,6 +1,6 @@
 # PAL.01 — auditoria e baseline do Palette Compiler
 
-**Estado: refinamento incremental de PAL.01; PAL.02 permanece pendente.** A auditoria executável mede a saída do compilador real. A seleção pondera frequência, contraste local e suporte em tiles-fonte 8×8; o remapeamento pondera a distância de luminância 2×. A paleta ainda é global por ChipSet.
+**Estado: refinamento incremental de PAL.01; PAL.02 permanece pendente.** A auditoria executável mede a saída do compilador real. A seleção pondera frequência, contraste local e suporte em tiles-fonte 8×8; rampas suaves BGR9 desempatarão apenas cores com pontuação primária e frequência iguais. O remapeamento pondera a distância de luminância 2×. A paleta ainda é global por ChipSet.
 
 ## Escopo e reprodução
 
@@ -43,6 +43,12 @@ Na atualização recente, uma tentativa de seleção gulosa global foi descartad
 ![Prancha PAL.01 dos autotiles D1, D2, D5 e D11](../experiments/md08-real-rtp-graphics/out/captures/pal01-map0002-palette-audit.png)
 
 ## Contratos preparados para PAL.02
+
+### Desempate conservador por rampa — 2026-12-21
+
+O seletor agora conta pares adjacentes de pixels com diferença de luminância BGR9 de 1–2 níveis e diferença máxima de 2 códigos por canal. Esse suporte só desempata depois do score existente (`frequência + 2× bordas + 24× tiles-fonte`) **e da frequência**; não pode trocar uma cor com frequência maior, nem mudar a alocação primária por contraste/suporte. Um teste sintético verifica que os dois tons de uma rampa suave sobrevivem quando competem em condições equivalentes.
+
+Na amostra real, o desempate não foi acionado na seleção final: header e paleta mantiveram os mesmos hashes (`0e80af45…fad32` e `db52077d…01fa4c` para JSON; a prancha manteve `24fb9264…39707`). Os quatro grupos D1/D2/D5/D11 mantiveram exatamente contagem, ΔOKLab e contraste da baseline. Isso confirma ausência de regressão no mapa controlado, mas não demonstra ganho visual nesta cena. A versão agressiva que somava todas as ocorrências de rampa ao score foi descartada: no mesmo mapa ela reduziu D1 para 2 cores e D2 para 2; não deve ser usada.
 
 A API futura precisa receber pedidos associados à cena (asset, região/tile 8×8, cores válidas, transparência, prioridade semântica e bancos permitidos), antes de escolher as cores finais; emitir atribuição de banco por referência de tile; manter ordenação e tie-break determinísticos; e publicar reconstrução/relatório de custo junto do pacote compilado. Não deve codificar associação permanente entre banco e categoria de asset. Fundo global, restrições de raster e animação devem ser opções/contratos explícitos, condicionados à composição real.
 

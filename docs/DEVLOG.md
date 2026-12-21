@@ -1,3 +1,11 @@
+## 2026-12-21 — PAL.01 desempate conservador de rampas — IN_PROGRESS
+
+- Analisado o anexo sobre paredes e rampas. O pipeline já ponderava luminância no remapeamento e frequência, bordas e tiles-fonte 8×8 na seleção; a paleta continua global por ChipSet, então materiais com cores minoritárias ainda podem competir entre si.
+- Adicionado suporte de pares cromáticos suaves como último desempate, depois do score primário e da frequência. O teste sintético garante que uma rampa de dois níveis permanece selecionável quando as cores concorrentes têm frequência, contraste e suporte espacial equivalentes.
+- Tentativa mais agressiva foi avaliada e descartada: somar todas as ocorrências da rampa ao score fez D1 cair de 3 para 2 cores e D2 para 2. A versão conservadora passou na auditoria real do Map0002 (ChipSet SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`): D1/D2/D5/D11 preservaram contagens e métricas da baseline; paleta/Header, JSON e prancha mantiveram hashes `0e80af45…fad32`, `db52077d…01fa4c` e `24fb9264…39707`. Reconstrução: 0 divergências em 47.872 pixels. O desempate não alterou os pixels desta cena.
+- Verificações: `cargo test --manifest-path integrations/md-assets/Cargo.toml optimizer::tests::local_contrast_quantizer` passou (4 testes); `cargo fmt --all -- --check`, `TMPDIR=/dev/shm cargo clippy --workspace --all-targets -- -D warnings` e `TMPDIR=/dev/shm cargo test --workspace` passaram. `py_compile` e a auditoria real da Map0002 também passaram.
+- Limite: melhoria do critério de desempate, sem ganho visual mensurável no mapa homologado. PAL.02 continua sendo o próximo passo para contexto real de cena/tile; a parede permanece sem homologação visual completa.
+
 ## 2026-12-21 — PAL.01 remapeamento de rampa ponderado — IN_PROGRESS
 
 - Analisado o novo anexo e mantida Map0002 Brian's House como amostra controlada. Uma seleção gulosa global foi testada e descartada por reduzir D1 de 3 cores efetivas para 2; a seleção de paleta validada ficou intacta.

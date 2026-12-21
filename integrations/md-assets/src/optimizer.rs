@@ -155,8 +155,10 @@ pub fn quantize_to_md_palette15(palette_rgb: &[[u8; 3]], indices: &[u8]) -> (MdP
 
 /// Quantizes an indexed ChipSet while retaining a representative for each available BGR9
 /// luminance level and weighting colors that define local contrast boundaries or recur across
-/// 8x8 source tiles. This helps preserve material ramps and minority colors without classifying
-/// assets by game-specific semantics.
+/// 8x8 source tiles. Smooth, chromatically related ramp edges break ties only after the primary
+/// score and frequency, so they cannot displace more strongly supported colors. This helps
+/// preserve material ramps and minority colors without classifying assets by game-specific
+/// semantics.
 ///
 /// Palette allocation remains global to the supplied image. This is an incremental, deterministic
 /// improvement over frequency-only selection; tile- and scene-level allocation remain separate work.
@@ -190,6 +192,7 @@ pub fn quantize_to_md_palette15_local_contrast(
 
     let mut counts = BTreeMap::<u16, usize>::new();
     let mut local_contrast = BTreeMap::<u16, usize>::new();
+    let mut ramp_support = BTreeMap::<u16, usize>::new();
     let mut tile_support = BTreeMap::<u16, usize>::new();
     for (position, &source_index) in indices.iter().enumerate() {
         if source_index == 0 {
@@ -217,6 +220,30 @@ pub fn quantize_to_md_palette15_local_contrast(
             }
         }
         *local_contrast.entry(color).or_default() += edge_neighbors;
+
+        // Give smooth, chromatically related one-step ramps an explicit vote. The broader
+        // contrast score above intentionally ignores these subtle boundaries, so a frequent
+        // flat material can otherwise displace a less common middle tone from a soft ramp.
+        for (nx, ny) in [(x + 1, y), (x, y + 1)] {
+            if nx >= width || ny >= height {
+                continue;
+            }
+            let neighbor_index = indices[ny * width + nx];
+            if neighbor_index == 0 {
+                continue;
+            }
+            let neighbor = to_bgr9(neighbor_index);
+            let max_channel_delta = [1, 5, 9]
+                .into_iter()
+                .map(|shift| (((color >> shift) & 7) as i16 - ((neighbor >> shift) & 7) as i16).abs())
+                .max()
+                .unwrap_or_default();
+            let luminance_delta = luminance(color).abs_diff(luminance(neighbor));
+            if (1..=2).contains(&luminance_delta) && max_channel_delta <= 2 {
+                *ramp_support.entry(color).or_default() += 1;
+                *ramp_support.entry(neighbor).or_default() += 1;
+            }
+        }
     }
 
     for tile_y in (0..height).step_by(8) {
@@ -249,6 +276,15 @@ pub fn quantize_to_md_palette15_local_contrast(
         importance(*b_color, *b_freq)
             .cmp(&importance(*a_color, *a_freq))
             .then_with(|| b_freq.cmp(a_freq))
+            // Smooth ramp participation breaks otherwise equal palette-selection scores without
+            // displacing colors that have stronger frequency, edge, or tile support.
+            .then_with(|| {
+                ramp_support
+                    .get(b_color)
+                    .copied()
+                    .unwrap_or_default()
+                    .cmp(&ramp_support.get(a_color).copied().unwrap_or_default())
+            })
             .then_with(|| a_color.cmp(b_color))
     });
 
@@ -467,5 +503,38 @@ mod tests {
             palette_rgb[16][2],
         );
         assert!(palette.colors[1..palette.used_colors].contains(&special));
+    }
+
+    #[test]
+    fn local_contrast_quantizer_preserves_a_smooth_ramp_pair() {
+        let mut palette_rgb = vec![[0, 0, 0]; 17];
+        palette_rgb[1] = [96, 96, 96]; // BGR9 gray level 3
+        palette_rgb[16] = [96, 128, 96]; // adjacent gray level 4
+        for (index, color) in (2..=15).zip([
+            [0, 0, 255], [0, 64, 255], [0, 128, 255], [0, 192, 255], [0, 255, 255],
+            [0, 0, 128], [0, 64, 128], [0, 128, 128], [0, 192, 128], [0, 255, 128],
+            [128, 0, 255], [128, 64, 255], [128, 128, 255], [128, 192, 255],
+        ]) {
+            palette_rgb[index] = color;
+        }
+
+        let mut indices = vec![0u8; 15 * 8 * 8];
+        for y in 0..8 {
+            for x in 0..8 {
+                indices[y * 15 * 8 + x] = if (x + y) % 2 == 0 { 1 } else { 16 };
+            }
+        }
+        for tile in 1..15 {
+            for y in 0..8 {
+                let start = y * 15 * 8 + tile * 8;
+                indices[start..start + 4].fill(tile as u8 + 1);
+            }
+        }
+
+        let (palette, _) =
+            quantize_to_md_palette15_local_contrast(&palette_rgb, &indices, 15 * 8, 8).unwrap();
+        let effective = &palette.colors[1..palette.used_colors];
+        assert!(effective.contains(&sgd_maker_md_gfx::rgb_to_md_bgr9(96, 96, 96)));
+        assert!(effective.contains(&sgd_maker_md_gfx::rgb_to_md_bgr9(96, 128, 96)));
     }
 }

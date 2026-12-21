@@ -2,6 +2,10 @@
 
 **Atualização arquitetural:** 2026-12-21
 
+### PAL.01 — desempate conservador de rampas (2026-12-21)
+
+O seletor usa pares cromáticos suaves como desempate final, somente depois da pontuação anterior e da frequência. Teste sintético confirma seleção conjunta dos níveis de uma rampa sob condições equivalentes. No ChipSet Interior homologado, D1/D2/D5/D11, a paleta e a reconstrução permaneceram iguais à baseline (47.872 pixels, 0 divergências); portanto este incremento não muda a imagem observada. Uma proposta de peso aditivo foi descartada porque regrediu D1 e D2. A paleta continua global; PAL.02 ainda precisa introduzir contexto de cena/tile para resolver a competição entre materiais.
+
 ### PAL.01 — remapeamento com peso de luminância (2026-12-21)
 
 No mapa controlado Map0002, foi descartada uma seleção gulosa global porque regredia D1 de 3 cores para 2. A seleção de paleta anterior permanece; o remapeamento agora soma 2× a distância quadrática de luminância à distância RGB BGR9. A auditoria real manteve D1 3/3 e D5 8/9, reduziu a perda média de contraste de vizinhos em D2 de 27,8% para 10,4% e aumentou D11 de 4 para 5 cores efetivas, com menor excesso de contraste. 47.872 pixels reconstruídos sem divergência; ChipSet SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`, header SHA `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a62a2f31fad32`. A seleção é ainda global; não se declara fidelidade visual completa. Próximo passo mínimo segue PAL.02: contrato versionado de pedidos por cena/tile.

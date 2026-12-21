@@ -1,5 +1,11 @@
 # MD08 — dados de build e homologação gráfica
 
+## Atualização PAL.01 — desempate conservador de rampas — 2026-12-21
+
+O seletor de cores agora conta adjacências de uma rampa suave (ΔY BGR9 1–2 e Δ máximo por canal ≤2), usando essa contagem apenas após empates no score primário e na frequência. A versão aditiva foi descartada porque alterava a cena controlada e reduzia as cores efetivas de D1/D2.
+
+No Map0002 real, a versão conservadora não mudou a paleta final, métricas D1/D2/D5/D11 ou reconstrução: 47.872 pixels, 0 divergências; Header SHA `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a62a2f31fad32`, JSON `db52077d7ef9880dc3ee69f6c5fe49e7f445793f3d06433affaf0e062101fa4c`, prancha `24fb926458cae0cbcf856191bb117cf97bf350af1faed40aabee7d6a5e339707`. É melhoria do critério de desempate, sem ganho visual nesta amostra. PAL.02 segue pendente para contexto por cena/tile.
+
 ## Atualização PAL.01 — remapeamento ponderado por rampa — 2026-12-21
 
 A seleção global de cores foi mantida após uma alternativa gulosa regredir D1. O custo de remapeamento agora é `distância RGB BGR9² + 2 × distância luminância²`. Na auditoria real de Map0002, D1 permaneceu 3/3 cores e D5 8/9; a perda média de contraste adjacente em D2 caiu de 27,8% para 10,4%; D11 passou de 4 para 5 tons efetivos, com perda média de contraste −35,2%→−4,7%. A reconstrução teve 0 divergências em 47.872 pixels. Header SHA-256: `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a62a2f31fad32`. Essa mudança melhora métricas de quantização, mas não atesta paridade visual da cena nem resolve a alocação global por ChipSet.

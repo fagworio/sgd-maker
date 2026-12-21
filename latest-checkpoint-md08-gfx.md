@@ -1,5 +1,13 @@
 # Checkpoint MD08 — composição de batalha e formação dinâmica
 
+## Atualização PAL.01 — desempate conservador de rampas — 2026-12-21
+
+- Anexo avaliado contra a implementação real. A seleção continua global por ChipSet e já pondera frequência, exposição a bordas e suporte de tiles; a reconstrução de tiles/CRAM estava exata.
+- Implementado um desempate final para pares suaves adjacentes (ΔY BGR9 1–2, Δ máximo por canal ≤2), após score principal e frequência. Teste sintético cobre preservação conjunta da rampa quando a competição é equivalente.
+- A auditoria da fixture real Map0002 conservou exatamente a paleta e as métricas anteriores: Header SHA `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a62a2f31fad32`, JSON `db52077d7ef9880dc3ee69f6c5fe49e7f445793f3d06433affaf0e062101fa4c`, prancha `24fb926458cae0cbcf856191bb117cf97bf350af1faed40aabee7d6a5e339707`; D1/D2/D5/D11 sem alteração e zero divergências em 47.872 pixels. Portanto, não houve ganho visual mensurável no mapa atual.
+- Uma variante agressiva alterou a seleção e foi descartada por fazer D1 cair de 3 para 2 cores e D2 para 2. Não entrou no código.
+- Passaram `cargo fmt --all -- --check`, `TMPDIR=/dev/shm cargo clippy --workspace --all-targets -- -D warnings`, `TMPDIR=/dev/shm cargo test --workspace`, auditoria real PAL.01 e 4 testes focados `local_contrast_quantizer`. MD08 permanece `IN_PROGRESS`; PAL.02 segue como próxima evolução mínima para planejamento por cena/tile.
+
 ## Atualização PAL.01 — suporte por tile-fonte — 2026-12-21
 
 - O ranking de cores agora combina frequência, exposição de borda e número de tiles-fonte 8×8 distintos (`freq + 2×borda + 24×suporte`). As 15 cores melhores são selecionadas primeiro; níveis BGR9 de luminância ausentes só entram por substituição de nível duplicado. A política é genérica, não reconhece nomes de material.
