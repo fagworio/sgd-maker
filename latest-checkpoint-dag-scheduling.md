@@ -35,6 +35,8 @@ O holder MD08 encontrado durante esta continuação foi `codex-md08-runtime-evid
 - `python3 scripts/dag_scheduler.py docs/task-graph.json`: MD08 `WAITING_LOCK` com owner `codex-md08-runtime-evidence-20261221`; R10.12 `READY`; parser `WAITING_LOCK` por `shared-architecture`; downstream `WAITING_DEPENDENCY`. A própria tarefa de política passou a `REVIEW_REQUIRED` após os gates locais.
 - `python3 -m json.tool docs/task-graph.json`, `python3 -m py_compile` nos scripts tocados e `git diff --check`: passaram. Nenhum código Rust foi alterado, então fmt/Clippy/Cargo não são gates desta mudança Python/docs.
 - Integração/push e CI remota ainda não executados. A integração futura precisa revisar conflitos por path/recurso e os gates da main.
+- Commit local: `6e0e103362c96b1926ca818240c63d62280ae0da` (`feat(continuity): schedule independent work by DAG`). `git push -u origin codex/dag-scheduling` falhou: HTTPS não conseguiu ler Username; `gh` e credential helper/token local não foram encontrados. O conector GitHub também devolveu 403 `Resource not accessible by integration`; nenhum PR ou CI remota foi criado.
+- Drive: tentativas `update_file` in-place para roadmap `1vceJG6GqnqVuL1pw3SF-SEGFjZk1_zJm` e checkpoint `1OxOr2f0ddwrExTEPHzEW7Fy8XXvN6Dtw` retornaram 403 `appNotAuthorizedToFile`. Readback confirmou que ambos mantêm os IDs, tamanhos, MD5s e `modifiedTime` anteriores; `current-goal.md` `1uArX2upmjYTBnrqnhmbRi44Ywkp58FmY` ficou intacto. Nenhuma permissão foi alterada e nenhuma cópia foi criada.
 - A revisão não prova homologação final MD08 nem altera status de gates funcionais dessa trilha.
 
 ## Próxima ação

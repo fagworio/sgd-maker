@@ -9,6 +9,8 @@
 - `python3 -m unittest discover -s scripts -p 'test_*.py' -v`: 57 testes passaram; inclui race de locks, bundles solicitados em ordem oposta, execução simultânea de locks independentes, rollback de bundle, recuperação SIGKILL, scheduler independente com tarefa irmã em `WAITING_LOCK`, ciclo/dependência inválidos e holder real para `IN_PROGRESS`. Após o endurecimento final dos tipos de entrada, os focados passaram de novo: session lock 8, DAG 5.
 - `python3 scripts/verify_architecture_contracts.py`: passou para os seis crates raiz e valida também headings, referências do DAG, existência dos arquivos e manifesto acíclico. `python3 -m json.tool docs/task-graph.json`, `py_compile` nos cinco scripts alterados e `git diff --check` passaram.
 - `python3 scripts/dag_scheduler.py docs/task-graph.json`: classificou MD08 como `WAITING_LOCK` pelo holder observado; R10.12 como `READY`; parser como `WAITING_LOCK` pelo `shared-architecture` desta sessão; tarefas downstream como `WAITING_DEPENDENCY`. O estado desta tarefa foi então alterado para `REVIEW_REQUIRED`, pois os gates locais passaram e integração/revisão ainda não ocorreu. O scheduler é fotografia de elegibilidade, não reserva nem executor: todo agente ainda precisa adquirir os locks reais e obter os gates próprios da tarefa.
+- Commit local `6e0e103362c96b1926ca818240c63d62280ae0da`. Push HTTPS falhou sem Username; conector GitHub falhou com 403 `Resource not accessible by integration`; nenhum PR/CI remoto.
+- Drive: update in-place do roadmap/checkpoint recebeu 403 `appNotAuthorizedToFile`. Readback confirmou IDs, MD5 e modified times sem mudança; `current-goal.md` foi preservado, sem ajuste de permissões ou duplicatas.
 
 ## 2026-12-20 — P0 Auditoria arquitetural e continuidade multiagente — DONE
 
