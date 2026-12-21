@@ -502,3 +502,10 @@ A inspeção identificou a causa do deslocamento: coordenadas de ator/membro de 
 Duas builds limpas (`make clean && make all QA_AUTODEMO=0`) produziram ROMs byte idênticas, 262144 bytes, SHA-256 `3e9374ce7e4d3d89a354a92d739a643aeb1af4f28c391f04297306a396b3d40a`; `make test` passou para layouts sintéticos 1v1/3v2/4v4 e FSM ATB. O MP4 novo de 15 s usa H.264/AAC 48 kHz do monitor PipeWire/Pulse; RMS −23.5571 dB, pico −12.6089 dB. O budget de scanline (11 sprites/280 pixels, estimado) não é amostragem física.
 
 A ROM ainda executa apenas um herói contra a tropa real de três inimigos; 3v2/4vN não foi validado com conteúdo real no BlastEm. Formação especial, animações/efeitos simultâneos, scanline de hardware, cold boot SRAM e NPC/diálogo continuam sem evidência correlacionada. Os rótulos de entidade ainda são abreviados. Portanto MD08.00-A, MD08.02, MD08.05 e MD08.07 continuam `IN_PROGRESS`; não houve declaração de PASS amplo.
+
+
+### Fechamento do incremento de composição — 2026-12-21
+
+- Commit `533fb16137da014af7a0936e9f97a816beeede8c` (`fix(md08): honor authored battle center anchors`) foi enviado via SSH; `git ls-remote` confirmou o mesmo commit na branch.
+- `make test` repetido após a correção passou para layouts 1v1, 3v2, 4v4, geometria inválida e regressão FSM ATB. `git diff --check` passou.
+- O Drive ainda lista os tamanhos da revisão publicada antes; o upload em-place dos oito artefatos e o readback dos novos bytes ficam pendentes. A meta MD08 continua `IN_PROGRESS`.

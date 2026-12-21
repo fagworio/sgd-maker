@@ -215,3 +215,12 @@ Reconciliar o contrato MD08 com o Engineering Standard/P0 sem merge indiscrimina
 - Artefatos: ROM `3e9374ce7e4d3d89a354a92d739a643aeb1af4f28c391f04297306a396b3d40a`; vídeo `35cafdf4e65dc15d501068a403b8255fe18d01bcf174f590aad6a5969f6abdf5`; exploração `a20ad8d0623918a11a2015abfb64488711ffdbe83d67265664677e5d9fc77270`; batalha `9128674aa530d4801159a946cc38a15680dc6e1437c893c97be9aff2dc327ed6`; menu `c7d3d17b614c1c5bfeaf3acbbe6ff252ff5bc689287de4d3aefdb6313d017569`; comparação `3576c60b7ec5f9e486c84a181d5a4ca831a0bfabe6e57e5018db3b376d72c83d`. Tamanhos estão na tabela atual do build-info.
 - Matriz de runtime permanece parcial: a ROM usa um herói e a tropa real de três; 3v2/4vN só foram exercitados no layout sintético. Efeitos/poses simultâneos, formações especiais, scanline físico, NPC/diálogo e cold boot SRAM da candidata atual continuam sem prova. Nomes de batalha ainda aparecem abreviados. MD08 permanece `IN_PROGRESS`; nenhum gate amplo está em `PASS`.
 - Publicação no Drive foi autorizada para os oito artefatos canônicos, mantendo IDs e pasta plana. O trabalho Git está na branch `feat/md08-real-rtp-graphics`; commit e readback Drive devem ser registrados antes de liberar o lock exclusivo `megadrive`.
+
+
+## Retomada Git — 2026-12-21
+
+- A correção de âncoras foi commitada como `533fb16137da014af7a0936e9f97a816beeede8c` (`fix(md08): honor authored battle center anchors`) e enviada por SSH para `feat/md08-real-rtp-graphics`. `git ls-remote` confirmou o mesmo SHA no remoto.
+- `make test` foi repetido após a correção: layout 1v1, 3v2, 4v4 e geometria inválida passaram; FSM ATB, habilidades, itens e salto de alvo morto passaram. `git diff --check` passou.
+- A pasta plana do Drive ainda lista os artefatos anteriores (por exemplo MP4 827495 bytes); o conjunto desta revisão local está identificado na tabela do build-info e aguarda substituição in-place e readback dos oito IDs existentes. Nenhuma duplicata/subpasta foi criada.
+- `crates/`, `plugins/`, `scripts/` e o checkout principal permanecem fora do diff desta revisão; nenhum RTP/asset proprietário foi adicionado ao Git.
+- Os gates amplos seguem `IN_PROGRESS`: formação real 1×3 apenas, matriz 3×2/4×N com assets reais, formação especial, animações/efeitos simultâneos, amostragem física de scanline, SRAM cold boot, NPC/diálogo e rótulos completos ainda pendentes.

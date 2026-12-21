@@ -92,3 +92,10 @@ As saídas autorizadas são os seis artefatos da tabela, este build-info e `late
 - Evidências locais auxiliares não publicadas no Drive: `experiments/md08-real-rtp-graphics/out/captures/md08-battle-target-check.png` (SHA-256 `7729a87c1c35f30268b69e10e9cefc44b19cc916496378cd1a13c808513533b4`) mostra o cursor de alvo e a linha correspondente; `md08-battle-attack-check.png` (SHA-256 `2e410786ade979367c0fdf3874ba1489ea65c154e08086a6774fcad715c412dd`) mostra `Brian hits Mantis 6` e o lunge.
 - Orçamento estimado atualizado: 54.720 bytes de VRAM, 35 sprites ativos, máximo estimado de 11 sprites/280 pixels por scanline e 7.040 bytes de DMA; é modelo, não leitura física do VDP.
 - Mantêm-se `IN_PROGRESS` MD08.00-A, MD08.02, MD08.05 e MD08.07. A execução com dados reais continua 1 herói contra 3 inimigos; 3v2, 4+ heróis, formações especiais, poses/efeitos simultâneos e variações com assets por entidade não foram validados no runtime. Os testes de layout não substituem esse Test Play; nomes e campos ainda são abreviados no painel. SRAM cold boot e diálogo/NPC continuam sem prova correlacionada nesta candidata.
+
+
+### Registro de commit e publicação — 2026-12-21
+
+A correção de centros foi commitada em `533fb16137da014af7a0936e9f97a816beeede8c` (`fix(md08): honor authored battle center anchors`) e enviada via SSH. O readback de `git ls-remote` retornou esse mesmo SHA para `feat/md08-real-rtp-graphics`. `make test` e `git diff --check` foram repetidos após essa alteração e passaram.
+
+A listagem atual do Drive ainda mostra tamanhos anteriores aos arquivos locais desta revisão. A publicação dos seis arquivos binários/visuais e dos dois documentos deve atualizar os IDs existentes in-place e confirmar o tamanho/hash por readback; até lá, não declarar sincronização concluída.
