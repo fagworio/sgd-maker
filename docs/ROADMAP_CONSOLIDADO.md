@@ -276,6 +276,10 @@ A tabela anterior de quadrantes não correspondia exatamente às regras dos lado
 
 ### MD08.01 — evidência temporal de água em mapa QA existente (2026-12-21)
 
+### MD08.01 — confirmar transição existente até Map0003 (2026-12-21)
+
+Leitura read-only de `Map0002.lmu` confirmou que o evento EV0002 em (10,11) já transfere para Map0003 (9,6). Não é necessário editar o LMT ou criar mapa para comparar água em RPG_RT. Os hashes de `RPG_RT.lmt` e Map0001/2/3 conferem com a cópia QA-base; uma cópia QA descartável marcada foi criada e seu manifesto validado. O build real Map0002 continua determinístico no header; `md-map` passou 13 unitários + 10 integração. A execução visual RPG_RT continua pendente porque o inventário de computador não expôs uma janela nativa do editor/runtime. Próximo passo: usar Test Play visual pelo caminho de evento já existente e comparar Map0003; manter a trilha `IN_PROGRESS`.
+
 - Map0003 `World Map` já existe na fixture QA, mede 20×15 e contém 175 células de água; não foi criado ou editado. Map0002 `Brian's House` permanece o cenário-base controlado de produção.
 - `md06_compile --require-real-assets` reportou 13.792 B VRAM, 10.700 B ROM, 556 B RAM e 256 B de DMA estimado por scroll. Build manual experimental `QA_AUTODEMO=0`, spawn Map0003 (9,6), repetida duas vezes: ROM 262.144 B, SHA-256 `40ab0732ae618e3e785c23e4c80e0b4a2941162ca2dd1731c7b565d18f50b052`.
 - BlastEm exibiu a água animada e três estados distintos foram capturados entre 15 frames. A prancha de evidência local `sgd-maker-md08-map3-water-cycle.png` (1920×524) tem SHA-256 `1da346e852ff560df72fa15663f20420fcc86e1ba225bd57fc968d105a072d61`.

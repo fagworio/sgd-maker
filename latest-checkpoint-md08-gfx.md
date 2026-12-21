@@ -550,6 +550,13 @@ Capturei o Map0002 de início LMT (10,6) no RPG_RT (644×484, SHA `31cbccafcfd4e
 Publicação da comparação Map0002 na pasta plana: captura RPG_RT ID `1aLvq_ldtcTDiZOZFJM_wjJTqZZEyoZMK`; prancha equivalente ID `1yr8bP9BswONbfaZCwNcRK9gQGosJ_1VI`. Ambos foram enviados ao pai canônico `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`; readback confirmou a captura com 53.570 B e SHA `31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e`, e a prancha com 213.787 B e SHA `3589293bc9c82d78133e7022474cb583b9df480d983f6f5c213149ab0859d8ba`.
 # Checkpoint PAL.01 — rampa lilás e análise do anexo — 2026-12-21
 
+## MD08.01 — rota existente até a água (2026-12-21)
+
+- Confirmado por leitura LCF read-only: Map0002 EV0002 em (10,11) transfere para Map0003 em (9,6); Map0001 EV0004 retorna a Map0002 (12,5). A água já é alcançável sem alterar dados ou criar mapas.
+- Fontes da fixture-base não mudaram: LMT SHA `de8783a18c05085fb546171133d87694bba113c60b41b5f88050b2c7cfb8d9bc`; Map0001 `e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04`; Map0002 `b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f`; Map0003 `70de19e40f49c04ee6be85b44aba83bbdcc2d95f8077bc4a518b0e432948ddc2`. A cópia QA descartável foi criada sob `qa-fixtures/experiments`, com marcador/manifesto validados; não houve edição LCF.
+- Revalidados os mapas no HEAD `90ebdbd`: `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-map/Cargo.toml` (13 unitários + 10 integração) e compilação estrita `make assets` passaram. Map0002 20×15, header SHA `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a62a2f31fad32`.
+- Pendente: navegar pelo evento existente e capturar a mesma água no RPG_RT. O desktop CUA não apresentou janela nativa de Editor/Test Play; capturas BlastEm anteriores não provam paridade temporal. MD08.01 segue `IN_PROGRESS`.
+
 ## Complemento de quantização — teste de contraste cromático (2026-12-21)
 
 - A proposta de preservar contrastes cromáticos locais foi testada na Map0002 homologada. Ao contar bordas com distância BGR9 ponderada ≥ 8, além das bordas de luminância, D1/D2/D5 permaneceram iguais, mas D11 caiu de 30 para 24 cores efetivas; erro OKLab médio 0,067→0,072; perda média de contraste −4,71%→−2,05%. O código experimental foi revertido.
