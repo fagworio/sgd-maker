@@ -403,3 +403,9 @@ A compilação estrita separada de Map0003 `World Map` (20×15, início 9,6) con
 Validações na mesma revisão: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace` (365 pass, 0 fail, 7 ignored); `cargo test --manifest-path integrations/md-map/Cargo.toml` (13 unitários + 10 integração); `make test` (battle layout e FSM ATB). Todas passaram.
 
 A ROM candidata está guardada localmente em `/home/joaofagner/.cache/sgd-maker/md08-repro-28871fa-20261221/rom-map0002.bin`; manifesto e SHA-256SUMS acompanham o arquivo. Esta ROM não foi aberta no BlastEm nesta sessão e não tem captura equivalente atual do RPG_RT. Ela não substitui o demo canônico e não comprova paridade visual. MD08.01 permanece `IN_PROGRESS` até a comparação de runtime, composição e água equivalente.
+
+## Captura PAL.02 v3 sob Xvfb — 2026-12-21
+
+A ROM candidata `666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5` (código `50f9611edeb377394edebed32b9e6c1a7510cbd3`, duas builds limpas iguais) foi executada no container QA `md08-blastem-xdo:local` sob Xvfb isolado. Captura 800×600 `pal02-v3-provenance-blastem.png`, SHA-256 `18e254865286b7ec79648c00ea599243cac380ccbe2b2885ed4dc9a0b8a8040c`. A prancha de cinco estágios `md08-map-five-stage-pal02-v3.png`, SHA-256 `7e334e17b96a933e171228025d1ab452ec3bafcc3be974e0aaa8696718e57f33`, liga ChipSet `Interior` SHA-256 `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b` à captura da mesma ROM.
+
+RPG_RT Map0002 estável usado na prancha: SHA-256 `31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e`. A organização visual e os tiles podem ser inspecionados; a comparação de quadros não é estritamente equivalente por diferença de grupo/HUD/escala. SDL usa áudio dummy, então não há comprovação auditiva de XGM2. A tarefa permanece `IN_PROGRESS`.

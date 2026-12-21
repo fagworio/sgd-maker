@@ -28,7 +28,12 @@
     ],
     "scene_palette_typed_diagnostics": [],
     "request_count": 334,
-    "assignments_by_palette": [241, 93, 0, 0],
+    "assignments_by_palette": [
+      241,
+      93,
+      0,
+      0
+    ],
     "unique_compiled_tiles": 282,
     "clean_build_runs": 2,
     "baseline_rom_sha256": "006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455"
@@ -52,7 +57,31 @@
       "The objective is weighted RGB3/luminance distance, not OKLab; 212 tiles remain lossy in the measured map.",
       "The managed RPG_RT capture currently available is a fade-in frame and is not suitable as a homologation reference.",
       "The capture is visual only; SDL dummy audio provides no XGM2 evidence."
-    ]
+    ],
+    "latest_verified_capture": {
+      "file": "experiments/md08-real-rtp-graphics/out/captures/pal02-v3-provenance-blastem.png",
+      "sha256": "18e254865286b7ec79648c00ea599243cac380ccbe2b2885ed4dc9a0b8a8040c",
+      "rom_sha256": "666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5",
+      "source_revision": "50f9611edeb377394edebed32b9e6c1a7510cbd3",
+      "resolution": "800x600",
+      "runner": "existing md08-blastem-xdo:local container on isolated host Xvfb :170; host FFmpeg",
+      "audio": "SDL dummy; XGM2 not verified",
+      "observation": "interior, characters and HUD visibly rendered; not strict RPG_RT parity"
+    },
+    "diagnostic_capture": {
+      "file": "experiments/md08-real-rtp-graphics/out/captures/pal02-v3-blastem-save-dir-error.png",
+      "sha256": "8e86e4c1669fe97e48aa0cf4a8223f7f490be32c7f6d7340ec1cd7a07c6404c4",
+      "classification": "initial runner error dialog caused by a partial temporary HOME mount; not gameplay evidence"
+    },
+    "five_stage_board": {
+      "file": "experiments/md08-real-rtp-graphics/out/captures/md08-map-five-stage-pal02-v3.png",
+      "sha256": "7e334e17b96a933e171228025d1ab452ec3bafcc3be974e0aaa8696718e57f33",
+      "source_chipset_sha256": "48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b",
+      "rom_sha256": "666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5",
+      "rpg_rt_reference_sha256": "31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e",
+      "strict_parity": false,
+      "limitation": "same QA fixture and Map0002, but character composition, HUD, scale and capture timing differ"
+    }
   },
   "reconciliation": {
     "requested_diff": "git diff --stat 28871fa..954aaed",
