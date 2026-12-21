@@ -379,3 +379,9 @@ Relatório de orçamento Map0003: 5.600 B tiles + 8.192 B plane tables = 13.792 
 O relatório atual foi regenerado a partir da Map0002 real com `--require-real-assets`: 282 tiles únicos, 17.216 B VRAM map-only, 14.152 B payload ROM, 28 B para o elemento nulo de água emitido pelo codegen e 0 B de atualização de água. SHA-256 do JSON atualizado: `3524ef60b2c1df57feaceb75eec4ff2afcca1f075ccd42262d691d9abfc61d1f`.
 
 A amostra Map0003 registrada acima tem 175 entradas de água (4.900 B serializados), com 1.400 B de escrita no tilemap por atualização, além de 13.792 B VRAM e 15.600 B payload ROM. Essa carga ocorre a cada seis frames e não está misturada com o cálculo de DMA de scroll.
+
+## Captura RPG_RT da Map0002 — 2026-12-21
+
+Início LMT (10,6), mesma fixture QA: `sgd-maker-md08-graphics-fix-rpg-rt-map2-exploration.png` (644×484), SHA-256 `31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e`. Comparação com BlastEm no mesmo Map0002: `sgd-maker-md08-map-engine-comparison.png` (1680×820), SHA-256 `3589293bc9c82d78133e7022474cb583b9df480d983f6f5c213149ab0859d8ba`. Fontes: RPG_RT.lmt `de8783a18c05085fb546171133d87694bba113c60b41b5f88050b2c7cfb8d9bc`, RPG_RT.ldb `f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`, Map0002.lmu `b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f`. BlastEm ROM `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331`. A prancha é diagnóstica: composição e escala ainda divergem.
+
+Publicação na pasta plana `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`: captura RPG_RT ID `1aLvq_ldtcTDiZOZFJM_wjJTqZZEyoZMK`; prancha de exploração ID `1yr8bP9BswONbfaZCwNcRK9gQGosJ_1VI`.

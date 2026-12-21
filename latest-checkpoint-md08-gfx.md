@@ -517,3 +517,11 @@ Recompilação estrita da Map0002: 282 tiles únicos, 17.216 B VRAM map-only, 14
 O relatório de orçamento corrigido foi publicado em-place no Drive mantendo o ID `176_Qt1lm-DdhkkEbp5Dm4VXAs_kp9SjH`; tamanho no readback: 121.528 B. O build-info existente ID `18m8FJOYMBXGEj_jv9kmjTqKO_h-evz6k` também foi atualizado. Ambos estão sob o pai plano canônico `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`; o roadmap canônico segue bloqueado pelo 403 de autorização já registrado.
 
 Revisão desta fatia: `813cefa` (`fix(md-map): account for animated water map data`), branch `feat/md08-real-rtp-graphics`. Implementação e teste de orçamento estão no commit; fonte/runtime C permanece igual. O commit foi enviado ao remoto por SSH.
+
+## Comparação Map0002 em RPG_RT — 2026-12-21
+
+A causa da janela anterior ausente foi a falta de RTP no prefixo Wine isolado. O prefixo exclusivo desta cópia QA agora tem `HKCU\\Software\\KADOKAWA\\RPG2003\\RuntimePackagePath` apontando para o RTP Steam instalado; Test Play abriu com o CWD da fixture. A configuração não toca no prefixo principal, editor ou fixture-base.
+
+Capturei o Map0002 de início LMT (10,6) no RPG_RT (644×484, SHA `31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e`) e comparei com BlastEm (ROM SHA `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331`; captura SHA `3fb961b500a2823bba34baf28fa56227f3df96b233d98270c6d8741bc8e79002`). Prancha `sgd-maker-md08-map-engine-comparison.png` (1680×820) SHA `3589293bc9c82d78133e7022474cb583b9df480d983f6f5c213149ab0859d8ba`. Mesmo LMT/LDB/Map0002: os hashes da cópia pós-TestPlay conferem com a fixture-base. Composição e escala divergem; não declarar paridade. Navegação até a água em Map0003 não foi concluída, então a prova equivalente de animação de água continua aberta.
+
+Publicação da comparação Map0002 na pasta plana: captura RPG_RT ID `1aLvq_ldtcTDiZOZFJM_wjJTqZZEyoZMK`; prancha equivalente ID `1yr8bP9BswONbfaZCwNcRK9gQGosJ_1VI`. Ambos foram enviados ao pai canônico `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`; os metadados estão sujeitos a confirmação de readback.

@@ -265,3 +265,9 @@ A tabela anterior de quadrantes não correspondia exatamente às regras dos lado
 - `md-map` focado passou (11 unitários, 10 integração); formato, Clippy e testes do workspace passaram, com 1 teste ignorado por fixture local. Alteração não muda runtime/ROM. Medidas não incluem todo o custo de CPU/VDP de sprites e UI.
 - [x] Contabilizar água compilada e expor custo de atualização de nametable.
 - [ ] RPG_RT equivalente da água, prioridades/oclusão em runtime e homologação integral permanecem pendentes.
+
+### MD08.01 — captura equivalente de exploração no RPG_RT (2026-12-21)
+
+- RPG_RT TestPlay abriu a cópia QA Map0002 após configurar `RuntimePackagePath` no prefixo Wine isolado. O prefixo principal, editor e arquivos LCF ficaram intactos.
+- Capturas dos dois runtimes correspondem ao começo LMT (10,6), mesma LMT/LDB/Map0002. RPG_RT 644×484 SHA-256 `31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e`; BlastEm permanece ROM `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331` e screenshot `3fb961b500a2823bba34baf28fa56227f3df96b233d98270c6d8741bc8e79002`. Prancha `sgd-maker-md08-map-engine-comparison.png` (1680×820) SHA-256 `3589293bc9c82d78133e7022474cb583b9df480d983f6f5c213149ab0859d8ba` mostra diferenças reais de composição/escala.
+- As diferenças não estão resolvidas e a água Map0003 ainda não tem captura equivalente. MD08.01 permanece `IN_PROGRESS`.
