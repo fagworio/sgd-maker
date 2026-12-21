@@ -105,4 +105,4 @@ A atualização in-place dos seis arquivos binários/visuais e dos dois document
 
 - A pasta `Meu Drive / antigravity / sgdmaker` foi listada após o upload. Os seis artefatos e os dois documentos canônicos continuam nos mesmos IDs existentes e diretamente na pasta.
 - `get_file_metadata` retornou, para cada ID, tamanho e `sha256Checksum` iguais ao arquivo local desta revisão. Os dois documentos receberam esta atualização de estado e serão relidos novamente para confirmar o checksum final.
-- A branch `feat/md08-real-rtp-graphics` estava no commit remoto `5c9a5c304bd8de0b69b54010583198a049115927` no readback SSH.
+- O readback SSH final confirmou `d518e7d06de05a9d3c9c73c6ae43ed6cdb44638b` como HEAD remoto de `feat/md08-real-rtp-graphics`.
