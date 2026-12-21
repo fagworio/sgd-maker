@@ -133,6 +133,57 @@ static void test_4v4_and_mixed_enemy_dimensions(void) {
     assert((MD08_LAYOUT_MAX_ENTITIES * 2 * 2) + 2 <= 20);
 }
 
+static void test_4v3_real_enemy_dimensions_fit_vdp_scanline_budget(void) {
+    const Md08U16 hero_w[] = { 48, 48, 48, 48 };
+    const Md08U16 hero_h[] = { 48, 48, 48, 48 };
+    const Md08S16 actor_x[] = { 264, 252, 276, 264 };
+    const Md08S16 actor_y[] = { 96, 108, 116, 124 };
+    const Md08U16 enemy_w[] = { 72, 72, 88 };
+    const Md08U16 enemy_h[] = { 72, 72, 88 };
+    const Md08S16 troop_x[] = { 132, 44, 68 };
+    const Md08S16 troop_y[] = { 108, 120, 80 };
+    Md08BattleRect authored[4];
+    Md08BattleRect heroes[4];
+    Md08BattleRect enemies[3];
+
+    assert(!md08_layout_party_authored(actor_x, actor_y, hero_w, hero_h, 4, 320, 144, authored));
+    assert(md08_layout_party(hero_w, hero_h, 4, 320, 144, heroes));
+    assert(heroes[0].x == 264 && heroes[0].y == 0);
+    assert(heroes[1].x == 216 && heroes[1].y == 0);
+    assert(heroes[2].x == 168 && heroes[2].y == 0);
+    assert(heroes[3].x == 264 && heroes[3].y == 96);
+    assert_no_overlap(heroes, 4);
+
+    assert(md08_layout_enemies(troop_x, troop_y, enemy_w, enemy_h, 3, 320, 144, enemies));
+    for (unsigned i = 0; i < 3; i++) {
+        assert(enemies[i].x + enemies[i].width <= 168);
+        assert(enemies[i].y + enemies[i].height <= 144);
+    }
+
+    unsigned max_pixels = 0;
+    for (unsigned target = 0; target < 3; target++) {
+        const Md08BattleRect *t = &enemies[target];
+        unsigned cursor_y = t->y > 18 ? t->y - 18 : 1;
+        for (unsigned y = 0; y < 144; y++) {
+            unsigned pixels = 0;
+            for (unsigned i = 0; i < 4; i++) {
+                if (y >= (unsigned)heroes[i].y && y < (unsigned)heroes[i].y + heroes[i].height) {
+                    pixels += heroes[i].width;
+                }
+            }
+            for (unsigned i = 0; i < 3; i++) {
+                if (y >= (unsigned)enemies[i].y && y < (unsigned)enemies[i].y + enemies[i].height) {
+                    pixels += enemies[i].width;
+                }
+            }
+            if (y >= cursor_y && y < cursor_y + 16) pixels += 16;
+            if (pixels > max_pixels) max_pixels = pixels;
+        }
+    }
+    assert(max_pixels == 280);
+    assert(max_pixels <= 320);
+}
+
 static void test_invalid_layouts_are_rejected(void) {
     const Md08U16 widths[] = { 48, 48, 48, 48 };
     const Md08U16 heights[] = { 48, 48, 48, 48 };
@@ -158,7 +209,8 @@ int main(void) {
     test_2v3_real_asset_scanline_budget();
     test_mixed_enemy_sizes_keep_authored_positions();
     test_4v4_and_mixed_enemy_dimensions();
+    test_4v3_real_enemy_dimensions_fit_vdp_scanline_budget();
     test_invalid_layouts_are_rejected();
-    puts("battle layout: 1v1, 2v3, 3v2, 4v4 and invalid geometry passed");
+    puts("battle layout: 1v1, 2v3, 3v2, 4v3, 4v4 and invalid geometry passed");
     return 0;
 }

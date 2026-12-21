@@ -1,5 +1,13 @@
 # Diário de desenvolvimento
 
+## 2026-12-21 — MD08 formação real 4×3 em BlastEm — IN_PROGRESS
+
+- Auditoria do runtime/exporter e uma fixture QA descartável confirmaram `System.party=[1,2,3,4]` (Zack, Albert, Vance e Craise) contra a tropa 0002 (Horse + dois Mantis; três membros, dois assets Monster). O `RPG_RT.ldb` da fixture tem SHA-256 `764d04d7f6ff16b2d9db8473cdd667271b5ef12160c464206d75e371493288fa`; nenhum arquivo da fixture foi alterado.
+- O layout coloca três heróis na faixa superior direita e o quarto na faixa inferior direita quando as âncoras autoradas colidem; o lado esquerdo conserva os inimigos. O renderer mantém o flip horizontal dos battlers, e a geometria usa as dimensões exportadas. A captura ao vivo `experiments/md08-real-rtp-graphics/out/captures/md08-party4-3enemy-battle-menu.png` (640×480, 37282 bytes, SHA-256 `b593ede4368f245a73c39f9fb5b85d5699d09c3991be729abac768624a97e459`) mostra os quatro nomes/barras do grupo, três inimigos e o comando ATK sem sobreposição.
+- Duas builds limpas da ROM 4×3, com `--require-real-assets`, `QA_AUTODEMO=0`, `EXTRA_FLAGS` vazio e sem `-DQA_AUTODEMO`, foram byte-idênticas: 262144 bytes, SHA-256 `2116bcf685692abc9ebad95bd5622b2996656b9054db6f8ed7325f9b05e7abcc`. O relatório estimou 11 sprites e 280 px por scanline, com 58176 bytes de VRAM e 7040 bytes de DMA dentro do modelo. Isso não é leitura física do VDP.
+- Passaram `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test --manifest-path integrations/md-assets/Cargo.toml` (19 testes), `make -C experiments/md08-real-rtp-graphics test` (layout 1×1, 2×3, 3×2, 4×3/4×4 e FSM ATB) e `git diff --check`.
+- O relatório também marca `unsupported_troop_event_ids=[2]`; esse evento da tropa não foi validado. A ROM reproduzível e a captura demonstram composição 4×3 com assets reais, mas não fecham `MD08.00-A`, `MD08.02`, `MD08.05` ou `MD08.07`: faltam formações especiais, a matriz de dimensões/formações, poses/armas/efeitos simultâneos, amostragem física de scanline, comparação RPG_RT.exe equivalente para 4×3 e cold boot SRAM correlacionado a esta ROM. Status segue `IN_PROGRESS`.
+
 ## 2026-12-21 — MD08: Project Core, viewport e comparação RPG_RT/BlastEm — IN_PROGRESS
 
 - A inspeção Project Core agora serializa, em modo read-only, cada `TroopMember` (`enemy_id`, X/Y e `invisible`) e cada pose com `battler_index`; `md-ir` transporta os campos tipados e o exportador consome a IR. A build real selecionou a tropa 0002 com três membros e dois assets Monster.

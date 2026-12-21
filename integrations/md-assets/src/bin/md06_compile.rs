@@ -613,6 +613,28 @@ fn layout_party_rectangles(authored: &[SpriteRectSpec]) -> Result<Vec<SpriteRect
         .map(|rect| rect.height_px)
         .max()
         .unwrap_or(0);
+    if authored.len() == 4
+        && max_width <= (region_right - region_left) / 3
+        && max_height * 2 <= FIELD_HEIGHT
+    {
+        return Ok(authored
+            .iter()
+            .enumerate()
+            .map(|(index, rect)| {
+                let column = if index < 3 { index as i32 } else { 0 };
+                SpriteRectSpec {
+                    x: region_right - rect.width_px - column * max_width,
+                    y: if index < 3 {
+                        0
+                    } else {
+                        FIELD_HEIGHT - rect.height_px
+                    },
+                    width_px: rect.width_px,
+                    height_px: rect.height_px,
+                }
+            })
+            .collect());
+    }
     let columns = if authored.len() == 2 {
         1
     } else {
@@ -2274,6 +2296,59 @@ mod tests {
 
         let budget = evaluate_project_battle_budget(&entities, 771, 375, 128, 7040)
             .expect("two heroes against three real enemy surfaces should fit VDP scanline limits");
+        assert_eq!(budget.max_sprite_px_on_scanline, 280);
+        assert!(budget.scanline_fits);
+    }
+
+    #[test]
+    fn md08_four_member_party_fits_real_three_enemy_troop_scanline_budget() {
+        let actor = |x, y| SpriteRectSpec {
+            x,
+            y,
+            width_px: 48,
+            height_px: 48,
+        };
+        let mut entities = layout_party_rectangles(&[
+            actor(264, 96),
+            actor(252, 108),
+            actor(276, 116),
+            actor(264, 124),
+        ])
+        .expect("four overlapping authored actor positions should use a safe layout");
+        assert_eq!(
+            entities
+                .iter()
+                .map(|rect| (rect.x, rect.y))
+                .collect::<Vec<_>>(),
+            [(264, 0), (216, 0), (168, 0), (264, 96)]
+        );
+
+        entities.extend(
+            layout_enemy_rectangles(&[
+                SpriteRectSpec {
+                    x: 132,
+                    y: 108,
+                    width_px: 72,
+                    height_px: 72,
+                },
+                SpriteRectSpec {
+                    x: 44,
+                    y: 120,
+                    width_px: 72,
+                    height_px: 72,
+                },
+                SpriteRectSpec {
+                    x: 68,
+                    y: 80,
+                    width_px: 88,
+                    height_px: 88,
+                },
+            ])
+            .expect("real Mantis and Horse dimensions should fit the left region"),
+        );
+
+        let budget = evaluate_project_battle_budget(&entities, 771, 375, 128, 7040)
+            .expect("four heroes against the real three-enemy troop should fit scanline limits");
         assert_eq!(budget.max_sprite_px_on_scanline, 280);
         assert!(budget.scanline_fits);
     }

@@ -3,7 +3,16 @@
 **Atualizado:** 2026-12-21
 **Estado:** `IN_PROGRESS`
 **Branch/worktree:** `feat/md08-real-rtp-graphics` — `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
-**Head versionado anterior ao incremento desta retomada:** `a080e33b7583aee06bf5ce0261f5430ffc7fc662`; o ajuste Event VM → batalha e as capturas atuais ainda estavam locais ao iniciar esta revisão.
+**HEAD no início desta retomada 4×3:** `b8a09a3bfa879289c8b9d501f9c0cae885c23cc5`.
+
+## Evidência mais recente — party real 4×3 — 2026-12-21
+
+- Fixture QA descartável: `System.party=[1,2,3,4]` (Zack, Albert, Vance e Craise), tropa 0002 com Horse + dois Mantis. `RPG_RT.ldb`: 388574 bytes, SHA-256 `764d04d7f6ff16b2d9db8473cdd667271b5ef12160c464206d75e371493288fa`. O teste ficou read-only para a fixture.
+- ROM manual após duas builds limpas reproduzíveis, `--require-real-assets`, `QA_AUTODEMO=0`, `EXTRA_FLAGS` vazio e sem `-DQA_AUTODEMO`: 262144 bytes; SHA-256 `2116bcf685692abc9ebad95bd5622b2996656b9054db6f8ed7325f9b05e7abcc`.
+- Captura ao vivo de BlastEm: `experiments/md08-real-rtp-graphics/out/captures/md08-party4-3enemy-battle-menu.png`, 640×480, 37282 bytes, SHA-256 `b593ede4368f245a73c39f9fb5b85d5699d09c3991be729abac768624a97e459`. Mostra os quatro heróis no lado direito e seus indicadores HP/MP/ATB, os três inimigos no lado esquerdo, janela de comandos e ausência de sobreposição visível.
+- Relatório estático do exporter para a batalha: 47 sprites ativos, máximo estimado de 11 sprites/280 px por scanline, 58176 bytes de VRAM e 7040 bytes de DMA; o teste de layout inclui o cursor no cálculo. O budget passa o modelo, mas não substitui medição física de scanline.
+- Passaram: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace`; `cargo test --manifest-path integrations/md-assets/Cargo.toml` (19 testes); `make -C experiments/md08-real-rtp-graphics test`; `git diff --check`.
+- O relatório também marca `unsupported_troop_event_ids=[2]`; o evento da tropa não foi validado. A captura prova composição real 4×3 nessa fixture e ROM. Formações especiais, ataques/efeitos simultâneos, variações de dimensões, comparação equivalente 4×3 no RPG_RT.exe, medição física do VDP e SRAM cold boot desta ROM permanecem gates. MD08 segue `IN_PROGRESS`; a ROM canônica 1×3 e seu gameplay anterior não foram misturados com esta captura suplementar.
 
 ## Snapshot de fixture descartável 2×3 — histórico — 2026-12-21
 

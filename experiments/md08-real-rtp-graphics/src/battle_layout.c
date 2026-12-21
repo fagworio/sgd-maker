@@ -26,9 +26,22 @@ Md08U8 md08_layout_party(
         if (heights[i] > max_height) max_height = heights[i];
     }
 
-    const Md08U16 gap = 8;
     const Md08U16 right_edge = (Md08U16)(screen_width - 8);
     const Md08U16 right_region_left = (Md08U16)(screen_width / 2 + 8);
+    if (count == 4 && max_width <= (Md08U16)((right_edge - right_region_left) / 3)
+        && max_height <= (Md08U16)(field_height / 2)) {
+        for (Md08U8 i = 0; i < count; i++) {
+            Md08U8 column = i < 3 ? i : 0;
+            Md08U16 x = (Md08U16)(right_edge - widths[i] - column * max_width);
+            Md08U16 y = i < 3 ? 0 : (Md08U16)(field_height - heights[i]);
+            if (x < right_region_left || x + widths[i] > right_edge
+                || y + heights[i] > field_height) return 0;
+            out[i] = (Md08BattleRect){ (Md08S16)x, (Md08S16)y, widths[i], heights[i] };
+        }
+        return 1;
+    }
+
+    const Md08U16 gap = 8;
     Md08U8 columns = count == 2 ? 1 : (Md08U8)(((right_edge - right_region_left + gap) / (max_width + gap)) > 2
         ? 2 : ((right_edge - right_region_left + gap) / (max_width + gap)));
     if (columns == 0) return 0;

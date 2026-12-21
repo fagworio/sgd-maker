@@ -1,11 +1,25 @@
 # MD08 — dados de build e homologação gráfica
 
+## Atualização suplementar — party real 4×3 em BlastEm — 2026-12-21
+
+Esta execução suplementar usa uma fixture QA descartável cuja party RM2K3 é `[1,2,3,4]`, contra a tropa 0002 (Horse + dois Mantis). Não substitui os seis artefatos canônicos de ROM/gameplay 1×3 da tabela abaixo: não há vídeo 4×3 com áudio real nem cena equivalente RPG_RT.exe 4×3 nesta execução.
+
+| Evidência | Bytes/valor | SHA-256 |
+| --- | ---: | --- |
+| ROM 4×3, duas builds limpas idênticas | 262144 | `2116bcf685692abc9ebad95bd5622b2996656b9054db6f8ed7325f9b05e7abcc` |
+| Captura BlastEm com menu e quatro status | 37282 | `b593ede4368f245a73c39f9fb5b85d5699d09c3991be729abac768624a97e459` |
+| `RPG_RT.ldb` da fixture QA | 388574 | `764d04d7f6ff16b2d9db8473cdd667271b5ef12160c464206d75e371493288fa` |
+
+Comando do exporter: `md06_compile --require-real-assets --project-dir <fixture-4x-party> --rtp-dir <RTP-RM2K3> --out-h <temp>/md06_assets.h --out-report <temp>/md08-party4-3enemy-budget.json --comparison-dir <temp>/md08-party4-3enemy-comparison`. Build SGDK manual sem `-DQA_AUTODEMO`; as duas execuções após limpeza independente usaram `make all QA_AUTODEMO=0` e `EXTRA_FLAGS` vazio.
+
+O relatório identifica a tropa 0002 (três membros, dois assets Monster) e estima 47 sprites ativos, máximo de 11 sprites/280 px em uma scanline, 58176 bytes de VRAM e 7040 bytes de DMA. O limite é estático; falta amostragem física do VDP. A captura mostra os quatro atores à direita, três inimigos à esquerda, painel de comandos e barras HP/MP/ATB do grupo sem sobreposição visível. O relatório também registra `unsupported_troop_event_ids=[2]`; o evento da tropa não foi validado. Os gates de formações especiais, ações/efeitos simultâneos, comparação 4×3 equivalente no RPG_RT.exe e SRAM cold boot desta ROM continuam abertos.
+
 **Data:** 2026-12-21
 **Estado:** `IN_PROGRESS`
 **Branch:** `feat/md08-real-rtp-graphics`
 **Worktree:** `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
 **Base:** `feat/md07-audio-menus-sram@b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d`
-**Head versionado anterior ao incremento desta retomada:** `a080e33b7583aee06bf5ce0261f5430ffc7fc662`; a correção de transição Event VM → batalha e as evidências atuais abaixo ainda estavam locais no início desta revisão.
+**HEAD no início da retomada 4×3:** `b8a09a3bfa879289c8b9d501f9c0cae885c23cc5`.
 
 ## Candidata atual — party real 1×3 e transição Event VM — 2026-12-21
 
