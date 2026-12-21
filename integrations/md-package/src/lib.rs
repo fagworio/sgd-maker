@@ -64,7 +64,8 @@ impl fmt::Display for PackageError {
 impl std::error::Error for PackageError {}
 
 pub fn encode_initial_party_v1(party: &InitialPartyV1) -> Result<Vec<u8>, PackageError> {
-    let count = u16::try_from(party.actor_ids.len()).map_err(|_| PackageError::InvalidInitialParty)?;
+    let count =
+        u16::try_from(party.actor_ids.len()).map_err(|_| PackageError::InvalidInitialParty)?;
     validate_initial_party(party.source, &party.actor_ids)?;
     let mut bytes = vec![0; 8 + party.actor_ids.len() * 4];
     bytes[..4].copy_from_slice(b"PTY1");
@@ -82,8 +83,11 @@ pub fn decode_initial_party_v1(bytes: &[u8]) -> Result<InitialPartyV1, PackageEr
     }
     let source = bytes[4].try_into()?;
     let count = get_u16(bytes, 6)? as usize;
-    if 8usize.checked_add(count.checked_mul(4).ok_or(PackageError::InvalidInitialParty)?)
-        != Some(bytes.len())
+    if 8usize.checked_add(
+        count
+            .checked_mul(4)
+            .ok_or(PackageError::InvalidInitialParty)?,
+    ) != Some(bytes.len())
     {
         return Err(PackageError::InvalidInitialParty);
     }

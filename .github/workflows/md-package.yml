@@ -1,0 +1,30 @@
+name: Mega Drive Package CI
+
+on:
+  push:
+    paths:
+      - ".github/workflows/md-package.yml"
+      - "crates/project-core/**"
+      - "fixtures/ci/minimal-lcf/**"
+      - "integrations/md-package/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/md-package.yml"
+      - "crates/project-core/**"
+      - "fixtures/ci/minimal-lcf/**"
+      - "integrations/md-package/**"
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check package formatting
+        run: cargo fmt --manifest-path integrations/md-package/Cargo.toml -- --check
+      - name: Validate Rust and C package contract
+        run: integrations/md-package/scripts/check-rust-c.sh

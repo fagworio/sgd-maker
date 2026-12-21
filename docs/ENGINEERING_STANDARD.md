@@ -43,7 +43,7 @@ flowchart LR
 
 As worktrees MD00–MD08 têm contratos e histórico separados. No estado auditado, `integrations/md-ir`, `md-gfx`, `md-map`, `md-event`, `md-battle`, `md-assets` e `md-audio` são crates com workspaces próprios; não são membros do workspace raiz em `main`. `md-ir` consome `sgd-maker-project-core`, mas mantém uma leitura de eventos LCF em `lmu_events.rs`. `md-map` também contém leitura de estruturas LCF. `md-gfx` e `md-event` geram artefatos específicos do Mega Drive/SGDK, enquanto `md-assets` agrega resolução/decodificação de assets e limites VDP.
 
-A trilha tem testes por crate e evidências BlastEm/SGDK, mas a CI de `main` não executa esses workspaces independentes. O runtime de destino e os testes de hardware precisam permanecer explicitamente separados das provas de leitura semântica e de compilação.
+A trilha tem testes por crate e evidências BlastEm/SGDK, mas a CI raiz não executa os workspaces MD. `integrations/md-package` agora possui workflow próprio em `.github/workflows/md-package.yml`, acionado por mudanças no pacote, Project Core e fixture CI; executa fmt e `scripts/check-rust-c.sh` (testes Rust, Clippy e consumidor C host). O verificador arquitetural exige esse hook. Os demais workspaces MD ainda não têm CI própria. O runtime de destino e os testes de hardware precisam permanecer explicitamente separados das provas de leitura semântica e compilação host.
 
 ### Pipeline de destino
 
@@ -126,4 +126,4 @@ Um agente que retoma o trabalho começa pelo checkout e pelo checkpoint atual, c
 
 ## Verificações automatizadas
 
-A CI de `main` já impõe formatação, Clippy, testes Rust/Python, round-trip controlado e comparação semântica LCF da fixture mínima. `scripts/verify_architecture_contracts.py` valida o grafo de dependências do workspace raiz e a presença dos documentos/ADR/CI que definem esse contrato. Esses checks cobrem limites estáticos e não liberam escrita LCF nem homologação funcional.
+A CI de `main` já impõe formatação, Clippy, testes Rust/Python, round-trip controlado e comparação semântica LCF da fixture mínima. O workflow `md-package.yml` cobre o pacote AOT isolado e `scripts/verify_architecture_contracts.py` valida o grafo do workspace raiz, documentos/ADR/CI e o hook do pacote. Esses checks cobrem limites estáticos e não liberam escrita LCF nem homologação funcional.

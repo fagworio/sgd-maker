@@ -24,7 +24,7 @@ A base já contém um caminho parcial de compilação: Project Core importa/insp
 | Presentation/UI | O runtime desenha sprites, caixas, texto, barras e menus com APIs SGDK; a worktree MD08 ativa adicionou `battle_layout.c/.h` e teste C de geometria 1v1, 3v2 e 4v4. Esta branch agora prototipa `PRES` v1 e referências `STYL`/`BIND`/`STRS` em codec host Rust/C. | O protótipo não é gerado da Semantic IR e não chega ao runtime SGDK. Faltam compilação de temas, bindings e conteúdo do projeto, além de cursor/clipping/execução e comparação dos layouts no console. |
 | Target/backend | Orçamento VDP e codegen SGDK existem em crates separados. | Não há `Target IR`/contrato de backend versionado observado que descreva capacidades, limites e referências antes da geração SGDK. Não promover tipos de hardware para dentro da IR semântica. |
 | Pacote e runtime | Runtime C está dividido em `event_vm`, `battle_fsm`, `save_sram` e `main`; headers gerados fornecem dados estáticos à ROM. O branch desta auditoria implementa envelope Rust/C, Manifest v1, CLI Project Core e schemas host `PRES`, `STYL`, `BIND`, `STRS` e `PTY1`; `PINF`/`CATL` carregam snapshot JSON e `PTY1` party inicial tipada. | O protótipo não está ligado ao exporter `md06_compile`/`md07_compile` nem ao runtime SGDK; `PINF` e `CATL` não constituem Semantic IR estável/versionada e schemas binários dos demais domínios ainda não foram definidos. Não há persistência de save versionada neste pacote nem prova em ROM. |
-| Reprodutibilidade e compatibilidade | Crates têm workspaces/testes próprios; MD08 tem build SGDK e capturas BlastEm. | Os workspaces MD não fazem parte da CI raiz. O checkpoint local da sessão MD08 registra uma build temporária e um Test Play de batalha, mas declara que ainda faltam duas builds limpas, segunda fixture e prova de mesmo runtime. Não há compatibilidade integral demonstrada. |
+| Reprodutibilidade e compatibilidade | Crates têm workspaces/testes próprios; MD08 tem build SGDK e capturas BlastEm. O pacote AOT tem workflow host dedicado para fmt, Clippy, testes Rust e leitor C. | Os demais workspaces MD não fazem parte da CI raiz nem têm workflow próprio observado. O checkpoint local da sessão MD08 registra uma build temporária e um Test Play de batalha, mas declara que ainda faltam duas builds limpas, segunda fixture e prova de mesmo runtime. Não há compatibilidade integral demonstrada. |
 
 ## Hardcoding observado no runtime MD08
 
@@ -82,7 +82,7 @@ Artefatos mínimos: manifests legíveis de cada fixture, pacote binário e dump 
 3. Definir Semantic/Presentation/Target IR a partir dos campos realmente requeridos por duas fixtures; validar diagnósticos e referências antes de gerar.
 4. Especificar e testar o pacote de forma versionada Rust↔C; portar um domínio por vez, mantendo headers antigos como comparação até paridade comprovada.
 5. Generalizar assets/mapas/áudio e consolidar exportador read-only. Remover leitores LCF duplicados só após paridade diferencial com Project Core.
-6. Medir ROM/RAM/VRAM/stack/DMA/sprites/CPU/áudio/SRAM e adicionar CI própria para workspaces MD quando o contrato do workspace for deliberadamente ampliado.
+6. Medir ROM/RAM/VRAM/stack/DMA/sprites/CPU/áudio/SRAM e adicionar CI própria aos workspaces MD restantes quando os respectivos contratos forem deliberadamente ampliados.
 
 ## Gates e estado
 

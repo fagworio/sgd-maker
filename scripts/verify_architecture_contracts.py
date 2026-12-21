@@ -74,9 +74,10 @@ def document_contract_issues(root: pathlib.Path = ROOT) -> list[str]:
     roadmap = root / "docs/ROADMAP_CONSOLIDADO.md"
     adr = root / "docs/adr/0029-architecture-boundaries-and-multiagent-continuity.md"
     workflow = root / ".github/workflows/ci.yml"
+    md_package_workflow = root / ".github/workflows/md-package.yml"
     issues: list[str] = []
 
-    for path in (agents, standard, roadmap, adr, workflow):
+    for path in (agents, standard, roadmap, adr, workflow, md_package_workflow):
         if not path.is_file():
             issues.append(f"required contract file is missing: {path.relative_to(root)}")
 
@@ -87,6 +88,7 @@ def document_contract_issues(root: pathlib.Path = ROOT) -> list[str]:
     standard_text = standard.read_text(encoding="utf-8")
     adr_text = adr.read_text(encoding="utf-8")
     workflow_text = workflow.read_text(encoding="utf-8")
+    md_package_workflow_text = md_package_workflow.read_text(encoding="utf-8")
 
     if "docs/ENGINEERING_STANDARD.md" not in agents_text:
         issues.append("AGENTS.md must reference docs/ENGINEERING_STANDARD.md")
@@ -100,6 +102,15 @@ def document_contract_issues(root: pathlib.Path = ROOT) -> list[str]:
             issues.append(f"ADR 0029 is missing heading: {heading}")
     if "python3 scripts/verify_architecture_contracts.py" not in workflow_text:
         issues.append("CI must run scripts/verify_architecture_contracts.py")
+    if "integrations/md-package/scripts/check-rust-c.sh" not in md_package_workflow_text:
+        issues.append("MD package CI must run integrations/md-package/scripts/check-rust-c.sh")
+    for watched_path in (
+        "crates/project-core/**",
+        "fixtures/ci/minimal-lcf/**",
+        "integrations/md-package/**",
+    ):
+        if watched_path not in md_package_workflow_text:
+            issues.append(f"MD package CI must watch {watched_path}")
     return issues
 
 
@@ -128,7 +139,7 @@ def main() -> int:
             print(f"- {issue}", file=sys.stderr)
         return 1
 
-    print("architecture contracts: PASS (6 root crates, dependency direction, docs, ADR and CI hook)")
+    print("architecture contracts: PASS (6 root crates, dependency direction, docs, ADR and CI hooks)")
     return 0
 
 

@@ -16,6 +16,14 @@
 - **Gates raiz executados:** fmt check, arquitetura, diff check, Clippy e teste completo do workspace passaram; teste completo: 394 passed, 0 failed, 7 ignored. A primeira execução falhou em 3 testes apply/undo por `editor_open` enquanto `./RPG_RT.exe` PID `2069991` estava ativo; após o processo terminar, a repetição passou. Os 196 testes Project Core e 12 testes específicos do pacote também passaram.
 - **Próximos passos:** coordenar a integração de `initial_party` em `md-ir` com a trilha MD08 após o lock `megadrive` liberar; avançar o gate AOT. Não integrar arquivo por cópia à worktree MD08.
 
+## CI focada do pacote AOT — continuação
+
+- **Branch/baseline:** `codex/md08-aot-runtime-audit`, início em `845eb50d3d1d2b097f74f17140d32aaa0ad08107`, `origin/main@fcc2a371f25bbb38a3548ae7d23a2641129ed148`.
+- **Mudança:** novo workflow `.github/workflows/md-package.yml` em push/PR para mudanças de `integrations/md-package`, `crates/project-core` e `fixtures/ci/minimal-lcf`. Faz checkout, instala Rust stable, verifica fmt do workspace isolado e chama `check-rust-c.sh` (testes Rust, Clippy, C11 host, fixture e exportação determinística). `scripts/verify_architecture_contracts.py` exige o workflow e seus caminhos de trigger. `docs/ENGINEERING_STANDARD.md`, roadmap, auditoria e DEVLOG atualizados. Sem adicionar os crates MD ao workspace raiz.
+- **Verificações locais:** PyYAML BaseLoader parseou o workflow; `python3 scripts/verify_architecture_contracts.py` passou; fmt do package inicialmente apontou duas diferenças existentes em `src/lib.rs`, corrigidas com `cargo fmt --manifest-path integrations/md-package/Cargo.toml`; `cargo fmt --manifest-path ... -- --check` passou; `integrations/md-package/scripts/check-rust-c.sh` passou (12 Rust tests, Clippy, C11 e exports). `git diff --check` passou.
+- **Estado remoto:** os arquivos do workflow e esta atualização documental ainda precisam ser commitados e publicados; consultar GitHub Actions por evento `push` no commit resultante e registrar resultado real.
+- **Preservação:** sessão BlastEm ainda ativa em `/home/joaofagner/workfolder/sgd-maker-md08-gfx`; a worktree continua dirty, sem alterações feitas nesta sessão. `RPG_RT.edb` e `integrations/md-package/target/` seguem intocados.
+
 - **Goal/trilha:** MD08.12 — auditoria de arquitetura e preparação da prova vertical AOT.
 - **Branch/worktree:** `codex/md08-aot-runtime-audit`, `/home/joaofagner/.codex/worktrees/codex/md08-aot-runtime-audit/sgd-maker`.
 - **Baseline:** `main@fcc2a371f25bbb38a3548ae7d23a2641129ed148`; `git fetch origin main` confirmou remoto ainda em `fcc2a371f25bbb38a3548ae7d23a2641129ed148`.
