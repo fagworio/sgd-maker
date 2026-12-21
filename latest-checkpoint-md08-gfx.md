@@ -353,3 +353,7 @@ Reconciliar o contrato MD08 com o Engineering Standard/P0 sem merge indiscrimina
 - ROM reproduzível: 262144 bytes, SHA-256 `b30d0cfed1189456e69e2c1fc3f1650f9a731613e00b6dc38e585ddf8c0f7ad1`. Captura local de exploração hash `71bb83eaed514fe792bc90d86c121a48d01042b3a5584917514a0a6117e45789`. Prancha de cinco estágios hash `644119cb0a0745ae511faaa5922fd3752e5894a9d0fd24c525aa22cc5d3b2745`, origem ChipSet SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`.
 - `cargo fmt`, Clippy, workspace tests (um ignored preexistente), md-map/md-assets, testes C layout/FSM ATB e diff check passaram. Builds sempre sem `-DQA_AUTODEMO`, usando `TMPDIR=/dev/shm` por quota.
 - Gate ainda aberto: tentativa RPG_RT Test Play preta; comparação equivalente sem evidência. Falta animação C/water, homologação de composição/camadas mais ampla e gameplay atual vinculado ao ROM. MD08.01 segue `IN_PROGRESS`.
+
+### Comparação RPG_RT reexecutada — 2026-12-21
+
+A primeira tentativa com argumento extra `Window` ficou preta. No clone QA, a linha padrão `RPG_RT.exe TestPlay` abriu Map0002 e a captura válida mede 644×484, SHA-256 `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`. A prancha atualizada `md08-map-five-stage-interior.png` mede 1800×1780 e tem SHA-256 `6eb7a48c51f2d44bbfd22f20c2fc0a03c1d44be57162dba6c255b09fa0c50a89`; exibe BlastEm e RPG_RT lado a lado. A diferença é grande e continua sendo gate, sem paridade nem PASS.
