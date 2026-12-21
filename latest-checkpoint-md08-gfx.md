@@ -12,7 +12,7 @@
 - Duas builds limpas idênticas: ROM de 262144 bytes, SHA-256 `178022a753d0d2920e91360e48009956a38f9ee5535b40c02f2750472b079d48`, sem `-DQA_AUTODEMO`. Formato/Clippy passaram; workspace Rust 365 passou/7 ignorados; md-assets 16 passou; `make test` passou.
 - A prancha atual de 2000×798 registra Man2 B e Horse nos estágios original, região extraída, BGR9, preview de tiles 8×8 e captura BlastEm. Ela está vinculada aos SHAs originais no build-info. A captura pareada RPG_RT/BlastEm da versão anterior não é prova visual do código desta ROM.
 - O MP4 atual de 15 s usa esta ROM, H.264/AAC 48 kHz stereo e monitor real PipeWire/Pulse (RMS −23,7 dB, pico −13,2 dB); o trecho mostra exploração e menu, sem batalha. A captura está atualizada, mas o critério de gameplay de batalha e áudio XGM2 completo continua aberto.
-- O readback Git confirmou `f3b5050` na branch remota. Artefatos visuais e ROM foram substituídos localmente; falta sincronizar os oito IDs Drive e reler metadados/hashes depois do commit documental.
+- O readback Git confirmou `f3b5050` na branch remota. Os oito IDs canônicos do Drive foram atualizados in-place; metadata readback confirmou tamanho e SHA-256 locais, e a listagem confirmou os oito nomes diretamente na pasta `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`. Não foram criadas subpastas nem duplicatas.
 - Permanecem sem prova: runtime 3×2/4+ heróis, formações especiais, animações/efeitos simultâneos, diálogo/NPC, SRAM cold boot, contagem física por scanline e comparação visual pareada atual com `RPG_RT.exe`. Estado global `IN_PROGRESS`; sem PASS amplo.
 
 ## Histórico da retomada após adoção do Engineering Standard — 2026-12-20
