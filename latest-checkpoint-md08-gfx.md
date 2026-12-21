@@ -380,3 +380,4 @@ ROM atual: 262144 bytes; duas builds limpas `QA_AUTODEMO=0` idênticas, SHA-256 
 - Binário e capturas locais refletem a ROM SHA-256 `db902f614b718835e156b054c3fded8e741b6eda7d7cad924a61c0f7b883549d`. O gameplay publicado nesta rodada tem imagem, mas não faixa de áudio; XGM2 audível continua sem homologação.
 - Publicação Drive e readback de checksum/tamanho ainda serão registrados depois da confirmação do conector. A estrutura permanece plana, sem duplicatas.
 - Estado: `IN_PROGRESS`; a chama C2 animada está comprovada, mas cobertura integral do mapa, paridade visual com RPG_RT e gates globais de MD08 não estão fechados.
+- Readback Drive concluído nos seis IDs atualizados: tamanhos e `sha256Checksum` conferem com ROM, exploração, prancha, build-info, checkpoint e MP4 locais; todos retornam parent `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`. Ex.: ROM 262144 B/SHA `db902f…3549d`; comparação 482665 B/SHA `554a6d…607ac`; gameplay 105577 B/SHA `78df6f…79812d`.
