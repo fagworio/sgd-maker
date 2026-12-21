@@ -310,3 +310,8 @@ Leitura read-only de `Map0002.lmu` confirmou que o evento EV0002 em (10,11) já 
 
 - RPG_RT abriu em Xvfb `:130` a cópia QA descartável marcada; Map0002 foi renderizado em 644×484 com o RTP do prefixo Wine isolado. LMT/LDB/Map0001/2/3 mantiveram os hashes do marcador.
 - Eventos de teclado enviados por `xdotool` não moveram o personagem, então não se alcançou a transferência existente para Map0003. A evidência temporal equivalente da água permanece pendente; a tarefa continua `IN_PROGRESS`.
+
+### MD08.01 — causa do bloqueio de navegação no Test Play (2026-12-21)
+
+- A primeira sessão Xvfb falhou ao criar a keymap em `/tmp` por quota; depois da remoção de dumps temporários próprios, um Xvfb novo recebeu teclas em `xev` e Wine Notepad. RPG_RT, normal e com `-test`, ainda não reagiu às setas, Z ou Escape.
+- LCFs permanecem intactos. `lcf2xml` confirmou o caminho real EV0002 (10,11) → Map0003 (9,6), portanto a pendência é de controle/ativação do runtime. Comparação equivalente da água segue não comprovada e MD08.01 continua `IN_PROGRESS`.

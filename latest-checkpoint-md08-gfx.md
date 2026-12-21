@@ -568,6 +568,13 @@ Publicação da comparação Map0002 na pasta plana: captura RPG_RT ID `1aLvq_ld
 ## Complemento de quantização — teste de contraste cromático (2026-12-21)
 
 - A proposta de preservar contrastes cromáticos locais foi testada na Map0002 homologada. Ao contar bordas com distância BGR9 ponderada ≥ 8, além das bordas de luminância, D1/D2/D5 permaneceram iguais, mas D11 caiu de 30 para 24 cores efetivas; erro OKLab médio 0,067→0,072; perda média de contraste −4,71%→−2,05%. O código experimental foi revertido.
+
+## MD08.01 — diagnóstico de input RPG_RT no Xvfb (2026-12-21)
+
+- A tentativa anterior do Xvfb falhava ao gravar `/tmp/server-131.xkm` (`Cannot close ... not enough space?`); o DEVLOG já registra `EDQUOT` em `/tmp`. Removi somente dumps XWD/PNG temporários criados por mim. Com quota liberada, Xvfb inicializou a keymap e `xev` confirmou KeyPress/KeyRelease; Wine Notepad também recebeu texto sintético.
+- Repeti RPG_RT na cópia QA marcada em Xvfb com Openbox, primeiro normal e depois `RPG_RT.exe -test`. Setas, KP_Down, Z e Escape não alteraram a cena nem abriram diálogo/menu. O Test Play continua em Map0002; a transferência de EV0002 para Map0003 não foi acionada.
+- `lcf2xml --encoding 1252 --2k3` em cópia sob `/dev/shm` confirmou EV0002 em (10,11), trigger 0, diálogo da foto e transferência para Map0003 (9,6). Hashes dos LCFs da cópia QA conferem com o marcador. Sem alterações de projeto.
+- Evidência distingue duas camadas: Xvfb e Wine recebem input sintético em apps de controle, mas RPG_RT ainda não reage. Próxima investigação deve verificar ativação/capture DirectInput da janela Win32 ou iniciar pelo RPG Maker Editor; não afirmar que a keymap do Xvfb seja a causa única. MD08.01 permanece `IN_PROGRESS`.
 - Decisão: não incorporar esta regra global ao quantizador de produção. O peso por borda cromática não é suficiente para evitar regressão de um material ao tentar preservar outro. O piso segue sem regressão nesta hipótese; ainda não foi demonstrado ganho nas paredes.
 - Estado final continua sendo o baseline anterior: quantizador determinístico com transparência, suporte por tile-fonte, exposição a contraste local e desempate de rampas; paleta global ChipSet; 32 padrões e reconstrução exata das referências compiladas. Não confundir reconstrução exata com fidelidade cromática à origem.
 - Próxima mudança mínima em PAL.02: comparar paletas candidatas por tile 8×8 usando erro cromático e retenção de contraste por grupo, com critérios Pareto que rejeitem regressão no piso. Só ativar a saída se houver melhoria na parede e não regressão dos tiles de referência positiva. Não classificar materiais por nomes ou coordenadas de Brian's House.
