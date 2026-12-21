@@ -511,26 +511,18 @@ mod water_tests {
     }
 
     #[test]
-    fn compiled_water_cell_keeps_all_three_vdp_frames() {
+    fn compiled_water_cell_keeps_all_three_vdp_frames_for_a1_a2_and_b() {
         let mut water = vec![0u8; 96 * 128];
-        for frame in 0..3usize {
-            let color = frame as u8 + 1;
-            for y in 64..80 {
-                for x in frame * 16..frame * 16 + 16 {
-                    water[y * 96 + x] = color;
+        for tile_y in 0..16usize {
+            for tile_x in 0..12usize {
+                let color = ((tile_y * 12 + tile_x) % 15 + 1) as u8;
+                for y in tile_y * 8..tile_y * 8 + 8 {
+                    for x in tile_x * 8..tile_x * 8 + 8 {
+                        water[y * 96 + x] = color;
+                    }
                 }
             }
         }
-        let map = MapSource {
-            id: 77,
-            name: "water probe".to_owned(),
-            width: 1,
-            height: 1,
-            chipset_id: 1,
-            scroll_type: 0,
-            lower_layer: vec![0],
-            upper_layer: vec![10000],
-        };
         let chipset = ChipsetSpec {
             id: 1,
             name: "water probe".to_owned(),
@@ -538,55 +530,55 @@ mod water_tests {
             lower_masks: vec![0; 162],
             upper_masks: vec![0; 144],
         };
-        let compiled = compile_maps(
-            &[&map],
-            &BTreeMap::from([(1, chipset)]),
-            &TilesetInput {
-                lower_sheet_width: 16,
-                lower_sheet_height: 16,
-                lower_sheet_indices: &[0; 256],
-                upper_sheet_width: 16,
-                upper_sheet_height: 16,
-                upper_sheet_indices: &[0; 256],
-                autotile_blocks: &BTreeMap::new(),
-                water_sheet_indices: &water,
-                palette_id: 0,
-            },
-        )
-        .expect("water map compiles");
-
-        let map = &compiled.maps[0];
-        assert_eq!(map.water_animation_cells.len(), 1);
-        assert_eq!(
-            (
-                map.water_animation_cells[0].x,
-                map.water_animation_cells[0].y
-            ),
-            (0, 0)
-        );
-        for q in 0..4 {
-            assert_eq!(map.bg_b_cells[q], map.water_animation_cells[0].frames[0][q]);
-        }
-        assert_ne!(
-            map.water_animation_cells[0].frames[0],
-            map.water_animation_cells[0].frames[1]
-        );
-        assert_ne!(
-            map.water_animation_cells[0].frames[1],
-            map.water_animation_cells[0].frames[2]
-        );
-        let palette = MdPalette {
-            colors: [0; 16],
-            used_colors: 1,
+        let tileset = TilesetInput {
+            lower_sheet_width: 16,
+            lower_sheet_height: 16,
+            lower_sheet_indices: &[0; 256],
+            upper_sheet_width: 16,
+            upper_sheet_height: 16,
+            upper_sheet_indices: &[0; 256],
+            autotile_blocks: &BTreeMap::new(),
+            water_sheet_indices: &water,
+            palette_id: 0,
         };
-        let header = crate::codegen::emit_sgdk_maps_header(
-            &compiled,
-            &palette,
-            &palette,
-            &[[0; 32]; 4],
-            &[],
-        );
-        assert!(header.contains("md03_map0_water_anim[1]"));
-        assert!(header.contains("md03_map0_water_anim, 1"));
+
+        for water_type in 0..=2u8 {
+            let map = MapSource {
+                id: 77,
+                name: format!("water type {water_type}"),
+                width: 1,
+                height: 1,
+                chipset_id: 1,
+                scroll_type: 0,
+                lower_layer: vec![u32::from(water_type) * 1000],
+                upper_layer: vec![10000],
+            };
+            let compiled = compile_maps(&[&map], &BTreeMap::from([(1, chipset.clone())]), &tileset)
+                .expect("water map compiles");
+            let map = &compiled.maps[0];
+            assert_eq!(map.water_animation_cells.len(), 1, "water type {water_type}");
+            let cell = &map.water_animation_cells[0];
+            assert_eq!((cell.x, cell.y), (0, 0));
+            for q in 0..4 {
+                assert_eq!(map.bg_b_cells[q], cell.frames[0][q]);
+            }
+            assert_ne!(cell.frames[0], cell.frames[1], "water type {water_type}");
+            assert_ne!(cell.frames[1], cell.frames[2], "water type {water_type}");
+            assert_ne!(cell.frames[0], cell.frames[2], "water type {water_type}");
+
+            let palette = MdPalette {
+                colors: [0; 16],
+                used_colors: 1,
+            };
+            let header = crate::codegen::emit_sgdk_maps_header(
+                &compiled,
+                &palette,
+                &palette,
+                &[[0; 32]; 4],
+                &[],
+            );
+            assert!(header.contains("md03_map0_water_anim[1]"));
+            assert!(header.contains("md03_map0_water_anim, 1"));
+        }
     }
 }

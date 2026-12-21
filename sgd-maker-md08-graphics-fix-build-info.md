@@ -321,3 +321,10 @@ A prancha mostra diferenças de renderização e não representa paridade integr
 - Limite: evidência da composição compilada em assets/map header, não leitura direta de VRAM nem homologação de paleta dinâmica. PAL.01 não altera o algoritmo de produção.
 - Detalhes: `docs/PAL01_PALETTE_AUDIT.md`; JSON e prancha `sgd-maker-md08-pal01-palette-audit.json` / `.png` após publicação.
 - Google Drive (pasta `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`): prancha ID `1A37xz6iqjVp9J1rwk9EP9qgeKrnc-eZi`, JSON ID `17NW028fYCUaUDxLM4k0_gOO5QnALznDU`, relatório ID `1ygPvXehhsIdJ3mfBX_Venkx6mTuSuLEL`. Readback confirmou pais, tamanhos e SHA-256 dos três artefatos.
+
+## Continuação MD08.01 — estado validado
+
+- Map0002 continua a única cena real de produção nesta continuação; 20×15, 284 tiles, 11 tiles superiores prioritários, 680 células superiores transparentes, 0 água.
+- A1/A2/B: teste de compilação unitário 1×1 in-memory verifica 3 frames e primeiro frame BG_B nos 4 quadrantes. `cargo test --manifest-path integrations/md-map/Cargo.toml` passou com 11 unitários + 10 integração. É evidência de compilação, não captura de água no runtime.
+- ROM unchanged: 262144 bytes / SHA-256 `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089`. Prancha atual `763e52361eca0f5c842299ed17d140f17f4cc25bf5510ff384ed5aa45a648eb6`; RPG_RT capture `20089e6d5836c6f9154167c6ec7d2b05bc754872dab0e89f428ad23ab53a0209`. Nenhum deles foi regenerado nesta alteração focada só em teste.
+- Estado: MD08.01 `IN_PROGRESS`. Água temporal e paridade visual permanecem sem comprovação.
