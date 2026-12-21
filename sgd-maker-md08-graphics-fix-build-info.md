@@ -98,4 +98,11 @@ As saídas autorizadas são os seis artefatos da tabela, este build-info e `late
 
 A correção de centros foi commitada em `533fb16137da014af7a0936e9f97a816beeede8c` (`fix(md08): honor authored battle center anchors`) e enviada via SSH. O readback de `git ls-remote` retornou esse mesmo SHA para `feat/md08-real-rtp-graphics`. `make test` e `git diff --check` foram repetidos após essa alteração e passaram.
 
-A listagem atual do Drive ainda mostra tamanhos anteriores aos arquivos locais desta revisão. A publicação dos seis arquivos binários/visuais e dos dois documentos deve atualizar os IDs existentes in-place e confirmar o tamanho/hash por readback; até lá, não declarar sincronização concluída.
+A atualização in-place dos seis arquivos binários/visuais e dos dois documentos foi concluída nos IDs existentes. Metadata readback confirmou o SHA-256 e o tamanho dos arquivos; a listagem da pasta confirmou os nomes canônicos diretamente no destino plano. Nenhuma cópia ou subpasta foi criada.
+
+
+### Readback final do Drive — 2026-12-21
+
+- A pasta `Meu Drive / antigravity / sgdmaker` foi listada após o upload. Os seis artefatos e os dois documentos canônicos continuam nos mesmos IDs existentes e diretamente na pasta.
+- `get_file_metadata` retornou, para cada ID, tamanho e `sha256Checksum` iguais ao arquivo local desta revisão. Os dois documentos receberam esta atualização de estado e serão relidos novamente para confirmar o checksum final.
+- A branch `feat/md08-real-rtp-graphics` estava no commit remoto `5c9a5c304bd8de0b69b54010583198a049115927` no readback SSH.

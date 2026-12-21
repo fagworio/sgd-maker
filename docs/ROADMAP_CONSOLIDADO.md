@@ -124,3 +124,8 @@ A inspeção identificou a causa do deslocamento: coordenadas de ator/membro de 
 Duas builds limpas (`make clean && make all QA_AUTODEMO=0`) produziram ROMs byte idênticas, 262144 bytes, SHA-256 `3e9374ce7e4d3d89a354a92d739a643aeb1af4f28c391f04297306a396b3d40a`; `make test` passou para layouts sintéticos 1v1/3v2/4v4 e FSM ATB. O MP4 novo de 15 s usa H.264/AAC 48 kHz do monitor PipeWire/Pulse; RMS −23.5571 dB, pico −12.6089 dB. O budget de scanline (11 sprites/280 pixels, estimado) não é amostragem física.
 
 A ROM ainda executa apenas um herói contra a tropa real de três inimigos; 3v2/4vN não foi validado com conteúdo real no BlastEm. Formação especial, animações/efeitos simultâneos, scanline de hardware, cold boot SRAM e NPC/diálogo continuam sem evidência correlacionada. Os rótulos de entidade ainda são abreviados. Portanto MD08.00-A, MD08.02, MD08.05 e MD08.07 continuam `IN_PROGRESS`; não houve declaração de PASS amplo.
+
+
+## Publicação MD08 — readback — 2026-12-21
+
+Os oito artefatos autorizados foram atualizados in-place na pasta `Meu Drive / antigravity / sgdmaker`. Readback por metadata retornou tamanho e SHA-256 correspondentes aos arquivos locais; a listagem da pasta confirmou os nomes canônicos diretamente nela. Os IDs e a estrutura plana foram preservados. A branch foi enviada por SSH; no readback imediatamente posterior, `feat/md08-real-rtp-graphics` estava em `5c9a5c304bd8de0b69b54010583198a049115927`. A homologação ampla continua `IN_PROGRESS`, com matriz de formações reais, efeitos/animações simultâneos, amostragem física de scanline, cold boot SRAM e NPC/diálogo ainda em aberto.

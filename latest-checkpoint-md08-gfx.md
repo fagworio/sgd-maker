@@ -221,6 +221,7 @@ Reconciliar o contrato MD08 com o Engineering Standard/P0 sem merge indiscrimina
 
 - A correção de âncoras foi commitada como `533fb16137da014af7a0936e9f97a816beeede8c` (`fix(md08): honor authored battle center anchors`) e enviada por SSH para `feat/md08-real-rtp-graphics`. `git ls-remote` confirmou o mesmo SHA no remoto.
 - `make test` foi repetido após a correção: layout 1v1, 3v2, 4v4 e geometria inválida passaram; FSM ATB, habilidades, itens e salto de alvo morto passaram. `git diff --check` passou.
-- A pasta plana do Drive ainda lista os artefatos anteriores (por exemplo MP4 827495 bytes); o conjunto desta revisão local está identificado na tabela do build-info e aguarda substituição in-place e readback dos oito IDs existentes. Nenhuma duplicata/subpasta foi criada.
+- Publicação in-place concluída nos oito IDs existentes. Metadata readback confirmou `sha256Checksum` e tamanho iguais aos arquivos locais; listagem confirmou os oito nomes canônicos diretamente na pasta `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`. Nenhuma cópia ou subpasta foi criada.
 - `crates/`, `plugins/`, `scripts/` e o checkout principal permanecem fora do diff desta revisão; nenhum RTP/asset proprietário foi adicionado ao Git.
+- O registro documental da correção foi commitado e enviado como `5c9a5c304bd8de0b69b54010583198a049115927`; `git ls-remote` confirmou o HEAD da branch.
 - Os gates amplos seguem `IN_PROGRESS`: formação real 1×3 apenas, matriz 3×2/4×N com assets reais, formação especial, animações/efeitos simultâneos, amostragem física de scanline, SRAM cold boot, NPC/diálogo e rótulos completos ainda pendentes.

@@ -508,4 +508,4 @@ A ROM ainda executa apenas um herói contra a tropa real de três inimigos; 3v2/
 
 - Commit `533fb16137da014af7a0936e9f97a816beeede8c` (`fix(md08): honor authored battle center anchors`) foi enviado via SSH; `git ls-remote` confirmou o mesmo commit na branch.
 - `make test` repetido após a correção passou para layouts 1v1, 3v2, 4v4, geometria inválida e regressão FSM ATB. `git diff --check` passou.
-- O Drive ainda lista os tamanhos da revisão publicada antes; o upload em-place dos oito artefatos e o readback dos novos bytes ficam pendentes. A meta MD08 continua `IN_PROGRESS`.
+- Os oito artefatos foram atualizados in-place no Drive; metadata readback confirmou SHA-256 e tamanho locais para cada arquivo e a listagem confirmou os nomes canônicos na pasta plana. Os dois documentos serão relidos depois desta atualização de estado. A meta MD08 continua `IN_PROGRESS`.
