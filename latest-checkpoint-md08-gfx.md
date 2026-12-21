@@ -680,3 +680,7 @@ Foi adicionada cor sintética fora das regiões utilizadas no teste scene_palett
 Próximo passo mínimo: estender a coleta v3 aos assets realmente coexistentes na cena e derivar máscaras de banco a partir das restrições de carregamento/uso; manter exploração e batalha como cenas separadas. Medir por grupo e comparar com PAL.01 antes de trocar o objetivo para OKLab ou habilitar quatro bancos ao mapa. Capturas correspondentes, áudio XGM2, batalha e SRAM continuam gates próprios.
 
 Validação: fmt/Clippy/teste do workspace raiz passaram; Clippy all-targets e 42 testes do crate md-assets passaram. O fmt específico do crate md-assets ainda aponta diferenças preexistentes de formatação em arquivos fora desta alteração; não fiz formatação ampla para evitar mudanças não relacionadas.
+
+Commit local: 6ea6a3d7f4b996cfd80a8e5400e9715c29c09523. O push de feat/md08-real-rtp-graphics ainda não foi aceito: Git não conseguiu obter usuário para HTTPS (`could not read Username`). HEAD remoto observado: ec9f3746e8ff393a9b64bab0891f7003af01876d; branch local 17 commits à frente. Nenhuma alteração remota ocorreu.
+
+Pendência Drive: o checkpoint canônico (ID `1-JGia_u6VuPjMvX9mUL1Cgc0V1btQDff`) foi atualizado e o SHA local foi confirmado no readback. O Drive recusou a alteração in-place do goal `goal-MD08-graphics-fix.md` (ID `1Xz_n9WNx0S6q3xgIgfZVR_Ncd9o7Tkio`) com 403 `appNotAuthorizedToFile`; o goal remoto não foi modificado. O conteúdo evolutivo permanece no roadmap/auditoria/DEVLOG locais e neste checkpoint.
