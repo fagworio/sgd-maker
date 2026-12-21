@@ -11,6 +11,8 @@ pub struct ChipsetSheets {
     pub upper_sheet_height: usize,
     pub upper_sheet_indices: Vec<u8>,
     pub autotile_blocks: BTreeMap<u8, Vec<u8>>,
+    /// RM2K3 water A1/A2/B source region, 96x128 indexed pixels.
+    pub water_sheet_indices: Vec<u8>,
     /// C1-C3 animation frames, ordered block, frame, quadrant (TL, TR, BL, BR).
     pub c_animation_tiles: Vec<[u8; 32]>,
 }
@@ -85,6 +87,13 @@ pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, 
         }
     }
 
+    let mut water_sheet_indices = vec![0u8; 96 * 128];
+    for py in 0..128 {
+        let src = py * img.width;
+        let dst = py * 96;
+        water_sheet_indices[dst..dst + 96].copy_from_slice(&img.indices[src..src + 96]);
+    }
+
     // C1-C3 occupy columns 3..5 and frames rows 4..7. Keep the first frame in
     // the static sheet for map compilation and retain all four for runtime DMA.
     let mut c_animation_tiles = Vec::with_capacity(3 * 4 * 4);
@@ -115,6 +124,7 @@ pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, 
         upper_sheet_height: sheet_h,
         upper_sheet_indices: upper_sheet,
         autotile_blocks,
+        water_sheet_indices,
         c_animation_tiles,
     })
 }
@@ -243,6 +253,25 @@ mod chipset_tests {
                     assert!(tile.iter().all(|byte| *byte == value * 0x11));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn chipset_water_region_preserves_a1_a2_and_deep_water_source_pixels() {
+        let mut indices = vec![0; 480 * 256];
+        for y in 0..128 {
+            for x in 0..96 {
+                indices[y * 480 + x] = ((y / 16) * 6 + x / 16 + 1) as u8;
+            }
+        }
+        let sheets = extract_chipset_sheets(&probe_image(indices.clone(), "water-index-probe"))
+            .expect("standard ChipSet layout");
+        assert_eq!(sheets.water_sheet_indices.len(), 96 * 128);
+        for y in [0usize, 63, 64, 127] {
+            assert_eq!(
+                &sheets.water_sheet_indices[y * 96..(y + 1) * 96],
+                &indices[y * 480..y * 480 + 96]
+            );
         }
     }
 

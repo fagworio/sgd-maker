@@ -91,6 +91,7 @@ static u16 hero_vram_tile;
 static u16 map_c_anim_vram_tile;
 static u8 map_c_anim_frame;
 static u8 map_c_anim_tick;
+static u8 map_water_anim_frame;
 static u16 npc_vram_tile;
 static u16 ui_vram_tile;
 static u16 system2_vram_tile;
@@ -293,6 +294,20 @@ static void load_map_c_animation_frame(void) {
     }
 }
 
+static void apply_map_water_animation_frame(void) {
+    const Md03MapAsset *m = &md03_maps[map_index];
+    for (u16 i = 0; i < m->water_anim_count; i++) {
+        const Md03WaterAnimCell *cell = &m->water_anim[i];
+        u16 px = cell->x * 2;
+        u16 py = cell->y * 2;
+        for (u16 q = 0; q < 4; q++) {
+            u16 word = cell->frames[map_water_anim_frame][q];
+            u16 attr = (word & 0xF800) | ((word & 0x07FF) + TILE_USER_INDEX);
+            VDP_setTileMapXY(BG_B, attr, px + (q & 1), py + (q >> 1));
+        }
+    }
+}
+
 static void enter_explore_scene(void) {
     scene = SCENE_EXPLORE;
     if (current_bgm != SCENE_EXPLORE) {
@@ -316,6 +331,7 @@ static void enter_explore_scene(void) {
     map_c_anim_vram_tile = TILE_USER_INDEX + MD08_MAP_TILE_COUNT;
     map_c_anim_frame = 0;
     map_c_anim_tick = 0;
+    map_water_anim_frame = 0;
     load_map_c_animation_frame();
     hero_vram_tile = map_c_anim_vram_tile + 12;
     npc_vram_tile = hero_vram_tile + 12;
@@ -352,6 +368,7 @@ static void enter_explore_scene(void) {
         VDP_setTileMapXY(BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, tile + 2), px, py + 1);
         VDP_setTileMapXY(BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, tile + 3), px + 1, py + 1);
     }
+    apply_map_water_animation_frame();
 
     dialog_open = 0;
     menu_page = MENU_NONE;
@@ -588,6 +605,7 @@ static void close_menu(void) {
     menu_page = MENU_NONE;
     VDP_clearTextAreaBG(WINDOW, 0, 13, 40, 15);
     set_menu_backdrop(0);
+    apply_map_water_animation_frame();
     VDP_setWindowVPos(FALSE, 6);
     update_explore_sprites_and_hud();
 }
@@ -1213,11 +1231,14 @@ int main(bool hardReset) {
             }
         }
 
-        if (scene == SCENE_EXPLORE && MD08_MAP_ANIM_BLOCK_MASK != 0) {
+        if (scene == SCENE_EXPLORE
+            && (MD08_MAP_ANIM_BLOCK_MASK != 0 || md03_maps[map_index].water_anim_count != 0)) {
             if (++map_c_anim_tick >= 6) {
                 map_c_anim_tick = 0;
                 map_c_anim_frame = (map_c_anim_frame + 1) & 3;
                 load_map_c_animation_frame();
+                map_water_anim_frame = (map_water_anim_frame + 1) % 3;
+                apply_map_water_animation_frame();
             }
         }
         prev_joy = joy;

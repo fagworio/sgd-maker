@@ -176,6 +176,12 @@ Os oito artefatos autorizados foram atualizados in-place na pasta `Meu Drive / a
 - BlastEm `md08-map-corrected-e-f-c.png` SHA `74edc06eafabbeea5e58b91c21ccda563f5570358d270a245e28fb786a7f44ce`; RPG_RT reference `md08-map-rpg-rt-qa-standard-testplay.png` SHA `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`. A prancha vinculada ao ChipSet fonte está em `md08-map-five-stage-interior.png` (1800×1780; SHA `0d612b2de00bb3149eeef7795471f46fdcf5f81c90494e11ecaf350e3e02f0cb`). O arranjo principal de piso/mobília agora acompanha melhor a referência. Diferenças de sprite/HUD/detalhes e animação C/water continuam gates; sem PASS de paridade.
 # MD08.01-C — animação C da cena homologada (2026-12-21)
 
+## MD08.01 — compilação da água A1/A2/B (2026-12-21)
+
+- `md-map` agora decodifica e monta tiles de água A1/A2/B a partir do ChipSet original, incluindo padrão de borda/profundidade e três quadros de animação. `md-assets` exporta a região de água; codegen armazena quadrantes por quadro; runtime os repõe no BG_B a cada 6 VBlanks, integrado ao ciclo já usado por C.
+- Testes focais passaram: `cargo test --manifest-path integrations/md-map/Cargo.toml` (20 testes), `cargo test --manifest-path integrations/md-assets/Cargo.toml` (26 testes). A seleção invertida das linhas de água profunda B tem caso de regressão.
+- Gate visual ainda aberto: Map0002 homologado não possui célula de água. Não se afirma que o comportamento temporal esteja comprovado em BlastEm até haver uma cena/fixture QA pequena e autorizada com água. MD08.01 permanece `IN_PROGRESS`.
+
 - Map0002 tem uma célula C2 e usa quadro do ChipSet Interior em tempo de execução. A compilação guarda C1–C3, quatro quadros cada, empacotados em 48 tiles 8×8. O runtime reponta somente a célula C compilada para 12 slots dedicados e carrega o quadro seguinte a cada 6 VBlanks; Battle e retorno continuam passando pelo fluxo existente.
 - Teste do extrator confirma todos os quadros e quadrantes. Build limpo repetida duas vezes, sem `-DQA_AUTODEMO`, gerou ROMs iguais (262144 bytes; SHA-256 `db902f614b718835e156b054c3fded8e741b6eda7d7cad924a61c0f7b883549d`). BlastEm confirmou diferença temporal localizada no fogo C2; as duas capturas, RPG_RT e prancha de cinco estágios têm hashes no DEVLOG/checkpoint.
 - Orçamento de exploração recalculado: +12 tiles (384 B) de VRAM, 32.096 B totais; a cena usa um bloco C, +128 B DMA por mudança, 1.152 B/frame estimados totais. `vram_fits` e `dma_fits` seguem verdadeiros.

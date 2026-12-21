@@ -1,5 +1,5 @@
 use crate::audit::{ChipsetSpec, LowerTileKind, MapSource, decode_lower_tile, decode_upper_tile};
-use crate::autotile::resolve_autotile_quadrants;
+use crate::autotile::{resolve_autotile_quadrants, resolve_water_quadrants};
 use crate::collision::{CollisionMatrix, build_collision_matrix};
 use serde::{Deserialize, Serialize};
 use sgd_maker_md_gfx::{Tile8x8, TileRef, deduplicate_tiles_with_flips, slice_16x16_to_8x8};
@@ -36,6 +36,13 @@ impl VdpCell {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaterAnimationCell {
+    pub x: u16,
+    pub y: u16,
+    pub frames: [[VdpCell; 4]; 3],
+}
+
 /// Compiled Mega Drive map ready for SGDK VDP plane rendering and collision checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompiledMap {
@@ -55,6 +62,7 @@ pub struct CompiledMap {
     pub collision: CollisionMatrix,
     pub high_priority_upper_tiles: usize,
     pub transparent_upper_cells: usize,
+    pub water_animation_cells: Vec<WaterAnimationCell>,
 }
 
 /// Compiled tileset + multiple maps sharing deduplicated 8x8 4bpp tiles.
@@ -77,6 +85,8 @@ pub struct TilesetInput<'a> {
     pub upper_sheet_height: usize,
     pub upper_sheet_indices: &'a [u8],
     pub autotile_blocks: &'a BTreeMap<u8, Vec<u8>>,
+    /// RM2K3 water region A1/A2/B (96x128 indexed pixels from the ChipSet).
+    pub water_sheet_indices: &'a [u8],
     pub palette_id: u8,
 }
 
@@ -161,6 +171,51 @@ fn autotile_subtiles(
     ])
 }
 
+fn water_subtiles(
+    water_type: u8,
+    deep_mask: u8,
+    pattern: u8,
+    frame: u8,
+    water_sheet_indices: &[u8],
+) -> Result<[Tile8x8; 4], String> {
+    const WIDTH: usize = 96;
+    const HEIGHT: usize = 128;
+    if water_sheet_indices.len() != WIDTH * HEIGHT {
+        return Err(format!(
+            "RM2K3 water sheet expected {WIDTH}x{HEIGHT} indexed pixels, got {}",
+            water_sheet_indices.len()
+        ));
+    }
+    let quarters = resolve_water_quadrants(water_type, deep_mask, pattern, frame)
+        .ok_or_else(|| format!("unsupported RM2K3 water pattern {pattern}"))?;
+    Ok([
+        extract_8x8_from_sheet(
+            WIDTH,
+            water_sheet_indices,
+            quarters[0] as usize % 12,
+            quarters[0] as usize / 12,
+        )?,
+        extract_8x8_from_sheet(
+            WIDTH,
+            water_sheet_indices,
+            quarters[1] as usize % 12,
+            quarters[1] as usize / 12,
+        )?,
+        extract_8x8_from_sheet(
+            WIDTH,
+            water_sheet_indices,
+            quarters[2] as usize % 12,
+            quarters[2] as usize / 12,
+        )?,
+        extract_8x8_from_sheet(
+            WIDTH,
+            water_sheet_indices,
+            quarters[3] as usize % 12,
+            quarters[3] as usize / 12,
+        )?,
+    ])
+}
+
 /// Compiles a list of RM2K3 maps + ChipSet specs into deduplicated 8x8 4bpp tiles,
 /// `BG_B`/`BG_A` nametables, and ChipSet-derived collision matrices.
 pub fn compile_maps(
@@ -179,6 +234,7 @@ pub fn compile_maps(
         collision: CollisionMatrix,
         bg_b_raw_indices: Vec<usize>,
         bg_a_raw_indices: Vec<(usize, bool)>,
+        water_animation_raw: Vec<(u16, u16, [[usize; 4]; 3])>,
         high_priority_upper_tiles: usize,
         transparent_upper_cells: usize,
     }
@@ -194,6 +250,7 @@ pub fn compile_maps(
         let ph = (map.height * 2) as usize;
         let mut bg_b_raw_indices = vec![0usize; pw * ph];
         let mut bg_a_raw_indices = vec![(0usize, false); pw * ph];
+        let mut water_animation_raw = Vec::new();
         let mut high_priority_upper_tiles = 0usize;
         let mut transparent_upper_cells = 0usize;
 
@@ -201,12 +258,13 @@ pub fn compile_maps(
             for mx in 0..(map.width as usize) {
                 let cell_idx = my * (map.width as usize) + mx;
                 let lower_raw = map.lower_layer[cell_idx];
-                let lower_subs = match decode_lower_tile(lower_raw).ok_or_else(|| {
+                let lower_kind = decode_lower_tile(lower_raw).ok_or_else(|| {
                     format!(
                         "unsupported tile in map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}",
                         map.id
                     )
-                })? {
+                })?;
+                let lower_subs = match lower_kind {
                     LowerTileKind::Static { index } => metatile_subtiles_from_sheet(
                         tileset.lower_sheet_width,
                         tileset.lower_sheet_height,
@@ -229,20 +287,19 @@ pub fn compile_maps(
                             },
                         )?
                     }
-                    LowerTileKind::Ocean { block, .. } => {
-                        metatile_subtiles_from_sheet(
-                            tileset.lower_sheet_width,
-                            tileset.lower_sheet_height,
-                            tileset.lower_sheet_indices,
-                            block as usize,
+                    LowerTileKind::Water { water_type, deep_mask, pattern } => water_subtiles(
+                        water_type,
+                        deep_mask,
+                        pattern,
+                        0,
+                        tileset.water_sheet_indices,
+                    )
+                    .map_err(|e| {
+                        format!(
+                            "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
+                            map.id
                         )
-                        .map_err(|e| {
-                            format!(
-                                "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
-                                map.id
-                            )
-                        })?
-                    }
+                    })?,
                     LowerTileKind::Animated { block, .. } => {
                         metatile_subtiles_from_sheet(
                             tileset.lower_sheet_width,
@@ -262,6 +319,38 @@ pub fn compile_maps(
                 let base_b = raw_tiles.len();
                 for sub in lower_subs {
                     raw_tiles.push((sub, tileset.palette_id));
+                }
+
+                if let LowerTileKind::Water {
+                    water_type,
+                    deep_mask,
+                    pattern,
+                } = lower_kind
+                {
+                    let mut frames = [[0usize; 4]; 3];
+                    frames[0] = [base_b, base_b + 1, base_b + 2, base_b + 3];
+                    for frame in 1..3u8 {
+                        let frame_tiles = water_subtiles(
+                            water_type,
+                            deep_mask,
+                            pattern,
+                            frame,
+                            tileset.water_sheet_indices,
+                        )
+                        .map_err(|e| {
+                            format!(
+                                "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
+                                map.id
+                            )
+                        })?;
+                        let frame_base = raw_tiles.len();
+                        for tile in frame_tiles {
+                            raw_tiles.push((tile, tileset.palette_id));
+                        }
+                        frames[usize::from(frame)] =
+                            [frame_base, frame_base + 1, frame_base + 2, frame_base + 3];
+                    }
+                    water_animation_raw.push((mx as u16, my as u16, frames));
                 }
 
                 let px = mx * 2;
@@ -319,6 +408,7 @@ pub fn compile_maps(
             collision,
             bg_b_raw_indices,
             bg_a_raw_indices,
+            water_animation_raw,
             high_priority_upper_tiles,
             transparent_upper_cells,
         });
@@ -355,6 +445,16 @@ pub fn compile_maps(
                 }
             })
             .collect();
+        let water_animation_cells = p
+            .water_animation_raw
+            .into_iter()
+            .map(|(x, y, frames)| WaterAnimationCell {
+                x,
+                y,
+                frames: frames
+                    .map(|frame| frame.map(|raw_idx| to_cell(&dedup.tile_refs[raw_idx], false))),
+            })
+            .collect();
 
         compiled_maps.push(CompiledMap {
             id: p.id,
@@ -368,6 +468,7 @@ pub fn compile_maps(
             collision: p.collision,
             high_priority_upper_tiles: p.high_priority_upper_tiles,
             transparent_upper_cells: p.transparent_upper_cells,
+            water_animation_cells,
         });
     }
 
@@ -376,4 +477,116 @@ pub fn compile_maps(
         raw_8x8_count,
         maps: compiled_maps,
     })
+}
+
+#[cfg(test)]
+mod water_tests {
+    use super::{TilesetInput, compile_maps, water_subtiles};
+    use crate::audit::{ChipsetSpec, MapSource};
+    use std::collections::BTreeMap;
+    use sgd_maker_md_gfx::MdPalette;
+
+    #[test]
+    fn water_tiles_are_assembled_from_a1_a2_and_deep_chipset_regions() {
+        let mut sheet = vec![0u8; 96 * 128];
+        for tile_y in 0..16 {
+            for tile_x in 0..12 {
+                let value = ((tile_y * 12 + tile_x) % 15 + 1) as u8;
+                for y in tile_y * 8..tile_y * 8 + 8 {
+                    for x in tile_x * 8..tile_x * 8 + 8 {
+                        sheet[y * 96 + x] = value;
+                    }
+                }
+            }
+        }
+
+        let a1 = water_subtiles(0, 0, 0, 0, &sheet).expect("A1 water");
+        let a2 = water_subtiles(1, 0, 0, 0, &sheet).expect("A2 water");
+        let deep = water_subtiles(2, 0, 0, 0, &sheet).expect("deep water");
+        assert_eq!(a1[0].bytes, [7 * 0x11; 32]);
+        assert_eq!(a2[0].bytes, [13 * 0x11; 32]);
+        assert_eq!(deep[0].bytes, [4 * 0x11; 32]);
+        assert!(water_subtiles(0, 0, 49, 0, &sheet).is_err());
+        assert!(water_subtiles(0, 0, 0, 0, &[]).is_err());
+    }
+
+    #[test]
+    fn compiled_water_cell_keeps_all_three_vdp_frames() {
+        let mut water = vec![0u8; 96 * 128];
+        for frame in 0..3usize {
+            let color = frame as u8 + 1;
+            for y in 64..80 {
+                for x in frame * 16..frame * 16 + 16 {
+                    water[y * 96 + x] = color;
+                }
+            }
+        }
+        let map = MapSource {
+            id: 77,
+            name: "water probe".to_owned(),
+            width: 1,
+            height: 1,
+            chipset_id: 1,
+            scroll_type: 0,
+            lower_layer: vec![0],
+            upper_layer: vec![10000],
+        };
+        let chipset = ChipsetSpec {
+            id: 1,
+            name: "water probe".to_owned(),
+            chipset_name: "water probe".to_owned(),
+            lower_masks: vec![0; 162],
+            upper_masks: vec![0; 144],
+        };
+        let compiled = compile_maps(
+            &[&map],
+            &BTreeMap::from([(1, chipset)]),
+            &TilesetInput {
+                lower_sheet_width: 16,
+                lower_sheet_height: 16,
+                lower_sheet_indices: &[0; 256],
+                upper_sheet_width: 16,
+                upper_sheet_height: 16,
+                upper_sheet_indices: &[0; 256],
+                autotile_blocks: &BTreeMap::new(),
+                water_sheet_indices: &water,
+                palette_id: 0,
+            },
+        )
+        .expect("water map compiles");
+
+        let map = &compiled.maps[0];
+        assert_eq!(map.water_animation_cells.len(), 1);
+        assert_eq!(
+            (
+                map.water_animation_cells[0].x,
+                map.water_animation_cells[0].y
+            ),
+            (0, 0)
+        );
+        for q in 0..4 {
+            assert_eq!(map.bg_b_cells[q], map.water_animation_cells[0].frames[0][q]);
+        }
+        assert_ne!(
+            map.water_animation_cells[0].frames[0],
+            map.water_animation_cells[0].frames[1]
+        );
+        assert_ne!(
+            map.water_animation_cells[0].frames[1],
+            map.water_animation_cells[0].frames[2]
+        );
+        let palette = MdPalette {
+            colors: [0; 16],
+            used_colors: 1,
+        };
+        let header = crate::codegen::emit_sgdk_maps_header(
+            &compiled,
+            &palette,
+            &palette,
+            &[[0; 32]; 4],
+            &[],
+        );
+        assert!(header.contains("md03_map0_water_anim[1]"));
+        assert!(header.contains("md03_map0_water_anim, 1"));
+    }
 }

@@ -359,6 +359,7 @@ fn main() -> Result<(), String> {
             upper_sheet_height: 16,
             upper_sheet_indices: &upper_sheet,
             autotile_blocks: &autotiles,
+            water_sheet_indices: &[],
             palette_id: 0,
         },
     )?;

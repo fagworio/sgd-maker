@@ -62,6 +62,7 @@ struct Md08AssetBuildReport {
     map_tile_count: usize,
     map_upper_priority_tiles: usize,
     map_transparent_upper_cells: usize,
+    map_water_animation_cells: usize,
     selected_troop_id: u32,
     selected_troop_members: usize,
     enemy_asset_count: usize,
@@ -1091,6 +1092,7 @@ fn main() -> Result<(), String> {
             upper_sheet_height: chipset_sheets.upper_sheet_height,
             upper_sheet_indices: &chipset_sheets.upper_sheet_indices,
             autotile_blocks: &chipset_sheets.autotile_blocks,
+            water_sheet_indices: &chipset_sheets.water_sheet_indices,
             palette_id: 0,
         },
     )?;
@@ -1937,6 +1939,7 @@ fn main() -> Result<(), String> {
         map_tile_count: map_tiles_raw.len(),
         map_upper_priority_tiles: compiled_start_map.high_priority_upper_tiles,
         map_transparent_upper_cells: compiled_start_map.transparent_upper_cells,
+        map_water_animation_cells: compiled_start_map.water_animation_cells.len(),
         selected_troop_id: project_battle.selected_troop_id,
         selected_troop_members: project_battle
             .document

@@ -71,6 +71,7 @@ fn p1_asymmetric_directional_collision() {
             upper_sheet_height: 16,
             upper_sheet_indices: &upper_sheet,
             autotile_blocks: &autotiles,
+            water_sheet_indices: &[],
             palette_id: 0,
         },
     )
@@ -120,6 +121,7 @@ fn p1_combined_lower_upper_passability() {
             upper_sheet_height: 16,
             upper_sheet_indices: &upper_sheet,
             autotile_blocks: &autotiles,
+            water_sheet_indices: &[],
             palette_id: 0,
         },
     )
@@ -160,6 +162,7 @@ fn p1_invalid_portal_destination_rejected() {
             upper_sheet_height: 16,
             upper_sheet_indices: &upper_sheet,
             autotile_blocks: &autotiles,
+            water_sheet_indices: &[],
             palette_id: 0,
         },
     )
@@ -202,6 +205,7 @@ fn p1_missing_tile_and_missing_chipset_diagnostic() {
         upper_sheet_height: 16,
         upper_sheet_indices: &upper_sheet,
         autotile_blocks: &autotiles,
+        water_sheet_indices: &[],
         palette_id: 0,
     };
 
@@ -282,6 +286,7 @@ fn p1_unsupported_autotile_diagnostic() {
             upper_sheet_height: 16,
             upper_sheet_indices: &upper_sheet,
             autotile_blocks: &autotiles,
+            water_sheet_indices: &[],
             palette_id: 0,
         },
     )
@@ -344,6 +349,7 @@ fn p2_visual_priority_pass_above_bg_a() {
             upper_sheet_height: 16,
             upper_sheet_indices: &upper_sheet,
             autotile_blocks: &autotiles,
+            water_sheet_indices: &[],
             palette_id: 0,
         },
     )
@@ -388,6 +394,7 @@ fn p2_vram_overflow_budget_detection() {
             upper_sheet_height: 16,
             upper_sheet_indices: &upper_sheet,
             autotile_blocks: &autotiles,
+            water_sheet_indices: &[],
             palette_id: 0,
         },
     )
@@ -430,6 +437,7 @@ fn p2_large_map_exceeds_320x224_viewport() {
             upper_sheet_height: 16,
             upper_sheet_indices: &upper_sheet,
             autotile_blocks: &autotiles,
+            water_sheet_indices: &[],
             palette_id: 0,
         },
     )

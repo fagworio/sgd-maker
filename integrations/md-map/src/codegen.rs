@@ -145,6 +145,12 @@ pub fn emit_sgdk_maps_header(
     }
     out.push_str("};\n\n");
 
+    out.push_str("typedef struct {\n");
+    out.push_str("    u16 x;\n");
+    out.push_str("    u16 y;\n");
+    out.push_str("    u16 frames[3][4];\n");
+    out.push_str("} Md03WaterAnimCell;\n\n");
+
     for (m_idx, map) in compiled.maps.iter().enumerate() {
         emit_map_arrays(&mut out, m_idx, map);
     }
@@ -157,20 +163,24 @@ pub fn emit_sgdk_maps_header(
     out.push_str("    const u16 *bg_b;\n");
     out.push_str("    const u16 *bg_a;\n");
     out.push_str("    const u8 *collision;\n");
+    out.push_str("    const Md03WaterAnimCell *water_anim;\n");
+    out.push_str("    u16 water_anim_count;\n");
     out.push_str("} Md03MapAsset;\n\n");
 
     out.push_str("static const Md03MapAsset md03_maps[MD03_MAP_COUNT] = {\n");
     for (m_idx, map) in compiled.maps.iter().enumerate() {
         let _ = writeln!(
             out,
-            "    {{ {}, {}, {}, {}, md03_map{}_bg_b, md03_map{}_bg_a, md03_map{}_collision }},",
+            "    {{ {}, {}, {}, {}, md03_map{}_bg_b, md03_map{}_bg_a, md03_map{}_collision, md03_map{}_water_anim, {} }},",
             map.logical_width,
             map.logical_height,
             map.physical_width,
             map.physical_height,
             m_idx,
             m_idx,
-            m_idx
+            m_idx,
+            m_idx,
+            map.water_animation_cells.len()
         );
     }
     out.push_str("};\n\n");
@@ -251,6 +261,34 @@ fn emit_map_arrays(out: &mut String, idx: usize, map: &CompiledMap) {
         }
         if (i + 1) % 16 == 0 || i + 1 == map.collision.cell_masks.len() {
             out.push('\n');
+        }
+    }
+    out.push_str("};\n\n");
+
+    let _ = writeln!(
+        out,
+        "static const Md03WaterAnimCell md03_map{idx}_water_anim[{}] = {{",
+        map.water_animation_cells.len().max(1)
+    );
+    if map.water_animation_cells.is_empty() {
+        out.push_str("    { 0, 0, { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } } },\n");
+    } else {
+        for cell in &map.water_animation_cells {
+            let _ = write!(out, "    {{ {}, {}, {{ ", cell.x, cell.y);
+            for (frame_index, frame) in cell.frames.iter().enumerate() {
+                out.push_str("{ ");
+                for (tile_index, tile) in frame.iter().enumerate() {
+                    let _ = write!(out, "0x{:04X}", tile.to_vdp_word());
+                    if tile_index + 1 < frame.len() {
+                        out.push_str(", ");
+                    }
+                }
+                out.push_str(" }");
+                if frame_index + 1 < cell.frames.len() {
+                    out.push_str(", ");
+                }
+            }
+            out.push_str(" } },\n");
         }
     }
     out.push_str("};\n\n");

@@ -1,5 +1,13 @@
 # Diário de desenvolvimento
 
+## 2026-12-21 — MD08.01 água A1/A2/B — IN_PROGRESS
+
+- O compilador de mapa agora decodifica os IDs de água (tipo, máscara de profundidade e padrão), extrai a região A1/A2/B do ChipSet original e compõe quadrantes 8×8. As células guardam três quadros VDP; o runtime avança quadro a cada 6 VBlanks junto da animação C, mantendo a troca de mapa existente.
+- A tabela foi conferida com a implementação documentada de referência em [`tile_rules.h`](https://github.com/depuschm/godot-lcf-editor/blob/main/extension/src/tile_rules.h): faixa dos IDs, padrões 0–46, colunas A1/A2 e ordem de linhas B profunda. Essa fonte serviu para checar o formato; a validação visual no RPG_RT/BlastEm ainda está pendente.
+- Corrigida a indexação de água profunda B para as linhas invertidas do formato. `cargo test --manifest-path integrations/md-map/Cargo.toml` passou (10 unitários + 10 de integração); `cargo test --manifest-path integrations/md-assets/Cargo.toml` passou (11 unitários + 9 do binário + 6 integração). Os testes anti-placeholder negativos imprimem seus erros esperados e passam.
+- Limite de evidência: o mapa homologado Map0002 (20×15, ChipSet Interior) não contém tiles A1/A2/B. Portanto não há captura da cena canônica que demonstre água animada. A cobertura atual demonstra decode, extração, montagem e frames em testes; a validação visual temporal da água fica aberta até uma cena pequena homologada com água ou uma fixture QA marcada, mantendo os assets/projeto originais intactos.
+- Próximo: revisar formato exato dos padrões de água em todos os tipos e bordas, concluir builds limpas reproduzíveis e atualizar evidência/ROM. MD08.01 segue `IN_PROGRESS`; nenhuma declaração de paridade ou homologação visual de água.
+
 ## 2026-12-21 — MD08.01 mapa LMT real — IN_PROGRESS
 
 - A fonte selecionada foi `Map0002.lmu` (20×15, ChipSet 3 “Interior”), definida como início do jogador em `RPG_RT.lmt` nas coordenadas (10,6). A origem continua sendo a fixture QA descartável; o arquivo do projeto e o RTP instalado não foram adicionados ao Git.

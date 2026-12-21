@@ -266,4 +266,11 @@ Duas builds limpas `TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics c
 | Frame C A/B | 91717 / 91732 | `3aa7a1c8ead226bba631ece63f6435ac5f32c96b3d43ea448f9cbe1a79a13a62` / `8f107313c945faad772a684c13bd1b26115f168f9326bd43673290900b0777ba` | 120 ms; 333 pixels alterados na chama C2 |
 | RPG_RT Test Play QA | 644×484 | `ca5a1a844808990dbfa5acbd014e36eb709d5ff10e5229c73e73dbc700557576` | Clone descartável, mesma Map0002 |
 
+## Atualização MD08.01 — água A1/A2/B — 2026-12-21
+
+- Build manual atualizado com `make -C experiments/md08-real-rtp-graphics assets` e `make -C experiments/md08-real-rtp-graphics build QA_AUTODEMO=0`, usando `--require-real-assets`, fixture QA e RTP local; `EXTRA_FLAGS` vazio, sem `-DQA_AUTODEMO`. ROM: 262144 bytes, SHA-256 `5943ec081db58d54db78db6935dcfcbc6804bfce659502b552ea337f48dbb995`. O SHA permaneceu igual à rodada limpa reproduzível anterior porque Map0002 não contém tiles de água e a nova composição de água não adiciona dados a esta cena.
+- `build/md06_budget_report.json`: Map 2 `Brian's House`, `map_tile_count=266`, `map_water_animation_cells=0`. Esse zero é um gate visual explícito: a ROM atual não serve para afirmar água animada observável em BlastEm.
+- `cargo fmt --all -- --check` e `cargo clippy --workspace --all-targets -- -D warnings` passaram. `cargo test --workspace` passou com `TMPDIR=/dev/shm`; sem isso, um teste do MCP falhou ao criar fixture temporária por `EDQUOT`. Testes focais: md-map 20 e md-assets 26 passaram. Sem novos artefatos visuais de água nesta rodada.
+- MD08.01 continua `IN_PROGRESS`. A montagem/frames tem cobertura de código e testes; precisa de cena pequena homologada com água para homologação temporal visual. As imagens atuais continuam registrando a Map0002 canônica e as diferenças já anotadas, sem alegar paridade.
+
 A diferença temporal é localizada no fogo. A prancha comparativa ainda mostra diferenças de escala/câmera, sprites, HUD e detalhes; não se afirma paridade. A captura de áudio não observou saída audível do BlastEm, portanto o requisito XGM2 real continua pendente. Os gates de autotiles D em cena real, substitutions, scroll, NPC/diálogo e camada superior também permanecem abertos; MD08.01/MD08 continuam `IN_PROGRESS`.

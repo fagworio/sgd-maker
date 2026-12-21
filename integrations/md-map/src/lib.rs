@@ -55,9 +55,18 @@ mod tests {
     fn md03_02_decodes_rm2k3_tile_ids_and_reads_minimal_lcf_readonly() {
         assert_eq!(
             decode_lower_tile(0),
-            Some(LowerTileKind::Ocean {
-                block: 0,
-                variant: 0
+            Some(LowerTileKind::Water {
+                water_type: 0,
+                deep_mask: 0,
+                pattern: 0
+            })
+        );
+        assert_eq!(
+            decode_lower_tile(1078),
+            Some(LowerTileKind::Water {
+                water_type: 1,
+                deep_mask: 1,
+                pattern: 28
             })
         );
         assert_eq!(
@@ -142,6 +151,7 @@ mod tests {
                 upper_sheet_height: 16,
                 upper_sheet_indices: &upper_sheet,
                 autotile_blocks: &autotiles,
+                water_sheet_indices: &[],
                 palette_id: 0,
             },
         )

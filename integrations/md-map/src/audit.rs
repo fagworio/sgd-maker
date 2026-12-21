@@ -18,10 +18,22 @@ pub const UPPER_PASSABILITY_COUNT: usize = 144;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LowerTileKind {
-    Ocean { block: u8, variant: u16 },
-    Animated { block: u8, frame: u8 },
-    Autotile { block: u8, autotile_id: u8 },
-    Static { index: u16 },
+    Water {
+        water_type: u8,
+        deep_mask: u8,
+        pattern: u8,
+    },
+    Animated {
+        block: u8,
+        frame: u8,
+    },
+    Autotile {
+        block: u8,
+        autotile_id: u8,
+    },
+    Static {
+        index: u16,
+    },
 }
 
 /// Decoded RM2K3 `upper_layer` tile classification.
@@ -76,10 +88,14 @@ impl ChipsetSpec {
 /// Decodes a `lower_layer` raw RM2K3 tile ID (`0..=5143`).
 pub fn decode_lower_tile(raw: u32) -> Option<LowerTileKind> {
     match raw {
-        0..=2999 => Some(LowerTileKind::Ocean {
-            block: (raw / 1000) as u8,
-            variant: (raw % 1000) as u16,
-        }),
+        0..=2999 => {
+            let water_code = raw % 1000;
+            Some(LowerTileKind::Water {
+                water_type: (raw / 1000) as u8,
+                deep_mask: (water_code / 50) as u8,
+                pattern: (water_code % 50) as u8,
+            })
+        }
         3000..=3149 => Some(LowerTileKind::Animated {
             block: ((raw - 3000) / 50) as u8,
             frame: ((raw - 3000) % 50) as u8,
