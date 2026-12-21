@@ -177,6 +177,7 @@ fn md04_02_parses_lmu_events_pages_preconditions_triggers_and_commands() {
             project_name: None,
             source_engine: "rpg_maker_2003".to_owned(),
             player_start: None,
+            starting_party_actor_ids: vec![1],
         },
         maps: vec![IrMap {
             id: 1,
@@ -262,6 +263,7 @@ fn md04_02_events_ir_json_is_deterministic_and_hardware_agnostic() {
                 project_name: Some("Quest".to_owned()),
                 source_engine: "rpg_maker_2003".to_owned(),
                 player_start: None,
+                starting_party_actor_ids: vec![1],
             },
             maps: vec![IrMap {
                 id: 1,

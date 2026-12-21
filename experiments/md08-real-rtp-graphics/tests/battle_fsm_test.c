@@ -8,10 +8,27 @@ static void press(BattleContext *bc, u16 button) {
 }
 
 static void start_test_battle(BattleContext *bc, u8 *inventory) {
-    battle_start_with_party(bc, 0, 12345, 40, 100, 20, 30, 0, 0, inventory);
+    static const u16 first_actor[] = { 0 };
+    battle_start_with_party(bc, 0, first_actor, 1, 12345, 40, 100, 20, 30, 0, 0, inventory);
     bc->state = BATTLE_PLAYER_MENU;
     bc->active_slot = 0;
     bc->party[0].atb_gauge = MD05_ATB_MAX;
+}
+
+static void test_project_party_order_and_actor_mapping(void) {
+    BattleContext bc;
+    u8 inventory[MD07_MAX_INV_SLOTS] = { 0 };
+    static const u16 authored_party[] = { 3, 1, 2 };
+
+    battle_start_with_party(&bc, 0, authored_party, 3, 12345, 40, 100, 20, 30, 0, 0, inventory);
+
+    assert(bc.party[0].active && bc.party[0].spec_index == 3 && bc.party[0].asset_index == 0);
+    assert(bc.party[1].active && bc.party[1].spec_index == 1 && bc.party[1].asset_index == 1);
+    assert(bc.party[2].active && bc.party[2].spec_index == 2 && bc.party[2].asset_index == 2);
+    assert(!bc.party[3].active);
+    assert(bc.party[0].hp == 40);
+    assert(bc.party[1].hp == 110);
+    assert(bc.party[2].hp == 120);
 }
 
 static void test_atb_ready_and_skill_path(void) {
@@ -72,6 +89,7 @@ static void test_item_path_and_dead_target_skipping(void) {
 }
 
 int main(void) {
+    test_project_party_order_and_actor_mapping();
     test_atb_ready_and_skill_path();
     test_item_path_and_dead_target_skipping();
     puts("battle FSM: ATB, skills, items and target skipping passed");

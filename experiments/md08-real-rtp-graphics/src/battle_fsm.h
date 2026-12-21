@@ -46,6 +46,7 @@ typedef struct {
     u8 active;
     u8 is_enemy;
     u16 spec_index;
+    u8 asset_index;
     const char *name;
     s16 hp;
     u16 max_hp;
@@ -90,6 +91,8 @@ typedef struct {
 void battle_start_with_party(
     BattleContext *bc,
     u8 troop_index,
+    const u16 *party_actor_spec_indices,
+    u8 party_count,
     u32 rng_seed,
     s16 hero_hp,
     u16 hero_max_hp,

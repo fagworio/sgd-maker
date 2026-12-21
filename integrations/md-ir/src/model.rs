@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Version of the hardware-independent intermediate representation (MD01).
-pub const IR_SCHEMA_VERSION: &str = "1.1";
+pub const IR_SCHEMA_VERSION: &str = "1.2";
 
 /// Top-level hardware-independent intermediate representation of an RPG Maker 2003 project.
 ///
@@ -68,6 +68,12 @@ pub struct IrProjectMetadata {
     pub project_name: Option<String>,
     pub source_engine: String,
     pub player_start: Option<IrPlayerStart>,
+    #[serde(default = "default_starting_party_actor_ids")]
+    pub starting_party_actor_ids: Vec<u32>,
+}
+
+fn default_starting_party_actor_ids() -> Vec<u32> {
+    vec![1]
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

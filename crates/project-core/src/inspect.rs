@@ -23,6 +23,7 @@ struct InspectReport {
     liblcf_version: Option<String>,
     project_name: Option<String>,
     player_start: Option<PlayerStartInfo>,
+    starting_party_actor_ids: Vec<u32>,
     maps: Vec<MapInfo>,
     actors: Vec<ActorInfo>,
     classes: Vec<ClassInfo>,
@@ -1099,6 +1100,7 @@ fn parse_database(path: &Path, report: &mut InspectReport) {
 }
 
 fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut InspectReport) {
+    parse_starting_party(document, report);
     parse_chipsets(document, report);
     for node in document
         .descendants()
@@ -1143,6 +1145,15 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
                 .map(parse_actor_skill)
                 .collect(),
         });
+    }
+    for actor_id in report.starting_party_actor_ids.clone() {
+        if !report.actors.iter().any(|actor| actor.id == actor_id) {
+            error(
+                report,
+                "starting_party_actor_missing",
+                &format!("A formação inicial referencia o ator inexistente {actor_id}."),
+            );
+        }
     }
 
     for node in document
@@ -1424,6 +1435,50 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
         report,
         StateUsageKind::Variable,
     );
+}
+
+fn parse_starting_party(document: &roxmltree::Document<'_>, report: &mut InspectReport) {
+    let Some(system) = document
+        .descendants()
+        .find(|node| node.has_tag_name("System"))
+    else {
+        report.starting_party_actor_ids = vec![1];
+        return;
+    };
+    let Some(party) = system
+        .children()
+        .find(|node| node.is_element() && node.has_tag_name("party"))
+    else {
+        // liblcf's RM2K3 default when the field is absent is the first actor.
+        report.starting_party_actor_ids = vec![1];
+        return;
+    };
+    let raw = party.text().unwrap_or_default().trim();
+    if raw.is_empty() {
+        report.starting_party_actor_ids.clear();
+        return;
+    }
+    let parsed = raw
+        .split_whitespace()
+        .map(str::parse::<i32>)
+        .collect::<Result<Vec<_>, _>>();
+    let Ok(parsed) = parsed else {
+        error(
+            report,
+            "starting_party_invalid",
+            "A lista de atores da formação inicial contém um ID inválido.",
+        );
+        return;
+    };
+    if parsed.iter().any(|id| *id <= 0) {
+        error(
+            report,
+            "starting_party_invalid",
+            "A lista de atores da formação inicial contém um ID não positivo.",
+        );
+        return;
+    }
+    report.starting_party_actor_ids = parsed.into_iter().map(|id| id as u32).collect();
 }
 
 fn database_record_id(
@@ -2750,6 +2805,69 @@ fn print_summary(report: &InspectReport) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_rm2k3_starting_party_order_and_default() {
+        let explicit = roxmltree::Document::parse(
+            r#"<LDB><Database><System><party>2 1</party></System><actors>
+                <Actor id="0001"><name>Brian</name></Actor>
+                <Actor id="0002"><name>Ruins</name></Actor>
+            </actors></Database></LDB>"#,
+        )
+        .unwrap();
+        let mut report = InspectReport::default();
+        parse_database_document(&explicit, &mut report);
+        assert_eq!(report.starting_party_actor_ids, vec![2, 1]);
+        assert!(report.diagnostics.is_empty());
+
+        let omitted = roxmltree::Document::parse(
+            r#"<LDB><Database><actors><Actor id="0001"><name>Brian</name></Actor></actors></Database></LDB>"#,
+        )
+        .unwrap();
+        let mut report = InspectReport::default();
+        parse_database_document(&omitted, &mut report);
+        assert_eq!(report.starting_party_actor_ids, vec![1]);
+        assert!(report.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn preserves_empty_party_and_rejects_invalid_or_missing_actor_ids() {
+        let empty = roxmltree::Document::parse(
+            r#"<LDB><Database><System><party /></System></Database></LDB>"#,
+        )
+        .unwrap();
+        let mut report = InspectReport::default();
+        parse_database_document(&empty, &mut report);
+        assert!(report.starting_party_actor_ids.is_empty());
+        assert!(report.diagnostics.is_empty());
+
+        let invalid = roxmltree::Document::parse(
+            r#"<LDB><Database><System><party>0</party></System><actors>
+                <Actor id="0001"><name>Brian</name></Actor>
+            </actors></Database></LDB>"#,
+        )
+        .unwrap();
+        let mut report = InspectReport::default();
+        parse_database_document(&invalid, &mut report);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|item| { item.code == "starting_party_invalid" && item.severity == "error" })
+        );
+
+        let missing_actor = roxmltree::Document::parse(
+            r#"<LDB><Database><System><party>2</party></System><actors>
+                <Actor id="0001"><name>Brian</name></Actor>
+            </actors></Database></LDB>"#,
+        )
+        .unwrap();
+        let mut report = InspectReport::default();
+        parse_database_document(&missing_actor, &mut report);
+        assert!(report.diagnostics.iter().any(|item| {
+            item.code == "starting_party_actor_missing" && item.severity == "error"
+        }));
+    }
 
     #[test]
     fn explicit_encoding_is_translated_to_lcf2xml_code_page() {

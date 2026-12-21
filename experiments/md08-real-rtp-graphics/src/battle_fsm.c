@@ -85,6 +85,8 @@ u16 battle_calc_skill_amount(const BattlerSlot *caster, const BattlerSlot *targe
 void battle_start_with_party(
     BattleContext *bc,
     u8 troop_index,
+    const u16 *party_actor_spec_indices,
+    u8 party_count,
     u32 rng_seed,
     s16 hero_hp,
     u16 hero_max_hp,
@@ -102,12 +104,16 @@ void battle_start_with_party(
     bc->ui_dirty = 1;
     bc->inv_qty_ptr = inv_qty;
 
-    for (u8 i = 0; i < MD05_ACTOR_COUNT && i < MD05_MAX_PARTY; i++) {
-        const Md05ActorSpec *a = &md05_actors[i];
+    for (u8 i = 0; i < party_count && i < MD05_MAX_PARTY; i++) {
+        if (!party_actor_spec_indices) break;
+        u16 actor_spec_index = party_actor_spec_indices[i];
+        if (actor_spec_index >= MD05_ACTOR_COUNT) continue;
+        const Md05ActorSpec *a = &md05_actors[actor_spec_index];
         BattlerSlot *s = &bc->party[i];
         s->active = 1;
         s->is_enemy = 0;
-        s->spec_index = i;
+        s->spec_index = actor_spec_index;
+        s->asset_index = i;
         s->name = a->name;
         if (i == 0) {
             s->max_hp = hero_max_hp ? hero_max_hp : a->max_hp;

@@ -5,7 +5,7 @@
 #define MD05_MAX_ENEMIES 4
 #define MD05_MAX_ACTOR_SKILLS 8
 #define MD05_ATB_MAX 30000
-#define MD05_ACTOR_COUNT 1
+#define MD05_ACTOR_COUNT 4
 #define MD05_SKILL_COUNT 1
 #define MD05_STATE_COUNT 2
 #define MD05_ENEMY_COUNT 1
@@ -77,7 +77,10 @@ typedef struct {
 } Md05TroopSpec;
 
 static const Md05ActorSpec md05_actors[MD05_ACTOR_COUNT] = {
-    { "TestHero", 100, 30, 20, 15, 18, 20, 95, 5, 0, 1, { 0 } }
+    { "TestHero1", 100, 30, 20, 15, 18, 20, 95, 5, 0, 1, { 0 } },
+    { "TestHero2", 110, 35, 21, 16, 19, 21, 95, 5, 0, 1, { 0 } },
+    { "TestHero3", 120, 40, 22, 17, 20, 22, 95, 5, 0, 1, { 0 } },
+    { "TestHero4", 130, 45, 23, 18, 21, 23, 95, 5, 0, 1, { 0 } }
 };
 
 static const Md05SkillSpec md05_skills[MD05_SKILL_COUNT] = {

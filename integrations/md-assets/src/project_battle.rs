@@ -1,4 +1,4 @@
-use sgd_maker_md_battle::MAX_TROOP_ENEMIES;
+use sgd_maker_md_battle::{MAX_PARTY_MEMBERS, MAX_TROOP_ENEMIES};
 use sgd_maker_md_ir::{IrBattlerAnimation, IrDocument, IrTroop};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,6 +10,8 @@ pub struct BattlePoseAsset {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActorBattleAssets {
     pub actor_id: u32,
+    /// Index of this actor in the full, ID-sorted MD05 actor database table.
+    pub actor_spec_index: u16,
     pub battle_x: u16,
     pub battle_y: u16,
     pub idle: BattlePoseAsset,
@@ -35,20 +37,43 @@ pub fn select_project_battle_data(
     source: &IrDocument,
     requested_troop_id: Option<u32>,
 ) -> Result<ProjectBattleData, String> {
-    if source.actors.is_empty() {
-        return Err("project IR contains no actors with real battle data".to_owned());
+    if source.source.starting_party_actor_ids.is_empty() {
+        return Err(
+            "project starting party is empty; real battle mode refuses to invent a hero".to_owned(),
+        );
     }
-    if source.actors.len() > 4 {
+    if source.source.starting_party_actor_ids.len() > MAX_PARTY_MEMBERS {
         return Err(format!(
-            "project IR contains {} actors; the MD08 party profile supports at most 4",
-            source.actors.len()
+            "project starting party contains {} actors; the MD08 party profile supports at most {MAX_PARTY_MEMBERS}",
+            source.source.starting_party_actor_ids.len(),
         ));
     }
 
-    let mut actor_assets = Vec::with_capacity(source.actors.len());
     let mut actors = source.actors.iter().collect::<Vec<_>>();
     actors.sort_by_key(|actor| actor.id);
-    for actor in actors {
+    let mut seen_party_ids = std::collections::BTreeSet::new();
+    let party_actors = source
+        .source
+        .starting_party_actor_ids
+        .iter()
+        .map(|actor_id| {
+            if !seen_party_ids.insert(*actor_id) {
+                return Err(format!(
+                    "project starting party repeats actor id={actor_id}"
+                ));
+            }
+            let actor_spec_index = actors
+                .iter()
+                .position(|actor| actor.id == *actor_id)
+                .ok_or_else(|| {
+                    format!("project starting party references missing actor id={actor_id}")
+                })?;
+            Ok((actors[actor_spec_index], actor_spec_index))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    let mut actor_assets = Vec::with_capacity(party_actors.len());
+    for (actor, actor_spec_index) in party_actors {
         let animation_id = actor.battler_animation_id.ok_or_else(|| {
             format!(
                 "actor id={} has no battler animation reference in Project Core IR",
@@ -73,6 +98,8 @@ pub fn select_project_battle_data(
             .ok_or_else(|| format!("actor id={} has no battle_y in Project Core IR", actor.id))?;
         actor_assets.push(ActorBattleAssets {
             actor_id: actor.id,
+            actor_spec_index: u16::try_from(actor_spec_index)
+                .map_err(|_| format!("actor id={} exceeds the 16-bit actor table", actor.id))?,
             battle_x: u16::try_from(battle_x)
                 .map_err(|_| format!("actor id={} has invalid battle_x={battle_x}", actor.id))?,
             battle_y: u16::try_from(battle_y)
@@ -250,6 +277,7 @@ mod tests {
                 project_name: None,
                 source_engine: "rpg_maker_2003".to_owned(),
                 player_start: None,
+                starting_party_actor_ids: vec![1],
             },
             maps: vec![],
             actors: vec![IrActor {
@@ -369,5 +397,44 @@ mod tests {
         let error = select_project_battle_data(&source, Some(2)).expect_err("missing pose row");
 
         assert!(error.contains("no battler_index"));
+    }
+
+    #[test]
+    fn selects_only_the_ordered_project_party_and_keeps_database_indices() {
+        let mut source = document();
+        let mut actor_two = source.actors[0].clone();
+        actor_two.id = 2;
+        actor_two.name = "Second hero".to_owned();
+        source.actors.push(actor_two);
+        source.source.starting_party_actor_ids = vec![2, 1];
+
+        let battle = select_project_battle_data(&source, Some(2)).expect("battle data");
+
+        assert_eq!(battle.actor_assets.len(), 2);
+        assert_eq!(battle.actor_assets[0].actor_id, 2);
+        assert_eq!(battle.actor_assets[0].actor_spec_index, 1);
+        assert_eq!(battle.actor_assets[1].actor_id, 1);
+        assert_eq!(battle.actor_assets[1].actor_spec_index, 0);
+        assert_eq!(battle.document.actors.len(), 2);
+    }
+
+    #[test]
+    fn refuses_invalid_starting_party_members_without_placeholder_assets() {
+        let mut source = document();
+        source.source.starting_party_actor_ids = vec![2];
+        let missing = select_project_battle_data(&source, Some(2)).expect_err("missing actor");
+        assert!(missing.contains("missing actor id=2"));
+
+        source.source.starting_party_actor_ids = vec![1, 1];
+        let repeated = select_project_battle_data(&source, Some(2)).expect_err("duplicate actor");
+        assert!(repeated.contains("repeats actor id=1"));
+
+        source.source.starting_party_actor_ids.clear();
+        let empty = select_project_battle_data(&source, Some(2)).expect_err("empty party");
+        assert!(empty.contains("starting party is empty"));
+
+        source.source.starting_party_actor_ids = vec![1, 2, 3, 4, 5];
+        let oversized = select_project_battle_data(&source, Some(2)).expect_err("oversized party");
+        assert!(oversized.contains("supports at most 4"));
     }
 }

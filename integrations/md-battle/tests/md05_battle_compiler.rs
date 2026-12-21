@@ -16,6 +16,7 @@ fn sample_battle_doc() -> IrDocument {
             project_name: Some("BattleDemo".to_owned()),
             source_engine: "rpg_maker_2003".to_owned(),
             player_start: None,
+            starting_party_actor_ids: vec![1],
         },
         maps: Vec::new(),
         actors: vec![IrActor {

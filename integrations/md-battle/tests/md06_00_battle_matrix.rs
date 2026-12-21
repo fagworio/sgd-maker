@@ -16,6 +16,7 @@ fn reference_battle_doc() -> IrDocument {
             project_name: Some("RefBattle".to_owned()),
             source_engine: "rpg_maker_2003".to_owned(),
             player_start: None,
+            starting_party_actor_ids: vec![1],
         },
         maps: Vec::new(),
         actors: vec![IrActor {
@@ -184,7 +185,7 @@ fn md06_00_clamps_extreme_numeric_bounds_and_rejects_non_ascii() {
 }
 
 #[test]
-fn md06_00_rejects_missing_core_collections_and_excess_party_members() {
+fn md06_00_rejects_missing_core_collections_and_preserves_the_full_actor_database() {
     let mut no_enemies = reference_battle_doc();
     no_enemies.enemies.clear();
     assert!(
@@ -200,9 +201,10 @@ fn md06_00_rejects_missing_core_collections_and_excess_party_members() {
         a.name = format!("Hero{id}");
         too_many_actors.actors.push(a);
     }
-    let err =
-        compile_battle_database(&too_many_actors, UnsupportedBattlePolicy::Reject).unwrap_err();
-    assert!(err.contains("exceeds MD05 max 4"));
+    let compiled = compile_battle_database(&too_many_actors, UnsupportedBattlePolicy::Reject)
+        .expect("the database keeps reserve actors outside the active four-member party cap");
+    assert_eq!(compiled.actors.len(), 5);
+    assert_eq!(compiled.actors[4].actor_id, 5);
 }
 
 #[test]

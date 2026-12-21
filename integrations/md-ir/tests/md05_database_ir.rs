@@ -15,6 +15,7 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
             project_name: Some("BattleIR".to_owned()),
             source_engine: "rpg_maker_2003".to_owned(),
             player_start: None,
+            starting_party_actor_ids: vec![1],
         },
         maps: Vec::new(),
         actors: vec![IrActor {

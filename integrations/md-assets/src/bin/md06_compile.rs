@@ -1031,6 +1031,15 @@ fn write_battle_sprite_tables_c(
         }
         out.push_str(&actor.battle_y.to_string());
     }
+    out.push_str(
+        " };\nstatic const u16 md08_start_party_actor_spec_indices[MD08_BATTLE_ACTOR_COUNT] = { ",
+    );
+    for (index, actor) in actor_assets.iter().enumerate() {
+        if index != 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&actor.actor_spec_index.to_string());
+    }
     out.push_str(" };\n\n");
 
     out.push_str("static const Md08EnemyAssetSpec md08_enemy_assets[MD08_ENEMY_ASSET_COUNT] = {\n");
@@ -2154,6 +2163,7 @@ mod tests {
         let actors = vec![
             ActorBattleAssets {
                 actor_id: 1,
+                actor_spec_index: 0,
                 battle_x: 264,
                 battle_y: 96,
                 idle: BattlePoseAsset {
@@ -2175,6 +2185,7 @@ mod tests {
             },
             ActorBattleAssets {
                 actor_id: 2,
+                actor_spec_index: 4,
                 battle_x: 248,
                 battle_y: 112,
                 idle: BattlePoseAsset {
@@ -2235,6 +2246,11 @@ mod tests {
         assert!(header.contains("#define MD08_ENEMY_ASSET_COUNT 2"));
         assert!(header.contains("{ 264, 248 }"));
         assert!(header.contains("{ 96, 112 }"));
+        assert!(
+            header.contains(
+                "md08_start_party_actor_spec_indices[MD08_BATTLE_ACTOR_COUNT] = { 0, 4 }"
+            )
+        );
         assert!(header.contains("66, 70, 0, 1 }, /* Mantis */"));
         assert!(header.contains("85, 82, 1, 1 }, /* Horse */"));
         assert!(header.contains("md08_enemy_asset_for_enemy[3] = { 0, 1, 0 }"));

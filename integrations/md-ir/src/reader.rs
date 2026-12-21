@@ -52,6 +52,26 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
     }
 
     let player_start = report.get("player_start").and_then(parse_player_start);
+    let starting_party_actor_ids = match report.get("starting_party_actor_ids") {
+        None => vec![1],
+        Some(Value::Array(actor_ids)) => actor_ids
+            .iter()
+            .map(|value| {
+                as_u32(Some(value))
+                    .filter(|actor_id| *actor_id > 0)
+                    .ok_or_else(|| {
+                        IrError::InvalidProjectReport(
+                            "starting_party_actor_ids contains an invalid actor ID".to_owned(),
+                        )
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        Some(_) => {
+            return Err(IrError::InvalidProjectReport(
+                "starting_party_actor_ids is not an array".to_owned(),
+            ));
+        }
+    };
     let mut maps = parse_maps(report.get("maps").and_then(Value::as_array));
     for map in &mut maps {
         if map.kind != IrMapKind::Map || map.id == 0 {
@@ -105,6 +125,7 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
             }),
             source_engine: "rpg_maker_2003".to_string(),
             player_start,
+            starting_party_actor_ids,
         },
         maps,
         actors,

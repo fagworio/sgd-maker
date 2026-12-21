@@ -232,23 +232,16 @@ pub fn compile_battle_database(
         });
     }
 
-    // Compile Actors (max 4 party members for MD05 profile)
+    // Keep the full actor database for events and battle calculations. The active
+    // battle roster is selected separately from RM2K3 System.party.
     let mut sorted_actors = doc.actors.clone();
     sorted_actors.sort_by_key(|a| a.id);
-    if sorted_actors.len() > MAX_PARTY_MEMBERS {
-        let msg = format!(
-            "party size {} exceeds MD05 max {MAX_PARTY_MEMBERS}",
-            sorted_actors.len()
-        );
-        match policy {
-            UnsupportedBattlePolicy::Reject => return Err(msg),
-            UnsupportedBattlePolicy::DiagnosticOnly => diagnostics.push(BattleDiagnostic {
-                scope: "actors".to_owned(),
-                target_id: 0,
-                message: msg,
-            }),
-        }
-        sorted_actors.truncate(MAX_PARTY_MEMBERS);
+    if sorted_actors.len() > u16::MAX as usize {
+        return Err(format!(
+            "actor database contains {} records; the MD05 actor table supports at most {}",
+            sorted_actors.len(),
+            u16::MAX
+        ));
     }
 
     let mut compiled_actors = Vec::new();

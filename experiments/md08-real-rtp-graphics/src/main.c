@@ -758,12 +758,12 @@ static void render_battle_sprites(void) {
 
     for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
         if (!battle.party[i].active || battle.party[i].dead) continue;
-        if (battle.party[i].spec_index >= MD08_BATTLE_ACTOR_COUNT) continue;
+        if (battle.party[i].asset_index >= MD08_BATTLE_ACTOR_COUNT) continue;
         hero_slots[hero_count] = i;
         hero_widths[hero_count] = BATTLE_HERO_W_PX;
         hero_heights[hero_count] = BATTLE_HERO_H_PX;
-        actor_x[hero_count] = (s16)md08_battle_actor_x[battle.party[i].spec_index];
-        actor_y[hero_count] = (s16)md08_battle_actor_y[battle.party[i].spec_index];
+        actor_x[hero_count] = (s16)md08_battle_actor_x[battle.party[i].asset_index];
+        actor_y[hero_count] = (s16)md08_battle_actor_y[battle.party[i].asset_index];
         hero_count++;
     }
     for (u8 i = 0; i < tr->member_count && i < MD05_MAX_ENEMIES; i++) {
@@ -854,7 +854,7 @@ static void render_battle_ui(void) {
     }
 
     for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
-        if (!battle.party[i].active || battle.party[i].spec_index >= MD08_BATTLE_ACTOR_COUNT) continue;
+        if (!battle.party[i].active || battle.party[i].asset_index >= MD08_BATTLE_ACTOR_COUNT) continue;
         u8 desired_pose = (u8)(battle.state == BATTLE_VICTORY ? 3 : 0);
         if (battle.state == BATTLE_EXECUTE_ACTION && battle.active_slot == i) {
             if (battle.chosen_action == ACT_SKILL) {
@@ -865,7 +865,7 @@ static void render_battle_ui(void) {
             }
         }
         if (desired_pose != last_battle_pose[i]) {
-            u16 actor_index = battle.party[i].spec_index;
+            u16 actor_index = battle.party[i].asset_index;
             VDP_loadTileData(
                 (const u32 *)md08_battle_hero_poses[actor_index][desired_pose],
                 battle_hero_vram_tile[i],
@@ -1016,7 +1016,7 @@ static void enter_battle_scene(void) {
     load_md08_tiles_staggered(md08_system2_tiles, system2_vram_tile, MD08_SYSTEM2_TILE_COUNT);
 
     battle_start_with_party(
-        &battle, 0, 0x20260701u,
+        &battle, 0, md08_start_party_actor_spec_indices, MD08_BATTLE_ACTOR_COUNT, 0x20260701u,
         party.hp, party.max_hp, party.mp, party.max_mp,
         hero_atk_bonus(), hero_def_bonus(), party.inv_qty
     );

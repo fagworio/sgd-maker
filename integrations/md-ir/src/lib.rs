@@ -72,6 +72,7 @@ mod tests {
 
         assert_eq!(bundle_a.document.ir_version, IR_SCHEMA_VERSION);
         assert_eq!(bundle_a.document.source.source_engine, "rpg_maker_2003");
+        assert_eq!(bundle_a.document.source.starting_party_actor_ids, vec![1]);
         assert!(!bundle_a.document.actors.is_empty());
         assert!(!bundle_a.document.items.is_empty());
         let sword = &bundle_a.document.items[0];
@@ -84,6 +85,20 @@ mod tests {
         assert_eq!(stats.atk, 12);
         assert_eq!(stats.def, -2);
         assert!(stats.two_handed);
+    }
+
+    #[test]
+    fn old_ir_metadata_uses_the_rm2k3_default_starting_party() {
+        let metadata: IrProjectMetadata = serde_json::from_value(serde_json::json!({
+            "project_id": "old-ir",
+            "project_revision": "r1",
+            "project_name": null,
+            "source_engine": "rpg_maker_2003",
+            "player_start": null
+        }))
+        .expect("backward-compatible metadata");
+
+        assert_eq!(metadata.starting_party_actor_ids, vec![1]);
     }
 
     #[test]
