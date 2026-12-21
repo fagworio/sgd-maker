@@ -11,6 +11,7 @@
 - **Commit/push:** `14fa5ab940f00d025cdf432d7de8de864938fb08` (`feat(md-package): compile declarative UI to SGDP`) publicado em `origin/codex/md08-aot-runtime-audit` e confirmado por `git ls-remote`.
 - **CI remota:** run `50708668894`, workflow `Mega Drive Package CI`, evento push, conclusão `success`; job `package` passou em formato, cache liblcf e validação Rust/C. Não há build SGDK, execução em ROM, BlastEm, hardware ou prova de duas fontes RPG Maker no mesmo runtime.
 - **Golden UI:** `integrations/md-package/testdata/ui-presentation-v1.sgp`, 394 bytes; SHA-256 `4bdc08a64f171a65e1c02ecf07ed88e71997a84796cd3db85bbf39dcfdbbd301`. `check-rust-c.sh` compara a saída do compilador ao golden e também compara duas execuções.
+- **Commit/push do golden:** `ff2cdf1dce78e7b3bfc58c6e03c5724bb10fce1b` (`test(md-package): pin declarative UI package golden`) publicado e confirmado. CI remota `Mega Drive Package CI`, run `50709199070`, evento push, terminou `success`; job `package` passou em `Check package formatting` e `Validate Rust and C package contract`.
 - **Locks ao checkpointar:** esta sessão adquiriu `aot-runtime` + `shared-architecture`; após publicar esta atualização, liberar apenas esses locks. `megadrive` permanece com a sessão MD08 titular.
 
 ## Continuidade por DAG — auditoria AOT isolada (2026-12-21)
