@@ -3,7 +3,7 @@
   "status": "IN_PROGRESS",
   "source": {
     "branch": "feat/md08-real-rtp-graphics",
-    "code_revision": "9c9ac6d2a645547cd596e54db1be963f3331ccb2",
+    "code_revision": "50f9611edeb377394edebed32b9e6c1a7510cbd3",
     "build_affecting_changes_after_code_revision": false,
     "real_assets_required": true,
     "qa_autodemo": false
@@ -14,12 +14,23 @@
     "rom_sha256": "666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5",
     "repeat_build_sha256": "666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5",
     "header_sha256": "7e6b958936fb7d2c8f9fa715c7ee8d73fc4707c1cef729276fc4d5688d979955",
-    "report_sha256": "e44b3ef0b4e8f0d4def5291c1351fb3559ab0ca1b4f7fd06f28c31b703541bea",
+    "report_sha256": "660d68e32bc723b14f19bfef58a9695881760a7e0a6e3bea3fff81b22c0e1443",
     "report_schema": "sgd.scene_palette_plan.v1",
     "report_mode": "scene_palette_v2_baseline_protected",
+    "scene_palette_request_schema": "sgd.scene_palette_request.v3",
+    "scene_palette_asset_provenance": [
+      {
+        "category": "chip_set",
+        "logical_name": "Interior",
+        "source_sha256": "48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b",
+        "origin": "project"
+      }
+    ],
+    "scene_palette_typed_diagnostics": [],
     "request_count": 334,
     "assignments_by_palette": [241, 93, 0, 0],
     "unique_compiled_tiles": 282,
+    "clean_build_runs": 2,
     "baseline_rom_sha256": "006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455"
   },
   "runtime_capture": {
