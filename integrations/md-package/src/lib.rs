@@ -1236,6 +1236,17 @@ mod tests {
             decode(&future, u32::MAX),
             Err(PackageError::UnsupportedVersion { major: 2, .. })
         ));
+        let mut future_minor = sample();
+        put_u16(&mut future_minor, 6, MINOR_VERSION + 1);
+        let header_crc = crc32(&future_minor[..28]);
+        put_u32(&mut future_minor, 28, header_crc);
+        assert!(matches!(
+            decode(&future_minor, u32::MAX),
+            Err(PackageError::UnsupportedVersion {
+                major: MAJOR_VERSION,
+                minor
+            }) if minor == MINOR_VERSION + 1
+        ));
     }
 
     #[test]

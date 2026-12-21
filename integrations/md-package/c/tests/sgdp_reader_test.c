@@ -256,6 +256,11 @@ int main(int argc, char **argv) {
     mutated[5] = 2; /* Unsupported major version; body CRC is unaffected. */
     write_u32be(mutated + 28, sgdp_crc32(mutated, 28));
     assert(sgdp_open(mutated, size, 0x2, &package) == SGDP_ERR_VERSION);
+    mutated[5] = 1;
+    mutated[6] = 0;
+    mutated[7] = 1; /* Unsupported minor version 1; reader supports minor 0. */
+    write_u32be(mutated + 28, sgdp_crc32(mutated, 28));
+    assert(sgdp_open(mutated, size, 0x2, &package) == SGDP_ERR_VERSION);
     free(mutated);
 
     free(bytes);
