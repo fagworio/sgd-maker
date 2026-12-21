@@ -233,3 +233,11 @@ Os oito artefatos MD08 canônicos foram atualizados nos IDs existentes e tiveram
 - Real QA read-only: o comando `md06_compile --require-real-assets` passou sobre `SGD Maker QA Fixture`; exportou tropa 0002, 3 membros e 2 tipos de asset inimigo, com auto-alignment desligado. Não é uma prova de formação real dinâmica.
 - `animation_type=1` (animação comum) é recusado explicitamente pelo exportador atual. Metadados de arma são preservados, porém não desenhados. Este incremento ainda não construiu ROM, não gerou capturas nem substituiu os hashes dos artefatos publicados anteriormente.
 - Testes: `make ... test`, Project Core, `md-ir`, `md-assets`, `md-battle`, `cargo test --workspace`, Clippy da raiz e dos três crates de integração, `cargo fmt --all -- --check` e `git diff --check` passaram. Lock `megadrive` observado no PID 2583527; aguarda liberação. Não declarar PASS; status `IN_PROGRESS`.
+
+## Atualização MD08.01 — indexação do mapa real — 2026-12-21
+
+Commit `75c4642ef557d5fe193dea8047b2493d37e2cde2` corrige o mapeamento semântico D1–D12 e deixa de aliasar C1–C3 na faixa estática E. A cena usa Map0002 `Brian's House`, 20×15, ChipSet 3 `Interior`, SHA-256 original `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`. Os primeiros frames autênticos C são usados porque o renderer ainda não implementa animação temporal.
+
+Duas builds limpas independentes `QA_AUTODEMO=0` (sem `-DQA_AUTODEMO`) produziram ROMs de 262144 bytes idênticas, SHA-256 `b30d0cfed1189456e69e2c1fc3f1650f9a731613e00b6dc38e585ddf8c0f7ad1`. Verificações: `cargo fmt --all -- --check`, Clippy workspace, workspace tests (1 ignorado preexistente), md-map, md-assets, `make test` e `git diff --check` passaram com `TMPDIR=/dev/shm` para contornar `EDQUOT` em `/tmp`.
+
+A captura em `sgd-maker-md08-graphics-fix-exploration.png` tem SHA-256 `71bb83eaed514fe792bc90d86c121a48d01042b3a5584917514a0a6117e45789`. A prancha de cinco estágios em `sgd-maker-md08-graphics-fix-comparison.png` tem SHA-256 `644119cb0a0745ae511faaa5922fd3752e5894a9d0fd24c525aa22cc5d3b2745`, vinculada ao SHA do ChipSet original. RPG_RT Test Play ficou preto; esta prancha demonstra a pipeline de origem e a captura BlastEm, mas não a comparação RPG_RT equivalente. Gameplay MP4 ainda não foi refeito para este hash. Estado `IN_PROGRESS`, sem PASS amplo.
