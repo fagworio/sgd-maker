@@ -17,6 +17,11 @@ static void write_u32be(uint8_t *p, uint32_t value) {
     p[3] = (uint8_t)value;
 }
 
+static void write_u16be(uint8_t *p, uint16_t value) {
+    p[0] = (uint8_t)(value >> 8);
+    p[1] = (uint8_t)value;
+}
+
 static void update_crcs(uint8_t *bytes, size_t size) {
     write_u32be(bytes + 24, sgdp_crc32(bytes + SGDP_HEADER_SIZE, size - SGDP_HEADER_SIZE));
     write_u32be(bytes + 28, sgdp_crc32(bytes, 28));
@@ -62,6 +67,9 @@ int main(int argc, char **argv) {
     uint32_t first_offset;
     uint32_t last_offset;
     uint32_t first_length;
+    size_t optional_entry = 0;
+    size_t presentation_entry = 0;
+    size_t directory_index;
     assert(argc == 2);
     bytes = read_file(argv[1], &size);
     assert(sgdp_crc32((const uint8_t *)"123456789", 9) == UINT32_C(0xCBF43926));
@@ -70,6 +78,33 @@ int main(int argc, char **argv) {
     assert(sgdp_validate_required_types(&package, known, 6) == SGDP_OK);
     assert(sgdp_validate_presentation_references(&package) == SGDP_OK);
     assert(sgdp_validate_required_types(&package, manifest_only, 1) == SGDP_ERR_UNKNOWN_REQUIRED);
+    for (directory_index = 0; directory_index < package.section_count; ++directory_index) {
+        size_t entry = SGDP_HEADER_SIZE + directory_index * SGDP_DIRECTORY_ENTRY_SIZE;
+        if (memcmp(bytes + entry, "TST0", 4) == 0) optional_entry = entry;
+        if (memcmp(bytes + entry, "PRES", 4) == 0 && read_u32be(bytes + entry + 8) == 0)
+            presentation_entry = entry;
+    }
+    assert(optional_entry != 0 && presentation_entry != 0);
+    mutated = (uint8_t *)malloc(size);
+    assert(mutated != NULL);
+    memcpy(mutated, bytes, size);
+    write_u16be(mutated + optional_entry + 4, UINT16_MAX);
+    update_crcs(mutated, size);
+    assert(sgdp_open(mutated, size, 0x2, &package) == SGDP_OK);
+    assert(sgdp_find(&package, (const uint8_t *)"TST0", 0, &section) == SGDP_OK);
+    assert(section.schema_version == UINT16_MAX);
+    free(mutated);
+    assert(sgdp_open(bytes, size, 0x2, &package) == SGDP_OK);
+
+    mutated = (uint8_t *)malloc(size);
+    assert(mutated != NULL);
+    memcpy(mutated, bytes, size);
+    write_u16be(mutated + presentation_entry + 4, 3);
+    update_crcs(mutated, size);
+    assert(sgdp_open(mutated, size, 0x2, &package) == SGDP_OK);
+    assert(sgdp_validate_presentation_references(&package) == SGDP_ERR_PRESENTATION);
+    free(mutated);
+    assert(sgdp_open(bytes, size, 0x2, &package) == SGDP_OK);
     assert(sgdp_find(&package, (const uint8_t *)"MANF", 0, &section) == SGDP_OK);
     assert(sgdp_manifest_v1_read(&section, &manifest) == SGDP_OK);
     assert(memcmp(manifest.source_engine, "RM23", 4) == 0);

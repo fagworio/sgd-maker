@@ -1161,6 +1161,17 @@ mod tests {
         assert_eq!(manifest.compiler_version, [0, 1, 0]);
         assert_eq!(manifest.project_id, "sha256:fixture-a");
         assert_eq!(manifest.source_revision, "sha256:revision-abc");
+
+        let mut unknown_future_schema = package.clone();
+        let optional_entry = HEADER_SIZE + 2 * DIRECTORY_ENTRY_SIZE;
+        put_u16(&mut unknown_future_schema, optional_entry + 4, u16::MAX);
+        let payload_crc = crc32(&unknown_future_schema[HEADER_SIZE..]);
+        put_u32(&mut unknown_future_schema, 24, payload_crc);
+        let header_crc = crc32(&unknown_future_schema[..28]);
+        put_u32(&mut unknown_future_schema, 28, header_crc);
+        let compatible = decode(&unknown_future_schema, 0b10).unwrap();
+        assert_eq!(compatible.sections[2].schema_version, u16::MAX);
+        assert!(!compatible.sections[2].required);
     }
 
     #[test]
@@ -1594,6 +1605,26 @@ mod tests {
         assert_eq!(
             decoded_dangling.validate_presentation_references(),
             Err(PackageError::InvalidPresentation)
+        );
+
+        let mut unsupported_schema = package;
+        let view = decode(&unsupported_schema, 0).unwrap();
+        let scene_index = view
+            .sections
+            .iter()
+            .position(|section| section.section_type == PRESENTATION_TYPE)
+            .unwrap();
+        let directory_entry = HEADER_SIZE + scene_index * DIRECTORY_ENTRY_SIZE;
+        put_u16(&mut unsupported_schema, directory_entry + 4, 3);
+        let payload_crc = crc32(&unsupported_schema[HEADER_SIZE..]);
+        put_u32(&mut unsupported_schema, 24, payload_crc);
+        let header_crc = crc32(&unsupported_schema[..28]);
+        put_u32(&mut unsupported_schema, 28, header_crc);
+        assert!(
+            decode(&unsupported_schema, 0)
+                .unwrap()
+                .validate_presentation_references()
+                .is_err()
         );
     }
 }
