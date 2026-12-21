@@ -189,3 +189,9 @@ Reconciliar o contrato MD08 com o Engineering Standard/P0 sem merge indiscrimina
 
 - Commit local desta integração: `62fe40a2f556bc44b51475d7f33c79173d4a63c8` (`feat(md08): compile project-selected battle assets`), 27 arquivos. Inclui o delta Project Core/IR, seleção e geração de tabelas C, runtime de formação, testes e atualização dos registros. É um commit incremental de branch de desenvolvimento; não declara gates de release aprovados.
 - No momento do checkpoint, branch sem alterações locais após o commit; `origin/feat/md08-real-rtp-graphics` está três commits atrás. Push/CI remotos ainda não foram executados nesta retomada.
+
+
+### Push local do incremento MD08 — 2026-12-21
+
+- Implementação e testes foram commitados localmente em `30dadc4319ea32bb46c9f7cc1d8e6450a745226f` (`feat(md08): compile project-selected battle assets`). A branch local estava três commits à frente de `origin/feat/md08-real-rtp-graphics`.
+- `git push origin feat/md08-real-rtp-graphics` falhou com exit 128: `fatal: could not read Username for 'https://github.com': No such device or address`. `gh` não está instalado; o conector de GitHub teve 403 em tentativa anterior. `git ls-remote` continua acessível para leitura e confirmou o remoto em `3b47d3b236328f44c7a44b154a3bb81d19deb82d`. Nenhum push, PR ou CI remota foi realizado. Não houve alteração de configuração persistente.

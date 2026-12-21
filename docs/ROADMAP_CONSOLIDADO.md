@@ -111,3 +111,6 @@ A tela temporária reportou gravação do slot 1, mas a sessão BlastEm posterio
 - O gerador de tabelas C do exporter tem agora teste de ordem/mapeamento para 2 atores e 2 assets Monster; 14 testes de `md-assets`, fmt e Clippy passam. A formação multi-entidade em runtime ainda não foi homologada.
 
 - Implementação local registrada em `62fe40a2f556bc44b51475d7f33c79173d4a63c8`; testes Rust passam, mas integração/CI remota e homologação da ROM candidata não foram concluídas.
+
+
+Push MD08: commit local `30dadc4319ea32bb46c9f7cc1d8e6450a745226f`; push recusado por ausência de credencial GitHub não interativa, `gh` indisponível e conector anteriormente 403. Remoto permaneceu em `3b47d3b236328f44c7a44b154a3bb81d19deb82d`; sem PR/CI remota.
