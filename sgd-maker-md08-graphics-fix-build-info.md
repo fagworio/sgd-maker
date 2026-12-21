@@ -1,5 +1,11 @@
 # MD08 — dados de build e homologação gráfica
 
+## Atualização PAL.01 — remapeamento ponderado por rampa — 2026-12-21
+
+A seleção global de cores foi mantida após uma alternativa gulosa regredir D1. O custo de remapeamento agora é `distância RGB BGR9² + 2 × distância luminância²`. Na auditoria real de Map0002, D1 permaneceu 3/3 cores e D5 8/9; a perda média de contraste adjacente em D2 caiu de 27,8% para 10,4%; D11 passou de 4 para 5 tons efetivos, com perda média de contraste −35,2%→−4,7%. A reconstrução teve 0 divergências em 47.872 pixels. Header SHA-256: `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a62a2f31fad32`. Essa mudança melhora métricas de quantização, mas não atesta paridade visual da cena nem resolve a alocação global por ChipSet.
+
+Relatório JSON PAL.01: `94cd78368cb3329c8e379a416dc77121cf1e823f5edd6441c993b6fc9808aadb`; prancha PAL.01: `24fb926458cae0cbcf856191bb117cf97bf350af1faed40aabee7d6a5e339707`. A ROM e a captura de runtime não foram reconstruídas nesta microalteração; as comparações anteriores não representam pixels exibidos com este remapeamento.
+
 ## Atualização PAL.01 — quantizador com suporte por tile — 2026-12-21
 
 O ranking de até 15 cores BGR9 usa `frequência + 2×exposição a bordas locais + 24×número de tiles-fonte 8×8 distintos`; níveis de luminância ausentes só são preenchidos substituindo um nível duplicado. A auditoria real de Map0002 (ChipSet Interior SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`) mediu 32 padrões, 47.872 pixels opacos e zero divergências na reconstrução. D1 preserva 3/3 cores; D5 8/9. D2 mantém 2–3/4–5 e D11 4/6; a parede ainda tem perda visível.

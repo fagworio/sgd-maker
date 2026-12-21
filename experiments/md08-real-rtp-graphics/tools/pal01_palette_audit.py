@@ -111,7 +111,7 @@ def nearest_slot(target: int, palette: list[int], active_slots: list[int]) -> in
         active_slots,
         key=lambda slot: (
             sum((((target >> shift) & 7) - ((palette[slot] >> shift) & 7)) ** 2 for shift in (1, 5, 9))
-            + (bgr9_luminance(target) - bgr9_luminance(palette[slot])) ** 2,
+            + 2 * (bgr9_luminance(target) - bgr9_luminance(palette[slot])) ** 2,
             slot,
         ),
     )
@@ -471,7 +471,7 @@ def main() -> None:
     audit = {
         "schema": "pal01.palette_audit.v1",
         "source": {"map_id": report["selected_map_id"], "map_name": report["selected_map_name"], "map_size": [width, height], "chipset": source_entry["requested_name"], "sha256": source_hash, "original_indexed_palette_entries": len(source_palette) // 3, "png_tRNS_alpha": source.info.get("transparency") is not None, "format_transparency_contract": "current RM2K3 import path reserves source palette index 0 for transparent pixels; source indexed PNG has no tRNS alpha chunk"},
-        "compiler_baseline": {"header_sha256": header_hash, "quantizer": "production local-contrast quantizer: rank by source frequency + 2x local edge exposure + 24x distinct 8x8 source-tile support; then fill missing BGR9 luminance levels 0-7 only by replacing a duplicated level; remap by squared 3-bit RGB distance plus squared integer luminance distance", "map_palette_bank": 0, "active_map_palette_slots": active_palette_slots, "effective_cram_palette_bgr9": effective_palette_rows, "bgr9_cram_roundtrip_values_checked": cram_roundtrip_values, "bgr9_cram_roundtrip_exact": cram_roundtrip_values == 512, "unique_source_colors_in_audited_map_cells": len(all_original_palette_counts), "unique_effective_indices_in_audited_map_cells": len(all_effective_counts), "bank_assignment_counts_for_audited_8x8_quadrants": dict(sorted(bank_counts.items()))},
+        "compiler_baseline": {"header_sha256": header_hash, "quantizer": "production local-contrast quantizer: select by frequency + 2x local edge exposure + 24x distinct 8x8 source-tile support, fill missing BGR9 luminance levels only by replacing a duplicate; remap distance = squared 3-bit RGB distance + 2x squared integer luminance distance", "map_palette_bank": 0, "active_map_palette_slots": active_palette_slots, "effective_cram_palette_bgr9": effective_palette_rows, "bgr9_cram_roundtrip_values_checked": cram_roundtrip_values, "bgr9_cram_roundtrip_exact": cram_roundtrip_values == 512, "unique_source_colors_in_audited_map_cells": len(all_original_palette_counts), "unique_effective_indices_in_audited_map_cells": len(all_effective_counts), "bank_assignment_counts_for_audited_8x8_quadrants": dict(sorted(bank_counts.items()))},
         "aggregates": {"patterns": len(pattern_reports), "source_opaque_pixels": total_pixels, "compiled_reconstruction_index_mismatches": total_index_mismatches, "reconstruction_pixel_exact": total_index_mismatches == 0},
         "patterns": pattern_reports,
         "scope_note": "PAL.01 incremental local-contrast quantizer. OKLab is used here solely as an evaluation metric. Palette allocation remains global per ChipSet; no scene/tile allocator, dithering, effects, or runtime palette scheduler is implemented.",

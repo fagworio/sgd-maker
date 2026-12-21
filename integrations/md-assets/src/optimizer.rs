@@ -83,6 +83,21 @@ fn hardware_sprite_count(sprites: &[SpriteRectSpec]) -> usize {
         .sum()
 }
 
+fn bgr9_ramp_distance(left: u16, right: u16) -> u64 {
+    let channel = |color: u16, shift: u32| i32::from((color >> shift) & 7);
+    let dr = channel(left, 1) - channel(right, 1);
+    let dg = channel(left, 5) - channel(right, 5);
+    let db = channel(left, 9) - channel(right, 9);
+    let luma = |color: u16| {
+        let r = i32::from(channel(color, 1));
+        let g = i32::from(channel(color, 5));
+        let b = i32::from(channel(color, 9));
+        (299 * r + 587 * g + 114 * b + 500) / 1000
+    };
+    let dy = luma(left) - luma(right);
+    (dr * dr + dg * dg + db * db + 2 * dy * dy) as u64
+}
+
 /// Quantizes an arbitrary 256-color indexed image deterministically into 15 usable BGR9 colors
 /// (slot 0 preserved as transparent) and remaps all pixel indices to `0..=15`.
 pub fn quantize_to_md_palette15(palette_rgb: &[[u8; 3]], indices: &[u8]) -> (MdPalette, Vec<u8>) {
@@ -237,9 +252,9 @@ pub fn quantize_to_md_palette15_local_contrast(
             .then_with(|| a_color.cmp(b_color))
     });
 
-    // First spend the budget on globally important colors. Then fill missing luminance levels
-    // only by exchanging a redundant level, so ramp preservation cannot evict a distinct material
-    // color that has stronger aggregate support.
+    // Keep the established weighted ranking, then reserve missing luminance levels only by
+    // exchanging a duplicated level. This protects the controlled-map baseline from a greedy
+    // global objective that can overfit colors outside the currently visible autotiles.
     let mut selected = ranked
         .iter()
         .take(15)
@@ -274,15 +289,10 @@ pub fn quantize_to_md_palette15_local_contrast(
     let mut remap = [0u8; 256];
     for (source_index, &rgb) in palette_rgb.iter().enumerate().skip(1).take(255) {
         let target = rgb_to_md_bgr9(rgb[0], rgb[1], rgb[2]);
-        let target_luma = i32::from(luminance(target));
         let mut best_slot = 1u8;
         let mut best_distance = i32::MAX;
         for (slot, &candidate) in colors.iter().enumerate().take(used).skip(1) {
-            let dr = i32::from((target >> 1) & 7) - i32::from((candidate >> 1) & 7);
-            let dg = i32::from((target >> 5) & 7) - i32::from((candidate >> 5) & 7);
-            let db = i32::from((target >> 9) & 7) - i32::from((candidate >> 9) & 7);
-            let dy = target_luma - i32::from(luminance(candidate));
-            let distance = dr * dr + dg * dg + db * db + dy * dy;
+            let distance = bgr9_ramp_distance(target, candidate) as i32;
             if distance < best_distance {
                 best_distance = distance;
                 best_slot = slot as u8;
@@ -349,7 +359,7 @@ pub fn evaluate_scene_budget(
 
 #[cfg(test)]
 mod tests {
-    use super::quantize_to_md_palette15_local_contrast;
+    use super::{bgr9_ramp_distance, quantize_to_md_palette15_local_contrast};
 
     fn luma_level(bgr9: u16) -> u8 {
         let r = (bgr9 >> 1) & 7;
@@ -404,6 +414,14 @@ mod tests {
         let second = quantize_to_md_palette15_local_contrast(&palette, &indices, 4, 2).unwrap();
         assert_eq!(first, second);
         assert!(quantize_to_md_palette15_local_contrast(&palette, &indices, 3, 2).is_err());
+    }
+
+    #[test]
+    fn ramp_distance_weights_luminance_separation() {
+        // The RGB-only distance between the two CRAM colors is 3 * 7^2. The additional
+        // luminance term gives smooth light/dark steps enough weight during remapping.
+        assert_eq!(bgr9_ramp_distance(0x000, 0xeee), 245);
+        assert_eq!(bgr9_ramp_distance(0xeee, 0x000), 245);
     }
 
     #[test]

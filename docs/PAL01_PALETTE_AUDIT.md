@@ -1,6 +1,6 @@
 # PAL.01 — auditoria e baseline do Palette Compiler
 
-**Estado: refinamento incremental de PAL.01; PAL.02 permanece pendente.** A auditoria executável mede a saída do compilador real. O quantizador de produção agora pondera frequência, contraste local e suporte em tiles-fonte 8×8; a paleta ainda é global por ChipSet.
+**Estado: refinamento incremental de PAL.01; PAL.02 permanece pendente.** A auditoria executável mede a saída do compilador real. A seleção pondera frequência, contraste local e suporte em tiles-fonte 8×8; o remapeamento pondera a distância de luminância 2×. A paleta ainda é global por ChipSet.
 
 ## Escopo e reprodução
 
@@ -17,7 +17,7 @@ A regra exige os assets reais, valida o SHA do original e falha se a paleta expo
 
 - `integrations/md-gfx/src/palette.rs::compile_palettes` compila cada imagem de entrada separadamente: conta cores BGR9, mantém até 15 mais frequentes (empate pelo código BGR9 ascendente) e atribui o pixel ao código mais próximo pela distância euclidiana quadrática sem peso sobre os três canais de 3 bits. As entradas são colocadas nos primeiros bancos até o limite de quatro; excesso vira erro e o caminho reporta banco 3 para entradas adicionais. Não é agrupamento de tiles nem planejamento de cena.
 - O consumidor real da ROM usa `quantize_to_md_palette15_local_contrast` para o ChipSet do mapa. Considera o ChipSet inteiro antes de recortar/compilar os autotiles usados. O resultado de mapa é um único array de paleta, fornecido ao `md-map::TilesetInput` com `palette_id` escalar. Isso faz os quatro quadrantes 8×8 de cada tile RM2K3 16×16 usarem o mesmo banco.
-- O quantizador atual de ChipSet, `quantize_to_md_palette15_local_contrast`, classifica cada cor pelo total `frequência + 2 × exposição a bordas locais + 24 × número de tiles-fonte 8×8 distintos`. Seleciona primeiro até 15 cores por esse total e, em seguida, preenche níveis BGR9 de luminância ausentes somente trocando uma cor de nível duplicado. O remapeamento usa distância quadrática RGB de 3 bits mais distância quadrática da luminância inteira. O suporte por tile é um peso espacial genérico; não classifica materiais e não reserva bancos por categoria.
+- O quantizador atual de ChipSet, `quantize_to_md_palette15_local_contrast`, classifica cada cor pelo total `frequência + 2 × exposição a bordas locais + 24 × número de tiles-fonte 8×8 distintos`. Seleciona primeiro até 15 cores por esse total e, em seguida, preenche níveis BGR9 de luminância ausentes somente trocando uma cor de nível duplicado. O remapeamento usa distância quadrática RGB de 3 bits mais `2 × distância quadrática da luminância inteira`. O suporte por tile é um peso espacial genérico; não classifica materiais e não reserva bancos por categoria.
 - O tipo `md-gfx::TileRef` carrega `palette_index` por tile 8×8 e a deduplicação mantém esse atributo. Um teste cobre bancos 0–3 sobre a mesma imagem de tile deduplicada. Isso comprova capacidade do contrato genérico, não uso dinâmico no compilador de mapas ou runtime atual.
 - A seleção de PAL0/1/2/3 e dos assets correspondentes no caminho atual está codificada por consumidor. A auditoria não identifica PAL0–PAL3 como categorias universais nem propõe reservas rígidas.
 - A paleta PNG original do ChipSet tem 256 entradas indexadas e não possui chunk `tRNS`. O importador RM2K3 vigente reserva o índice de origem 0 para transparência. Este contrato vem do formato/caminho de importação; a transparência não é inferida de alpha PNG. A auditoria não presume que o índice 0 possa ser opaco.
@@ -26,17 +26,17 @@ A regra exige os assets reais, valida o SHA do original e falha se a paleta expo
 ## Resultado visual e numérico
 
 ChipSet original SHA-256: `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`.
-Header compilado SHA-256: `513efd92feecbf7095fe439d1ccbaf78bb0f633ab2d48b135a64b341352d6108`.
+Header compilado SHA-256 atual: `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a62a2f31fad32`.
 Foram examinados 32 padrões e 187 células (47.872 pixels opacos). Os 748 quadrantes 8×8 auditados apontam para banco 0. A reconstrução de índices/pixels a partir dos tiles, flips e atributos de palette do header teve **0 divergências**. O JSON guarda paleta original/frequências por padrão, paleta efetiva, frequências descartadas e métricas completas por padrão e célula.
 
 | Bloco | Padrões usados | Cores de origem → efetivas por padrão | ΔOKLab×100 médio por padrão (p95 máximo) | Pixels com cor BGR9 descartada | Alteração de amplitude de luminância |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D1 | 4 | 3 → 3 | 3,08 (5,34) | 0 | +3,0% |
-| D2 | 16 | 4–5 → 2–3 | 3,11 (6,04) | 11.993 | +18,9% a +33,5% |
+| D2 | 16 | 4–5 → 3–4 | 3,74 (19,85) | 11.993 | −27,9% a +33,5% |
 | D5 | 6 | 9 → 8 | 4,76 (11,82) | 308 | +9,3% a +11,3% |
-| D11 | 6 | 6 → 4 | 5,93 (18,93) | 5.466 | −67,5% a +47,9% |
+| D11 | 6 | 6 → 5 | 6,70 (13,52) | 5.466 | −19,3% a +28,3% |
 
-Em relação à iteração anterior do quantizador, que reservava níveis de luminância antes do ranking global, o D1 voltou a preservar as três cores observadas (antes colapsava para uma) e D5 preserva oito das nove (antes, sete). D2 e D11 ainda perdem cores; a parede D11 continua visualmente alterada. Portanto, o peso por tile melhora cores recorrentes e evita a regressão identificada no D1, mas não comprova preservação completa de rampas de materiais nem resolve a alocação global por cena.
+Na atualização recente, uma tentativa de seleção gulosa global foi descartada por reduzir D1 de três cores efetivas a duas. A seleção anterior foi preservada e mudou somente a distância de remapeamento: D1 continuou em 3/3 e D5 em 8/9. D2 reduziu sua perda média de contraste adjacente por padrão de 27,8% para 10,4%; D11 aumentou de quatro para cinco tons efetivos, e a perda média de contraste passou de −35,2% para −4,7% (antes havia contraste excessivo). A perda média de amplitude em D11 passou de −48,3% para −11,4%. D2/D11 ainda descartam cores e a parede lilás permanece visualmente alterada. Esses dados avaliam a quantização e não comprovam paridade da cena.
 
 `ΔOKLab×100` é apenas uma métrica de avaliação, calculada após conversão para cores de tela; não é o algoritmo atual de quantização. A alteração negativa significa aumento da amplitude medida naquele padrão, não “contraste negativo”. A prancha separa ORIG, BGR9 (perda de conversão), PAL15 (perda de seleção), COMPILED e RECON (verde indica igualdade exata). A transparência é desenhada em fundo escuro apenas para visualização; não afirma que esse fundo seja cor CRAM opaca.
 

@@ -1,3 +1,11 @@
+## 2026-12-21 — PAL.01 remapeamento de rampa ponderado — IN_PROGRESS
+
+- Analisado o novo anexo e mantida Map0002 Brian's House como amostra controlada. Uma seleção gulosa global foi testada e descartada por reduzir D1 de 3 cores efetivas para 2; a seleção de paleta validada ficou intacta.
+- O remapeamento BGR9 agora inclui 2× o quadrado da diferença de luminância, além da distância RGB de 3 bits. Isso favorece continuidade das rampas sem identificar materiais por nome nem alterar paletas de assets originais.
+- `make palette-audit` com `--require-real-assets`: 32 padrões/47.872 pixels, zero divergências. D1 continua 3/3 e D5 8/9. D2: perda média de contraste adjacente 27,8%→10,4%; D11: tons efetivos 4→5, perda média de contraste −35,2%→−4,7% e alteração de amplitude −48,3%→−11,4%. São médias por padrão, não prova de paridade visual.
+- Header SHA `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a62a2f31fad32`; ChipSet original SHA permanece `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`. A reconstrução dos tiles/atributos manteve 0 divergências.
+- O relatório identifica melhorias cromáticas e limitações composicionais independentes: árvores, porta e HUD não são atribuídas à quantização sem evidência. A seleção continua global por ChipSet, com alocação por tile/cena pendente para PAL.02.
+
 ## 2026-12-21 — PAL.01 suporte espacial por tile-fonte — IN_PROGRESS
 
 - A reserva de luminância antes do ranking foi removida após a auditoria mostrar colapso de D1 para uma cor. O ranking atual é `freq + 2×exposição a borda + 24×número de tiles-fonte 8×8 distintos`; depois, níveis BGR9 ausentes só entram por substituição de nível duplicado.
