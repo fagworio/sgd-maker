@@ -13,7 +13,7 @@
 #define VIEW_H_PX 224
 #define METATILE_PX 16
 #define MOVE_SPEED_PX 2
-#define BATTLE_FIELD_H_PX 160
+#define BATTLE_FIELD_H_PX 144
 #define BATTLE_HERO_W_PX 48
 #define BATTLE_HERO_H_PX 48
 #define MD08_ASSET_DMA_TILES_PER_FRAME 220
@@ -684,10 +684,10 @@ static void step_menu_input(u16 edge) {
 
 
 static const char *battle_state_code(const BattlerSlot *slot) {
-    if (slot->dead) return "X ";
-    if (slot->poison_turns) return "PS";
-    if (slot->defending) return "DF";
-    return "  ";
+    if (slot->dead) return "X";
+    if (slot->poison_turns) return "P";
+    if (slot->defending) return "D";
+    return " ";
 }
 
 static void load_md08_tiles_staggered(const u32 tiles[][8], u16 tile_base, u16 tile_count) {
@@ -881,17 +881,24 @@ static void render_battle_ui(void) {
     if (!battle.ui_dirty) return;
     battle.ui_dirty = 0;
 
-    VDP_clearTextAreaBG(WINDOW, 0, 20, 40, 8);
-    draw_ui_box(1, 20, 38, 2);
-    draw_ui_box(1, 22, 12, 6);
-    draw_ui_box(13, 22, 17, 6);
+    VDP_clearTextAreaBG(WINDOW, 0, 18, 40, 10);
+    draw_ui_box(1, 18, 38, 4);
+    draw_ui_box(1, 22, 13, 6);
+    draw_ui_box(14, 22, 16, 6);
     draw_ui_box(30, 22, 9, 6);
 
     char line[40];
     sprintf(line, "%-36.36s", battle.log_line);
     VDP_drawTextBG(WINDOW, line, 2, 20);
-    VDP_drawTextBG(WINDOW, "EN H A ST", 2, 22);
-    VDP_drawTextBG(WINDOW, "GROUP H M A S", 14, 22);
+    VDP_drawTextBG(WINDOW, "ENEMY", 2, 22);
+    VDP_drawTextBG(WINDOW, "HP", 9, 22);
+    VDP_drawTextBG(WINDOW, "T", 11, 22);
+    VDP_drawTextBG(WINDOW, "S", 12, 22);
+    VDP_drawTextBG(WINDOW, "GROUP", 15, 22);
+    VDP_drawTextBG(WINDOW, "HP", 21, 22);
+    VDP_drawTextBG(WINDOW, "MP", 24, 22);
+    VDP_drawTextBG(WINDOW, "T", 27, 22);
+    VDP_drawTextBG(WINDOW, "S", 28, 22);
 
     for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
         BattlerSlot *enemy = &battle.enemies[i];
@@ -901,12 +908,11 @@ static void render_battle_ui(void) {
             && battle.chosen_action != ACT_ITEM
             && !(battle.chosen_action == ACT_SKILL && md05_skills[battle.chosen_skill_idx].is_heal)
             && battle.target_cursor == i);
-        if (is_enemy_target) sprintf(line, ">%-3.3s", enemy->name);
-        else sprintf(line, " %-4.4s", enemy->name);
+        sprintf(line, is_enemy_target ? ">%-6.6s" : " %-6.6s", enemy->name);
         VDP_drawTextBG(WINDOW, line, 2, y);
-        draw_ui_bar(6, y, 2, (u16)(enemy->hp > 0 ? enemy->hp : 0), enemy->max_hp, UI_TILE_BAR_HP);
-        draw_ui_bar(8, y, 2, enemy->atb_gauge, 1000, UI_TILE_BAR_ATB);
-        VDP_drawTextBG(WINDOW, battle_state_code(enemy), 10, y);
+        draw_ui_bar(9, y, 2, (u16)(enemy->hp > 0 ? enemy->hp : 0), enemy->max_hp, UI_TILE_BAR_HP);
+        draw_ui_bar(11, y, 1, enemy->atb_gauge, 1000, UI_TILE_BAR_ATB);
+        VDP_drawTextBG(WINDOW, battle_state_code(enemy), 12, y);
     }
 
     for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
@@ -917,11 +923,11 @@ static void render_battle_ui(void) {
             && (battle.chosen_action == ACT_ITEM
                 || (battle.chosen_action == ACT_SKILL && md05_skills[battle.chosen_skill_idx].is_heal))
             && battle.target_cursor == i);
-        sprintf(line, party_target ? ">%-3.3s" : " %-4.4s", actor->name);
-        VDP_drawTextBG(WINDOW, line, 14, y);
-        draw_ui_bar(19, y, 3, (u16)(actor->hp > 0 ? actor->hp : 0), actor->max_hp, UI_TILE_BAR_HP);
-        draw_ui_bar(23, y, 2, (u16)(actor->mp > 0 ? actor->mp : 0), actor->max_mp, UI_TILE_BAR_MP);
-        draw_ui_bar(26, y, 2, actor->atb_gauge, 1000, UI_TILE_BAR_ATB);
+        sprintf(line, party_target ? ">%-5.5s" : " %-5.5s", actor->name);
+        VDP_drawTextBG(WINDOW, line, 15, y);
+        draw_ui_bar(21, y, 2, (u16)(actor->hp > 0 ? actor->hp : 0), actor->max_hp, UI_TILE_BAR_HP);
+        draw_ui_bar(24, y, 2, (u16)(actor->mp > 0 ? actor->mp : 0), actor->max_mp, UI_TILE_BAR_MP);
+        draw_ui_bar(27, y, 1, actor->atb_gauge, 1000, UI_TILE_BAR_ATB);
         VDP_drawTextBG(WINDOW, actor->dead ? "X" : actor->poison_turns ? "P" : actor->defending ? "D" : " ", 28, y);
     }
 
@@ -996,7 +1002,7 @@ static void enter_battle_scene(void) {
     VDP_setHorizontalScroll(BG_B, 0);
     VDP_setVerticalScroll(BG_B, 0);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
-    VDP_setWindowVPos(TRUE, 20);
+    VDP_setWindowVPos(TRUE, 18);
     VDP_setTextPalette(PAL3);
     VDP_setTextPriority(TRUE);
 

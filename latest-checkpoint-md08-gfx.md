@@ -3,7 +3,19 @@
 **Atualizado:** 2026-12-21
 **Estado:** `IN_PROGRESS`
 **Branch/worktree:** `feat/md08-real-rtp-graphics` — `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
-**Commit de implementação mais recente:** `304263ae85a18bd4be1357bd10fc63ed427c74ba` (`fix(md08): show selected battle targets`).
+**Commit de implementação mais recente:** pendente de commit desta revisão.
+
+## Retomada atual — Project Core, viewport, builds e evidência — 2026-12-21
+
+- Project Core expõe, por inspeção read-only, os registros `TroopMember` (`enemy_id`, X/Y, `invisible`) e poses com `battler_index`; `md-ir` e `md-assets` recebem os campos tipados. A compilação real selecionou a tropa 0002 com 3 membros e 2 assets Monster.
+- O viewport de sprites usa 144 px, alinhado ao início da janela na linha 18; o backdrop permanece 320×160. Test Play mostra Horse e dois Mantis à esquerda, Brian à direita e Mantis selecionado; os sprites não invadem os painéis.
+- Duas execuções `make clean` + `make all QA_AUTODEMO=0`, com `--require-real-assets`, QA Fixture e RTP instalado, produziram ROMs byte idênticas: 262144 bytes, SHA-256 `af1b8abc7bd59689c40ac08f5a1b910d94a94bdd3ce85aa603e040a11272727b`; `EXTRA_FLAGS` vazio, sem `-DQA_AUTODEMO`.
+- Passaram `cargo fmt --all -- --check`, Clippy/testes do workspace, `md-ir` (13 testes), `md-assets` (17 testes), teste Project Core focado, `make test` e `git diff --check`. Budget sintético com cursor: 1v1 (5/136 px), 3v2 (12/304 px), 4v4 (7/176 px). O relatório real estima 11 sprites/280 px por scanline; nenhum desses números é amostragem física do VDP.
+- PNGs atuais: exploração `34eb5dc6be41396e686fd2295eee8657a81f3f40e7b3aca0527dfea72da70535`, batalha/alvo `76b837db17cb37a34db28a686d06e0cdcc95271a677f219cee864b37b0f69568`, menu `05a796fd099039535735de12e713ed2d54ab57dc7ef988785f2b6d243c03bb00`, prancha `5e5eb26c9d8242987dc70e8c44e773fd8454e80fbdc3aabd7feded92b58642ed`. A prancha liga `BattleCharSet/Man2 B.png` (`580adedab1eddfc93031aa3cdf945cbc5c9666a7ffbfd6569cc43964752cb2c4`) aos cinco estágios, encerrando na captura desta ROM BlastEm.
+- O MP4 de 15 s H.264/AAC 800×600/48 kHz tem SHA-256 `841477b3bd231f972f60eaf82a94eb0598edc2c61739c54d7dba7b7a5f1596e7`; veio do monitor PipeWire/Pulse ativo, com RMS −23,6 dBFS e pico −12,7 dBFS. O sinal capturado comprova saída não silenciosa, sem avaliação subjetiva da música inteira.
+- A captura equivalente no RPG_RT permanece pendente: o LDB da cópia descartável contém a tropa 0002 `Grassland 2` com três membros, mas `RPG_RT.exe BattleTest HideTitle Window 2` retorna `An invalid enemy group was specified`; nenhuma imagem foi usada como par equivalente.
+- Só há prova runtime real de party 1×3. Formações runtime 3×2/4+, formações especiais, efeitos/poses simultâneos, scanline física, NPC/diálogo e SRAM cold boot continuam sem homologação; MD08 segue `IN_PROGRESS`.
+- O próximo passo é commit/push desta revisão, atualização in-place dos oito IDs Drive existentes e readback completo de nomes, tamanhos e SHA-256.
 
 ## Retomada da seleção de alvo e build atual — 2026-12-21
 

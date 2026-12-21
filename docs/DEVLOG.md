@@ -1,5 +1,16 @@
 # Diário de desenvolvimento
 
+## 2026-12-21 — MD08: Project Core, viewport e recaptura BlastEm — IN_PROGRESS
+
+- A inspeção Project Core agora serializa, em modo read-only, cada `TroopMember` (`enemy_id`, X/Y e `invisible`) e cada pose com `battler_index`; `md-ir` transporta os campos tipados e o exportador consome a IR. A build real selecionou a tropa 0002 com três membros e dois assets Monster.
+- O campo de batalha foi limitado a 144 px para terminar antes da janela que começa na linha 18; o backdrop preserva 320×160 px. A captura atual do BlastEm mostra Horse e dois Mantis à esquerda, Brian à direita, o cursor sobre Mantis e nenhuma entidade invadindo as janelas.
+- Duas execuções limpas `make clean` + `make all QA_AUTODEMO=0`, com `--require-real-assets`, QA Fixture e RTP instalado, geraram ROMs idênticas de 262144 bytes; SHA-256 `af1b8abc7bd59689c40ac08f5a1b910d94a94bdd3ce85aa603e040a11272727b`. `EXTRA_FLAGS` ficou vazio e não houve `-DQA_AUTODEMO`.
+- Passaram `cargo fmt --all -- --check`, Clippy e testes do workspace, `cargo test --manifest-path integrations/md-ir/Cargo.toml` (13), `cargo test --manifest-path integrations/md-assets/Cargo.toml` (17), o teste Project Core focado, `make test` e `git diff --check`. O budget sintético com cursor mede 1v1 (5 sprites/136 px), 3v2 (12/304) e 4v4 (7/176); não substitui amostragem física de scanline.
+- A prancha de cinco estágios usa `BattleCharSet/Man2 B.png` do RTP instalado, SHA-256 `580adedab1eddfc93031aa3cdf945cbc5c9666a7ffbfd6569cc43964752cb2c4`, e termina na captura da ROM `af1b8abc…` no BlastEm. SHA-256 da prancha: `5e5eb26c9d8242987dc70e8c44e773fd8454e80fbdc3aabd7feded92b58642ed`.
+- Capturas atuais: exploração `34eb5dc6…`, batalha/seleção `76b837db…` e menu `05a796fd…`. O MP4 de 15 s H.264/AAC 800×600, capturado do monitor PipeWire/Pulse ativo enquanto BlastEm reproduzia, tem SHA-256 `841477b3bd231f972f60eaf82a94eb0598edc2c61739c54d7dba7b7a5f1596e7`, RMS −23,6 dBFS e pico −12,7 dBFS. Isso comprova sinal de saída capturado; não é avaliação subjetiva da música inteira.
+- A captura equivalente no `RPG_RT.exe` continua pendente: o LDB da cópia descartável contém a tropa 0002 `Grassland 2` com três membros, mas `BattleTest HideTitle Window 2` retorna `An invalid enemy group was specified`; nenhuma imagem foi usada como comparação equivalente.
+- O runtime real ainda comprova só 1×3. 3×2/4×4 foram cobertos por testes sintéticos; não há prova de party real maior, formações especiais, armas/efeitos e poses simultâneas, scanline físico, diálogo/NPC ou SRAM cold boot. `MD08.00-A`, `MD08.02`, `MD08.05` e `MD08.07` ficam `IN_PROGRESS`.
+
 ## 2026-12-20 — MD08 evidência consolidada após autorização da API Project Core — IN_PROGRESS
 
 - A retomada partiu de `129620d` em `/home/joaofagner/workfolder/sgd-maker-md08-gfx`, branch `feat/md08-real-rtp-graphics`, derivada de MD07 `b604809`. A autorização direta do proprietário cobriu membros de tropa e `battler_index` read-only em `crates/project-core` e `shared-architecture`; `plugins/`, `scripts/` e checkout principal ficaram intactos.

@@ -251,7 +251,6 @@ struct TroopInfo {
     name: String,
     member_count: usize,
     page_count: usize,
-    #[serde(skip)]
     members: Vec<TroopMemberInfo>,
 }
 
@@ -293,7 +292,6 @@ struct BattlerAnimationInfo {
     speed: Option<i32>,
     pose_count: usize,
     weapon_count: usize,
-    #[serde(skip)]
     poses: Vec<BattlerAnimationPoseInfo>,
 }
 
@@ -3259,6 +3257,18 @@ mod tests {
         );
         assert_eq!(report.battler_animations[0].poses[1].battler_name, None);
         assert_eq!(report.battler_animations[0].poses[1].battler_index, None);
+
+        let serialized = serde_json::to_value(&report).unwrap();
+        assert_eq!(serialized["troops"][0]["members"][0]["enemy_id"], 3);
+        assert_eq!(serialized["troops"][0]["members"][0]["x"], 48);
+        assert_eq!(serialized["troops"][0]["members"][0]["y"], 72);
+        assert_eq!(serialized["troops"][0]["members"][0]["invisible"], false);
+        assert_eq!(serialized["troops"][0]["members"][1]["invisible"], true);
+        assert_eq!(
+            serialized["battler_animations"][0]["poses"][0]["battler_index"],
+            5
+        );
+        assert!(serialized["battler_animations"][0]["poses"][1]["battler_index"].is_null());
     }
 
     #[test]

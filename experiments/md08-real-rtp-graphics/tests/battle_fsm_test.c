@@ -19,14 +19,14 @@ static void start_test_battle(BattleContext *bc, u8 *inventory) {
 static void test_project_party_order_and_actor_mapping(void) {
     BattleContext bc;
     u8 inventory[MD07_MAX_INV_SLOTS] = { 0 };
-    static const u16 authored_party[] = { 3, 1, 2 };
+    static const u16 authored_party[] = { 3, 1, 2, 0 };
 
-    battle_start_with_party(&bc, 0, authored_party, 3, 12345, 40, 100, 20, 30, 0, 0, inventory);
+    battle_start_with_party(&bc, 0, authored_party, 4, 12345, 40, 100, 20, 30, 0, 0, inventory);
 
     assert(bc.party[0].active && bc.party[0].spec_index == 3 && bc.party[0].asset_index == 0);
     assert(bc.party[1].active && bc.party[1].spec_index == 1 && bc.party[1].asset_index == 1);
     assert(bc.party[2].active && bc.party[2].spec_index == 2 && bc.party[2].asset_index == 2);
-    assert(!bc.party[3].active);
+    assert(bc.party[3].active && bc.party[3].spec_index == 0 && bc.party[3].asset_index == 3);
     assert(bc.party[0].hp == 40);
     assert(bc.party[1].hp == 110);
     assert(bc.party[2].hp == 120);
@@ -102,6 +102,6 @@ int main(void) {
     test_project_party_order_and_actor_mapping();
     test_atb_ready_and_skill_path();
     test_item_path_and_dead_target_skipping();
-    puts("battle FSM: ATB, skills, items and target skipping passed");
+    puts("battle FSM: four-member party, ATB, skills, items and target skipping passed");
     return 0;
 }

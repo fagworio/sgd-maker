@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 
 const MD08_BATTLE_BACKDROP_WIDTH: usize = 320;
 const MD08_BATTLE_BACKDROP_HEIGHT: usize = 160;
+const MD08_BATTLE_VIEWPORT_HEIGHT: i32 = 144;
 const MD08_BATTLE_BACKDROP_MAP_WIDTH: usize = MD08_BATTLE_BACKDROP_WIDTH / 8;
 const MD08_BATTLE_BACKDROP_MAP_HEIGHT: usize = MD08_BATTLE_BACKDROP_HEIGHT / 8;
 const MD08_ASSET_DMA_TILES_PER_FRAME: usize = 220;
@@ -590,7 +591,7 @@ fn clamp_authored_rectangles(
 
 fn layout_party_rectangles(authored: &[SpriteRectSpec]) -> Result<Vec<SpriteRectSpec>, String> {
     const SCREEN_WIDTH: i32 = 320;
-    const FIELD_HEIGHT: i32 = 160;
+    const FIELD_HEIGHT: i32 = MD08_BATTLE_VIEWPORT_HEIGHT;
     const GAP: i32 = 8;
     let region_left = SCREEN_WIDTH / 2 + 8;
     let region_right = SCREEN_WIDTH - 8;
@@ -616,7 +617,7 @@ fn layout_party_rectangles(authored: &[SpriteRectSpec]) -> Result<Vec<SpriteRect
     let rows = (authored.len() as i32 + columns - 1) / columns;
     let group_height = rows * max_height + (rows - 1) * GAP;
     if group_height > FIELD_HEIGHT {
-        return Err("party formation exceeds the 320x160 battle field".to_owned());
+        return Err("party formation exceeds the 320x144 battle viewport".to_owned());
     }
     let start_y = (FIELD_HEIGHT - group_height) / 2;
     Ok(authored
@@ -637,7 +638,7 @@ fn layout_party_rectangles(authored: &[SpriteRectSpec]) -> Result<Vec<SpriteRect
 
 fn layout_enemy_rectangles(authored: &[SpriteRectSpec]) -> Result<Vec<SpriteRectSpec>, String> {
     const SCREEN_WIDTH: i32 = 320;
-    const FIELD_HEIGHT: i32 = 160;
+    const FIELD_HEIGHT: i32 = MD08_BATTLE_VIEWPORT_HEIGHT;
     const RIGHT_EDGE: i32 = SCREEN_WIDTH / 2 + 8;
     const LEFT_MARGIN: i32 = 8;
     let centered = center_anchors_to_rectangles(authored);
@@ -2146,7 +2147,7 @@ mod tests {
                 .iter()
                 .map(|rect| (rect.x, rect.y))
                 .collect::<Vec<_>>(),
-            [(96, 72), (8, 84), (24, 36)]
+            [(96, 72), (8, 72), (24, 36)]
         );
         let mut entities = party;
         entities.extend(enemies);
@@ -2156,6 +2157,79 @@ mod tests {
         assert_eq!(budget.max_sprites_on_scanline, 11);
         assert_eq!(budget.max_sprite_px_on_scanline, 280);
         assert!(budget.scanline_fits);
+    }
+
+    #[test]
+    fn md08_battle_budget_covers_dynamic_one_three_and_four_member_formations() {
+        let actor = |x, y| SpriteRectSpec {
+            x,
+            y,
+            width_px: 48,
+            height_px: 48,
+        };
+        let enemy = |x, y, width_px, height_px| SpriteRectSpec {
+            x,
+            y,
+            width_px,
+            height_px,
+        };
+        let evaluate =
+            |scenario: &str, party_anchors: &[SpriteRectSpec], enemy_anchors: &[SpriteRectSpec]| {
+                let mut entities = layout_party_rectangles(party_anchors).unwrap();
+                entities.extend(layout_enemy_rectangles(enemy_anchors).unwrap());
+                evaluate_project_battle_budget(&entities, 771, 375, 128, 7040)
+                    .unwrap_or_else(|error| panic!("{scenario}: {error}"))
+            };
+
+        let one_vs_one = evaluate("1v1", &[actor(264, 96)], &[enemy(52, 80, 88, 88)]);
+        assert_eq!(
+            (
+                one_vs_one.max_sprites_on_scanline,
+                one_vs_one.max_sprite_px_on_scanline
+            ),
+            (5, 136)
+        );
+
+        let three_vs_two = evaluate(
+            "3v2",
+            &[actor(192, 80), actor(240, 80), actor(288, 80)],
+            &[enemy(52, 44, 88, 88), enemy(132, 132, 72, 72)],
+        );
+        assert_eq!(
+            (
+                three_vs_two.max_sprites_on_scanline,
+                three_vs_two.max_sprite_px_on_scanline
+            ),
+            (12, 304)
+        );
+
+        // Four authored battlers use two rows; varied enemy dimensions and the
+        // target cursor are included in the per-scanline budget.
+        let four_vs_four = evaluate(
+            "4v4",
+            &[
+                actor(192, 44),
+                actor(256, 44),
+                actor(192, 112),
+                actor(256, 112),
+            ],
+            &[
+                enemy(32, 32, 32, 32),
+                enemy(112, 32, 32, 32),
+                enemy(32, 112, 48, 32),
+                enemy(112, 112, 32, 48),
+            ],
+        );
+        assert_eq!(
+            (
+                four_vs_four.max_sprites_on_scanline,
+                four_vs_four.max_sprite_px_on_scanline
+            ),
+            (7, 176)
+        );
+        assert!(
+            one_vs_one.scanline_fits && three_vs_two.scanline_fits && four_vs_four.scanline_fits
+        );
     }
 
     #[test]

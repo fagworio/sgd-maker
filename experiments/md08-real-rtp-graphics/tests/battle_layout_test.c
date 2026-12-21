@@ -30,8 +30,8 @@ static void test_1v1_and_project_mirror(void) {
     const Md08S16 troop_y[] = { 64 };
     Md08BattleRect hero[1];
     Md08BattleRect enemy[1];
-    assert(md08_layout_party(hero_w, hero_h, 1, 320, 160, hero));
-    assert(md08_layout_enemies(troop_x, troop_y, enemy_w, enemy_h, 1, 320, 160, enemy));
+    assert(md08_layout_party(hero_w, hero_h, 1, 320, 144, hero));
+    assert(md08_layout_enemies(troop_x, troop_y, enemy_w, enemy_h, 1, 320, 144, enemy));
     assert(hero[0].x == 264 && enemy[0].x == 48 && enemy[0].y == 24);
     assert(enemy[0].x + enemy[0].width < hero[0].x);
 }
@@ -42,7 +42,7 @@ static void test_authored_actor_positions_are_preserved(void) {
     const Md08U16 widths[] = { 48, 48, 48 };
     const Md08U16 heights[] = { 48, 48, 48 };
     Md08BattleRect actors[3];
-    assert(md08_layout_party_authored(actor_x, actor_y, widths, heights, 3, 320, 160, actors));
+    assert(md08_layout_party_authored(actor_x, actor_y, widths, heights, 3, 320, 144, actors));
     assert(actors[0].x == 240 && actors[0].y == 0);
     assert(actors[1].x == 240 && actors[1].y == 56);
     assert(actors[2].x == 168 && actors[2].y == 28);
@@ -58,8 +58,8 @@ static void test_3v2_dynamic_formation(void) {
     const Md08S16 troop_y[] = { 48, 112 };
     Md08BattleRect heroes[3];
     Md08BattleRect enemies[2];
-    assert(md08_layout_party(hero_w, hero_h, 3, 320, 160, heroes));
-    assert(md08_layout_enemies(troop_x, troop_y, enemy_w, enemy_h, 2, 320, 160, enemies));
+    assert(md08_layout_party(hero_w, hero_h, 3, 320, 144, heroes));
+    assert(md08_layout_enemies(troop_x, troop_y, enemy_w, enemy_h, 2, 320, 144, enemies));
     assert_no_overlap(heroes, 3);
     assert_no_overlap(enemies, 2);
     for (unsigned i = 0; i < 3; i++) assert(heroes[i].x >= 168);
@@ -72,13 +72,13 @@ static void test_mixed_enemy_sizes_keep_authored_positions(void) {
     const Md08S16 troop_x[] = { 132, 44, 68 };
     const Md08S16 troop_y[] = { 108, 120, 80 };
     Md08BattleRect enemies[3];
-    assert(md08_layout_enemies(troop_x, troop_y, widths, heights, 3, 320, 160, enemies));
+    assert(md08_layout_enemies(troop_x, troop_y, widths, heights, 3, 320, 144, enemies));
     assert(enemies[0].x == 96 && enemies[0].y == 72);
-    assert(enemies[1].x == 8 && enemies[1].y == 84);
+    assert(enemies[1].x == 8 && enemies[1].y == 72);
     assert(enemies[2].x == 24 && enemies[2].y == 36);
     for (unsigned i = 0; i < 3; i++) {
         assert(enemies[i].x >= 8 && enemies[i].x + enemies[i].width <= 168);
-        assert(enemies[i].y >= 0 && enemies[i].y + enemies[i].height <= 160);
+        assert(enemies[i].y >= 0 && enemies[i].y + enemies[i].height <= 144);
     }
 }
 
@@ -91,14 +91,14 @@ static void test_4v4_and_mixed_enemy_dimensions(void) {
     const Md08S16 troop_y[] = { 40, 40, 120, 120 };
     Md08BattleRect heroes[4];
     Md08BattleRect enemies[4];
-    assert(md08_layout_party(hero_w, hero_h, 4, 320, 160, heroes));
-    assert(md08_layout_enemies(troop_x, troop_y, enemy_w, enemy_h, 4, 320, 160, enemies));
+    assert(md08_layout_party(hero_w, hero_h, 4, 320, 144, heroes));
+    assert(md08_layout_enemies(troop_x, troop_y, enemy_w, enemy_h, 4, 320, 144, enemies));
     assert_no_overlap(heroes, 4);
     assert_no_overlap(enemies, 4);
     for (unsigned i = 0; i < 4; i++) {
         assert(heroes[i].x >= 168 && heroes[i].x + heroes[i].width <= 312);
         assert(enemies[i].x >= 8 && enemies[i].x + enemies[i].width <= 168);
-        assert(enemies[i].y >= 0 && enemies[i].y + enemies[i].height <= 160);
+        assert(enemies[i].y >= 0 && enemies[i].y + enemies[i].height <= 144);
     }
     // Each 48px-wide composition uses at most two hardware sprites on a scanline;
     // include a two-sprite cursor and remain below the H40 limit of 20.
