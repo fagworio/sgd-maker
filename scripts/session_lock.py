@@ -222,6 +222,80 @@ def release_track_lock(
     return True
 
 
+def inspect_track_lock(
+    track: str,
+    *,
+    locks_root: pathlib.Path = DEFAULT_LOCKS_ROOT,
+) -> dict[str, object]:
+    """Probe the kernel lock without changing its metadata or disturbing its owner."""
+    flock_path = flock_path_for_track(track, locks_root=locks_root)
+    meta_path = lock_path_for_track(track, locks_root=locks_root)
+    metadata = _read_metadata_if_present(meta_path)
+    if not flock_path.exists():
+        return {"track": track, "available": True, "owner": None}
+
+    fd = os.open(flock_path, os.O_RDWR)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            owner = metadata.to_dict() if metadata is not None else None
+            return {"track": track, "available": False, "owner": owner}
+        else:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            return {"track": track, "available": True, "owner": None}
+    finally:
+        os.close(fd)
+
+
+def acquire_track_locks(
+    *,
+    goal_id: str,
+    tracks: list[str],
+    baseline: str,
+    branch: str,
+    worktree: str,
+    checkpoint_revision: str = "",
+    session_id: str | None = None,
+    locks_root: pathlib.Path = DEFAULT_LOCKS_ROOT,
+) -> list[SessionLockRecord]:
+    """Acquire a lock bundle in canonical order, rolling back only this bundle on failure."""
+    ordered = sorted(set(tracks))
+    if not ordered:
+        raise ValueError("at least one track lock is required")
+    if len(ordered) != len(tracks):
+        raise ValueError("duplicate track lock in bundle")
+    acquired: list[SessionLockRecord] = []
+    try:
+        for track in ordered:
+            suffix = f"-{track}" if session_id is not None and len(ordered) > 1 else ""
+            acquired.append(
+                acquire_track_lock(
+                    goal_id=goal_id,
+                    track=track,
+                    baseline=baseline,
+                    branch=branch,
+                    worktree=worktree,
+                    checkpoint_revision=checkpoint_revision,
+                    session_id=f"{session_id}{suffix}" if session_id is not None else None,
+                    locks_root=locks_root,
+                )
+            )
+    except BaseException:
+        for record in reversed(acquired):
+            release_track_lock(record.track, record.session_id, locks_root=locks_root)
+        raise
+    return acquired
+
+
+def release_track_locks(
+    records: list[SessionLockRecord], *, locks_root: pathlib.Path = DEFAULT_LOCKS_ROOT
+) -> None:
+    """Release a successfully acquired bundle in reverse canonical order."""
+    for record in reversed(records):
+        release_track_lock(record.track, record.session_id, locks_root=locks_root)
+
+
 def _guardian_main(args: argparse.Namespace) -> int:
     locks_root = pathlib.Path(args.locks_root)
     record = acquire_track_lock(
@@ -251,6 +325,35 @@ def _guardian_main(args: argparse.Namespace) -> int:
     return 0
 
 
+def _bundle_guardian_main(args: argparse.Namespace) -> int:
+    locks_root = pathlib.Path(args.locks_root)
+    records = acquire_track_locks(
+        goal_id=args.goal_id,
+        tracks=args.track,
+        baseline=args.baseline,
+        branch=args.branch,
+        worktree=args.worktree,
+        checkpoint_revision=args.checkpoint_revision,
+        session_id=args.session_id,
+        locks_root=locks_root,
+    )
+    stop = False
+
+    def _handle_sig(_signum, _frame):
+        nonlocal stop
+        stop = True
+
+    signal.signal(signal.SIGTERM, _handle_sig)
+    signal.signal(signal.SIGINT, _handle_sig)
+    print(json.dumps([record.to_dict() for record in records]), flush=True)
+    try:
+        while not stop:
+            time.sleep(0.5)
+    finally:
+        release_track_locks(records, locks_root=locks_root)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Manage exclusive fcntl.flock track locks.")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -263,9 +366,26 @@ def main() -> int:
     hold.add_argument("--checkpoint-revision", default="")
     hold.add_argument("--session-id", default=None)
     hold.add_argument("--locks-root", default=str(DEFAULT_LOCKS_ROOT))
+    bundle = sub.add_parser("hold-bundle", help="Acquire ordered track locks and hold them as one session.")
+    bundle.add_argument("--goal-id", required=True)
+    bundle.add_argument("--track", action="append", required=True)
+    bundle.add_argument("--baseline", required=True)
+    bundle.add_argument("--branch", required=True)
+    bundle.add_argument("--worktree", required=True)
+    bundle.add_argument("--checkpoint-revision", default="")
+    bundle.add_argument("--session-id", default=None)
+    bundle.add_argument("--locks-root", default=str(DEFAULT_LOCKS_ROOT))
+    probe = sub.add_parser("probe", help="Report kernel lock availability without taking ownership.")
+    probe.add_argument("--track", required=True)
+    probe.add_argument("--locks-root", default=str(DEFAULT_LOCKS_ROOT))
     args = parser.parse_args()
     if args.cmd == "hold":
         return _guardian_main(args)
+    if args.cmd == "hold-bundle":
+        return _bundle_guardian_main(args)
+    if args.cmd == "probe":
+        print(json.dumps(inspect_track_lock(args.track, locks_root=pathlib.Path(args.locks_root))))
+        return 0
     return 2
 
 

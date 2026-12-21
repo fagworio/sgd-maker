@@ -20,6 +20,7 @@ A inspeção do Git encontrou worktrees dedicadas e histórico incremental. Comm
 6. A migração remove leitores duplicados apenas após testes diferenciais mostrarem paridade para os comandos/campos movidos. Sem fixtures e evidência, o comportamento permanece localizado e explicitamente pendente.
 7. Nenhuma decisão deste ADR relaxa a fronteira de escrita LCF ou os gates de Editor/runtime. Leitura estrutural, round-trip de payload conhecido e execução no destino são evidências distintas.
 8. Cada agente trabalha em worktree própria, usa locks de trilha e `shared-architecture` para arquivos transversais, mantém checkpoints reproduzíveis e trata memória histórica como contexto auxiliar.
+9. A continuidade é agendada por tarefas num DAG. Locks ocupados colocam apenas tarefas que requerem aquele recurso em `WAITING_LOCK`; o goal segue ativo se restar tarefa independente executável. O scheduler classifica e observa locks, mas a sessão deve adquirir os locks reais antes de editar.
 
 ## Evidência observada
 
@@ -34,6 +35,8 @@ A inspeção do Git encontrou worktrees dedicadas e histórico incremental. Comm
 ## Consequências e gates
 
 A P0 publica o padrão, o mapa de dependências e a verificação automatizada do workspace raiz. Não há refatoração de parser/IR nesta etapa.
+
+O adendo [DAG_SCHEDULING.md](../DAG_SCHEDULING.md) e o manifesto `task-graph.json` operacionalizam a seleção de tarefas. Os locks legados mantêm exclusividade e compatibilidade; bundles são adquiridos pelo mesmo `session_lock.py`, ordenados lexicalmente, com rollback parcial e liberação reversa. Não se introduzem locks de componente até todos os clientes legados participarem do mesmo protocolo de conflito.
 
 A consolidação P1 deve definir a cobertura semântica e as fontes de verdade antes de migrar parsers. A integração P1 da IR deve manter serialização determinística, diagnósticos de compatibilidade e nenhuma dependência de hardware. A P2 pode introduzir contratos de compilador/runtime após esses gates. A P3 precisa separar EasyRPG, BlastEm, RetroArch, MiSTer e hardware físico por adaptador e evidência próprios.
 

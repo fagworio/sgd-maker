@@ -9,8 +9,11 @@ import unittest
 
 from session_lock import (
     acquire_track_lock,
+    acquire_track_locks,
     flock_path_for_track,
+    inspect_track_lock,
     lock_path_for_track,
+    release_track_locks,
     refresh_track_lock,
     release_track_lock,
 )
@@ -42,7 +45,181 @@ def _contender_worker(
         queue.put(("blocked", worker_id, str(exc)))
 
 
+def _bundle_contender_worker(locks_root_str: str, worker_id: int, tracks: list[str], barrier, queue) -> None:
+    barrier.wait(timeout=10.0)
+    try:
+        records = acquire_track_locks(
+            goal_id="DAG-1",
+            tracks=tracks,
+            baseline="abc",
+            branch=f"track-{worker_id}",
+            worktree=f"/tmp/wt-{worker_id}",
+            session_id=f"bundle-worker-{worker_id}",
+            locks_root=pathlib.Path(locks_root_str),
+        )
+        time.sleep(0.25)
+        release_track_locks(records, locks_root=pathlib.Path(locks_root_str))
+        queue.put(("acquired", worker_id))
+    except RuntimeError as exc:
+        queue.put(("blocked", worker_id, str(exc)))
+
+
 class SessionLockTests(unittest.TestCase):
+    def test_hold_bundle_cli_holds_and_releases_every_track(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    str(pathlib.Path(__file__).resolve().parent / "session_lock.py"),
+                    "hold-bundle",
+                    "--goal-id",
+                    "bundle-cli",
+                    "--track",
+                    "shared-architecture",
+                    "--track",
+                    "megadrive",
+                    "--baseline",
+                    "abc",
+                    "--branch",
+                    "codex/test",
+                    "--worktree",
+                    "/tmp/wt",
+                    "--session-id",
+                    "cli-bundle",
+                    "--locks-root",
+                    tmp,
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                records = json.loads(proc.stdout.readline())
+                self.assertEqual([record["track"] for record in records], ["megadrive", "shared-architecture"])
+                self.assertFalse(inspect_track_lock("megadrive", locks_root=pathlib.Path(tmp))["available"])
+                self.assertFalse(inspect_track_lock("shared-architecture", locks_root=pathlib.Path(tmp))["available"])
+                proc.terminate()
+                proc.wait(timeout=5.0)
+                self.assertEqual(proc.returncode, 0)
+                self.assertTrue(inspect_track_lock("megadrive", locks_root=pathlib.Path(tmp))["available"])
+                self.assertTrue(inspect_track_lock("shared-architecture", locks_root=pathlib.Path(tmp))["available"])
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5.0)
+                if proc.stdout:
+                    proc.stdout.close()
+                if proc.stderr:
+                    proc.stderr.close()
+
+    def test_independent_track_locks_can_be_held_simultaneously(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            md = acquire_track_lock(
+                goal_id="md08",
+                track="megadrive",
+                baseline="abc",
+                branch="track-md",
+                worktree="/tmp/md",
+                session_id="md-holder",
+                locks_root=root,
+            )
+            ai = None
+            try:
+                ai = acquire_track_lock(
+                    goal_id="r10-12",
+                    track="ai-studio",
+                    baseline="abc",
+                    branch="track-ai",
+                    worktree="/tmp/ai",
+                    session_id="ai-holder",
+                    locks_root=root,
+                )
+                self.assertFalse(inspect_track_lock("megadrive", locks_root=root)["available"])
+                self.assertFalse(inspect_track_lock("ai-studio", locks_root=root)["available"])
+            finally:
+                if ai is not None:
+                    release_track_lock("ai-studio", ai.session_id, locks_root=root)
+                release_track_lock("megadrive", md.session_id, locks_root=root)
+
+    def test_opposite_bundle_orders_do_not_deadlock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = multiprocessing.get_context("spawn")
+            barrier = ctx.Barrier(2)
+            queue = ctx.Queue()
+            proc_a = ctx.Process(
+                target=_bundle_contender_worker,
+                args=(tmp, 1, ["shared-architecture", "megadrive"], barrier, queue),
+            )
+            proc_b = ctx.Process(
+                target=_bundle_contender_worker,
+                args=(tmp, 2, ["megadrive", "shared-architecture"], barrier, queue),
+            )
+            proc_a.start()
+            proc_b.start()
+            proc_a.join(timeout=10.0)
+            proc_b.join(timeout=10.0)
+            if proc_a.is_alive():
+                proc_a.kill()
+                proc_a.join(timeout=5.0)
+            if proc_b.is_alive():
+                proc_b.kill()
+                proc_b.join(timeout=5.0)
+            self.assertEqual(proc_a.exitcode, 0)
+            self.assertEqual(proc_b.exitcode, 0)
+            results = [queue.get(timeout=2.0) for _ in range(2)]
+            self.assertEqual(sum(result[0] == "acquired" for result in results), 1, results)
+            self.assertEqual(sum(result[0] == "blocked" for result in results), 1, results)
+
+    def test_bundle_acquires_canonical_order_and_releases_in_reverse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            records = acquire_track_locks(
+                goal_id="DAG-1",
+                tracks=["shared-architecture", "megadrive"],
+                baseline="abc",
+                branch="codex/test",
+                worktree="/tmp/wt",
+                session_id="bundle",
+                locks_root=root,
+            )
+            self.assertEqual([record.track for record in records], ["megadrive", "shared-architecture"])
+            self.assertEqual([record.session_id for record in records], ["bundle-megadrive", "bundle-shared-architecture"])
+            release_track_locks(records, locks_root=root)
+            self.assertTrue(inspect_track_lock("megadrive", locks_root=root)["available"])
+            self.assertTrue(inspect_track_lock("shared-architecture", locks_root=root)["available"])
+
+    def test_bundle_conflict_rolls_back_only_acquired_locks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            owner = acquire_track_lock(
+                goal_id="other",
+                track="shared-architecture",
+                baseline="abc",
+                branch="main",
+                worktree="/tmp/owner",
+                session_id="other-owner",
+                locks_root=root,
+            )
+            try:
+                with self.assertRaises(RuntimeError):
+                    acquire_track_locks(
+                        goal_id="DAG-1",
+                        tracks=["shared-architecture", "megadrive"],
+                        baseline="abc",
+                        branch="codex/test",
+                        worktree="/tmp/wt",
+                        session_id="bundle-fail",
+                        locks_root=root,
+                    )
+                self.assertTrue(inspect_track_lock("megadrive", locks_root=root)["available"])
+                self.assertEqual(
+                    inspect_track_lock("shared-architecture", locks_root=root)["owner"]["session_id"],
+                    owner.session_id,
+                )
+            finally:
+                release_track_lock("shared-architecture", owner.session_id, locks_root=root)
+
     def test_exclusive_acquire_refresh_and_release(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

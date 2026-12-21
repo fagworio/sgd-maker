@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "tasks": [
+    {
+      "id": "p0-architecture-continuity",
+      "title": "P0 architecture and multi-agent continuity",
+      "depends_on": [],
+      "resources": ["main architecture", "shared contracts"],
+      "files": ["AGENTS.md", "docs/ENGINEERING_STANDARD.md", "docs/adr/0029-architecture-boundaries-and-multiagent-continuity.md"],
+      "contracts": ["architecture boundaries", "worktree and lock protocol"],
+      "locks": [],
+      "acceptance": ["P0 merged to main", "required CI checks passed"],
+      "state": "COMPLETED"
+    },
+    {
+      "id": "dag-scheduling-policy",
+      "title": "Dependency-aware concurrency and scheduling policy",
+      "goal_id": "dag-scheduling-concurrency-policy",
+      "depends_on": ["p0-architecture-continuity"],
+      "resources": ["engineering policy", "scheduler"],
+      "files": ["AGENTS.md", "docs/ENGINEERING_STANDARD.md", "docs/adr/0029-architecture-boundaries-and-multiagent-continuity.md", "scripts/session_lock.py", "scripts/dag_scheduler.py"],
+      "contracts": ["session lock protocol", "task-state model", "DAG manifest schema"],
+      "locks": ["concurrency-policy", "shared-architecture"],
+      "acceptance": ["independent ready task remains schedulable when another waits", "conflicting lock remains exclusive", "DAG errors fail closed", "existing hold/release contract remains compatible"],
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "id": "md08-real-assets-runtime",
+      "title": "MD08 real assets and runtime homologation",
+      "depends_on": ["p0-architecture-continuity"],
+      "resources": ["Mega Drive compiler", "assets", "runtime", "BlastEm and QA captures"],
+      "files": ["integrations/md-assets/**", "integrations/md-battle/**", "integrations/md-ir/**", "experiments/md08-real-rtp-graphics/**"],
+      "contracts": ["Project Core projection", "MD IR", "SGDK runtime ABI"],
+      "locks": ["megadrive"],
+      "acceptance": ["candidate is built from current committed source", "real project data reaches exporter and runtime", "functional and graphics gates have linked evidence", "SRAM cold boot has correlated file and runtime evidence"],
+      "state": "READY"
+    },
+    {
+      "id": "r10-12-ai-studio",
+      "title": "R10.12 AI Studio class and actor continuity",
+      "depends_on": ["p0-architecture-continuity"],
+      "resources": ["AI Studio plugin", "Project Core", "QA fixture"],
+      "files": ["plugins/sgd-maker-ai-studio/**", "crates/project-core/**", "scripts/**"],
+      "contracts": ["typed database operations", "QA transaction protocol"],
+      "locks": ["ai-studio"],
+      "acceptance": ["class creation is implemented through supported layers", "actor expansion remains backward compatible", "QA and runtime gates have evidence"],
+      "state": "READY"
+    },
+    {
+      "id": "parser-consolidation",
+      "title": "Consolidate RPG Maker semantic parsing",
+      "depends_on": ["p0-architecture-continuity"],
+      "resources": ["Project Core", "LCF parser", "semantic fixtures"],
+      "files": ["crates/project-core/**", "integrations/md-ir/**", "integrations/md-map/**"],
+      "contracts": ["source import", "diagnostics", "versioned field coverage"],
+      "locks": ["shared-architecture"],
+      "acceptance": ["owners of fields and parsers are inventoried", "differential fixtures cover each migrated field", "no parser is removed without parity evidence"],
+      "state": "READY"
+    },
+    {
+      "id": "ir-consolidation",
+      "title": "Consolidate and version the hardware-neutral IR",
+      "depends_on": ["parser-consolidation"],
+      "resources": ["semantic IR", "serialization"],
+      "files": ["crates/project-core/**", "integrations/md-ir/**"],
+      "contracts": ["IR schema version", "provenance and diagnostics"],
+      "locks": ["shared-architecture"],
+      "acceptance": ["IR serialization is deterministic and versioned", "origin and target types remain separated", "compatibility diagnostics are tested"],
+      "state": "WAITING_DEPENDENCY"
+    },
+    {
+      "id": "aot-compiler-contracts",
+      "title": "Introduce reusable AOT compiler and target contracts",
+      "depends_on": ["ir-consolidation", "md08-real-assets-runtime"],
+      "resources": ["AOT compiler", "target adaptation", "binary package"],
+      "files": ["integrations/md-assets/**", "integrations/md-ir/**", "integrations/md-battle/**"],
+      "contracts": ["Presentation IR", "Target IR", "SGD Game Package"],
+      "locks": ["shared-architecture", "megadrive"],
+      "acceptance": ["proposed contracts have executable schemas and versioning", "package validator rejects malformed and incompatible data", "no contract is described as implemented before runtime proof"],
+      "state": "WAITING_DEPENDENCY"
+    },
+    {
+      "id": "data-driven-runtime-and-ui",
+      "title": "Data-driven runtime and declarative compiled UI",
+      "depends_on": ["aot-compiler-contracts"],
+      "resources": ["SGDK runtime", "UI compiler", "runtime ABI"],
+      "files": ["integrations/md-battle/**", "integrations/md-event/**", "integrations/md-gfx/**"],
+      "contracts": ["runtime package ABI", "declarative UI schema"],
+      "locks": ["megadrive", "shared-architecture"],
+      "acceptance": ["runtime consumes versioned data without per-game code changes", "UI declarations compile to validated runtime data", "resource limits are enforced"],
+      "state": "WAITING_DEPENDENCY"
+    },
+    {
+      "id": "compatibility-matrix",
+      "title": "Expand RPG Maker 2003 compatibility matrix",
+      "depends_on": ["parser-consolidation", "ir-consolidation", "data-driven-runtime-and-ui"],
+      "resources": ["RM2K3 fixtures", "editor and runtime comparisons"],
+      "files": ["fixtures/**", "docs/**", "integrations/**"],
+      "contracts": ["supported source capability matrix"],
+      "locks": ["shared-architecture", "megadrive"],
+      "acceptance": ["each declared capability has a fixture and result", "unsupported cases are explicit", "no broad compatibility claim is inferred from unit tests"],
+      "state": "WAITING_DEPENDENCY"
+    },
+    {
+      "id": "multiplatform-validation",
+      "title": "Validate on EasyRPG, BlastEm, RetroArch, MiSTer and hardware",
+      "depends_on": ["compatibility-matrix"],
+      "resources": ["emulators", "MiSTer", "physical Mega Drive"],
+      "files": ["experiments/**", "docs/**"],
+      "contracts": ["platform adapter evidence"],
+      "locks": ["homologation"],
+      "acceptance": ["each platform has a separate reproducible result", "hardware evidence is distinct from emulation", "failures and unrun gates remain visible"],
+      "state": "WAITING_DEPENDENCY"
+    }
+  ]
+}

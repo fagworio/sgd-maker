@@ -28,6 +28,7 @@ REQUIRED_DOC_HEADINGS = (
     "## Convenções de código e erros",
     "## Testes, evidências e estados",
     "## Protocolo multiagente e worktrees",
+    "## Agendamento por dependências",
     "## Contrato de checkpoint",
     "## Verificações automatizadas",
 )
@@ -74,9 +75,13 @@ def document_contract_issues(root: pathlib.Path = ROOT) -> list[str]:
     roadmap = root / "docs/ROADMAP_CONSOLIDADO.md"
     adr = root / "docs/adr/0029-architecture-boundaries-and-multiagent-continuity.md"
     workflow = root / ".github/workflows/ci.yml"
+    dag_doc = root / "docs/DAG_SCHEDULING.md"
+    dag_manifest = root / "docs/task-graph.json"
+    dag_scheduler = root / "scripts/dag_scheduler.py"
+    session_lock = root / "scripts/session_lock.py"
     issues: list[str] = []
 
-    for path in (agents, standard, roadmap, adr, workflow):
+    for path in (agents, standard, roadmap, adr, workflow, dag_doc, dag_manifest, dag_scheduler, session_lock):
         if not path.is_file():
             issues.append(f"required contract file is missing: {path.relative_to(root)}")
 
@@ -87,11 +92,22 @@ def document_contract_issues(root: pathlib.Path = ROOT) -> list[str]:
     standard_text = standard.read_text(encoding="utf-8")
     adr_text = adr.read_text(encoding="utf-8")
     workflow_text = workflow.read_text(encoding="utf-8")
+    dag_text = dag_doc.read_text(encoding="utf-8")
 
     if "docs/ENGINEERING_STANDARD.md" not in agents_text:
         issues.append("AGENTS.md must reference docs/ENGINEERING_STANDARD.md")
     if "docs/ROADMAP_CONSOLIDADO.md" not in agents_text:
         issues.append("AGENTS.md must reference docs/ROADMAP_CONSOLIDADO.md")
+    if "docs/DAG_SCHEDULING.md" not in agents_text or "docs/task-graph.json" not in agents_text:
+        issues.append("AGENTS.md must reference the DAG scheduling policy and task manifest")
+    if "scripts/session_lock.py" not in dag_text or "hold-bundle" not in dag_text:
+        issues.append("DAG policy must preserve the existing session lock protocol")
+    try:
+        from dag_scheduler import load_tasks
+
+        load_tasks(dag_manifest)
+    except (ImportError, OSError, json.JSONDecodeError, ValueError) as error:
+        issues.append(f"DAG task manifest is invalid: {error}")
     for heading in REQUIRED_DOC_HEADINGS:
         if heading not in standard_text:
             issues.append(f"engineering standard is missing heading: {heading}")

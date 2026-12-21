@@ -86,7 +86,7 @@ A atribuição de autoria por agente não está disponível no histórico Git au
 
 Cada mudança de comportamento inclui testes positivos e negativos no módulo dono e mantém testes de regressão existentes. Formatos LCF incluem testes de integridade/hash e leituras independentes quando disponíveis. Contratos de plugin/MCP incluem validação de schema, transporte e fronteira transacional. Hardware/runtime só recebe `PASS` com execução observada e evidência correspondente.
 
-Use estados `PLANNED`, `IN_PROGRESS`, `PASS`, `BLOCKED`, `FAIL` e `NOT_RUN` com o significado registrado no goal. `PASS` exige o gate funcional específico, comando real, resultado, versão e artefato/hash aplicáveis. Build, teste unitário, captura de mock ou leitura estrutural não substituem Test Play, runtime, áudio, BlastEm ou hardware.
+Os estados de gate `PLANNED`, `IN_PROGRESS`, `PASS`, `BLOCKED`, `FAIL` e `NOT_RUN` continuam descrevendo resultados de engenharia conforme o goal. Estados de execução de tarefas são distintos: `READY`, `IN_PROGRESS`, `WAITING_LOCK`, `WAITING_DEPENDENCY`, `BLOCKED`, `REVIEW_REQUIRED` e `COMPLETED`. Uma tarefa em espera não bloqueia o goal se outra tarefa relevante estiver pronta. `BLOCKED` global exige que todas as atividades relevantes estejam impedidas sem alternativa segura. `PASS` exige o gate funcional específico, comando real, resultado, versão e artefato/hash aplicáveis. Build, teste unitário, captura de mock ou leitura estrutural não substituem Test Play, runtime, áudio, BlastEm ou hardware.
 
 Todo registro técnico diferencia:
 
@@ -101,12 +101,16 @@ Todo registro técnico diferencia:
 1. Ler `AGENTS.md`, este padrão, o goal/checkpoint vigente e os ADRs dos arquivos a tocar.
 2. Registrar `git status`, branch, HEAD, upstream, worktrees e locks. Não alterar nem limpar mudanças que já estavam no checkout.
 3. Fazer cada trilha em branch/worktree própria. O checkout Codex deste projeto usa `/home/joaofagner/.codex/worktrees/<prefix>/<goal>/sgd-maker`; trilhas existentes preservam seus nomes e baselines.
-4. Antes de editar, adquirir o lock da trilha por `scripts/session_lock.py`. Para arquivos compartilhados por mais de uma trilha, adquirir também `shared-architecture`. Locks múltiplos são adquiridos em ordem lexical e liberados na ordem inversa.
-5. Um lock de kernel ocupado impede a edição daquela faixa. A ausência do JSON de metadados não prova que o lock esteja livre. Não remova, recrie ou libere o lock de outra sessão. Avance somente em trabalho independente e registre o bloqueio.
+4. Antes de editar, adquira os locks da tarefa. Para arquivos compartilhados por mais de uma trilha, inclua `shared-architecture`. Use `scripts/session_lock.py hold-bundle` para adquirir vários locks no mesmo processo, em ordem lexical e com liberação reversa. Um probe ou estado do manifesto é apenas uma fotografia; a aquisição real é obrigatória antes de editar.
+5. Um lock de kernel ocupado impede apenas tarefas que precisam daquele recurso. Não remova, recrie ou libere lock de outra sessão. Marque a tarefa `WAITING_LOCK` e consulte o DAG para selecionar outra tarefa cujas dependências estejam satisfeitas e locks livres. A ausência de metadata não prova que o lock esteja livre.
 6. Não edite outra worktree, não transfira arquivos privados e não rebaseie/squashe branches de outra trilha. Integração entre branches usa review/CI e preserva os gates do repositório.
 7. Faça alterações mínimas, inspecione o diff e rode os gates aplicáveis. Se um gate falhar, registre o comando, saída e causa; não esconda a falha com novo status.
 8. Atualize DEVLOG e roadmap local com fatos e pendências. Atualize os artefatos canônicos do Google Drive na pasta plana existente pelos IDs verificados. Não crie cópias para contornar erro de escrita.
-9. Libere somente os locks adquiridos pela sessão, depois de gravar o checkpoint.
+9. Libere somente os locks adquiridos pela sessão, em ordem inversa, depois de gravar o checkpoint.
+
+## Agendamento por dependências
+
+Consulte [DAG_SCHEDULING.md](DAG_SCHEDULING.md) e valide tarefas com `python3 scripts/dag_scheduler.py docs/task-graph.json`. O scheduler não lança processos nem substitui revisão, CI ou homologação.
 
 ## Contrato de checkpoint
 

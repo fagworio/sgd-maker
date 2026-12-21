@@ -1,5 +1,15 @@
 # Diário de desenvolvimento
 
+## 2026-12-20 — Revisão de concorrência e DAG Scheduling — IN_PROGRESS
+
+- Continuação em worktree independente `/home/joaofagner/.codex/worktrees/codex/dag-scheduling/sgd-maker`, branch `codex/dag-scheduling`, baseline `main@fcc2a371`. O checkout principal e seu `RPG_RT.edb` não rastreado foram preservados. A worktree MD08 não foi editada.
+- Corrigida a interpretação operacional: o holder `codex-md08-runtime-evidence-20261221` (PID 2135903 no snapshot desta entrada) ocupava `megadrive`; isso suspende apenas tarefas que pedem esse lock. A P0 de agenda/continuidade pode continuar em worktree separada sob `concurrency-policy` + `shared-architecture`.
+- Introduzidos `docs/task-graph.json`, `docs/DAG_SCHEDULING.md` e `scripts/dag_scheduler.py`: tarefas declaram dependências, recursos, arquivos, contratos, locks, critérios de aceite e estado. O scheduler rejeita ciclos/IDs/dependências inválidas, distingue `WAITING_LOCK` de `WAITING_DEPENDENCY` e mantém tarefas independentes selecionáveis.
+- `scripts/session_lock.py probe` consulta o flock do kernel sem editar metadata nem liberar holders. `hold-bundle` e as funções de bundle adquirem os locks legados em ordem lexical, fazem rollback só do subconjunto adquirido em falha e liberam em ordem inversa; não foram criados locks de componente incompatíveis com clients legados.
+- `python3 -m unittest discover -s scripts -p 'test_*.py' -v`: 57 testes passaram; inclui race de locks, bundles solicitados em ordem oposta, execução simultânea de locks independentes, rollback de bundle, recuperação SIGKILL, scheduler independente com tarefa irmã em `WAITING_LOCK`, ciclo/dependência inválidos e holder real para `IN_PROGRESS`. Após o endurecimento final dos tipos de entrada, os focados passaram de novo: session lock 8, DAG 5.
+- `python3 scripts/verify_architecture_contracts.py`: passou para os seis crates raiz e valida também headings, referências do DAG, existência dos arquivos e manifesto acíclico. `python3 -m json.tool docs/task-graph.json`, `py_compile` nos cinco scripts alterados e `git diff --check` passaram.
+- `python3 scripts/dag_scheduler.py docs/task-graph.json`: classificou MD08 como `WAITING_LOCK` pelo holder observado; R10.12 como `READY`; parser como `WAITING_LOCK` pelo `shared-architecture` desta sessão; tarefas downstream como `WAITING_DEPENDENCY`. O estado desta tarefa foi então alterado para `REVIEW_REQUIRED`, pois os gates locais passaram e integração/revisão ainda não ocorreu. O scheduler é fotografia de elegibilidade, não reserva nem executor: todo agente ainda precisa adquirir os locks reais e obter os gates próprios da tarefa.
+
 ## 2026-12-20 — P0 Auditoria arquitetural e continuidade multiagente — DONE
 
 - Auditoria executada em worktree limpa `codex/p0-architecture-continuity`, baseline `644ca10`. As alterações locais R10.12/QA do checkout principal foram preservadas; a worktree MD08 permaneceu sem edição enquanto o lock `megadrive` estava ocupado.

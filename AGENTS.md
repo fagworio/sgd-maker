@@ -15,7 +15,8 @@
 
 - Siga [docs/ENGINEERING_STANDARD.md](docs/ENGINEERING_STANDARD.md) para arquitetura, erros, testes, locks e checkpoints; consulte o [roadmap consolidado](docs/ROADMAP_CONSOLIDADO.md) antes de cruzar trilhas.
 - No início, registre branch/HEAD, worktrees, locks e `git status`. Preserve alterações já existentes; faça cada trilha em worktree isolada e não edite worktrees de outra trilha.
-- Adquira lock da trilha com `scripts/session_lock.py`; para arquivos compartilhados entre trilhas, use também `shared-architecture`. Locks múltiplos são adquiridos em ordem lexical. Lock kernel ocupado bloqueia alterações naquela faixa, mesmo sem arquivo JSON de metadados.
+- Consulte `docs/task-graph.json` e `docs/DAG_SCHEDULING.md` para escolher trabalho executável. Lock kernel ocupado põe somente tarefas que precisam daquele recurso em `WAITING_LOCK`; continue tarefas independentes cujas dependências e locks estejam livres. Não use nova worktree para contornar o lock do mesmo recurso lógico.
+- Adquira locks com `scripts/session_lock.py hold-bundle` (repetir `--track` para cada lock); a aquisição real em ordem lexical é obrigatória antes de editar. `probe` e scheduler são fotografias e não reservam locks. Não remova lock de outra sessão; registre holder desconhecido como lock ocupado e aguarde ou avance por outra tarefa.
 - O repositório, ADRs, goals/checkpoints e evidências verificadas mantêm a fonte técnica. ai-memory oferece contexto histórico auxiliar. Não declarar `PASS` sem o gate funcional e a evidência exigidos.
 - Checkpoints registram objetivo, trilha, baseline/branch/worktree, commits, arquivos, decisões, comandos/resultados, evidências/hashes, regressões, locks, pendências e próximos passos. Atualize DEVLOG e roadmap sem substituir registros de outras trilhas.
 

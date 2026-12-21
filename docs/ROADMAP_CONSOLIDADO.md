@@ -1,8 +1,8 @@
 # Roadmap consolidado — SGD Maker
 
 **Atualização arquitetural:** 2026-12-20
-**Baseline da trilha AI Studio:** `main@644ca10`
-**Baseline da trilha Mega Drive:** `feat/md08-real-rtp-graphics@0a2b0e2` (worktree ativa, lock `megadrive` ocupado durante a auditoria).
+**Baseline da trilha AI Studio:** `main@fcc2a371` (P0 arquitetural integrada)
+**Snapshot da trilha Mega Drive:** `feat/md08-real-rtp-graphics@23fedc4` (consultado em 2026-12-20; esta branch não alterou aquela worktree).
 
 ## Prioridades e estado verificável
 
@@ -10,6 +10,7 @@
 | --- | --- | --- | --- |
 | P0 | Auditoria arquitetural | `DONE` — inventário, ADR 0029 e verificações passaram | Mapa de módulos, contratos, dependências, ADRs, divergências e evidência publicados. |
 | P0 | Continuidade multiagente | `DONE` — AGENTS, padrão, checkpoint e CI publicados | `AGENTS.md`, padrão, checkpoint e CI permitem retomar por checkout/contratos/evidência sem histórico de modelo. |
+| P0 | Continuidade por DAG | `IN_PROGRESS` nesta branch | Classificar dependências e locks por tarefa; adquirir bundles em ordem lexical; provar que uma tarefa esperando lock não impede outra independente; manter a governança legada compatível. |
 | P0 | MD08.00-A | `IN_PROGRESS` | Aceitar o checkpoint MD08 no lock da trilha: cinco estágios gráficos, assets reais e hashes, testes anti-placeholder, execução BlastEm, áudio XGM2 e ROM reproduzível. |
 | P1 | R10.12 — AI Studio | `IN_PROGRESS` | Fechar `database.class.create` e expansão retrocompatível de Actor em todas as camadas, inclusive Editor e runtime; manter os gates pendentes em DEVLOG. |
 | P1 | Consolidação do parser | `PLANNED` | Centralizar interpretação semântica e diagnósticos; migrar parsers duplicados somente com testes diferenciais. |
@@ -29,7 +30,7 @@
 - A fixture `minimal-lcf` comparou 568 valores, 0 divergências e hashes de entrada inalterados. O resultado é estrutural e sintético.
 - A worktree MD08 e seu lock `megadrive` foram preservados; os gates visuais/auditivos da trilha continuam próprios.
 
-`P0` de arquitetura/continuidade está concluída sem alterar as trilhas de implementação. `MD08.00-A` e `R10.12` seguem independentes. A ordem P1–P3 continua sujeita aos gates de R10.12, MD08, parser e IR acima.
+`P0` de arquitetura/continuidade já foi integrada na main. Esta branch adiciona agendamento DAG incremental sem alterar as trilhas de implementação. `MD08.00-A` e `R10.12` seguem independentes. A ordem P1–P3 continua sujeita aos gates de R10.12, MD08, parser e IR acima; `docs/task-graph.json` registra dependências e locks por tarefa.
 
 ## Baseline auditada e limites
 

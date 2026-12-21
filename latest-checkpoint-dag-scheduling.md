@@ -1,0 +1,42 @@
+# Checkpoint — DAG Scheduling e concorrência incremental
+
+**Goal:** revisão de política de concorrência e continuidade autônoma
+
+**Estado:** `REVIEW_REQUIRED`
+
+**Trilha:** `concurrency-policy`
+
+**Baseline:** `main@fcc2a371f25bbb38a3548ae7d23a2641129ed148`
+
+**Branch/worktree:** `codex/dag-scheduling` — `/home/joaofagner/.codex/worktrees/codex/dag-scheduling/sgd-maker`
+**Locks adquiridos:** `concurrency-policy`, depois `shared-architecture` (ordem lexical; holders desta sessão mantidos vivos até checkpoint/validação).
+
+## Objetivo e decisão
+
+Revisar a concorrência para que uma tarefa que espera um lock não paralise atividades independentes. Locks legados continuam sendo exclusões reais por recurso. O DAG classifica elegibilidade e dependências; não inicia processos, não adquire locks por conta própria e não contorna exclusividade. Recursos compartilhados só podem receber locks finos depois de migração compatível de todos os clients relevantes.
+
+## Alterações nesta branch
+
+- `scripts/session_lock.py`: probe somente leitura do estado do kernel; bundles de locks ordenados lexicalmente, rollback parcial em falha e release reverso; comando `hold-bundle`.
+- `scripts/dag_scheduler.py` e `docs/task-graph.json`: validação de DAG acíclico e IDs/dependências/estados; classificação entre ready, lock/dependency wait e estados explícitos.
+- `docs/DAG_SCHEDULING.md`, `AGENTS.md`, Engineering Standard e ADR 0029: protocolo e semântica dos estados.
+- DEVLOG e roadmap: trilha de política registrada separadamente das trilhas MD08/R10.12.
+
+## Snapshot externo e preservação
+
+O holder MD08 encontrado durante esta continuação foi `codex-md08-runtime-evidence-20261221` na worktree `/home/joaofagner/workfolder/sgd-maker-md08-gfx`, branch `feat/md08-real-rtp-graphics`, baseline `23fedc4`. O probe relatou `megadrive` ocupado; a worktree não foi editada. A main original mantinha `RPG_RT.edb` não rastreado; foi preservado. A worktree R10.12 também não foi editada.
+
+## Evidência e pendências
+
+- O probe do lock `megadrive` detectou holder ativo enquanto a faixa de política continuou executável. Este é o comportamento que o DAG deve preservar.
+- `python3 -m unittest discover -s scripts -p 'test_*.py' -v`: 57 testes passaram.
+- Após o endurecimento final da validação de tipos, repetidos os focados: `test_session_lock.py` 8/8 e `test_dag_scheduler.py` 5/5.
+- `python3 scripts/verify_architecture_contracts.py`: passou e agora valida a presença/referências DAG e o manifesto acíclico.
+- `python3 scripts/dag_scheduler.py docs/task-graph.json`: MD08 `WAITING_LOCK` com owner `codex-md08-runtime-evidence-20261221`; R10.12 `READY`; parser `WAITING_LOCK` por `shared-architecture`; downstream `WAITING_DEPENDENCY`. A própria tarefa de política passou a `REVIEW_REQUIRED` após os gates locais.
+- `python3 -m json.tool docs/task-graph.json`, `python3 -m py_compile` nos scripts tocados e `git diff --check`: passaram. Nenhum código Rust foi alterado, então fmt/Clippy/Cargo não são gates desta mudança Python/docs.
+- Integração/push e CI remota ainda não executados. A integração futura precisa revisar conflitos por path/recurso e os gates da main.
+- A revisão não prova homologação final MD08 nem altera status de gates funcionais dessa trilha.
+
+## Próxima ação
+
+Revisar o diff, fazer commit rastreável e tentar push da branch; depois liberar somente os locks desta sessão. A integração segue sujeita a CI/review remotos.
