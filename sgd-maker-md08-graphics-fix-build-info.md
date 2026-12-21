@@ -372,4 +372,10 @@ O gerador agora seleciona o BlastEm disponível por padrão e publica as dimens�
 
 Map0003 `World Map` (20×15) da fixture QA contém 175 células de água. Uma ROM experimental `QA_AUTODEMO=0`, spawn em (9,6), foi construída duas vezes e resultou em SHA-256 `40ab0732ae618e3e785c23e4c80e0b4a2941162ca2dd1731c7b565d18f50b052` (262144 bytes). BlastEm apresentou três estados de água em quinze capturas. Prancha `sgd-maker-md08-map3-water-cycle.png`: 1920×524, SHA-256 `1da346e852ff560df72fa15663f20420fcc86e1ba225bd57fc968d105a072d61`.
 
-Relatório de orçamento Map0003: 5.600 B tiles + 8.192 B plane tables = 13.792 B VRAM; 10.700 B ROM; 556 B RAM; 256 B DMA estimado por scroll. Cabeçalho de compilação restaurado para Map0002 pelo alvo `make assets` padrão. RPG_RT TestPlay não criou uma janela visível no Xvfb desta rodada; comparação equivalente de água permanece pendente. Esta evidência não muda o status `IN_PROGRESS`.
+Relatório de orçamento Map0003: 5.600 B tiles + 8.192 B plane tables = 13.792 B VRAM; 15.600 B payload ROM; 556 B RAM; 256 B DMA estimado por scroll. Cabeçalho de compilação restaurado para Map0002 pelo alvo `make assets` padrão. RPG_RT TestPlay não criou uma janela visível no Xvfb desta rodada; comparação equivalente de água permanece pendente. Esta evidência não muda o status `IN_PROGRESS`.
+
+## Correção do orçamento do Map Engine — 2026-12-21
+
+O relatório atual foi regenerado a partir da Map0002 real com `--require-real-assets`: 282 tiles únicos, 17.216 B VRAM map-only, 14.152 B payload ROM, 28 B para o elemento nulo de água emitido pelo codegen e 0 B de atualização de água. SHA-256 do JSON atualizado: `3524ef60b2c1df57feaceb75eec4ff2afcca1f075ccd42262d691d9abfc61d1f`.
+
+A amostra Map0003 registrada acima tem 175 entradas de água (4.900 B serializados), com 1.400 B de escrita no tilemap por atualização, além de 13.792 B VRAM e 15.600 B payload ROM. Essa carga ocorre a cada seis frames e não está misturada com o cálculo de DMA de scroll.

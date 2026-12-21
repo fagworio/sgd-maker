@@ -257,3 +257,11 @@ A tabela anterior de quadrantes não correspondia exatamente às regras dos lado
 - [x] Exercitar água real do Map0003 no BlastEm.
 - [ ] Capturar RPG_RT e BlastEm na mesma posição da mesma água.
 - [ ] Validar em runtime as prioridades/oclusão das camadas superiores e completar os gates de MD08.01.
+
+### MD08.01 — custo de água incluído no orçamento (2026-12-21)
+
+- O orçamento anterior omitira `Md03WaterAnimCell` e reescritas do nametable por troca de frame. A revisão tipada conta 28 B de ROM por entrada (x/y e 12 palavras u16) e 8 B de tilemap por entrada em cada atualização, separadamente do DMA de scroll.
+- Map0003 `World Map`: 175 células → 4.900 B de tabela ROM + 1.400 B escritos no tilemap por atualização (runtime a cada seis frames), 13.792 B VRAM, 15.600 B payload ROM e 556 B RAM. Map0002: 282 tiles únicos, 17.216 B VRAM map-only, 14.152 B payload ROM e 0 B de atualização de água. O array vazio do codegen mantém um elemento nulo de 28 B.
+- `md-map` focado passou (11 unitários, 10 integração); formato, Clippy e testes do workspace passaram, com 1 teste ignorado por fixture local. Alteração não muda runtime/ROM. Medidas não incluem todo o custo de CPU/VDP de sprites e UI.
+- [x] Contabilizar água compilada e expor custo de atualização de nametable.
+- [ ] RPG_RT equivalente da água, prioridades/oclusão em runtime e homologação integral permanecem pendentes.

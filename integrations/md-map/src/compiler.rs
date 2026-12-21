@@ -566,6 +566,17 @@ mod water_tests {
             assert_ne!(cell.frames[1], cell.frames[2], "water type {water_type}");
             assert_ne!(cell.frames[0], cell.frames[2], "water type {water_type}");
 
+            let budget = crate::budget::evaluate_map_budget(&compiled, 0);
+            assert_eq!(budget.water_animation_rom_bytes, 28);
+            assert_eq!(budget.water_animation_tilemap_bytes_per_update, 8);
+            assert_eq!(
+                budget.rom_map_data_bytes,
+                budget.tile_vram_bytes
+                    + (map.bg_a_cells.len() + map.bg_b_cells.len()) * 2
+                    + map.collision.cell_masks.len()
+                    + 28
+            );
+
             let palette = MdPalette {
                 colors: [0; 16],
                 used_colors: 1,
