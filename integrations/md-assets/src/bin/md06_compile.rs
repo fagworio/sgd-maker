@@ -5,6 +5,7 @@ use sgd_maker_md_assets::{
     extract_battlecharset_pose_48x48, extract_charset_frames_24x32, extract_chipset_sheets,
     extract_system_ui_slices, pad_center_image, project_battle::ProjectBattleData,
     project_battle::select_project_battle_data, quantize_to_md_palette15,
+    quantize_to_md_palette15_local_contrast,
 };
 use sgd_maker_md_battle::{
     UnsupportedBattlePolicy, compile_battle_database, emit_sgdk_battle_header,
@@ -163,6 +164,44 @@ struct CliConfig {
     require_real_assets: bool,
     comparison_dir: Option<PathBuf>,
     troop_id: Option<u32>,
+    map_id: Option<u32>,
+    start_x: Option<u32>,
+    start_y: Option<u32>,
+}
+
+fn resolve_map_selection<'a>(
+    maps: &'a BTreeMap<u32, MapSource>,
+    project_start_map_id: u32,
+    project_start_x: u32,
+    project_start_y: u32,
+    map_id_override: Option<u32>,
+    start_x_override: Option<u32>,
+    start_y_override: Option<u32>,
+) -> Result<(&'a MapSource, u32, u32), String> {
+    if start_x_override.is_some() != start_y_override.is_some() {
+        return Err("--start-x and --start-y must be provided together".to_owned());
+    }
+    let map_id = map_id_override.unwrap_or(project_start_map_id);
+    let map = maps
+        .get(&map_id)
+        .ok_or_else(|| format!("selected map {map_id} is unavailable in the project"))?;
+    let (x, y) = match (start_x_override, start_y_override) {
+        (Some(x), Some(y)) => (x, y),
+        (None, None) if map_id == project_start_map_id => (project_start_x, project_start_y),
+        (None, None) => {
+            return Err(format!(
+                "--map-id {map_id} differs from the LMT player-start map; --start-x and --start-y are required"
+            ));
+        }
+        _ => unreachable!("paired start coordinates were checked above"),
+    };
+    if x >= map.width || y >= map.height {
+        return Err(format!(
+            "selected start ({x},{y}) is outside map {} ({}x{})",
+            map.id, map.width, map.height
+        ));
+    }
+    Ok((map, x, y))
 }
 
 fn adapt_battle_backdrop(img: &DecodedAssetImage) -> Vec<u8> {
@@ -180,6 +219,9 @@ fn parse_cli() -> Result<CliConfig, String> {
     let mut require_real_assets = false;
     let mut comparison_dir = None;
     let mut troop_id = None;
+    let mut map_id = None;
+    let mut start_x = None;
+    let mut start_y = None;
 
     let mut i = 1;
     while i < args.len() {
@@ -211,6 +253,33 @@ fn parse_cli() -> Result<CliConfig, String> {
                     value
                         .parse::<u32>()
                         .map_err(|error| format!("invalid --troop-id '{value}': {error}"))?,
+                );
+            }
+            "--map-id" => {
+                i += 1;
+                let value = args.get(i).ok_or("--map-id requires an unsigned integer")?;
+                map_id = Some(
+                    value
+                        .parse::<u32>()
+                        .map_err(|error| format!("invalid --map-id '{value}': {error}"))?,
+                );
+            }
+            "--start-x" => {
+                i += 1;
+                let value = args.get(i).ok_or("--start-x requires an unsigned integer")?;
+                start_x = Some(
+                    value
+                        .parse::<u32>()
+                        .map_err(|error| format!("invalid --start-x '{value}': {error}"))?,
+                );
+            }
+            "--start-y" => {
+                i += 1;
+                let value = args.get(i).ok_or("--start-y requires an unsigned integer")?;
+                start_y = Some(
+                    value
+                        .parse::<u32>()
+                        .map_err(|error| format!("invalid --start-y '{value}': {error}"))?,
                 );
             }
             "--out-h" => {
@@ -262,6 +331,9 @@ fn parse_cli() -> Result<CliConfig, String> {
         require_real_assets,
         comparison_dir,
         troop_id,
+        map_id,
+        start_x,
+        start_y,
     })
 }
 
@@ -1050,18 +1122,15 @@ fn main() -> Result<(), String> {
     let player_start = ir_document.source.player_start.as_ref().ok_or_else(|| {
         "project has no validated LMT player start; refusing to select a synthetic map".to_owned()
     })?;
-    let source_map = map_audit.maps.get(&player_start.map_id).ok_or_else(|| {
-        format!(
-            "LMT player start references unavailable map {}",
-            player_start.map_id
-        )
-    })?;
-    if player_start.x >= source_map.width || player_start.y >= source_map.height {
-        return Err(format!(
-            "LMT player start ({},{}) is outside map {} ({}x{})",
-            player_start.x, player_start.y, source_map.id, source_map.width, source_map.height
-        ));
-    }
+    let (source_map, selected_start_x, selected_start_y) = resolve_map_selection(
+        &map_audit.maps,
+        player_start.map_id,
+        player_start.x,
+        player_start.y,
+        cfg.map_id,
+        cfg.start_x,
+        cfg.start_y,
+    )?;
     let source_chipset = map_audit
         .chipsets
         .get(&source_map.chipset_id)
@@ -1152,8 +1221,12 @@ fn main() -> Result<(), String> {
         .collect::<Vec<_>>();
 
     // 1. Compile the LMT player-start map from its referenced real ChipSet.
-    let (exp_pal0, quantized_chipset_indices) =
-        quantize_to_md_palette15(&chipset.palette_rgb, &chipset.indices);
+    let (exp_pal0, quantized_chipset_indices) = quantize_to_md_palette15_local_contrast(
+        &chipset.palette_rgb,
+        &chipset.indices,
+        chipset.width,
+        chipset.height,
+    )?;
     let exp_pal1 = exp_pal0.clone();
     let quantized_chipset = DecodedAssetImage {
         indices: quantized_chipset_indices,
@@ -1382,7 +1455,7 @@ fn main() -> Result<(), String> {
                 &chipset.indices,
             ),
         )?;
-        let exp_sheets = extract_chipset_sheets(&chipset)?;
+        let source_sheets = extract_chipset_sheets(&chipset)?;
         write_png_rgb(
             &cmp_dir.join("chipset_2_ext.png"),
             96,
@@ -1391,28 +1464,37 @@ fn main() -> Result<(), String> {
                 96,
                 64,
                 &chipset.palette_rgb,
-                &exp_sheets.lower_sheet_indices[..96 * 64],
+                &source_sheets.lower_sheet_indices[..96 * 64],
             ),
         )?;
-        let (pal_c, q_c) =
-            quantize_to_md_palette15(&chipset.palette_rgb, &exp_sheets.lower_sheet_indices);
+        let quantized_sheets = extract_chipset_sheets(&quantized_chipset)?;
         write_png_rgb(
             &cmp_dir.join("chipset_3_bgr9.png"),
             96,
             64,
-            &quantized_to_rgb(96, 64, &pal_c, &q_c[..96 * 64]),
+            &quantized_to_rgb(
+                96,
+                64,
+                &exp_pal0,
+                &quantized_sheets.lower_sheet_indices[..96 * 64],
+            ),
         )?;
         let mut rebuilt_c = Vec::new();
         for ty in 0..8 {
             for tx in 0..12 {
-                rebuilt_c.push(tile_from_indices(&q_c, 96, tx * 8, ty * 8));
+                rebuilt_c.push(tile_from_indices(
+                    &quantized_sheets.lower_sheet_indices,
+                    96,
+                    tx * 8,
+                    ty * 8,
+                ));
             }
         }
         write_png_rgb(
             &cmp_dir.join("chipset_4_tiles.png"),
             96,
             64,
-            &decode_4bpp_tiles_grid_to_rgb(&rebuilt_c, 12, 8, &pal_c, false),
+            &decode_4bpp_tiles_grid_to_rgb(&rebuilt_c, 12, 8, &exp_pal0, false),
         )?;
 
         // 2. CharSet Hero Down Walk Frame (24x32)
@@ -1885,7 +1967,7 @@ fn main() -> Result<(), String> {
     ));
     out.push_str(&format!(
         "#define MD08_START_LOGICAL_X {}\n#define MD08_START_LOGICAL_Y {}\n",
-        player_start.x, player_start.y
+        selected_start_x, selected_start_y
     ));
     write_tiles_c(&mut out, "md08_map_tiles_data", &map_tiles_raw);
 
@@ -2009,8 +2091,8 @@ fn main() -> Result<(), String> {
         real_assets_required: cfg.require_real_assets,
         selected_map_id: source_map.id,
         selected_map_name: source_map.name.clone(),
-        selected_map_start_x: player_start.x,
-        selected_map_start_y: player_start.y,
+        selected_map_start_x: selected_start_x,
+        selected_map_start_y: selected_start_y,
         selected_map_width: source_map.width,
         selected_map_height: source_map.height,
         selected_map_chipset_id: source_chipset.id,
@@ -2064,10 +2146,12 @@ mod tests {
         MD08_BATTLE_BACKDROP_MAP_HEIGHT, MD08_BATTLE_BACKDROP_MAP_WIDTH,
         MD08_BATTLE_BACKDROP_WIDTH, adapt_battle_backdrop, assert_non_trivial_tiles,
         evaluate_project_battle_budget, layout_enemy_rectangles, layout_party_rectangles,
-        map_autotile_usage, map_upper_layer_usage, write_battle_sprite_tables_c, MapSource, VdpCell,
+        map_autotile_usage, map_upper_layer_usage, resolve_map_selection,
+        write_battle_sprite_tables_c, MapSource, VdpCell,
     };
     use sgd_maker_md_assets::project_battle::{ActorBattleAssets, BattlePoseAsset};
     use sgd_maker_md_assets::{AssetCategory, AssetOrigin, DecodedAssetImage, SpriteRectSpec};
+    use std::collections::BTreeMap;
     use std::path::PathBuf;
 
     #[test]
@@ -2146,6 +2230,37 @@ mod tests {
         assert!(usage[0].compiled_quadrants.iter().all(|cell| cell.high_priority));
         assert!(usage[0].compiled_quadrants[1].h_flip);
         assert!(usage[0].compiled_quadrants[2].v_flip);
+    }
+
+    #[test]
+    fn map_selection_defaults_to_lmt_and_requires_valid_override_coordinates() {
+        let make_map = |id, name: &str| MapSource {
+            id,
+            name: name.to_owned(),
+            width: 20,
+            height: 15,
+            chipset_id: 1,
+            scroll_type: 0,
+            lower_layer: vec![5000; 20 * 15],
+            upper_layer: vec![10000; 20 * 15],
+        };
+        let maps = BTreeMap::from([(2, make_map(2, "Brian's House")), (3, make_map(3, "World Map"))]);
+
+        let (map, x, y) = resolve_map_selection(&maps, 2, 10, 6, None, None, None).unwrap();
+        assert_eq!((map.id, x, y), (2, 10, 6));
+
+        let (map, x, y) = resolve_map_selection(&maps, 2, 10, 6, Some(3), Some(9), Some(6)).unwrap();
+        assert_eq!((map.id, x, y), (3, 9, 6));
+
+        assert!(resolve_map_selection(&maps, 2, 10, 6, Some(3), None, None)
+            .unwrap_err()
+            .contains("--start-x and --start-y are required"));
+        assert!(resolve_map_selection(&maps, 2, 10, 6, Some(3), Some(20), Some(6))
+            .unwrap_err()
+            .contains("outside map 3"));
+        assert!(resolve_map_selection(&maps, 2, 10, 6, None, Some(9), None)
+            .unwrap_err()
+            .contains("provided together"));
     }
 
     #[test]

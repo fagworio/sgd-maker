@@ -1,5 +1,14 @@
 # Checkpoint MD08 — composição de batalha e formação dinâmica
 
+## Atualização PAL.01 — rampa tonal e contraste local — 2026-12-21
+
+- Anexo analisado: a hipótese de rampa suave é compatível com a auditoria, mas o pipeline confirmado era global por frequência com distância RGB quadrática; não se atribuiu a perda a CRAM/reconstrução.
+- O novo quantizador determinístico mantém transparência, representa os níveis de luminância BGR9 observados e dá peso a cores de bordas locais. Em `ChipSet/Interior.png` (SHA-256 `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`), MSE por canal caiu 0,413→0,347 e erro médio de contraste local 0,247→0,092; tile 3 do tapete regrediu 0,734→0,906. A evidência não esconde essa troca.
+- Estágios 3/4 da prancha agora são gerados da saída de quantização que alimenta o compilador; imagem 96×64 reconstruída dos tiles 8×8 é pixel-idêntica ao estágio 3. Isso comprova consistência do encoder/preview, não fidelidade total visual da cena.
+- Passaram `cargo fmt --all -- --check`, Clippy workspace, `cargo test --workspace`, `cargo test --manifest-path integrations/md-assets/Cargo.toml`, testes FSM/layout C e `git diff --check`. Duas builds limpas `QA_AUTODEMO=0` geraram ROMs byte-idênticas, 262144 bytes, SHA-256 `73efd482b3f02eb2cfb00a7937c1e94eeefbcb5fe249977113103fe6cfcba28a`, sem `-DQA_AUTODEMO` e com `EXTRA_FLAGS` vazio.
+- Captura nova tentada em Xvfb/BlastEm ficou preta por falha do renderer isolado e foi descartada. Não conta como prova visual; comparação de cena e captura BlastEm associada ao novo ROM seguem pendentes. O estado MD08 permanece `IN_PROGRESS`.
+- Limites: permanece uma paleta global por imagem, sem agrupamento de cores por tile, alocação por cena, OKLab de seleção ou dithering. Próximo passo proposto: contrato PAL.02 de pedidos por cena/tile 8×8. Homologação geral MD08 continua `IN_PROGRESS`.
+
 ## Retomada MD08.01 — mapa real da posição inicial — 2026-12-21
 
 - Estado de entrada: branch `feat/md08-real-rtp-graphics`, HEAD `76c55a8b8a41eb54a4c5ba3b1858a48da587b987`; lock `megadrive` adquirido pela sessão `md08-map-engine-20261221` (holder PID 2756479). O holder antigo desta própria tarefa foi autorizado pelo usuário a ser encerrado; a tentativa descartável `RPG_RT.exe` PID 2775721 foi encerrada após screenshot preto.

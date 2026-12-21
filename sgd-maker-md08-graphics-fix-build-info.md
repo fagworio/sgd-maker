@@ -1,5 +1,11 @@
 # MD08 — dados de build e homologação gráfica
 
+## PAL.01 — quantização local de rampa — 2026-12-21
+
+O quantizador de ChipSet mantém uma cor por nível de luminância BGR9 presente, pondera cores frequentes em bordas locais e remapeia com componente de luminância. O algoritmo é global por ChipSet. No recorte real de 96×64 pixels opacos, MSE BGR9 por canal 0,413→0,347 e erro médio de contraste adjacente 0,247→0,092; tile 3 do tapete regrediu 0,734→0,906. Estágio 3 e reconstrução dos tiles 8×8 no estágio 4 são pixel-idênticos. Isso isola erro de quantização de erro de reconstrução.
+
+Dois builds limpos `make clean` + `make all QA_AUTODEMO=0`, fixture real com `--require-real-assets`, `EXTRA_FLAGS` vazio e sem `-DQA_AUTODEMO`, produziram ROMs byte-idênticas: 262144 bytes, SHA-256 `73efd482b3f02eb2cfb00a7937c1e94eeefbcb5fe249977113103fe6cfcba28a`. O teste de captura BlastEm tentado em Xvfb mostrou quadro preto e foi descartado; não há captura visual/runtime nova homologada para esta ROM. MD08 permanece `IN_PROGRESS`.
+
 ## Atualização suplementar — MD08.01 mapa real LMT — 2026-12-21
 
 Worktree `feat/md08-real-rtp-graphics`, commits `c71c870` (mapa LMT/ChipSet real) e `47a2512` (registro do workaround de quota). O exporter usou a fixture QA “SGD Maker QA Fixture” e o RTP instalado, com `--require-real-assets`. O LMT selecionou Map 2 “Brian's House” (20×15), início (10,6), ChipSet 3 “Interior”. A imagem do ChipSet veio de `ChipSet/Interior.png` na fixture, SHA-256 `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`.

@@ -138,6 +138,144 @@ pub fn quantize_to_md_palette15(palette_rgb: &[[u8; 3]], indices: &[u8]) -> (MdP
     )
 }
 
+/// Quantizes an indexed ChipSet while retaining a representative for each available BGR9
+/// luminance level and weighting colors that define local contrast boundaries.
+///
+/// Palette allocation remains global to the supplied image. This is an incremental, deterministic
+/// improvement over frequency-only selection; tile- and scene-level allocation remain separate work.
+pub fn quantize_to_md_palette15_local_contrast(
+    palette_rgb: &[[u8; 3]],
+    indices: &[u8],
+    width: usize,
+    height: usize,
+) -> Result<(MdPalette, Vec<u8>), String> {
+    if width.checked_mul(height) != Some(indices.len()) {
+        return Err(format!(
+            "local-contrast quantizer expected {} pixels for {width}x{height}, got {}",
+            width.saturating_mul(height),
+            indices.len()
+        ));
+    }
+
+    let to_bgr9 = |index: u8| {
+        let rgb = palette_rgb
+            .get(index as usize)
+            .copied()
+            .unwrap_or([0, 0, 0]);
+        rgb_to_md_bgr9(rgb[0], rgb[1], rgb[2])
+    };
+    let luminance = |color: u16| -> u8 {
+        let r = (color >> 1) & 7;
+        let g = (color >> 5) & 7;
+        let b = (color >> 9) & 7;
+        ((299 * r + 587 * g + 114 * b + 500) / 1000) as u8
+    };
+
+    let mut counts = BTreeMap::<u16, usize>::new();
+    let mut local_contrast = BTreeMap::<u16, usize>::new();
+    for (position, &source_index) in indices.iter().enumerate() {
+        if source_index == 0 {
+            continue;
+        }
+        let color = to_bgr9(source_index);
+        *counts.entry(color).or_default() += 1;
+        let x = position % width;
+        let y = position / width;
+        let mut edge_neighbors = 0usize;
+        for (nx, ny) in [
+            (x.wrapping_sub(1), y),
+            (x + 1, y),
+            (x, y.wrapping_sub(1)),
+            (x, y + 1),
+        ] {
+            if nx >= width || ny >= height {
+                continue;
+            }
+            let neighbor_index = indices[ny * width + nx];
+            if neighbor_index != 0
+                && luminance(to_bgr9(neighbor_index)).abs_diff(luminance(color)) >= 2
+            {
+                edge_neighbors += 1;
+            }
+        }
+        *local_contrast.entry(color).or_default() += edge_neighbors;
+    }
+
+    let importance = |color: u16, frequency: usize| {
+        frequency + 2 * local_contrast.get(&color).copied().unwrap_or_default()
+    };
+    let mut ranked: Vec<(u16, usize)> = counts
+        .iter()
+        .map(|(&color, &frequency)| (color, frequency))
+        .collect();
+    ranked.sort_by(|(a_color, a_freq), (b_color, b_freq)| {
+        importance(*b_color, *b_freq)
+            .cmp(&importance(*a_color, *a_freq))
+            .then_with(|| b_freq.cmp(a_freq))
+            .then_with(|| a_color.cmp(b_color))
+    });
+
+    // Keep one salient BGR9 representative in each available luma level before filling by
+    // weighted importance. This preserves the broad shadow-to-highlight ramp under a 15-color cap.
+    let mut selected = Vec::<u16>::with_capacity(15);
+    for level in 0..8 {
+        if let Some(&(color, _)) = ranked
+            .iter()
+            .filter(|(color, _)| luminance(*color) == level)
+            .min_by(|(a_color, a_freq), (b_color, b_freq)| {
+                importance(*b_color, *b_freq)
+                    .cmp(&importance(*a_color, *a_freq))
+                    .then_with(|| b_freq.cmp(a_freq))
+                    .then_with(|| a_color.cmp(b_color))
+            })
+        {
+            selected.push(color);
+        }
+    }
+    for &(color, _) in &ranked {
+        if selected.len() == 15 {
+            break;
+        }
+        if !selected.contains(&color) {
+            selected.push(color);
+        }
+    }
+
+    let mut colors = [0u16; 16];
+    for (slot, color) in selected.iter().copied().enumerate() {
+        colors[slot + 1] = color;
+    }
+    let used = selected.len() + 1;
+    let mut remap = [0u8; 256];
+    for (source_index, &rgb) in palette_rgb.iter().enumerate().skip(1).take(255) {
+        let target = rgb_to_md_bgr9(rgb[0], rgb[1], rgb[2]);
+        let target_luma = i32::from(luminance(target));
+        let mut best_slot = 1u8;
+        let mut best_distance = i32::MAX;
+        for (slot, &candidate) in colors.iter().enumerate().take(used).skip(1) {
+            let dr = i32::from((target >> 1) & 7) - i32::from((candidate >> 1) & 7);
+            let dg = i32::from((target >> 5) & 7) - i32::from((candidate >> 5) & 7);
+            let db = i32::from((target >> 9) & 7) - i32::from((candidate >> 9) & 7);
+            let dy = target_luma - i32::from(luminance(candidate));
+            let distance = dr * dr + dg * dg + db * db + dy * dy;
+            if distance < best_distance {
+                best_distance = distance;
+                best_slot = slot as u8;
+            }
+        }
+        remap[source_index] = best_slot;
+    }
+
+    let out_indices = indices.iter().map(|&index| remap[index as usize]).collect();
+    Ok((
+        MdPalette {
+            colors,
+            used_colors: used,
+        },
+        out_indices,
+    ))
+}
+
 /// Evaluates full VDP budget for a scene (Explore or Battle).
 pub fn evaluate_scene_budget(
     scene_name: &str,
@@ -182,4 +320,64 @@ pub fn evaluate_scene_budget(
         per_frame_dma_bytes,
         dma_fits,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quantize_to_md_palette15_local_contrast;
+
+    fn luma_level(bgr9: u16) -> u8 {
+        let r = (bgr9 >> 1) & 7;
+        let g = (bgr9 >> 5) & 7;
+        let b = (bgr9 >> 9) & 7;
+        ((299 * r + 587 * g + 114 * b + 500) / 1000) as u8
+    }
+
+    #[test]
+    fn local_contrast_quantizer_keeps_luminance_ramp_and_transparency() {
+        let mut colors_by_level = vec![Vec::<[u8; 3]>::new(); 8];
+        for r in 0..8u8 {
+            for g in 0..8u8 {
+                for b in 0..8u8 {
+                    let level = ((299 * u16::from(r)
+                        + 587 * u16::from(g)
+                        + 114 * u16::from(b)
+                        + 500)
+                        / 1000) as usize;
+                    if colors_by_level[level].len() < 2 {
+                        colors_by_level[level].push([r * 32, g * 32, b * 32]);
+                    }
+                }
+            }
+        }
+        assert!(colors_by_level.iter().all(|colors| colors.len() == 2));
+        let palette_rgb = std::iter::once([0, 0, 0])
+            .chain(colors_by_level.iter().flatten().copied())
+            .collect::<Vec<_>>();
+        let mut indices = (1..=16)
+            .flat_map(|index| std::iter::repeat_n(index, 4))
+            .collect::<Vec<_>>();
+        indices[0] = 0;
+
+        let (palette, remapped) =
+            quantize_to_md_palette15_local_contrast(&palette_rgb, &indices, 16, 4).unwrap();
+        let kept_levels = palette.colors[1..palette.used_colors]
+            .iter()
+            .map(|&color| luma_level(color))
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(kept_levels, (0..8).collect());
+        assert_eq!(remapped[0], 0, "source index zero remains transparent");
+        assert!(remapped.iter().all(|&index| index <= 15));
+        assert_eq!(palette.used_colors, 16);
+    }
+
+    #[test]
+    fn local_contrast_quantizer_is_deterministic_and_checks_dimensions() {
+        let palette = vec![[0, 0, 0], [24, 40, 56], [224, 208, 192]];
+        let indices = vec![1, 1, 2, 2, 1, 2, 1, 2];
+        let first = quantize_to_md_palette15_local_contrast(&palette, &indices, 4, 2).unwrap();
+        let second = quantize_to_md_palette15_local_contrast(&palette, &indices, 4, 2).unwrap();
+        assert_eq!(first, second);
+        assert!(quantize_to_md_palette15_local_contrast(&palette, &indices, 3, 2).is_err());
+    }
 }
