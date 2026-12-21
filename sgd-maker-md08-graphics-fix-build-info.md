@@ -6,6 +6,10 @@ Esta execução suplementar usa uma fixture QA descartável cuja party RM2K3 é 
 
 Commit da correção do layout/exporter e dos testes: `421d2e17c4b3aa85e32e2892ab0922e2975d8c48` (`fix(md08): fit four-member party against real troop`).
 
+A regressão adicional `57bb4ee` verifica no renderer C e no exporter Rust que uma formação autorada válida de quatro atores (48×48, arranjo 2×2) mantém as âncoras convertidas para retângulos sem sobreposição. O fallback dinâmico só é usado quando as âncoras são inválidas ou colidem. Repetiram e passaram `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test --manifest-path integrations/md-assets/Cargo.toml` (20 testes), `make -C experiments/md08-real-rtp-graphics test` e `git diff --check`.
+
+O probe de comparação 4×3 com `RPG_RT.exe BattleTest` na cópia QA mostrou apenas o ator listado como party de Test Battle no LDB; a CLI usada não expõe override da party. Uma cópia temporária inspecionada também reportou zero eventos de mapa, logo não forneceu uma rota de batalha equivalente. Não há comparação 4×3 homologada; não contar esse probe como PASS.
+
 | Evidência | Bytes/valor | SHA-256 |
 | --- | ---: | --- |
 | `md08-party4-3enemy-demo.bin` — duas builds limpas idênticas | 262144 | `2116bcf685692abc9ebad95bd5622b2996656b9054db6f8ed7325f9b05e7abcc` |

@@ -129,3 +129,9 @@ A ROM ainda executa apenas um herói contra a tropa real de três inimigos; 3v2/
 ## Publicação MD08 — readback — 2026-12-21
 
 Os oito artefatos autorizados foram atualizados in-place na pasta `Meu Drive / antigravity / sgdmaker`. Readback por metadata retornou tamanho e SHA-256 correspondentes aos arquivos locais; a listagem da pasta confirmou os nomes canônicos diretamente nela. Os IDs e a estrutura plana foram preservados. A branch foi enviada por SSH; o readback final confirmou `feat/md08-real-rtp-graphics` em `d518e7d06de05a9d3c9c73c6ae43ed6cdb44638b`. A homologação ampla continua `IN_PROGRESS`, com matriz de formações reais, efeitos/animações simultâneos, amostragem física de scanline, cold boot SRAM e NPC/diálogo ainda em aberto.
+
+## MD08.07 — regressão de formação autorada — 2026-12-21
+
+- O commit `57bb4ee` acrescenta testes no renderer C e no exporter Rust para quatro atores com âncoras autoradas válidas. A formação 2×2 com sprites 48×48 é mantida após conversão de centros em retângulos e não apresenta interseção. O rearranjo dinâmico permanece fallback para coordenadas inválidas ou retângulos sobrepostos.
+- Passaram `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test --manifest-path integrations/md-assets/Cargo.toml` (20 testes), `make -C experiments/md08-real-rtp-graphics test` e `git diff --check`.
+- A tentativa de `RPG_RT.exe BattleTest` na cópia QA carregou a party gravada no LDB (um ator); não expôs troca de party pela CLI. Uma inspeção da cópia temporária mostrou zero eventos de mapa. Logo, a comparação RPG_RT/BlastEm equivalente 4×3 continua pendente junto às formações especiais, efeitos simultâneos e leitura física de scanline. MD08 continua `IN_PROGRESS`.

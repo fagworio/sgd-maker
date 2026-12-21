@@ -5,6 +5,13 @@
 **Branch/worktree:** `feat/md08-real-rtp-graphics` — `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
 **HEAD no início desta retomada 4×3:** `b8a09a3bfa879289c8b9d501f9c0cae885c23cc5`.
 
+## Retomada da formação autorada — 2026-12-21
+
+- Commit de regressão: `57bb4ee` (`test(md08): preserve authored four-member formation`). O teste C do renderer e o teste Rust do exporter verificam que quatro centros autorados válidos, com sprites 48×48 em arranjo 2×2, são preservados em retângulos sem sobreposição. O fallback dinâmico continua reservado a âncoras inválidas ou sobrepostas.
+- Validações refeitas após a alteração: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test --manifest-path integrations/md-assets/Cargo.toml` (20 testes), `make -C experiments/md08-real-rtp-graphics test` e `git diff --check`; todas passaram.
+- O teste real 4×3 em BlastEm e a ROM reproduzível documentados abaixo não mudaram. Uma tentativa isolada de `RPG_RT.exe BattleTest` na cópia QA exibiu somente um ator porque a party do Test Battle vem do LDB; a CLI não oferece override observado para a party. A cópia de projeto inspecionada também não continha eventos de mapa, então não formou uma cena equivalente 4×3. Isso não é contado como comparação homologada.
+- Permanecem abertos: comparação equivalente 4×3 no RPG_RT.exe, formações especiais e semântica autorada em outros tamanhos, ações/efeitos simultâneos, medição física do VDP por scanline e SRAM cold boot correlacionado à ROM 4×3. O estado geral segue `IN_PROGRESS`.
+
 ## Evidência mais recente — party real 4×3 — 2026-12-21
 
 - Fixture QA descartável: `System.party=[1,2,3,4]` (Zack, Albert, Vance e Craise), tropa 0002 com Horse + dois Mantis. `RPG_RT.ldb`: 388574 bytes, SHA-256 `764d04d7f6ff16b2d9db8473cdd667271b5ef12160c464206d75e371493288fa`. O teste ficou read-only para a fixture.
@@ -12,7 +19,7 @@
 - Commit da formação 4×3 e do layout/testes: `421d2e17c4b3aa85e32e2892ab0922e2975d8c48` (`fix(md08): fit four-member party against real troop`).
 - Captura ao vivo de BlastEm: `experiments/md08-real-rtp-graphics/out/captures/md08-party4-3enemy-battle-menu.png`, 640×480, 37282 bytes, SHA-256 `b593ede4368f245a73c39f9fb5b85d5699d09c3991be729abac768624a97e459`. Mostra os quatro heróis no lado direito e seus indicadores HP/MP/ATB, os três inimigos no lado esquerdo, janela de comandos e ausência de sobreposição visível.
 - Relatório estático do exporter para a batalha: 47 sprites ativos, máximo estimado de 11 sprites/280 px por scanline, 58176 bytes de VRAM e 7040 bytes de DMA; o teste de layout inclui o cursor no cálculo. O budget passa o modelo, mas não substitui medição física de scanline.
-- Passaram: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace`; `cargo test --manifest-path integrations/md-assets/Cargo.toml` (19 testes); `make -C experiments/md08-real-rtp-graphics test`; `git diff --check`.
+- Passaram: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace`; `cargo test --manifest-path integrations/md-assets/Cargo.toml` (20 testes, incluindo preservação da formação autorada 4 membros); `make -C experiments/md08-real-rtp-graphics test`; `git diff --check`.
 - O relatório também marca `unsupported_troop_event_ids=[2]`; o evento da tropa não foi validado. A captura prova composição real 4×3 nessa fixture e ROM. Formações especiais, ataques/efeitos simultâneos, variações de dimensões, comparação equivalente 4×3 no RPG_RT.exe, medição física do VDP e SRAM cold boot desta ROM permanecem gates. MD08 segue `IN_PROGRESS`; a ROM canônica 1×3 e seu gameplay anterior não foram misturados com esta captura suplementar.
 
 ## Snapshot de fixture descartável 2×3 — histórico — 2026-12-21

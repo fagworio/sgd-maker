@@ -599,3 +599,11 @@ A ROM ainda executa apenas um herói contra a tropa real de três inimigos; 3v2/
 - MD08 permanece `IN_PROGRESS`: party real 3×2/4+, formações especiais, animações/efeitos simultâneos, scanline física, SRAM cold boot da candidata atual e paridade integral de UI/fundo continuam pendentes. Não há PASS amplo.
 - Commit `30980fcd0428cd271f5270a0ec66d0d7fb1fdd64` (`fix(md08): clear event window on battle transition`) registrado e enviado por SSH. O readback `git ls-remote` confirmou esse SHA como HEAD de `feat/md08-real-rtp-graphics`.
 - Os seis arquivos de build/captura e os dois documentos canônicos foram atualizados in-place nos IDs Drive existentes. O readback metadata confirmou SHA-256, tamanho e parent `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF` para os oito; a listagem direta confirmou os nomes na raiz plana, sem cópias/subpastas novas.
+
+
+## 2026-12-21 — MD08.07 preservação da formação autorada — IN_PROGRESS
+
+- O commit `57bb4ee` acrescenta regressão C no layout do renderer e regressão Rust no exporter: quatro centros autorados válidos para sprites 48×48 permanecem no arranjo 2×2, sem sobreposição. O rearranjo dinâmico segue condicionado a âncoras inválidas ou colidentes.
+- Revalidação após os testes: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test --manifest-path integrations/md-assets/Cargo.toml` (20 aprovados), `make -C experiments/md08-real-rtp-graphics test` (layout até 4×4 e FSM ATB) e `git diff --check`; todos passaram.
+- O probe `RPG_RT.exe BattleTest` na cópia QA carregou só o membro de party salvo no LDB; não foi observado argumento de CLI para trocar a party. A cópia temporária inspecionada não tinha evento de mapa. Portanto não há comparativo equivalente 4×3. Esta tentativa não altera o LDB original e não fecha o gate visual.
+- MD08 permanece `IN_PROGRESS`: faltam comparação equivalente 4×3 no RPG_RT.exe, semântica de formações especiais, ações/efeitos simultâneos, medida física de sprites/scanline e cold boot SRAM correlacionado à ROM 4×3.
