@@ -5,19 +5,20 @@
 **Branch:** `feat/md08-real-rtp-graphics`
 **Worktree:** `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
 **Base:** `feat/md07-audio-menus-sram@b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d`
-**Commit de implementação desta retomada, enviado e lido de volta:** `f3b5050eed299fffba7132b73270441ffb9fbfb8`
+**Commit de implementação atual:** `304263ae85a18bd4be1357bd10fc63ed427c74ba` (`fix(md08): show selected battle targets`)
 
 ## Retomada canônica — 2026-12-21
 
 Esta seção e a tabela de hashes abaixo descrevem a candidata atual e substituem os hashes de ROM/capturas anteriores mantidos no histórico deste documento.
 
 - O Project Core read-only e a IR 1.2 agora transportam a ordem de `System.party`. O compilador seleciona somente esses membros como party de batalha, mantém a tabela completa de atores para referências do Event VM e associa o índice da pose ao slot da party. A fixture QA real declara `System.party=[1]`; o banco contém dois atores, mas a batalha usa um herói contra a tropa 0002 de três membros (Horse + dois Mantis). Não se forçou uma party maior que a do projeto.
-- Duas builds independentes limpas, com `QA_AUTODEMO=0`, `--require-real-assets` e RTP instalado, produziram ROMs idênticas de 262144 bytes: SHA-256 `178022a753d0d2920e91360e48009956a38f9ee5535b40c02f2750472b079d48`. `EXTRA_FLAGS` ficou vazio; não foi usado `-DQA_AUTODEMO`.
+- Duas cópias limpas independentes, compiladas com `QA_AUTODEMO=0`, `--require-real-assets`, a fixture QA R03 e RTP instalado, produziram ROMs byte idênticas de 262144 bytes: SHA-256 `94e8b403b2c08127d4f9b0e3e65842474dc25c1e97fa82a8668944263a9f548f`. `EXTRA_FLAGS` ficou vazio; não foi usado `-DQA_AUTODEMO`.
 - Passaram `cargo fmt --all -- --check`, formato do workspace `md-assets`, Clippy all-targets do workspace raiz e `md-assets`, testes Rust do workspace (365 aprovados, 7 ignorados), testes de `md-assets` (16 aprovados), `make test` (layout 1v1/3v2/4v4 e FSM ATB) e `git diff --check`.
 - O commit `f3b5050eed299fffba7132b73270441ffb9fbfb8` foi enviado via SSH e `git ls-remote` confirmou o mesmo SHA em `feat/md08-real-rtp-graphics`.
-- Captura atual do BlastEm: exploração `36bb4bf4…`, batalha `aaf008f4…`, menu de exploração `728ff8df…`; a prancha `b63b48f2…` liga BattleCharSet/Man2 B e Monster/Horse aos cinco estágios e, abaixo, compara RPG_RT.exe com esta ROM. O par usa Brian nível 1, tropa 0002 e Grassland e confirma inimigos à esquerda/herói à direita; não prova paridade pixel a pixel da UI e do fundo. O SHA-256 de `RTP/Monster/Horse.png` é `08b5b47d555e01b0d80394e8dae2ba1fb727128192fabbe309daaa12b53cba8f`.
-- O vídeo atual foi capturado por 15 s da ROM `178022…` com X11 e monitor de saída PipeWire/Pulse real, AAC stereo 48 kHz, RMS −23,7 dB e pico −13,2 dB. Ele registra exploração e a janela de menu, não uma sequência de batalha; não conta como prova de batalha ou de toda a trilha XGM2.
-- Os oito artefatos autorizados foram atualizados in-place nos IDs existentes de `Meu Drive / antigravity / sgdmaker`. Metadata readback confirmou tamanho/SHA-256 dos bytes locais; a listagem confirmou os nomes canônicos diretamente na pasta plana.
+- A captura atual do BlastEm foi refeita ao vivo na ROM identificada: após A, a FSM entrou em seleção de alvo, a tela mostrou `Choose enemy target`/`Mantis`/`ENEMY` e o marcador ficou acima do Mantis. A prancha atual (`0ce11028…`) conserva os cinco estágios de conversão e mostra esse estado no estágio 5; a comparação inferior mantém Battle Test em estado de comandos. O par confirma lados e orientação; fundo e composição da UI ainda divergem. Os hashes completos constam na tabela de artefatos.
+- O MP4 atual (`e34c8ddf…`, 416751 bytes) foi capturado por 15 s desta ROM com H.264 640×448 e AAC stereo 48 kHz a partir do monitor de saída PipeWire/Pulse real: RMS −23,6 dB e pico −13,8 dB. O trecho contém a interface de seleção e um turno de inimigo (`Mantis hits Brian 19`); não registra uma ação manual do herói nem atesta qualidade subjetiva integral do XGM2.
+- O commit `304263ae85a18bd4be1357bd10fc63ed427c74ba` corrige mensagens ao entrar/sair da seleção de alvo, mostra o nome do alvo e destaca aliados selecionados. `make test` passou após a mudança; as duas builds limpas do parágrafo anterior são idênticas.
+- A sincronização dos oito artefatos desta revisão no Drive e seu readback por tamanho/SHA-256 serão registrados após a atualização in-place dos IDs existentes em `Meu Drive / antigravity / sgdmaker`.
 - Os dados reais confirmam a orientação inimigos à esquerda / herói à direita. A matriz 3×2, quatro heróis contra múltiplos inimigos, formações especiais, animações/efeitos simultâneos e assets mistos continuam cobertos apenas em parte ou por testes sintéticos. Diálogo/NPC, SRAM cold boot e leitura física de sprites por scanline seguem sem evidência. A prancha atual contém proveniência em cinco estágios e par visual atual `RPG_RT.exe`/BlastEm para 1×3; o par confirma posição/orientação, mas não equivalência total da UI, do fundo ou dos pixels.
 - MD08 permanece `IN_PROGRESS`. Não declarar `PASS` para MD08.00-A, MD08.02, MD08.05 ou MD08.07.
 
@@ -37,10 +38,9 @@ O inventário [docs/MD08_ASSET_INVENTORY.md](docs/MD08_ASSET_INVENTORY.md) regis
 
 ## Builds e verificações
 
-Em duas cópias limpas e independentes, foram executados:
+Em duas cópias limpas e independentes da árvore de fonte, apontadas para a mesma fixture QA R03 e o RTP instalado, foram executados:
 
 ```text
-make clean
 make all QA_AUTODEMO=0
 ```
 
@@ -48,7 +48,7 @@ Ambas usaram o SGDK fixado em `ghcr.io/stephane-d/sgdk@sha256:b0bb8a7171f8f8dcbf
 
 | Artefato | Resultado |
 | --- | --- |
-| ROM nas duas builds | 262144 bytes; SHA-256 `3e9374ce7e4d3d89a354a92d739a643aeb1af4f28c391f04297306a396b3d40a` |
+| ROM nas duas builds limpas atuais | 262144 bytes; SHA-256 `94e8b403b2c08127d4f9b0e3e65842474dc25c1e97fa82a8668944263a9f548f` |
 | `cargo fmt --all -- --check` | passou |
 | `cargo clippy --workspace --all-targets -- -D warnings` | passou |
 | `cargo test --workspace` | passou; saída final sem falhas |
@@ -59,7 +59,7 @@ O relatório `experiments/md08-real-rtp-graphics/build/md06_budget_report.json` 
 
 ## Test Play e áudio/SRAM
 
-BlastEm foi usado para exploração, batalha, menus e gameplay. O MP4 de 15 segundos foi capturado com saída Pulse real do BlastEm, não com driver mudo: RMS −23.5571 dB e pico −12.6089 dB. O áudio XGM2 convertido aparece na captura; esses números provam sinal capturado, não uma avaliação subjetiva de qualidade musical.
+BlastEm foi usado para exploração, batalha, menus e gameplay. O MP4 atual de 15 segundos foi capturado com monitor Pulse/PipeWire real do BlastEm, não com driver mudo: RMS −23,6 dB e pico −13,8 dB. O áudio aparece na captura; esses números provam sinal capturado, não uma avaliação subjetiva de qualidade musical.
 
 O cold boot da candidata MD08 permanece sem PASS: o readback observado anteriormente exibiu slots vazios e o arquivo SRAM observado não mudou. Os arquivos temporários/capturas antigas não ligam shutdown, flush, ROM e leitura ao mesmo estado. Nenhum artefato SRAM é parte da publicação autorizada.
 
@@ -69,12 +69,12 @@ Os seis artefatos binários/visuais abaixo ficam em `experiments/md08-real-rtp-g
 
 | Nome | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `sgd-maker-md08-graphics-fix-demo.bin` | 262144 | `178022a753d0d2920e91360e48009956a38f9ee5535b40c02f2750472b079d48` |
-| `sgd-maker-md08-graphics-fix-gameplay.mp4` | 602791 | `7e4412b01c12a3e24b736bcc9b1492947479c15ffaf76fa27ef7c1149a79d1dd` |
+| `sgd-maker-md08-graphics-fix-demo.bin` | 262144 | `94e8b403b2c08127d4f9b0e3e65842474dc25c1e97fa82a8668944263a9f548f` |
+| `sgd-maker-md08-graphics-fix-gameplay.mp4` | 416751 | `e34c8ddfc9e48f2ea3465e037c7bc2f0d023a66c8f7b686bdc9c66526ddc7ff5` |
 | `sgd-maker-md08-graphics-fix-exploration.png` | 8443 | `36bb4bf41400d11c53d04433a9e391dd22549c202aca538ad08c7de525743a1f` |
-| `sgd-maker-md08-graphics-fix-battle.png` | 19407 | `aaf008f4690d4eaac4614b3be658ba7040bae65298c9b36e497a18f258c43358` |
+| `sgd-maker-md08-graphics-fix-battle.png` | 99408 | `60c68c4577c2d8236734550d5263cebd867106ef8852e8bb8943d9de68870ab4` |
 | `sgd-maker-md08-graphics-fix-menu.png` | 6370 | `728ff8df498230d8acc1ee08cce74b21371605507c3ed147415e3d4df41809ba` |
-| `sgd-maker-md08-graphics-fix-comparison.png` | 4566646 | `b63b48f28673110051561c1bc705bd7a95eca3a8b4b5fc35370c77cedc7f4764` |
+| `sgd-maker-md08-graphics-fix-comparison.png` | 1316897 | `0ce110282528dae7faee11b8bfeba79da0b52a58dd42a5cd3ba27b862a2293a3` |
 
 ## Gates que continuam abertos
 

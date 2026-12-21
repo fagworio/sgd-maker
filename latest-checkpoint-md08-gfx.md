@@ -3,7 +3,18 @@
 **Atualizado:** 2026-12-21
 **Estado:** `IN_PROGRESS`
 **Branch/worktree:** `feat/md08-real-rtp-graphics` — `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
-**Commit de implementação enviado e lido de volta:** `f3b5050eed299fffba7132b73270441ffb9fbfb8`.
+**Commit de implementação mais recente:** `304263ae85a18bd4be1357bd10fc63ed427c74ba` (`fix(md08): show selected battle targets`).
+
+## Retomada da seleção de alvo e build atual — 2026-12-21
+
+- A FSM agora troca a mensagem ao entrar em seleção de alvo e restaura a mensagem do comando ao cancelar. O renderer mostra o nome do alvo e destaca a linha do inimigo/aliado correspondente; os assets System/System2 seguem transformados pelo renderer.
+- Regressão `make test` passou após a mudança: layouts 1×1, 3×2, 4×4, dimensões mistas/geometria inválida e FSM ATB/skills/items/skip de alvo morto; testes novos cobrem mensagens de alvo de ataque, skill, item e cancelamento.
+- Duas cópias de build limpas independentes, `QA_AUTODEMO=0`, `--require-real-assets`, fixture QA R03 e RTP instalado, geraram ROMs byte idênticas de 262144 bytes; SHA-256 `94e8b403b2c08127d4f9b0e3e65842474dc25c1e97fa82a8668944263a9f548f`. `EXTRA_FLAGS` vazio e sem `-DQA_AUTODEMO`.
+- Test Play ao vivo na ROM atual: `xdotool` enviou A no BlastEm e a FSM entrou em seleção de alvo; a mensagem mostra `Choose enemy target`, o painel mostra `Mantis`/`ENEMY` e o marcador fica acima do Mantis. `sgd-maker-md08-graphics-fix-battle.png` mede 800×600, 99408 bytes, SHA-256 `60c68c4577c2d8236734550d5263cebd867106ef8852e8bb8943d9de68870ab4`.
+- A prancha (`2000×1431`, 1316897 bytes, SHA-256 `0ce110282528dae7faee11b8bfeba79da0b52a58dd42a5cd3ba27b862a2293a3`) mantém os cinco estágios Man2 B/Horse e agora usa a captura de seleção de Mantis nos estágios BlastEm; a comparação inferior permanece em estado de comandos de RPG_RT.exe e BlastEm. Ela confirma lado/orientação e registra a divergência de UI/fundo, sem alegar paridade pixel a pixel.
+- O MP4 atual (15 s, 416751 bytes, SHA-256 `e34c8ddfc9e48f2ea3465e037c7bc2f0d023a66c8f7b686bdc9c66526ddc7ff5`) usa esta ROM, H.264 640×448, AAC 48 kHz stereo, captura do monitor PipeWire/Pulse real, RMS −23,6 dB/pico −13,8 dB. O trecho contém a seleção e um turno de inimigo; não mostra ação manual do herói.
+- MD08 continua `IN_PROGRESS`: a fixture real tem `System.party=[1]` e encontro 1×3; party real 3×2/4+, formações especiais, efeitos/poses simultâneos, scanline física, NPC/diálogo e SRAM cold boot permanecem sem homologação. Não marcar `PASS`.
+- A atualização in-place e o readback dos oito IDs no Drive ficam pendentes para este novo bundle; manter a pasta plana e os mesmos IDs.
 
 ## Retomada da party e captura atual — 2026-12-21
 
