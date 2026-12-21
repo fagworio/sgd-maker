@@ -605,3 +605,8 @@ Publicação da comparação Map0002 na pasta plana: captura RPG_RT ID `1aLvq_ld
 
 - O arquivo canônico `sgd-maker-md08-graphics-fix-build-info.md` foi atualizado in-place na pasta plana do Drive (ID `18m8FJOYMBXGEj_jv9kmjTqKO_h-evz6k`, pai `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF`). Readback confirmou 64.463 bytes. O conteúdo mantém a evidência histórica e acrescenta builds reproduzíveis da revisão `28871fa` e pendência de validação visual.
 - SHA-256 local do markdown publicado: `f2c4f53ac56024011d359321ffa8102cc891046eba5d86b4e9efb86fe8babd39`. O candidato ROM continua local e não substituiu o demo canônico.
+## 2026-12-21 — PAL.02 coleta real da cena QA — IN_PROGRESS
+
+- O coletor `md-assets` percorre os tiles realmente referenciados em Map0002 e preserva `PaletteTileSource` para static, autotile, água 3 frames e C-animation; tile superior vazio 10000 é ignorado. `md06_compile` registra request/plan no relatório, mas ainda compila a paleta global e passa `palette_ids_by_tile: None`.
+- Build QA/RTP estrito: 334 requests; máscara permitida PAL0/PAL1 (PAL2 ator, PAL3 System/HUD no runtime atual); atribuições exatas 129 (88/41), 202 conflitos e 3 tiles com 16–18 cores. Header manteve SHA `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a62a2f31fad32`; relatório SHA `33ed037437999f3abc06b532b0a7d03c849196cb919139092243db266dd74a48`.
+- Formato, Clippy workspace e testes workspace passaram (366 aprovados, 7 ignorados); testes focados de coleção/coordenadas passaram. Próximo gate: histogramas por tile, quantização/remapeamento e alocação das duas paletas com regressões por material; não ativar plano parcial. Sem alteração de ROM, runtime, LCF ou assets originais. PAL.02 permanece `IN_PROGRESS`.

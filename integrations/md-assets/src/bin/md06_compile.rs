@@ -6,12 +6,15 @@ use sgd_maker_md_assets::{
     extract_system_ui_slices, pad_center_image, project_battle::ProjectBattleData,
     project_battle::select_project_battle_data, quantize_to_md_palette15,
     quantize_to_md_palette15_local_contrast,
+    collect_scene_palette_request,
 };
 use sgd_maker_md_battle::{
     UnsupportedBattlePolicy, compile_battle_database, emit_sgdk_battle_header,
 };
 use sgd_maker_md_event::{UnsupportedOpcodePolicy, compile_events, emit_sgdk_events_header};
-use sgd_maker_md_gfx::{MdPalette, Tile8x8, deduplicate_tiles_with_flips, rgb_to_md_bgr9};
+use sgd_maker_md_gfx::{
+    MdPalette, Tile8x8, deduplicate_tiles_with_flips, plan_scene_palettes, rgb_to_md_bgr9,
+};
 use sgd_maker_md_ir::{
     IrChoiceCancelMode, IrEventCommand, IrEventLayer, IrEventPage, IrEventTrigger, IrMap,
     IrMapEvent, IrMapKind, IrNpcGraphic, IrPageCondition, IrSwitchOp, IrVariableOp,
@@ -142,6 +145,12 @@ struct Md08AssetBuildReport {
     map_upper_layer_usage: Vec<MapUpperLayerUsage>,
     map_transparent_upper_cells: usize,
     map_water_animation_cells: usize,
+    scene_palette_schema: String,
+    scene_palette_allowed_banks: u8,
+    scene_palette_requested_tiles: usize,
+    scene_palette_assigned_tiles: usize,
+    scene_palette_bank_tile_counts: [usize; 4],
+    scene_palette_diagnostics: Vec<String>,
     map_storage_budget: MapBudgetReport,
     selected_troop_id: u32,
     selected_troop_members: usize,
@@ -1153,6 +1162,11 @@ fn main() -> Result<(), String> {
 
     let chipset =
         resolver.load_indexed_image(AssetCategory::ChipSet, &source_chipset.chipset_name)?;
+    // PAL2 carries character sprites and PAL3 the System/HUD in this runtime scene,
+    // so the map request may use PAL0/PAL1. This is a scene constraint, not a category rule.
+    let scene_palette_collection =
+        collect_scene_palette_request(format!("map-{}", source_map.id), &chipset, source_map, 0b0011)?;
+    let scene_palette_plan = plan_scene_palettes(&scene_palette_collection.request);
     let charset = resolver.load_indexed_image(AssetCategory::CharSet, "Actor1")?;
     let mut actor_pose_images = Vec::with_capacity(project_battle.actor_assets.len() * 4);
     for actor in &project_battle.actor_assets {
@@ -2113,6 +2127,14 @@ fn main() -> Result<(), String> {
         ),
         map_transparent_upper_cells: compiled_start_map.transparent_upper_cells,
         map_water_animation_cells: compiled_start_map.water_animation_cells.len(),
+        scene_palette_schema: scene_palette_plan.schema.clone(),
+        scene_palette_allowed_banks: 0b0011,
+        scene_palette_requested_tiles: scene_palette_collection.request.tiles.len(),
+        scene_palette_assigned_tiles: scene_palette_plan.tiles.len(),
+        scene_palette_bank_tile_counts: std::array::from_fn(|bank| {
+            scene_palette_plan.tiles.iter().filter(|tile| tile.bank as usize == bank).count()
+        }),
+        scene_palette_diagnostics: scene_palette_plan.diagnostics,
         map_storage_budget: evaluate_map_budget(&compiled_maps, 0),
         selected_troop_id: project_battle.selected_troop_id,
         selected_troop_members: project_battle

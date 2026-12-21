@@ -1,6 +1,7 @@
 pub mod optimizer;
 pub mod project_battle;
 pub mod resolver;
+pub mod scene_palette;
 pub mod sheets;
 
 pub use optimizer::{
@@ -13,6 +14,7 @@ pub use resolver::{
     AssetCategory, AssetOrigin, DecodedAssetImage, ResolvedAssetPath, ResourceResolver,
     decode_xyz_indexed,
 };
+pub use scene_palette::{ScenePaletteCollectionV1, collect_scene_palette_request};
 pub use sheets::{
     ChipsetSheets, SystemUiSlices, adapt_image_nearest, encode_sprite_rect_column_major,
     extract_battlecharset_pose_32x32, extract_battlecharset_pose_48x48,

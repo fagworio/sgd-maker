@@ -25,7 +25,9 @@ Antes desta fatia, `md-map` já aceitava atribuição opcional de banco por iden
 
 Em `integrations/md-gfx/src/scene_palette.rs` foram adicionados `ScenePaletteRequestV1` e `TilePaletteRequestV1`, com identificador estável de tile 8×8, cores BGR9 opacas, transparência explícita, máscara de bancos permitidos e prioridade. `plan_scene_palettes` produz quatro slots, atribuições por tile e mapeamentos de cor para índices 1–15. A escolha é determinística e minimiza a quantidade de cores novas introduzidas em cada banco, sem associação fixa entre banco e categoria.
 
-Pedidos com mais de 15 cores ou sem banco compatível geram diagnóstico e ficam sem atribuição. O índice zero fica reservado para transparência; preto BGR9 pode ser uma cor opaca no índice positivo. O planejador trabalha com cores exatas: ainda não faz quantização, coleta de assets por cena, agrupamento cromático avançado ou integração ao compilador real `md-map`.
+Pedidos com mais de 15 cores ou sem banco compatível geram diagnóstico e ficam sem atribuição. O índice zero fica reservado para transparência; preto BGR9 pode ser uma cor opaca no índice positivo. O coletor real de `md-assets` já alimenta o relatório de plano, mas esse plano ainda não remapeia os pixels nem participa da compilação do mapa.
+
+O avanço seguinte adicionou `collect_scene_palette_request` em `integrations/md-assets/src/scene_palette.rs` e ligou a coleta/planejamento ao relatório real do `md06_compile`. A coleta parte das camadas do mapa e cobre tiles estáticos, autotiles, água nos três frames e C-animation; preserva as identidades `PaletteTileSource` e ignora upper tile vazio (10000). No Map0002 QA, o relatório contou 334 tiles-fonte; o runtime atual deixa PAL0/PAL1 para o mapa, com PAL2 usado por atores e PAL3 pela UI. Planejamento de cores exatas atribuiu 129 tiles (88 PAL0, 41 PAL1), registrou 202 conflitos de união e 3 tiles com 16–18 cores. O header continuou idêntico ao baseline (`0e80af45…31fad32`): nenhum índice/paleta do jogo foi alterado. Relatório QA SHA-256 `33ed037437999f3abc06b532b0a7d03c849196cb919139092243db266dd74a48`.
 
 ## Gates e próximo passo
 
@@ -40,5 +42,7 @@ Pedidos com mais de 15 cores ou sem banco compatível geram diagnóstico e ficam
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `TMPDIR=/dev/shm cargo test --workspace --quiet`: 366 aprovados, 0 falhas, 7 ignorados.
 - `cargo test --manifest-path integrations/md-gfx/Cargo.toml pal02_scene_planner -- --nocapture`: 3 testes passaram (atribuição determinística/reuso, conflitos/overflow e schema desconhecido fail-closed).
+- `cargo test --manifest-path integrations/md-assets/Cargo.toml scene_palette -- --nocapture`: 2 testes passaram (coleta por tile usado e coordenadas de tiles estáticos, autotiles, água e C-animation).
+- `LD_LIBRARY_PATH=/home/joaofagner/.local/lib TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics assets`: passou com fixture QA/RTP real e `--require-real-assets`.
 
-Os gates de código e testes do workspace passaram. A homologação visual e a regressão cromática da ROM ainda não ocorreram, pois o planejador ainda não está conectado ao compilador de mapa.
+Os gates de código e testes do workspace passaram. O coletor está integrado ao relatório do build real, mas o plano não alimenta os pixels nem as atribuições de `TilesetInput`. A homologação visual e a regressão cromática da ROM ainda não ocorreram. O bloqueio concreto para ativar o plano é que a alocação de cores exatas deixa 205 dos 338 pedidos sem atribuição; é necessário quantizar/remapear por tile e otimizar a distribuição pelos bancos da cena antes de alterar o runtime.

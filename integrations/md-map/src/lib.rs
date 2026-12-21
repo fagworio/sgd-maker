@@ -11,7 +11,7 @@ pub use audit::{
     audit_project_maps_readonly, decode_lower_tile, decode_upper_tile, parse_ldb_chipsets,
     parse_lmu_map,
 };
-pub use autotile::resolve_autotile_quadrants;
+pub use autotile::{resolve_autotile_quadrants, resolve_water_quadrants};
 pub use budget::{
     MapBudgetReport, RAM_BUDGET_BYTES, VBLANK_DMA_BUDGET_BYTES, VDP_PLANES_NAMETABLE_BYTES,
     evaluate_map_budget,
