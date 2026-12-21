@@ -6,7 +6,7 @@
 **Worktree:** `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
 **Base:** `feat/md07-audio-menus-sram@b6048097eae4529a1f99fb7bdc0ce5b34e7eea3d`
 **Implementação:** `30dadc4319ea32bb46c9f7cc1d8e6450a745226f`
-**HEAD local antes da atualização documental:** `b0f5e59672e1be28efed399d44e00ff881a4947f`
+**HEAD local antes desta atualização documental:** `690001a`
 **Remoto observado:** `origin/feat/md08-real-rtp-graphics@3b47d3b236328f44c7a44b154a3bb81d19deb82d` (push pendente)
 
 ## Causa raiz e dados de entrada
@@ -73,4 +73,4 @@ Os seis artefatos binários/visuais abaixo ficam em `experiments/md08-real-rtp-g
 
 ## Publicação e Git
 
-As saídas autorizadas são os seis artefatos da tabela, este build-info e `latest-checkpoint-md08-gfx.md`, na pasta plana `Meu Drive / antigravity / sgdmaker`. Os oito IDs existentes foram atualizados in-place; o primeiro readback de bytes/tamanhos/SHA-256 conferiu. A correção de whitespace neste build-info ocorreu depois desse readback, portanto repita o readback documental após o commit. Sem subpastas, RTP ou SRAM na publicação. O push Git continua pendente.
+As saídas autorizadas são os seis artefatos da tabela, este build-info e `latest-checkpoint-md08-gfx.md`, na pasta plana `Meu Drive / antigravity / sgdmaker`. Os oito IDs existentes foram atualizados in-place; o primeiro readback de bytes/tamanhos/SHA-256 conferiu. Os dois documentos receberam atualização posterior e serão regravados após o commit documental final. Sem subpastas, RTP ou SRAM na publicação. `git push origin feat/md08-real-rtp-graphics` foi tentado e falhou com exit 128: `fatal: could not read Username for 'https://github.com': No such device or address`. O remoto permanece em `3b47d3b`; não houve CI remota.

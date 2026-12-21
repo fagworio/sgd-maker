@@ -2,7 +2,7 @@
 
 **Atualização arquitetural:** 2026-12-20
 **Baseline da trilha AI Studio:** `main@fcc2a37` (P0 arquitetural integrada)
-**Estado de trabalho da trilha Mega Drive:** `feat/md08-real-rtp-graphics@b0f5e59` + atualização documental em revisão (2026-12-20); implementação em `30dadc4`, base MD07 `b604809`, remoto observado em `3b47d3b` (push pendente). Locks `megadrive` e `shared-architecture` mantidos durante a finalização.
+**Estado de trabalho da trilha Mega Drive:** `feat/md08-real-rtp-graphics@690001a` + registro documental local pendente (2026-12-20); implementação em `30dadc4`, base MD07 `b604809`, remoto observado em `3b47d3b`. Push foi bloqueado por ausência de Username/credencial Git HTTPS. Locks `megadrive` e `shared-architecture` mantidos até a publicação documental e o readback finais.
 
 ## Prioridades e estado verificável
 
