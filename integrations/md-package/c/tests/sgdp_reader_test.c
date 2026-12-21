@@ -211,6 +211,30 @@ int main(int argc, char **argv) {
     mutated = (uint8_t *)malloc(size);
     assert(mutated != NULL);
     memcpy(mutated, bytes, size);
+    /* BTTL and TST0 contain the same three bytes. Swap their locations while
+       leaving the directory sorted by FourCC, so payload order differs. */
+    last_offset = SGDP_HEADER_SIZE + 8u * SGDP_DIRECTORY_ENTRY_SIZE;
+    first_offset = read_u32be(mutated + SGDP_HEADER_SIZE + SGDP_DIRECTORY_ENTRY_SIZE + 12);
+    first_length = read_u32be(mutated + SGDP_HEADER_SIZE + SGDP_DIRECTORY_ENTRY_SIZE + 16);
+    {
+        uint32_t other_offset = read_u32be(mutated + last_offset + 12);
+        uint32_t other_length = read_u32be(mutated + last_offset + 16);
+        uint32_t first_crc = read_u32be(mutated + SGDP_HEADER_SIZE + SGDP_DIRECTORY_ENTRY_SIZE + 24);
+        uint32_t other_crc = read_u32be(mutated + last_offset + 24);
+        write_u32be(mutated + SGDP_HEADER_SIZE + SGDP_DIRECTORY_ENTRY_SIZE + 12, other_offset);
+        write_u32be(mutated + SGDP_HEADER_SIZE + SGDP_DIRECTORY_ENTRY_SIZE + 16, other_length);
+        write_u32be(mutated + SGDP_HEADER_SIZE + SGDP_DIRECTORY_ENTRY_SIZE + 24, other_crc);
+        write_u32be(mutated + last_offset + 12, first_offset);
+        write_u32be(mutated + last_offset + 16, first_length);
+        write_u32be(mutated + last_offset + 24, first_crc);
+    }
+    update_crcs(mutated, size);
+    assert(sgdp_open(mutated, size, 0x2, &package) == SGDP_OK);
+    free(mutated);
+
+    mutated = (uint8_t *)malloc(size);
+    assert(mutated != NULL);
+    memcpy(mutated, bytes, size);
     /* A non-zero byte in the gap after BTTL must not be silently accepted. */
     mutated[first_offset + first_length] = 0x7f;
     update_crcs(mutated, size);
