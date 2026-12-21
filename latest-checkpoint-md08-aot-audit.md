@@ -9,7 +9,8 @@
 - **Preservação:** `RPG_RT.edb` e `integrations/md-package/target/` permanecem não rastreados e intocados. Nenhum arquivo da worktree MD08 ativa, da Trilha A ou de R10.12 foi editado.
 - **Validação:** DAG na branch `codex/dag-scheduling` apresentou as classificações descritas; probes mostraram `aot-runtime` e `shared-architecture` livres antes da aquisição e `megadrive` ocupado. `git diff --check` passou e o diff de três arquivos foi revisado. Não foram executados testes/build neste incremento documental.
 - **DAG em revisão:** uma tentativa de registrar a fatia de auditoria no manifesto foi revertida porque o protocolo atual exige que `IN_PROGRESS` tenha metadata com o mesmo `goal_id` da tarefa; a sessão aqui usa um `goal_id` diferente. A tarefa não foi falsamente marcada ativa, e o DAG da branch de política não recebeu estado inconsistente.
-- **Commit:** pendente neste checkpoint; realizar após registrar a revisão e confirmar identidade/upstream. Depois do lock `megadrive` ser liberado, reavaliar dependências antes de qualquer integração do pacote com MD08/runtime.
+- **Commit/push:** `6b42923be962355ae889182fc23eae4d2c61b455` (`docs(md08): schedule AOT audit by independent DAG slices`) foi publicado por SSH em `origin/codex/md08-aot-runtime-audit`; `git ls-remote` confirmou o mesmo SHA. O primeiro push pelo remote HTTPS falhou sem Username e a tentativa foi repetida com URL SSH por comando, sem alterar config persistente. Não criada PR nem observada CI para este commit documental.
+- **Liberação de lock:** depois do push, o processo `hold-bundle` foi interrompido normalmente; probes seguintes confirmaram `aot-runtime` e `shared-architecture` livres. `megadrive` continua ocupado pelo owner original. Reavaliar dependências antes de integração do pacote com MD08/runtime.
 
 ## Continuidade Trilha B — party inicial em Project Core e pacote
 
