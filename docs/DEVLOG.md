@@ -5,6 +5,7 @@
 - `make palette-audit` com `--require-real-assets`: 32 padrões/47.872 pixels, zero divergências. D1 continua 3/3 e D5 8/9. D2: perda média de contraste adjacente 27,8%→10,4%; D11: tons efetivos 4→5, perda média de contraste −35,2%→−4,7% e alteração de amplitude −48,3%→−11,4%. São médias por padrão, não prova de paridade visual.
 - Header SHA `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a62a2f31fad32`; ChipSet original SHA permanece `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`. A reconstrução dos tiles/atributos manteve 0 divergências.
 - O relatório identifica melhorias cromáticas e limitações composicionais independentes: árvores, porta e HUD não são atribuídas à quantização sem evidência. A seleção continua global por ChipSet, com alocação por tile/cena pendente para PAL.02.
+- Alteração Rust e evidência commitadas em `b7fb16e9f0913a96d8fb3f7b5d3b96b782cf77e1`; push via SSH concluído e `git ls-remote` confirmou o mesmo SHA. A ROM/captura da revisão ainda não foi regenerada.
 
 ## 2026-12-21 — PAL.01 suporte espacial por tile-fonte — IN_PROGRESS
 
