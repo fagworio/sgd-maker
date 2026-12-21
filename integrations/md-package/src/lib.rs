@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+pub mod ui_compiler;
+
 pub const MAGIC: &[u8; 4] = b"SGDP";
 pub const MAJOR_VERSION: u16 = 1;
 pub const MINOR_VERSION: u16 = 0;

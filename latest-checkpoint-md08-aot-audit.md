@@ -1,5 +1,15 @@
 # Checkpoint — MD08 AOT orientado por dados
 
+## Incremento independente — compilador declarativo de UI host (2026-12-21)
+
+- **Goal/tarefa:** MD08.12 — fechar o primeiro frontend de UI declarativa→dados binários sem integrar ou editar o runtime/IR da sessão MD08 ativa.
+- **Branch/worktree:** `codex/md08-aot-runtime-audit`, `/home/joaofagner/.codex/worktrees/codex/md08-aot-runtime-audit/sgd-maker`, base `6114b73d58e0a8080d82997e3c32ba36a2dfbe73`.
+- **Implementação:** novo `ui_compiler` e CLI `sgdp_ui_compile` convertem JSON de autoria (versão 1) em Manifest SGDP v1, tabelas `STYL`/`BIND`/`STRS` e cenas `PRES` schema 1/2. Enum/versão/campos extras/valores inválidos são rejeitados; referências são validadas depois da emissão; CLI recusa sobrescrita via `create_new`. Fixture `testdata/ui-presentation-v1.json` descreve duas cenas e o teste C valida o pacote e seus componentes.
+- **Validação:** fmt check passou; `CARGO_TARGET_DIR=/tmp/sgd-maker-md08-ui-target-20261221 cargo test --manifest-path integrations/md-package/Cargo.toml` — 15 passed; `CARGO_TARGET_DIR=/tmp/sgd-maker-md08-ui-target-20261221 cargo clippy --manifest-path integrations/md-package/Cargo.toml --all-targets -- -D warnings` — passou; `CARGO_TARGET_DIR=/tmp/sgd-maker-md08-ui-target-20261221 integrations/md-package/scripts/check-rust-c.sh` passou (consumer C11 estrito aceitou as duas cenas, referências e versão; duas compilações UI produziram bytes idênticos; overwrite rejeitado; teste de 256 seções, golden wire e exportações repetidas Core também passaram); `python3 scripts/verify_architecture_contracts.py` passou; `git diff --check` passou. O primeiro teste encontrou lifetime ausente no helper `array`; corrigido. A primeira integração shell usou nome de bin com hífen; corrigida para target Cargo `sgdp_ui_compile`; execução final passou.
+- **Limites:** este frontend usa documento declarativo de autoria independente, não deriva da Semantic IR nem de campos do RPG Maker, não está integrado ao `md06_compile` e não é consumido pelo runtime SGDK. Não prova renderer, execução 68000, duas builds ROM ou homologação gráfica.
+- **Concorrência/preservação:** adquiridos `aot-runtime` + `shared-architecture`; `megadrive` permaneceu com `md08-runtime-dialogue-validation-20261221`. `CARGO_TARGET_DIR` foi isolado em `/tmp/sgd-maker-md08-ui-target-20261221`; `integrations/md-package/target/` e `RPG_RT.edb` não rastreados permaneceram intocados. Nenhuma outra worktree foi editada.
+- **Integração:** commit/push pendentes; atualizar hashes neste checkpoint após o push e liberar apenas locks desta sessão.
+
 ## Continuidade por DAG — auditoria AOT isolada (2026-12-21)
 
 - **Tarefa ativa:** `aot-audit-dag-continuation`; objetivo MD08.12 segue `IN_PROGRESS`, não `BLOCKED`. Branch `codex/md08-aot-runtime-audit`, worktree `/home/joaofagner/.codex/worktrees/codex/md08-aot-runtime-audit/sgd-maker`, baseline/head inicial `be804579c3f160243c383d8b13a4a77248be60c2`.

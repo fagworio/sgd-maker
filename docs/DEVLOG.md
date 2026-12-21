@@ -1,5 +1,13 @@
 # Diário de desenvolvimento
 
+## 2026-12-21 — compilador declarativo de UI host — IN_PROGRESS
+
+- Implementado `integrations/md-package/src/ui_compiler.rs` e CLI `sgdp_ui_compile`: o frontend host lê um documento JSON com versão, identidade/revisão, cenas, estilos, bindings, strings e componentes; emite Manifest + `STYL`/`BIND`/`STRS` + múltiplas seções `PRES` v1/v2. JSON é entrada de compilação no host; não é incorporado ao SGDP nem analisado pelo runtime.
+- A entrada rejeita versões de documento futuras, enums desconhecidos, IDs/campos inválidos, campos extras e referências dangling. A CLI usa `create_new` para não substituir um artefato existente. O mesmo fixture de duas cenas foi aberto pelo consumidor C host e validou referências e versão.
+- `cargo fmt --manifest-path integrations/md-package/Cargo.toml -- --check` — passou; `CARGO_TARGET_DIR=/tmp/sgd-maker-md08-ui-target-20261221 cargo test --manifest-path integrations/md-package/Cargo.toml` — 15/15; `CARGO_TARGET_DIR=/tmp/sgd-maker-md08-ui-target-20261221 cargo clippy --manifest-path integrations/md-package/Cargo.toml --all-targets -- -D warnings` — passou; `CARGO_TARGET_DIR=/tmp/sgd-maker-md08-ui-target-20261221 integrations/md-package/scripts/check-rust-c.sh` — passou, incluindo Rust, C11 estrito, golden original, duas compilações UI de 394 bytes idênticas, validação pelo C, proteção contra overwrite, máximas seções e exportações Project Core repetidas.
+- **Limite:** esse frontend compila uma descrição declarativa independente; não é derivado da Semantic IR ou dos dados do projeto RPG Maker, não está conectado a `md06_compile` e não executa no runtime SGDK. Não declara a UI final nem homologa layout/renderização.
+- `CARGO_TARGET_DIR` foi direcionado a `/tmp/sgd-maker-md08-ui-target-20261221`; o `integrations/md-package/target/` não rastreado preexistente ficou intocado. `megadrive` permaneceu com seu titular; os locks desta sessão são `aot-runtime` + `shared-architecture`.
+
 ## 2026-12-21 — AOT MD08 por fatias DAG — IN_PROGRESS
 
 - O scheduler `docs/task-graph.json` na branch isolada `codex/dag-scheduling` mostra MD08 e parser em `WAITING_LOCK` por holder ativo de `megadrive`; R10.12 segue `REVIEW_REQUIRED` por worktree dirty preexistente; dependentes ficam `WAITING_DEPENDENCY`. Isso não bloqueia o goal MD08.12 inteiro: auditoria e contratos host podem avançar sem alterar recursos da faixa ativa.

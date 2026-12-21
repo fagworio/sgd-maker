@@ -1,0 +1,54 @@
+{
+  "document_version": 1,
+  "project_id": "sha256:ui-fixture-project",
+  "source_revision": "sha256:ui-fixture-source",
+  "styles": [
+    { "id": 1, "foreground_rgba": 4294967295, "background_rgba": 269488383 }
+  ],
+  "bindings": [
+    { "id": 1, "source": "actor", "field": "name", "entity_id": 1 }
+  ],
+  "strings": [
+    { "id": 100, "value": "Status" }
+  ],
+  "scenes": [
+    {
+      "id": 3,
+      "schema_version": 1,
+      "canvas": { "width": 320, "height": 224 },
+      "components": [
+        {
+          "id": 1,
+          "kind": "text",
+          "alignment": "start",
+          "x": 8,
+          "y": 8,
+          "width": 100,
+          "height": 16,
+          "style_id": 1,
+          "binding_id": 1,
+          "content_id": 100
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "schema_version": 2,
+      "canvas": { "width": 320, "height": 224 },
+      "components": [
+        {
+          "id": 2,
+          "kind": "cursor",
+          "alignment": "center",
+          "x": 8,
+          "y": 32,
+          "width": 16,
+          "height": 16,
+          "style_id": 1,
+          "binding_id": 0,
+          "content_id": 0
+        }
+      ]
+    }
+  ]
+}

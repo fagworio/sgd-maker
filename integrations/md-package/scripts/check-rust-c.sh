@@ -17,6 +17,25 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
     -o "$tmp_dir/sgdp_reader_test"
 "$tmp_dir/sgdp_reader_test" "$tmp_dir/sample.sgp"
 
+cargo run --quiet --manifest-path "$manifest_dir/Cargo.toml" --bin sgdp_ui_compile -- \
+    "$manifest_dir/testdata/ui-presentation-v1.json" "$tmp_dir/ui-presentation.sgp"
+cargo run --quiet --manifest-path "$manifest_dir/Cargo.toml" --bin sgdp_ui_compile -- \
+    "$manifest_dir/testdata/ui-presentation-v1.json" "$tmp_dir/ui-presentation-repeat.sgp"
+cmp "$tmp_dir/ui-presentation.sgp" "$tmp_dir/ui-presentation-repeat.sgp"
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+    -I "$manifest_dir/c/include" \
+    "$manifest_dir/c/src/sgd_package.c" \
+    "$manifest_dir/c/tests/sgdp_ui_compile_test.c" \
+    -o "$tmp_dir/sgdp_ui_compile_test"
+"$tmp_dir/sgdp_ui_compile_test" "$tmp_dir/ui-presentation.sgp"
+printf 'keep-existing-output\n' > "$tmp_dir/existing-ui-output.sgp"
+if cargo run --quiet --manifest-path "$manifest_dir/Cargo.toml" --bin sgdp_ui_compile -- \
+    "$manifest_dir/testdata/ui-presentation-v1.json" "$tmp_dir/existing-ui-output.sgp" >/dev/null 2>&1; then
+    echo "UI compiler overwrote an existing output" >&2
+    exit 1
+fi
+test "$(cat "$tmp_dir/existing-ui-output.sgp")" = "keep-existing-output"
+
 cargo run --quiet --manifest-path "$manifest_dir/Cargo.toml" \
     --example max_sections_fixture -- "$tmp_dir/max-sections.sgp"
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
