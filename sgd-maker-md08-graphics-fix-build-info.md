@@ -1,5 +1,17 @@
 # MD08 — dados de build e homologação gráfica
 
+## Atualização suplementar — MD08.01 mapa real LMT — 2026-12-21
+
+Worktree `feat/md08-real-rtp-graphics`, commits `c71c870` (mapa LMT/ChipSet real) e `47a2512` (registro do workaround de quota). O exporter usou a fixture QA “SGD Maker QA Fixture” e o RTP instalado, com `--require-real-assets`. O LMT selecionou Map 2 “Brian's House” (20×15), início (10,6), ChipSet 3 “Interior”. A imagem do ChipSet veio de `ChipSet/Interior.png` na fixture, SHA-256 `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`.
+
+O relatório do exporter registra 241 tiles únicos, 11 tiles superiores prioritários, 680 células superiores transparentes e budget estimado de exploração de 30912 bytes VRAM (fit) e 1024 bytes DMA por frame (fit). ROM manual atual: 262144 bytes, SHA-256 `a294fa6c9dded0bd4c151eaace5bb7a4195c9856709f40e0c84ca305f1933ba2`; `QA_AUTODEMO=0`, `EXTRA_FLAGS` vazio, sem `-DQA_AUTODEMO`. `TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics all QA_AUTODEMO=0` recompilou assets e ROM com sucesso. Esta é uma build integral desta revisão, mas ainda não foram feitas duas builds limpas independentes para este hash.
+
+Captura BlastEm da cena atual: `experiments/md08-real-rtp-graphics/out/captures/md08-map-blastem-20261221.png`, 640×480, SHA-256 `416445d3533e51574628293feb10ef7db81e8c21e2d14a180ad7dee9ad01c920`. Ela mostra o ChipSet real da cena de início. O overlay visual atual ainda inclui o HUD e entidades demo; não é evidência de navegação/Event VM reconciliada. Uma tentativa RPG_RT TestPlay em cópia descartável mostrou quadro preto e foi encerrada; nenhuma paridade mapa/RPG_RT foi comprovada.
+
+Verificações: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `git diff --check`, `make -C experiments/md08-real-rtp-graphics test`, `TMPDIR=/dev/shm cargo test --workspace`, `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-map/Cargo.toml` (14) e `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-assets/Cargo.toml` (21) passaram. Sem `TMPDIR`, a quota de `/tmp` produz `EDQUOT` durante a inspeção/criação de fixtures.
+
+MD08 permanece `IN_PROGRESS`; faltam duas builds limpas reproduzíveis e comparação visual RPG_RT/BlastEm de cena equivalente, além dos demais gates históricos de batalha, formações e homologação.
+
 ## Atualização suplementar — party real 4×3 em BlastEm — 2026-12-21
 
 Esta execução suplementar usa uma fixture QA descartável cuja party RM2K3 é `[1,2,3,4]`, contra a tropa 0002 (Horse + dois Mantis). Não substitui os seis artefatos canônicos de ROM/gameplay 1×3 da tabela abaixo: não há vídeo 4×3 com áudio real nem cena equivalente RPG_RT.exe 4×3 nesta execução.
