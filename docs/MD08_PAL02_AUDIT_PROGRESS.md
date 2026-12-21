@@ -91,3 +91,17 @@ Neste checkout, paramos após implementar e medir a primeira versão quantizada 
 - Teste de runtime por BlastEm via Xvfb `:136` chegou à janela, mas o backend mostrou `Failed to set vsync to off: That operation is not supported`. Depois de dispensar a mensagem, a captura ficou preta. Arquivos `out/captures/pal02-blastem-first-boot.png` e `pal02-blastem-after-dismiss.png` são evidência do bloqueio técnico, não da ROM executada corretamente. Runtime visual e comparação equivalente RPG_RT permanecem BLOCKED.
 - A API/planejador já escolhe atribuições por tile 8×8 com bancos permitidos; nesta fixture a restrição está em PAL0/PAL1 para o mapa, mantendo paletas de ator/UI separadas no runtime. O modo V2 continua opt-in e baseline protegida. O resultado ainda traz conflitos diagnósticos e tiles lossy, então não há alegação de qualidade sem perdas ou de melhoria visual homologada.
 - Próxima tarefa executável: ajustar a configuração/backend de sincronização de BlastEm dentro de Xvfb QA, produzir frame visível da ROM com SHA acima e a captura equivalente do RPG_RT; então avaliar diferenças, aplicar regressões por grupo e revisar conflitos de alocação. Não ativar V2 por padrão nem marcar PAL.02 como PASS antes desses gates.
+
+## Addendum 2026-12-21 — runtime visual PAL.01/PAL.02
+
+A configuração isolada do BlastEm resolveu o gate do backend: `video.gl off`, `video.vsync off` em `$HOME/.config/blastem/blastem.cfg` temporário, mais `SDL_AUDIODRIVER=dummy` para que o container sem dispositivo de som pudesse abrir. Não foi usado HOME global. O renderer SDL2 apresentou a ROM na sessão Xvfb `:136`.
+
+Foram capturadas cenas de exploração da mesma revisão/build do projeto em dois modos:
+
+- PAL.02 candidata, ROM SHA-256 `666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5`: `out/captures/pal02-blastem-sdl-fallback-dummy-audio.png`.
+- Baseline PAL.01, ROM SHA-256 `006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455`: `out/captures/pal01-baseline-blastem-exploration.png`.
+- Prancha lado a lado baseline → candidata: `out/captures/pal01-pal02-side-by-side.png`.
+
+Hashes das capturas: PAL.01 `7d4d3835cb3c4e03f1f88028d3489c03fa84ba24bc57fd804bd41d20b96d3931`; PAL.02 `ae5ebbb17c47a2443608b9aa82541d7eb501ac19218186564d2b3f869044ab08`; lado a lado `5016307cc9aa0bf02cbe8e15cb8140e31dbbbed85215d4efbdbf6d0e168f0b18`.
+
+As capturas mostram que ambas as ROMs carregam a cena; a paleta da candidata altera visivelmente tons de parede/piso, mantendo geometria e composição geral. A comparação é BlastEm baseline vs candidata e não RPG_RT vs Mega Drive. O screenshot V2 foi feito com áudio SDL dummy, então nada aqui verifica saída audível, XGM2 ou batalha. Paridade RPG_RT, avaliação cromática D1/D2/D5/D11 em cenas equivalentes e PASS global permanecem pendentes.
