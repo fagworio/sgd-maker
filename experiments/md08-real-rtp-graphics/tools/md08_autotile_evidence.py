@@ -39,6 +39,11 @@ def rgb_bgr9(rgb: tuple[int, int, int]) -> int:
     return (((b >> 5) & 7) << 9) | (((g >> 5) & 7) << 5) | (((r >> 5) & 7) << 1)
 
 
+def bgr9_luminance(value: int) -> int:
+    red, green, blue = ((value >> shift) & 7 for shift in (1, 5, 9))
+    return (299 * red + 587 * green + 114 * blue + 500) // 1000
+
+
 def original_pattern(source: Image.Image, block: int, quadrants: list[int]) -> Image.Image:
     if block < 4:
         bx, by = (block % 2) * 3, (block // 2) * 4 + 8
@@ -73,7 +78,7 @@ def expected_quantized_pattern(
                 sum(
                     (((target >> shift) & 7) - ((palette[slot] >> shift) & 7)) ** 2
                     for shift in (1, 5, 9)
-                ),
+                ) + (bgr9_luminance(target) - bgr9_luminance(palette[slot])) ** 2,
                 slot,
             ),
         )
@@ -160,7 +165,7 @@ def main() -> None:
     rows = (len(entries) + columns - 1) // columns
     canvas = Image.new("RGB", (columns * cell_w + 48, rows * cell_h + 160), "#09111e")
     draw = ImageDraw.Draw(canvas)
-    draw.text((24, 18), "MD08.01 · AUTOTILES D PRESENTES NA MAP0002", font=font(28, True), fill="#eef4ff")
+    draw.text((24, 18), "MD08.01 · AUTOTILES D PRESENTES NO MAPA", font=font(28, True), fill="#eef4ff")
     draw.text((24, 58), f"{report['selected_map_name']} · {width}×{height} · ChipSet {source_entry['requested_name']} · SHA-256 {source_hash}", font=font(13), fill="#bac8dc")
     draw.text((24, 82), "Cada linha compara o bloco/padrão original com a reconstrução dos 4 tiles 8×8 compilados e referenciados pela célula indicada.", font=font(13), fill="#bac8dc")
     draw.text((24, 102), f"Header compilado SHA-256 {header_hash} · reconstrução após BGR9 validada pixel a pixel", font=font(12), fill="#bac8dc")

@@ -1,3 +1,10 @@
+## 2026-12-21 — PAL.01 suporte espacial por tile-fonte — IN_PROGRESS
+
+- A reserva de luminância antes do ranking foi removida após a auditoria mostrar colapso de D1 para uma cor. O ranking atual é `freq + 2×exposição a borda + 24×número de tiles-fonte 8×8 distintos`; depois, níveis BGR9 ausentes só entram por substituição de nível duplicado.
+- Teste sintético de cor minoritária repetida em oito tiles passou. `cargo fmt --all -- --check`, Clippy workspace, `cargo test --workspace` (passou, dois testes ignorados por depender de fixture local) e `py_compile` das ferramentas passaram.
+- `make palette-audit` com fixture real e `--require-real-assets`: 32 padrões, 47.872 pixels, zero divergências. ChipSet SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`; header SHA `513efd92feecbf7095fe439d1ccbaf78bb0f633ab2d48b135a64b341352d6108`. D1 3/3 cores, D5 8/9; D2 e D11 ainda perdem cores.
+- Duas builds limpas independentes, `QA_AUTODEMO=0`, produziram ROM idêntica de 262.144 bytes, SHA `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331`, `EXTRA_FLAGS` vazio. Não há captura BlastEm desta ROM; MD08 fica `IN_PROGRESS`.
+
 ## 2026-12-21 — PAL.01 refinamento de rampas e contraste local — IN_PROGRESS
 
 - Após auditar o fluxo e medir o ChipSet `Interior` real (SHA-256 `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`), confirmado que a seleção anterior era global por frequência e o remapeamento usava distância RGB quadrática. A saída de `md06_compile` quantiza o ChipSet antes de formar os tiles da cena.
@@ -18,6 +25,13 @@
 - PAL.01 não implementa allocator dinâmico, OKLab quantizer, dithering, ciclos de cor, Shadow & Highlight ou agendamento H-Blank. Próxima alteração mínima proposta para PAL.02: contrato versionado de pedidos de paleta por cena e tile 8×8, com transparência, prioridade, banco atribuído e diagnóstico. Estado global de MD08.01 segue `IN_PROGRESS`; água e paridade completa continuam pendentes.
 
 # Diário de desenvolvimento
+
+## 2026-12-21 — PAL.01 ponderação por suporte de tiles — IN_PROGRESS
+
+- Revisão da evidência anterior encontrou uma regressão que a métrica agregada escondia: a reserva prévia de níveis de luminância fazia as três cores BGR9 do D1 colapsarem em uma cor. Substituída pela seleção top-15 por `frequência + 2×bordas locais + 24×tiles-fonte 8×8 distintos`, seguida de preenchimento dos níveis de luminância ausentes apenas pela troca de níveis duplicados.
+- Teste sintético comprova que uma cor minoritária recorrente em oito tiles é preferida a cores de frequência igual limitadas a um tile. `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-assets/Cargo.toml local_contrast_quantizer -- --nocapture` passou (3 testes); `cargo fmt --all -- --check` e `py_compile` das duas ferramentas de auditoria passaram.
+- `LD_LIBRARY_PATH=/home/joaofagner/.local/lib TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics palette-audit` passou com `--require-real-assets`: Map0002, ChipSet SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`, 32 padrões, 47.872 pixels, zero divergências de reconstrução; header SHA `513efd92feecbf7095fe439d1ccbaf78bb0f633ab2d48b135a64b341352d6108`. D1 preserva 3/3 cores; D5, 8/9 (iteração anterior 7/9); D2 continua em 2–3 de 4–5 e D11 em 4/6. A parede não está visualmente resolvida.
+- `docs/PAL01_PALETTE_AUDIT.md` e roadmap registram a troca e os limites. Não se implementou OKLab como objetivo, alocação dinâmica, dithering, Color Cycling, Shadow & Highlight nem H-Blank. Builds/ROM e captura BlastEm ainda precisam corresponder ao novo header antes de qualquer gate visual.
 
 ## 2026-12-21 — MD08.01-C cobertura de padrões D — IN_PROGRESS
 

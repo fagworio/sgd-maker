@@ -1,5 +1,11 @@
 # MD08 — dados de build e homologação gráfica
 
+## Atualização PAL.01 — quantizador com suporte por tile — 2026-12-21
+
+O ranking de até 15 cores BGR9 usa `frequência + 2×exposição a bordas locais + 24×número de tiles-fonte 8×8 distintos`; níveis de luminância ausentes só são preenchidos substituindo um nível duplicado. A auditoria real de Map0002 (ChipSet Interior SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`) mediu 32 padrões, 47.872 pixels opacos e zero divergências na reconstrução. D1 preserva 3/3 cores; D5 8/9. D2 mantém 2–3/4–5 e D11 4/6; a parede ainda tem perda visível.
+
+Duas builds limpas independentes (`make clean` + `make all QA_AUTODEMO=0`, fixture QA e RTP instalado) produziram ROMs byte-idênticas de 262144 bytes, SHA-256 `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331`. `EXTRA_FLAGS` vazio; nenhum `-DQA_AUTODEMO`. Header compilado SHA `513efd92feecbf7095fe439d1ccbaf78bb0f633ab2d48b135a64b341352d6108`. Prancha PAL.01 atual SHA `f37bd68e90524d4250517f230a4f4bb81a170cadad5270ce12566a306fcac4e5`. A captura BlastEm ainda não foi refeita com esta ROM, portanto ela não confirma o comportamento visual final; MD08 continua `IN_PROGRESS`.
+
 ## PAL.01 — quantização local de rampa — 2026-12-21
 
 O quantizador de ChipSet mantém uma cor por nível de luminância BGR9 presente, pondera cores frequentes em bordas locais e remapeia com componente de luminância. O algoritmo é global por ChipSet. No recorte real de 96×64 pixels opacos, MSE BGR9 por canal 0,413→0,347 e erro médio de contraste adjacente 0,247→0,092; tile 3 do tapete regrediu 0,734→0,906. Estágio 3 e reconstrução dos tiles 8×8 no estágio 4 são pixel-idênticos. Isso isola erro de quantização de erro de reconstrução.

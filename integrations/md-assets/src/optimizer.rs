@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use sgd_maker_md_gfx::{MdPalette, rgb_to_md_bgr9};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MD_MAX_VRAM_BYTES: usize = 65_536;
 pub const MD_VBLANK_DMA_BYTES_PER_FRAME: usize = 7_680;
@@ -139,7 +139,9 @@ pub fn quantize_to_md_palette15(palette_rgb: &[[u8; 3]], indices: &[u8]) -> (MdP
 }
 
 /// Quantizes an indexed ChipSet while retaining a representative for each available BGR9
-/// luminance level and weighting colors that define local contrast boundaries.
+/// luminance level and weighting colors that define local contrast boundaries or recur across
+/// 8x8 source tiles. This helps preserve material ramps and minority colors without classifying
+/// assets by game-specific semantics.
 ///
 /// Palette allocation remains global to the supplied image. This is an incremental, deterministic
 /// improvement over frequency-only selection; tile- and scene-level allocation remain separate work.
@@ -173,6 +175,7 @@ pub fn quantize_to_md_palette15_local_contrast(
 
     let mut counts = BTreeMap::<u16, usize>::new();
     let mut local_contrast = BTreeMap::<u16, usize>::new();
+    let mut tile_support = BTreeMap::<u16, usize>::new();
     for (position, &source_index) in indices.iter().enumerate() {
         if source_index == 0 {
             continue;
@@ -201,8 +204,27 @@ pub fn quantize_to_md_palette15_local_contrast(
         *local_contrast.entry(color).or_default() += edge_neighbors;
     }
 
+    for tile_y in (0..height).step_by(8) {
+        for tile_x in (0..width).step_by(8) {
+            let mut tile_colors = BTreeSet::new();
+            for y in tile_y..(tile_y + 8).min(height) {
+                for x in tile_x..(tile_x + 8).min(width) {
+                    let source_index = indices[y * width + x];
+                    if source_index != 0 {
+                        tile_colors.insert(to_bgr9(source_index));
+                    }
+                }
+            }
+            for color in tile_colors {
+                *tile_support.entry(color).or_default() += 1;
+            }
+        }
+    }
+
     let importance = |color: u16, frequency: usize| {
-        frequency + 2 * local_contrast.get(&color).copied().unwrap_or_default()
+        frequency
+            + 2 * local_contrast.get(&color).copied().unwrap_or_default()
+            + 24 * tile_support.get(&color).copied().unwrap_or_default()
     };
     let mut ranked: Vec<(u16, usize)> = counts
         .iter()
@@ -215,29 +237,32 @@ pub fn quantize_to_md_palette15_local_contrast(
             .then_with(|| a_color.cmp(b_color))
     });
 
-    // Keep one salient BGR9 representative in each available luma level before filling by
-    // weighted importance. This preserves the broad shadow-to-highlight ramp under a 15-color cap.
-    let mut selected = Vec::<u16>::with_capacity(15);
+    // First spend the budget on globally important colors. Then fill missing luminance levels
+    // only by exchanging a redundant level, so ramp preservation cannot evict a distinct material
+    // color that has stronger aggregate support.
+    let mut selected = ranked
+        .iter()
+        .take(15)
+        .map(|(color, _)| *color)
+        .collect::<Vec<_>>();
     for level in 0..8 {
-        if let Some(&(color, _)) = ranked
+        if selected.iter().any(|color| luminance(*color) == level) {
+            continue;
+        }
+        let replacement = ranked
             .iter()
-            .filter(|(color, _)| luminance(*color) == level)
-            .min_by(|(a_color, a_freq), (b_color, b_freq)| {
-                importance(*b_color, *b_freq)
-                    .cmp(&importance(*a_color, *a_freq))
-                    .then_with(|| b_freq.cmp(a_freq))
-                    .then_with(|| a_color.cmp(b_color))
-            })
-        {
-            selected.push(color);
-        }
-    }
-    for &(color, _) in &ranked {
-        if selected.len() == 15 {
-            break;
-        }
-        if !selected.contains(&color) {
-            selected.push(color);
+            .find(|(color, _)| luminance(*color) == level)
+            .map(|(color, _)| *color);
+        if let Some(color) = replacement {
+            let mut level_counts = BTreeMap::<u8, usize>::new();
+            for &selected_color in &selected {
+                *level_counts.entry(luminance(selected_color)).or_default() += 1;
+            }
+            if let Some(index) = selected.iter().rposition(|selected_color| {
+                level_counts[&luminance(*selected_color)] > 1
+            }) {
+                selected[index] = color;
+            }
         }
     }
 
@@ -379,5 +404,50 @@ mod tests {
         let second = quantize_to_md_palette15_local_contrast(&palette, &indices, 4, 2).unwrap();
         assert_eq!(first, second);
         assert!(quantize_to_md_palette15_local_contrast(&palette, &indices, 3, 2).is_err());
+    }
+
+    #[test]
+    fn local_contrast_quantizer_rewards_colors_supported_by_repeated_tiles() {
+        let mut same_luma = Vec::new();
+        for r in 0..8u8 {
+            for g in 0..8u8 {
+                for b in 0..8u8 {
+                    let level = ((299 * u16::from(r)
+                        + 587 * u16::from(g)
+                        + 114 * u16::from(b)
+                        + 500)
+                        / 1000) as u8;
+                    if level == 4 {
+                        same_luma.push([r * 32, g * 32, b * 32]);
+                    }
+                }
+            }
+        }
+        same_luma.sort_by_key(|rgb| sgd_maker_md_gfx::rgb_to_md_bgr9(rgb[0], rgb[1], rgb[2]));
+        let palette_rgb = std::iter::once([0, 0, 0])
+            .chain(same_luma.into_iter().take(16))
+            .collect::<Vec<_>>();
+        let mut indices = vec![0u8; 23 * 8 * 8];
+        for tile in 0..15 {
+            for y in 0..8 {
+                let start = y * 23 * 8 + tile * 8;
+                indices[start..start + 8].fill((tile + 1) as u8);
+            }
+        }
+        // The final eight source tiles repeat a minority color. Tile support should preserve it
+        // over one of the equally frequent colors confined to a single tile.
+        for tile in 15..23 {
+            let start = tile * 8;
+            indices[start..start + 8].fill(16);
+        }
+
+        let (palette, _) =
+            quantize_to_md_palette15_local_contrast(&palette_rgb, &indices, 23 * 8, 8).unwrap();
+        let special = sgd_maker_md_gfx::rgb_to_md_bgr9(
+            palette_rgb[16][0],
+            palette_rgb[16][1],
+            palette_rgb[16][2],
+        );
+        assert!(palette.colors[1..palette.used_colors].contains(&special));
     }
 }

@@ -2,6 +2,10 @@
 
 **Atualização arquitetural:** 2026-12-21
 
+### PAL.01 — seleção cromática com suporte espacial (2026-12-21)
+
+A análise visual da Map0002 confirmou a regressão da iteração anterior: reservar níveis de luminância antes do ranking podia reduzir D1 de três cores efetivas para uma. O quantizador agora ranqueia por frequência, exposição a bordas locais e suporte em tiles-fonte 8×8, escolhendo primeiro as 15 cores mais bem pontuadas e preenchendo níveis de luminância ausentes por troca com níveis duplicados. Na auditoria real, D1 preserva 3/3 cores e D5 8/9 (antes 7/9); D2 e D11 ainda perdem cores, e a parede lilás continua alterada. Não é prova de fidelidade visual geral. `make palette-audit` reconstruiu 47.872 pixels opacos sem divergências; header SHA-256 `513efd92feecbf7095fe439d1ccbaf78bb0f633ab2d48b135a64b341352d6108`. O detalhe por padrão está em [`PAL01_PALETTE_AUDIT.md`](PAL01_PALETTE_AUDIT.md). PAL.02 continua sendo a menor evolução arquitetural seguinte: contrato versionado por cena e tile 8×8, sem allocator ou efeitos avançados nesta etapa.
+
 ### MD08.01 — primeira integração do mapa de início real (2026-12-21)
 
 `md06_compile` consome agora o mapa indicado pelo `player_start` do LMT, resolve o ChipSet do projeto/RTP e entrega as camadas compiladas ao runtime existente. A seleção geométrica antiga foi removida. A auditoria corrigiu o chunk LDB de ChipSets para `0x14` e alinhou defaults de passabilidade com liblcf. O primeiro build real da fixture escolheu Map 2 “Brian's House” (20×15), início (10,6), ChipSet 3 “Interior”; o relatório mediu 241 tiles únicos e budgets estimados dentro do limite. Duas builds limpas independentes (`TMPDIR=/dev/shm`, `QA_AUTODEMO=0`) produziram ROM byte-idêntica, SHA-256 `a294fa6c9dded0bd4c151eaace5bb7a4195c9856709f40e0c84ca305f1933ba2`. BlastEm mostra a cena real; a comparação RPG_RT equivalente falhou com captura preta e permanece pendente. Formatação, Clippy, testes C, testes de workspace, md-map e md-assets passaram. O vídeo e a prancha precisam ser renovados para o hash atual. A fatia e MD08 seguem `IN_PROGRESS`; não declarar paridade nem PASS.
@@ -10,7 +14,7 @@
 
 ### PAL.01 — auditoria e baseline do Palette Compiler (2026-12-21)
 
-Implementado o baseline/auditor PAL.01 e um refinamento incremental do quantizador usado pelo `md06_compile`. A seleção mantém uma representação para cada nível de luminância BGR9 existente e pondera cores que participam de fronteiras locais; o remapeamento acrescenta distância de luminância. No ChipSet Interior medido, MSE BGR9/canal caiu 0,413→0,347 e erro de contraste entre vizinhos 0,247→0,092, com regressão localizada no tile 3 de tapete (0,734→0,906). Isso é quantização, separada da reconstrução: 512 códigos CRAM roundtrip exatos e o preview de tiles 8×8 coincide pixel a pixel com o estágio quantizado. A paleta ainda é global por ChipSet e não há associação fixa PAL0–PAL3. Evidências anteriores de D1/D2/D5/D11, frequências e perdas permanecem em [`PAL01_PALETTE_AUDIT.md`](PAL01_PALETTE_AUDIT.md).
+Implementado o baseline/auditor PAL.01 e refinado o quantizador de `md06_compile` com frequência, bordas locais e suporte por tile 8×8. A primeira versão de reserva de níveis foi substituída após a auditoria detectar regressão em D1. A paleta ainda é global por ChipSet, não há associação fixa PAL0–PAL3 e as perdas remanescentes de D2/D11 estão documentadas em [`PAL01_PALETTE_AUDIT.md`](PAL01_PALETTE_AUDIT.md).
 
 O próximo passo mínimo, PAL.02, é um contrato versionado de pedidos/alocação por cena e tile 8×8 (transparência, prioridade semântica, bancos possíveis e diagnóstico), ainda sem impor algoritmo perceptual, dithering ou efeitos. OKLab, alocação dinâmica, color cycling, Shadow & Highlight e agendamento H-Blank continuam futuros. O refinamento atual tem testes de unitários e gates Rust/C aprovados; build ROM reproduzível, atualização de evidência e sincronização desta revisão ficam registrados no checkpoint.
 
