@@ -9,6 +9,12 @@
 - `cargo fmt --all -- --check`, Clippy workspace, `make -C experiments/md08-real-rtp-graphics test` e `git diff --check` passaram. Execuções de testes com `/tmp` padrão receberam `EDQUOT`; repetindo com `TMPDIR=/dev/shm`, `cargo test --workspace`, `cargo test --manifest-path integrations/md-map/Cargo.toml` (14 testes) e `cargo test --manifest-path integrations/md-assets/Cargo.toml` (21 testes) passaram. O erro de inspeção do teste md-map também desapareceu com o `TMPDIR`, confirmando falha de criação dos dados temporários.
 - Limites: mapa real renderizado em BlastEm, mas navegação, comparação com RPG_RT, cobertura de autotiles/IDs por cena e dissolução do overlay demo de eventos não estão homologadas. Não se altera o escopo de Event VM/FSM/menu/XGM2/SRAM nesta fatia. `crates/`, `plugins/`, `scripts/`, `main` e RTP versionado seguem intactos; `RPG_RT.edb` ficou fora do staging. Status geral `IN_PROGRESS`.
 
+### Atualização após builds limpas independentes
+
+- Duas execuções `TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics clean` + `TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics all QA_AUTODEMO=0` produziram a mesma ROM: 262144 bytes, SHA-256 `a294fa6c9dded0bd4c151eaace5bb7a4195c9856709f40e0c84ca305f1933ba2`. `EXTRA_FLAGS` ficou vazio e nenhum `-DQA_AUTODEMO` foi passado.
+- Capturas foram preservadas fora do diretório limpo e restauradas. `sgd-maker-md08-graphics-fix-demo.bin` contém esse ROM; a captura atual de exploração também está vinculada ao hash pelo build-info. Ainda não há gameplay nem prancha renovados com esta ROM, e a comparação RPG_RT equivalente do mapa segue sem prova.
+- A reprodução completou o bloqueio temporário `EDQUOT`; usar o `TMPDIR` alternativo é necessário nesta quota de `/tmp`. A publicação Drive da revisão atual continua pendente até haver gameplay e comparação visual atualizados.
+
 **Atualizado:** 2026-12-21
 **Estado:** `IN_PROGRESS`
 **Branch/worktree:** `feat/md08-real-rtp-graphics` — `/home/joaofagner/workfolder/sgd-maker-md08-gfx`
