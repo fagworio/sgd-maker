@@ -409,3 +409,10 @@ ROM atual: 262144 bytes; duas builds limpas `QA_AUTODEMO=0` idênticas, SHA-256 
 - `cargo fmt --all -- --check` passou. `cargo test --manifest-path integrations/md-map/Cargo.toml` sob `/tmp` falhou no teste de inspeção por quota `EDQUOT`; repetido com `TMPDIR=/dev/shm`, passou: 11 unitários + 10 integração. `git diff --check` passou. Nenhum build ROM/captura nesta mudança de teste.
 - O lock continua no PID 2842142, sessão `md08-map-c-animation-20261221`, com goal ID desta tarefa, branch e worktree corretos. Ele é um `fcntl.flock` exclusivo intencional mantido aberto; não há TTL. O checkpoint revision do metadata está defasado e não libera nem cria o lock. Mantido ativo.
 - Estado `IN_PROGRESS`; validação visual de variantes/autotiles e água no mapa homologado continua pendente.
+
+## Inventário LMU read-only de autotiles — 2026-12-21
+
+- `md06_compile` em modo `--require-real-assets` produz `map_autotile_usage`, contagens ordenadas por bloco/padrão obtidas da camada inferior real. Teste focal verifica agregação, ordem determinística e exclusão de tiles estáticos/água.
+- Leitura da fixture QA homologada confirmou Map0002 Brian's House 20×15, ChipSet Interior, 266 tiles compilados e 187 células D. Distribuição: bloco 0: `0×24,1×1,2×1,20×11`; bloco 1: `0×39,1×2,2×4,4×1,8×2,16×11,18×1,20×4,24×10,28×17,32×1,34×3,36×5,38×1,40×1,44×1`; bloco 4: `1,17,24,34,36,42` (uma célula cada); bloco 10: `32×14,33×23,35×1,37×1,39×1,41×1`. Água: zero.
+- Passaram `cargo fmt --all -- --check` e `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-assets/Cargo.toml --bin md06_compile` (10 testes); o compilador real foi executado via `LD_LIBRARY_PATH=/home/joaofagner/.local/lib TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics assets`. A ROM/capturas não foram geradas novamente.
+- Implicação: há entrada real para 32 combinações bloco/padrão, mas não cobertura visual de todas as 12 folhas e 50 IDs. Variantes ausentes continuam não comprovadas. MD08.01 permanece `IN_PROGRESS`.

@@ -7,6 +7,13 @@
 - Diagnóstico do lock: PID 2842142 é o `session_lock.py hold` da própria meta `01a29323-7aa7-7a63-b446-6e48ce070a94`, sessão `md08-map-c-animation-20261221`, branch/worktree corretos. `flock` exclusivo fica aberto intencionalmente durante a sessão e não expira por idade; checkpoint revision é metadado antigo, não causa do bloqueio. Mantido ativo.
 - Nenhuma ROM/captura foi regenerada: a alteração é apenas teste. MD08.01 segue `IN_PROGRESS`; água no mapa homologado, comparação visual equivalente e cobertura visual completa ainda estão abertas.
 
+## 2026-12-21 — inventário real de autotiles da Map0002 — IN_PROGRESS
+
+- `md06_compile --require-real-assets` agora registra no JSON `map_autotile_usage`, agrupando as células por bloco D e padrão do LMU. A consulta é read-only sobre os IDs da camada inferior; não muda o conteúdo compilado.
+- Na Map0002 real (20×15), há 187 células D em 32 combinações: bloco 0=37, bloco 1=103, bloco 4=6, bloco 10=41. Blocos 2,3,5–9,11 e padrões não listados não aparecem nesta cena. Água continua em zero; portanto não se promove evidência de água animada para esta cena.
+- Teste `map_autotile_usage_counts_each_real_block_and_pattern_deterministically` passou; `cargo fmt --all -- --check` e `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-assets/Cargo.toml --bin md06_compile` passaram (10 testes). ROM e capturas não foram reconstruídas.
+- O dado reduz a ambiguidade do próximo diferencial visual: padrões fora das 32 combinações precisam de vetor sintético/teste de tile ou fixture QA pequena; não devem ser inferidos como visualmente homologados por contagem ou compilação.
+
 ## 2026-12-21 — MD08.01 água A1/A2/B — IN_PROGRESS
 
 - O compilador de mapa agora decodifica os IDs de água (tipo, máscara de profundidade e padrão), extrai a região A1/A2/B do ChipSet original e compõe quadrantes 8×8. As células guardam três quadros VDP; o runtime avança quadro a cada 6 VBlanks junto da animação C, mantendo a troca de mapa existente.

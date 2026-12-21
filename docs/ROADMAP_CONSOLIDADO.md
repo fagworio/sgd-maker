@@ -180,6 +180,7 @@ Os oito artefatos autorizados foram atualizados in-place na pasta `Meu Drive / a
 
 - O teste exercita todos os IDs 0–49 e assegura índices dentro da folha 6×8; as afirmações semânticas explícitas cobrem D46 (quatro bordas), D47/48 (centro) e D49 (preview). Isso é validação de índice/contrato, não substitui evidência visual por variante. `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-map/Cargo.toml`: 11 unitários e 10 integração aprovados.
 - O lock exclusivo pertence ao holder desta meta (`md08-map-c-animation-20261221`, PID 2842142). O `flock` persiste até a sessão fechar, independentemente do tempo; a revisão de checkpoint no metadata não altera o kernel lock. Mantido ativo durante a fatia.
+- O relatório do mapa real agora serializa `map_autotile_usage`. Map0002 contém 187 células D em blocos 0 (37), 1 (103), 4 (6) e 10 (41), com 32 combinações bloco/padrão; não contém água. Esse inventário é cobertura de entrada, não prova visual de variantes.
 
 ## MD08.01 — compilação da água A1/A2/B (2026-12-21)
 

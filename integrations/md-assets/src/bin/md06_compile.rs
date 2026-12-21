@@ -48,6 +48,30 @@ struct AssetSourceProvenance {
     used_palette_indices: usize,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+struct MapAutotileUsage {
+    block: u8,
+    pattern: u8,
+    cells: usize,
+}
+
+fn map_autotile_usage(lower_layer: &[u32]) -> Vec<MapAutotileUsage> {
+    let mut counts = BTreeMap::<(u8, u8), usize>::new();
+    for raw in lower_layer {
+        if let Some(LowerTileKind::Autotile { block, autotile_id }) = decode_lower_tile(*raw) {
+            *counts.entry((block, autotile_id)).or_default() += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .map(|((block, pattern), cells)| MapAutotileUsage {
+            block,
+            pattern,
+            cells,
+        })
+        .collect()
+}
+
 #[derive(Serialize)]
 struct Md08AssetBuildReport {
     real_assets_required: bool,
@@ -60,6 +84,7 @@ struct Md08AssetBuildReport {
     selected_map_chipset_id: u32,
     selected_map_chipset_name: String,
     map_tile_count: usize,
+    map_autotile_usage: Vec<MapAutotileUsage>,
     map_upper_priority_tiles: usize,
     map_transparent_upper_cells: usize,
     map_water_animation_cells: usize,
@@ -1938,6 +1963,7 @@ fn main() -> Result<(), String> {
         selected_map_chipset_id: source_chipset.id,
         selected_map_chipset_name: source_chipset.chipset_name.clone(),
         map_tile_count: map_tiles_raw.len(),
+        map_autotile_usage: map_autotile_usage(&source_map.lower_layer),
         map_upper_priority_tiles: compiled_start_map.high_priority_upper_tiles,
         map_transparent_upper_cells: compiled_start_map.transparent_upper_cells,
         map_water_animation_cells: compiled_start_map.water_animation_cells.len(),
@@ -1975,11 +2001,31 @@ mod tests {
         MD08_BATTLE_BACKDROP_MAP_HEIGHT, MD08_BATTLE_BACKDROP_MAP_WIDTH,
         MD08_BATTLE_BACKDROP_WIDTH, adapt_battle_backdrop, assert_non_trivial_tiles,
         evaluate_project_battle_budget, layout_enemy_rectangles, layout_party_rectangles,
-        write_battle_sprite_tables_c,
+        map_autotile_usage, write_battle_sprite_tables_c,
     };
     use sgd_maker_md_assets::project_battle::{ActorBattleAssets, BattlePoseAsset};
     use sgd_maker_md_assets::{AssetCategory, AssetOrigin, DecodedAssetImage, SpriteRectSpec};
     use std::path::PathBuf;
+
+    #[test]
+    fn map_autotile_usage_counts_each_real_block_and_pattern_deterministically() {
+        let usage = map_autotile_usage(&[4000 + 6, 4000 + 6, 4000 + 50 + 44, 5000, 2000]);
+        assert_eq!(
+            usage,
+            vec![
+                super::MapAutotileUsage {
+                    block: 0,
+                    pattern: 6,
+                    cells: 2,
+                },
+                super::MapAutotileUsage {
+                    block: 1,
+                    pattern: 44,
+                    cells: 1,
+                },
+            ]
+        );
+    }
 
     #[test]
     fn md08_backdrop_is_adapted_to_320x160_and_twenty_tile_rows() {
