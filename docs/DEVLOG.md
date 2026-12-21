@@ -4,6 +4,7 @@
 
 - A branch `codex/dag-scheduling` estava 3 commits à frente do `main` atualizado (`fcc2a371`) e não tinha branch remota. Publicada por SSH em `origin/codex/dag-scheduling`; `git ls-remote` confirmou `dda88d6ff5c6c9be4c34350cf01e69ddc1b56b74`.
 - Revalidação antes do push: `python3 -m unittest discover -s scripts -p 'test_*.py' -v` — 59/59; `python3 scripts/verify_architecture_contracts.py` — PASS; `git diff --check` — PASS. Nenhuma alteração de código ocorreu nesta retomada; não foi iniciada CI remota nem criada PR.
+- Checkpoint da publicação: commit `e410b1dad69a8c138762a4792834f22c6f7004a1` publicado e confirmado por `git ls-remote`. A tentativa de criar PR draft pelo conector GitHub retornou 403 `Resource not accessible by integration`; `gh` CLI não está instalado. Sem PR/CI; não alterar autenticação persistente nem declarar integração concluída.
 - A branch segue `REVIEW_REQUIRED` até review/integração; a publicação não marca a política como concluída. A worktree AOT permanece independente, e o holder `megadrive` não foi alterado.
 
 ## 2026-12-20 — Revisão de concorrência e DAG Scheduling — IN_PROGRESS

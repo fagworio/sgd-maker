@@ -16,6 +16,7 @@
 - `main` revalidada por fetch em `fcc2a371f25bbb38a3548ae7d23a2641129ed148`; a branch estava 3 commits à frente e o nome ainda não existia no remoto.
 - Revalidação: 59 testes Python passaram; `scripts/verify_architecture_contracts.py` passou; `git diff --check` passou. Nenhum código foi alterado nesta retomada.
 - Push por SSH criou `origin/codex/dag-scheduling`; `git ls-remote` confirmou `dda88d6ff5c6c9be4c34350cf01e69ddc1b56b74`. Nenhuma PR ou CI remota foi criada/observada. Estado segue `REVIEW_REQUIRED` até review e gates de integração.
+- Commit de checkpoint `e410b1dad69a8c138762a4792834f22c6f7004a1` também foi publicado e confirmado. A criação de PR draft tentou via conector GitHub e recebeu 403 `Resource not accessible by integration`; `gh` CLI não existe neste host. Não houve modificação de autenticação local. A branch continua disponível para revisão, mas PR e CI estão pendentes.
 - A sessão atual adquiriu `concurrency-policy` + `shared-architecture` para esta atualização de checkpoint. Após commit/push do registro, liberar somente esses dois locks; `megadrive` pertence a outra sessão e permanece ativo.
 
 ## Objetivo e decisão
