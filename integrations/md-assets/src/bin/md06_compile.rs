@@ -17,11 +17,12 @@ use sgd_maker_md_battle::{
 };
 use sgd_maker_md_event::{UnsupportedOpcodePolicy, compile_events, emit_sgdk_events_header};
 use sgd_maker_md_gfx::{
-    MdPalette, PaletteAssetIdentityV1, PaletteAssignmentPlanV3, PaletteDiagnosticV1,
+    MdPalette, PaletteAssetCategoryV1, PaletteAssetIdentityV1, PaletteAssignmentPlanV3,
+    PaletteDiagnosticV1,
     PaletteTileRegionV1,
     ScenePaletteRequestV3, Tile8x8,
     bgr9_weighted_distance_sq, deduplicate_tiles_with_flips, plan_scene_palettes,
-    plan_scene_palettes_v3, plan_scene_palettes_v3_with_baseline, rgb_to_md_bgr9,
+    plan_scene_palettes_v3_with_baseline, rgb_to_md_bgr9,
 };
 use sgd_maker_md_ir::{
     IrChoiceCancelMode, IrEventCommand, IrEventLayer, IrEventPage, IrEventTrigger, IrMap,
@@ -95,12 +96,15 @@ struct ScenePaletteV3AssetMetric {
     source_color_occurrences: u64,
     distinct_source_colors: usize,
     distinct_source_colors_remapped: usize,
+    baseline_weighted_distance: u64,
     total_weighted_distance: u64,
+    distance_delta: i64,
 }
 
 fn scene_palette_v3_group_metrics(
     request: &ScenePaletteRequestV3,
     plan: &PaletteAssignmentPlanV3,
+    baseline_palettes: &BTreeMap<PaletteAssetIdentityV1, MdPalette>,
 ) -> Result<Vec<ScenePaletteV3AssetMetric>, String> {
     if request.scene_id != plan.scene_id {
         return Err("scene palette v3 metrics received a plan for another scene".to_owned());
@@ -131,6 +135,9 @@ fn scene_palette_v3_group_metrics(
             .palettes
             .get(assignment.bank as usize)
             .ok_or_else(|| "scene palette v3 metrics plan uses a missing bank".to_owned())?;
+        let baseline = baseline_palettes
+            .get(&assignment.identity.asset)
+            .ok_or_else(|| "scene palette v3 metrics baseline is missing an asset".to_owned())?;
         let metric = grouped
             .entry(assignment.identity.asset.clone())
             .or_insert_with(|| ScenePaletteV3AssetMetric {
@@ -140,7 +147,9 @@ fn scene_palette_v3_group_metrics(
                 source_color_occurrences: 0,
                 distinct_source_colors: 0,
                 distinct_source_colors_remapped: 0,
+                baseline_weighted_distance: 0,
                 total_weighted_distance: 0,
+                distance_delta: 0,
             });
         metric.tiles += 1;
         metric.lossy_tiles += usize::from(assignment.weighted_distance > 0);
@@ -156,6 +165,21 @@ fn scene_palette_v3_group_metrics(
                 .or_default()
                 .insert(*color);
         }
+        let baseline_tile_distance = tile.color_histogram.iter().fold(0u64, |sum, (color, count)| {
+            let nearest = baseline
+                .colors
+                .iter()
+                .enumerate()
+                .skip(1)
+                .take(baseline.used_colors.saturating_sub(1))
+                .map(|(index, candidate)| (index, bgr9_weighted_distance_sq(*color, *candidate)))
+                .min_by_key(|(index, distance)| (*distance, *index))
+                .map_or(0, |(_, distance)| distance);
+            sum.saturating_add(nearest.saturating_mul(u64::from(*count)))
+        });
+        metric.baseline_weighted_distance = metric.baseline_weighted_distance.saturating_add(
+            baseline_tile_distance.saturating_mul(u64::from(tile.constraints.priority.max(1))),
+        );
         for (source_color, output_index) in &assignment.color_indices {
             let output_color = bank
                 .colors
@@ -179,8 +203,69 @@ fn scene_palette_v3_group_metrics(
         metric.distinct_source_colors = colors_by_asset.get(asset).map_or(0, BTreeSet::len);
         metric.distinct_source_colors_remapped =
             remapped_by_asset.get(asset).map_or(0, BTreeSet::len);
+        let delta = i128::from(metric.total_weighted_distance)
+            - i128::from(metric.baseline_weighted_distance);
+        metric.distance_delta = delta.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
     }
     Ok(grouped.into_values().collect())
+}
+
+fn preserve_scene_palette_bank_baseline(
+    request: &ScenePaletteRequestV3,
+    plan: &mut PaletteAssignmentPlanV3,
+    bank_id: u8,
+    baseline: &MdPalette,
+) -> Result<(), String> {
+    if request.scene_id != plan.scene_id || plan.palettes.len() != 4 || bank_id >= 4 {
+        return Err("scene palette bank baseline does not match the plan".to_owned());
+    }
+    if !plan.diagnostics.is_empty() || baseline.used_colors < 2 || baseline.used_colors > 16 {
+        return Err("scene palette bank baseline or plan is not valid".to_owned());
+    }
+    let requests = request
+        .tiles
+        .iter()
+        .map(|tile| (tile.identity.clone(), tile))
+        .collect::<BTreeMap<_, _>>();
+    if requests.len() != request.tiles.len() {
+        return Err("scene palette bank baseline request repeats a tile identity".to_owned());
+    }
+    plan.palettes[usize::from(bank_id)] = baseline.clone();
+    for assignment in plan.tiles.iter_mut().filter(|tile| tile.bank == bank_id) {
+        let tile = requests
+            .get(&assignment.identity)
+            .ok_or_else(|| "scene palette bank baseline plan has an unknown tile".to_owned())?;
+        if tile.constraints.allowed_bank_mask & (1 << bank_id) == 0
+            || assignment.transparent_index != tile.constraints.transparent_index
+        {
+            return Err("scene palette bank baseline violates tile constraints".to_owned());
+        }
+        let mut color_indices = Vec::with_capacity(tile.color_histogram.len());
+        let mut weighted_distance = 0u64;
+        for (source_color, count) in &tile.color_histogram {
+            let (index, distance) = baseline
+                .colors
+                .iter()
+                .enumerate()
+                .skip(1)
+                .take(baseline.used_colors - 1)
+                .map(|(index, color)| (index, bgr9_weighted_distance_sq(*source_color, *color)))
+                .min_by_key(|(index, distance)| (*distance, *index))
+                .ok_or_else(|| "scene palette bank baseline has no opaque colors".to_owned())?;
+            color_indices.push((*source_color, index as u8));
+            weighted_distance = weighted_distance
+                .saturating_add(distance.saturating_mul(u64::from(*count)));
+        }
+        assignment.color_indices = color_indices;
+        assignment.weighted_distance = weighted_distance
+            .saturating_mul(u64::from(tile.constraints.priority.max(1)));
+    }
+    plan.total_weighted_distance = plan
+        .tiles
+        .iter()
+        .map(|tile| tile.weighted_distance)
+        .fold(0u64, u64::saturating_add);
+    Ok(())
 }
 
 fn map_upper_layer_usage(
@@ -1439,6 +1524,8 @@ fn main() -> Result<(), String> {
                 .push(resolver.load_indexed_image(AssetCategory::BattleCharSet, &pose.asset_name)?);
         }
     }
+    let actor_pose_refs = actor_pose_images.iter().collect::<Vec<_>>();
+    let legacy_bat_pal1 = quantize_shared_palette15(&actor_pose_refs).0;
     let enemy_asset_names = project_battle
         .enemy_asset_names
         .iter()
@@ -1468,6 +1555,7 @@ fn main() -> Result<(), String> {
     let system = resolver.load_indexed_image(AssetCategory::System, "System")?;
     let system2 = resolver.load_indexed_image(AssetCategory::System2, "System2A")?;
     let ui_strip_img = system_ui_palette_request_image(&system)?;
+    let legacy_sys_pal = quantize_system_palette_with_text(&ui_strip_img).0;
 
     let mut exploration_regions = Vec::new();
     for char_index in [0usize, 4] {
@@ -1631,14 +1719,30 @@ fn main() -> Result<(), String> {
     )?;
     let baseline_exp_pal0 = exp_pal0.clone();
     let mut exp_pal1 = exp_pal0.clone();
-    let scene_palette_plan_v3 = plan_scene_palettes_v3_with_baseline(
+    let mut scene_palette_plan_v3 = plan_scene_palettes_v3_with_baseline(
         &scene_palette_collection.request_v3,
         &baseline_exp_pal0,
         0,
     )
     .map_err(|diagnostics| format!("scene palette v3 planning failed: {diagnostics:?}"))?;
-    let battle_scene_palette_plan_v3 = plan_scene_palettes_v3(&battle_palette_request)
-        .map_err(|diagnostics| format!("battle scene palette planning failed: {diagnostics:?}"))?;
+    preserve_scene_palette_bank_baseline(
+        &scene_palette_collection.request_v3,
+        &mut scene_palette_plan_v3,
+        3,
+        &legacy_sys_pal,
+    )?;
+    let mut battle_scene_palette_plan_v3 = plan_scene_palettes_v3_with_baseline(
+        &battle_palette_request,
+        &legacy_bat_pal1,
+        1,
+    )
+    .map_err(|diagnostics| format!("battle scene palette v3 planning failed: {diagnostics:?}"))?;
+    preserve_scene_palette_bank_baseline(
+        &battle_palette_request,
+        &mut battle_scene_palette_plan_v3,
+        3,
+        &legacy_sys_pal,
+    )?;
     let applied_exploration_assets = if cfg.use_scene_palette_v2 {
         Some(apply_scene_palette_plan_to_image_regions_v3(
             &scene_palette_collection.request_v3,
@@ -1788,6 +1892,7 @@ fn main() -> Result<(), String> {
 
     // 2. CharSet (Actor1) -> Explore PAL2 + 24x32 column-major frames for Hero (idx 0) & NPC (idx 4)
     let (mut exp_pal2, char_remapped_list) = quantize_shared_palette15(&[&charset]);
+    let legacy_exp_pal2 = exp_pal2.clone();
     let mut charset_q = DecodedAssetImage {
         indices: char_remapped_list[0].clone(),
         ..charset.clone()
@@ -1813,7 +1918,6 @@ fn main() -> Result<(), String> {
     assert_non_trivial_tiles("CharSet/Actor1/NPC", &npc_frames_cm[6])?;
 
     // 3. Project-selected actor pose sheets share Battle PAL1.
-    let actor_pose_refs = actor_pose_images.iter().collect::<Vec<_>>();
     let (mut bat_pal1, actor_pose_remapped) = quantize_shared_palette15(&actor_pose_refs);
     let mut actor_pose_quantized = actor_pose_images
         .iter()
@@ -1859,6 +1963,7 @@ fn main() -> Result<(), String> {
     // hardware sprites no larger than 4x4 tiles.
     let enemy_image_refs = enemy_images.values().collect::<Vec<_>>();
     let (mut bat_pal2, mut enemy_remapped) = quantize_shared_palette15(&enemy_image_refs);
+    let legacy_bat_pal2 = bat_pal2.clone();
     if cfg.use_scene_palette_v2 {
         let applied = applied_battle_assets
             .as_ref()
@@ -1887,6 +1992,7 @@ fn main() -> Result<(), String> {
     // 5. Backdrop (Grassland 320x240 -> faithful 320x160 viewport) -> Battle PAL0 + deduplicated tiles
     let (mut bat_pal0, mut bg_remapped) =
         quantize_to_md_palette15(&backdrop.palette_rgb, &backdrop.indices);
+    let legacy_bat_pal0 = bat_pal0.clone();
     if cfg.use_scene_palette_v2 {
         let applied = applied_battle_assets
             .as_ref()
@@ -1935,6 +2041,7 @@ fn main() -> Result<(), String> {
     let ui_count = ui_strip_img.height / 8;
     let ui_strip_indices = ui_strip_img.indices.clone();
     let (mut sys_pal, mut ui_strip_q) = quantize_system_palette_with_text(&ui_strip_img);
+
     let mut system2_q = remap_to_md_palette(&system2, &sys_pal);
     if cfg.use_scene_palette_v2 {
         let applied = applied_exploration_assets
@@ -2664,6 +2771,28 @@ fn main() -> Result<(), String> {
         group.baseline_weighted_distance += tile_palette_distance(request_tile, &baseline_exp_pal0);
         group.quantized_weighted_distance += assignment.weighted_distance;
     }
+    let mut exploration_baseline_palettes = BTreeMap::new();
+    for asset in &scene_palette_collection.request_v3.assets {
+        let palette = match asset.category {
+            PaletteAssetCategoryV1::ChipSet => &baseline_exp_pal0,
+            PaletteAssetCategoryV1::CharSet => &legacy_exp_pal2,
+            PaletteAssetCategoryV1::System | PaletteAssetCategoryV1::System2 => &legacy_sys_pal,
+            _ => return Err(format!("no PAL.01 exploration baseline for {:?}", asset.category)),
+        };
+        exploration_baseline_palettes.insert(asset.clone(), palette.clone());
+    }
+    let mut battle_baseline_palettes = BTreeMap::new();
+    for asset in &battle_palette_request.assets {
+        let palette = match asset.category {
+            PaletteAssetCategoryV1::BattleCharSet => &legacy_bat_pal1,
+            PaletteAssetCategoryV1::Monster => &legacy_bat_pal2,
+            PaletteAssetCategoryV1::Backdrop => &legacy_bat_pal0,
+            PaletteAssetCategoryV1::System | PaletteAssetCategoryV1::System2 => &legacy_sys_pal,
+            _ => return Err(format!("no PAL.01 battle baseline for {:?}", asset.category)),
+        };
+        battle_baseline_palettes.insert(asset.clone(), palette.clone());
+    }
+
     let report = Md08AssetBuildReport {
         real_assets_required: cfg.require_real_assets,
         selected_map_id: source_map.id,
@@ -2734,6 +2863,7 @@ fn main() -> Result<(), String> {
         scene_palette_v3_asset_metrics: scene_palette_v3_group_metrics(
             &scene_palette_collection.request_v3,
             &scene_palette_plan_v3,
+            &exploration_baseline_palettes,
         )?,
         scene_palette_v3_tile_identity_count: scene_palette_collection.request_v3.tiles.len(),
         scene_palette_v3_planned_tiles: scene_palette_plan_v3.tiles.len(),
@@ -2772,6 +2902,7 @@ fn main() -> Result<(), String> {
         battle_scene_palette_asset_metrics: scene_palette_v3_group_metrics(
             &battle_palette_request,
             &battle_scene_palette_plan_v3,
+            &battle_baseline_palettes,
         )?,
         battle_scene_palette_tile_count: battle_palette_request.tiles.len(),
         battle_scene_palette_planned_tiles: battle_scene_palette_plan_v3.tiles.len(),
@@ -2841,7 +2972,8 @@ mod tests {
         MD08_BATTLE_BACKDROP_WIDTH, adapt_battle_backdrop, assert_non_trivial_tiles,
         evaluate_project_battle_budget, layout_enemy_rectangles, layout_party_rectangles,
         map_autotile_usage, map_upper_layer_usage, resolve_map_selection,
-        scene_palette_v3_group_metrics, write_battle_sprite_tables_c, MapSource, VdpCell,
+        preserve_scene_palette_bank_baseline, scene_palette_v3_group_metrics,
+        write_battle_sprite_tables_c, MapSource, VdpCell,
     };
     use sgd_maker_md_assets::project_battle::{ActorBattleAssets, BattlePoseAsset};
     use sgd_maker_md_assets::{AssetCategory, AssetOrigin, DecodedAssetImage, SpriteRectSpec};
@@ -2927,7 +3059,16 @@ mod tests {
             total_weighted_distance: 30,
         };
 
-        let metrics = scene_palette_v3_group_metrics(&request, &plan)
+        let baseline = MdPalette {
+            colors: {
+                let mut colors = [0; 16];
+                colors[1] = 0x002;
+                colors
+            },
+            used_colors: 2,
+        };
+        let baselines = BTreeMap::from([(asset.clone(), baseline)]);
+        let metrics = scene_palette_v3_group_metrics(&request, &plan, &baselines)
             .expect("metrics bind assignments to request identities");
         assert_eq!(metrics.len(), 1);
         assert_eq!(metrics[0].asset, asset);
@@ -2937,6 +3078,81 @@ mod tests {
         assert_eq!(metrics[0].distinct_source_colors, 1);
         assert_eq!(metrics[0].distinct_source_colors_remapped, 1);
         assert_eq!(metrics[0].total_weighted_distance, 30);
+        assert_eq!(metrics[0].baseline_weighted_distance, 0);
+        assert_eq!(metrics[0].distance_delta, 30);
+    }
+
+    #[test]
+    fn scene_palette_v3_shared_ui_bank_can_be_rebased_without_regression() {
+        use sgd_maker_md_gfx::{
+            MdPalette, PaletteAssetCategoryV1, PaletteAssetIdentityV1, PaletteAssetOriginV1,
+            PaletteAssignmentPlanV3, PaletteConstraintsV1, PaletteTileIdentityV1,
+            PaletteTileRegionV1, PlannedTilePaletteV3, ScenePaletteRequestV3,
+            TilePaletteRequestV3, SCENE_PALETTE_PLAN_V3_SCHEMA,
+            SCENE_PALETTE_REQUEST_V3_SCHEMA,
+        };
+
+        let asset = PaletteAssetIdentityV1 {
+            category: PaletteAssetCategoryV1::System,
+            logical_name: "ui-baseline".to_owned(),
+            source_sha256: "ui-sha256".to_owned(),
+            origin: PaletteAssetOriginV1::Project,
+        };
+        let identity = PaletteTileIdentityV1 {
+            asset: asset.clone(),
+            region: PaletteTileRegionV1::ImageRegion,
+            source_tile_index: 0,
+        };
+        let request = ScenePaletteRequestV3 {
+            schema: SCENE_PALETTE_REQUEST_V3_SCHEMA.to_owned(),
+            scene_id: "ui-baseline".to_owned(),
+            assets: vec![asset],
+            tiles: vec![TilePaletteRequestV3 {
+                identity: identity.clone(),
+                color_histogram: vec![(0x002, 64)],
+                constraints: PaletteConstraintsV1 {
+                    allowed_bank_mask: 0b1000,
+                    transparent_index: None,
+                    priority: 255,
+                },
+            }],
+        };
+        let mut palettes = (0..4)
+            .map(|_| MdPalette {
+                colors: [0; 16],
+                used_colors: 1,
+            })
+            .collect::<Vec<_>>();
+        palettes[3].colors[1] = 0x004;
+        palettes[3].used_colors = 2;
+        let mut plan = PaletteAssignmentPlanV3 {
+            schema: SCENE_PALETTE_PLAN_V3_SCHEMA.to_owned(),
+            scene_id: "ui-baseline".to_owned(),
+            palettes,
+            tiles: vec![PlannedTilePaletteV3 {
+                identity,
+                bank: 3,
+                color_indices: vec![(0x002, 1)],
+                transparent_index: None,
+                weighted_distance: 255,
+            }],
+            diagnostics: vec![],
+            iterations: 1,
+            total_weighted_distance: 255,
+        };
+        let mut baseline = MdPalette {
+            colors: [0; 16],
+            used_colors: 2,
+        };
+        baseline.colors[1] = 0x002;
+
+        preserve_scene_palette_bank_baseline(&request, &mut plan, 3, &baseline)
+            .expect("shared UI bank uses the runtime baseline");
+
+        assert_eq!(plan.palettes[3], baseline);
+        assert_eq!(plan.tiles[0].color_indices, vec![(0x002, 1)]);
+        assert_eq!(plan.tiles[0].weighted_distance, 0);
+        assert_eq!(plan.total_weighted_distance, 0);
     }
 
     #[test]
