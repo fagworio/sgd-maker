@@ -17,7 +17,8 @@ use sgd_maker_md_battle::{
 };
 use sgd_maker_md_event::{UnsupportedOpcodePolicy, compile_events, emit_sgdk_events_header};
 use sgd_maker_md_gfx::{
-    MdPalette, PaletteAssetIdentityV1, PaletteDiagnosticV1, PaletteTileRegionV1,
+    MdPalette, PaletteAssetIdentityV1, PaletteAssignmentPlanV3, PaletteDiagnosticV1,
+    PaletteTileRegionV1,
     ScenePaletteRequestV3, Tile8x8,
     bgr9_weighted_distance_sq, deduplicate_tiles_with_flips, plan_scene_palettes,
     plan_scene_palettes_v3, plan_scene_palettes_v3_with_baseline, rgb_to_md_bgr9,
@@ -32,7 +33,7 @@ use sgd_maker_md_map::{
     audit_project_maps_readonly, compile_maps, decode_lower_tile, emit_sgdk_maps_header,
     evaluate_map_budget, resolve_autotile_quadrants, validate_portals,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::io::BufWriter;
@@ -84,6 +85,102 @@ struct ScenePaletteGroupMetric {
     distinct_source_colors_mapped: usize,
     baseline_weighted_distance: u64,
     quantized_weighted_distance: u64,
+}
+
+#[derive(Debug, Serialize)]
+struct ScenePaletteV3AssetMetric {
+    asset: PaletteAssetIdentityV1,
+    tiles: usize,
+    lossy_tiles: usize,
+    source_color_occurrences: u64,
+    distinct_source_colors: usize,
+    distinct_source_colors_remapped: usize,
+    total_weighted_distance: u64,
+}
+
+fn scene_palette_v3_group_metrics(
+    request: &ScenePaletteRequestV3,
+    plan: &PaletteAssignmentPlanV3,
+) -> Result<Vec<ScenePaletteV3AssetMetric>, String> {
+    if request.scene_id != plan.scene_id {
+        return Err("scene palette v3 metrics received a plan for another scene".to_owned());
+    }
+    if request.tiles.len() != plan.tiles.len() {
+        return Err("scene palette v3 metrics require a complete tile plan".to_owned());
+    }
+    let requests = request
+        .tiles
+        .iter()
+        .map(|tile| (tile.identity.clone(), tile))
+        .collect::<BTreeMap<_, _>>();
+    if requests.len() != request.tiles.len() {
+        return Err("scene palette v3 metrics request repeats a tile identity".to_owned());
+    }
+    let mut grouped = BTreeMap::<PaletteAssetIdentityV1, ScenePaletteV3AssetMetric>::new();
+    let mut assignments = BTreeMap::new();
+    let mut colors_by_asset = BTreeMap::<PaletteAssetIdentityV1, BTreeSet<u16>>::new();
+    let mut remapped_by_asset = BTreeMap::<PaletteAssetIdentityV1, BTreeSet<u16>>::new();
+    for assignment in &plan.tiles {
+        if assignments.insert(assignment.identity.clone(), ()).is_some() {
+            return Err("scene palette v3 metrics plan repeats a tile identity".to_owned());
+        }
+        let tile = requests
+            .get(&assignment.identity)
+            .ok_or_else(|| "scene palette v3 metrics plan has an unknown tile".to_owned())?;
+        let bank = plan
+            .palettes
+            .get(assignment.bank as usize)
+            .ok_or_else(|| "scene palette v3 metrics plan uses a missing bank".to_owned())?;
+        let metric = grouped
+            .entry(assignment.identity.asset.clone())
+            .or_insert_with(|| ScenePaletteV3AssetMetric {
+                asset: assignment.identity.asset.clone(),
+                tiles: 0,
+                lossy_tiles: 0,
+                source_color_occurrences: 0,
+                distinct_source_colors: 0,
+                distinct_source_colors_remapped: 0,
+                total_weighted_distance: 0,
+            });
+        metric.tiles += 1;
+        metric.lossy_tiles += usize::from(assignment.weighted_distance > 0);
+        metric.total_weighted_distance = metric
+            .total_weighted_distance
+            .saturating_add(assignment.weighted_distance);
+        for (color, count) in &tile.color_histogram {
+            metric.source_color_occurrences = metric
+                .source_color_occurrences
+                .saturating_add(u64::from(*count));
+            colors_by_asset
+                .entry(assignment.identity.asset.clone())
+                .or_default()
+                .insert(*color);
+        }
+        for (source_color, output_index) in &assignment.color_indices {
+            let output_color = bank
+                .colors
+                .get(*output_index as usize)
+                .ok_or_else(|| "scene palette v3 metrics index exceeds bank".to_owned())?;
+            if source_color != output_color {
+                remapped_by_asset
+                    .entry(assignment.identity.asset.clone())
+                    .or_default()
+                    .insert(*source_color);
+            }
+        }
+    }
+    if assignments.len() != requests.len()
+        || assignments.keys().collect::<std::collections::BTreeSet<_>>()
+            != requests.keys().collect::<std::collections::BTreeSet<_>>()
+    {
+        return Err("scene palette v3 metrics plan does not cover the request exactly".to_owned());
+    }
+    for (asset, metric) in &mut grouped {
+        metric.distinct_source_colors = colors_by_asset.get(asset).map_or(0, BTreeSet::len);
+        metric.distinct_source_colors_remapped =
+            remapped_by_asset.get(asset).map_or(0, BTreeSet::len);
+    }
+    Ok(grouped.into_values().collect())
 }
 
 fn map_upper_layer_usage(
@@ -182,6 +279,7 @@ struct Md08AssetBuildReport {
     scene_palette_output_mode: String,
     scene_palette_v3_request_schema: String,
     scene_palette_v3_asset_provenance: Vec<PaletteAssetIdentityV1>,
+    scene_palette_v3_asset_metrics: Vec<ScenePaletteV3AssetMetric>,
     scene_palette_v3_tile_identity_count: usize,
     scene_palette_v3_planned_tiles: usize,
     scene_palette_v3_bank_tile_counts: [usize; 4],
@@ -192,6 +290,7 @@ struct Md08AssetBuildReport {
     scene_palette_v3_applied_bank_tile_counts: [usize; 4],
     battle_scene_palette_schema: String,
     battle_scene_palette_assets: Vec<PaletteAssetIdentityV1>,
+    battle_scene_palette_asset_metrics: Vec<ScenePaletteV3AssetMetric>,
     battle_scene_palette_tile_count: usize,
     battle_scene_palette_planned_tiles: usize,
     battle_scene_palette_bank_tile_counts: [usize; 4],
@@ -2632,6 +2731,10 @@ fn main() -> Result<(), String> {
         },
         scene_palette_v3_request_schema: scene_palette_collection.request_v3.schema.clone(),
         scene_palette_v3_asset_provenance: scene_palette_collection.request_v3.assets.clone(),
+        scene_palette_v3_asset_metrics: scene_palette_v3_group_metrics(
+            &scene_palette_collection.request_v3,
+            &scene_palette_plan_v3,
+        )?,
         scene_palette_v3_tile_identity_count: scene_palette_collection.request_v3.tiles.len(),
         scene_palette_v3_planned_tiles: scene_palette_plan_v3.tiles.len(),
         scene_palette_v3_bank_tile_counts: std::array::from_fn(|bank| {
@@ -2666,6 +2769,10 @@ fn main() -> Result<(), String> {
         },
         battle_scene_palette_schema: battle_palette_request.schema.clone(),
         battle_scene_palette_assets: battle_palette_request.assets.clone(),
+        battle_scene_palette_asset_metrics: scene_palette_v3_group_metrics(
+            &battle_palette_request,
+            &battle_scene_palette_plan_v3,
+        )?,
         battle_scene_palette_tile_count: battle_palette_request.tiles.len(),
         battle_scene_palette_planned_tiles: battle_scene_palette_plan_v3.tiles.len(),
         battle_scene_palette_bank_tile_counts: std::array::from_fn(|bank| {
@@ -2734,12 +2841,103 @@ mod tests {
         MD08_BATTLE_BACKDROP_WIDTH, adapt_battle_backdrop, assert_non_trivial_tiles,
         evaluate_project_battle_budget, layout_enemy_rectangles, layout_party_rectangles,
         map_autotile_usage, map_upper_layer_usage, resolve_map_selection,
-        write_battle_sprite_tables_c, MapSource, VdpCell,
+        scene_palette_v3_group_metrics, write_battle_sprite_tables_c, MapSource, VdpCell,
     };
     use sgd_maker_md_assets::project_battle::{ActorBattleAssets, BattlePoseAsset};
     use sgd_maker_md_assets::{AssetCategory, AssetOrigin, DecodedAssetImage, SpriteRectSpec};
     use std::collections::BTreeMap;
     use std::path::PathBuf;
+
+    #[test]
+    fn scene_palette_v3_metrics_report_loss_and_unique_remaps_per_asset() {
+        use sgd_maker_md_gfx::{
+            MdPalette, PaletteAssetCategoryV1, PaletteAssetIdentityV1, PaletteAssetOriginV1,
+            PaletteAssignmentPlanV3, PaletteConstraintsV1, PaletteTileIdentityV1,
+            PaletteTileRegionV1, PlannedTilePaletteV3, ScenePaletteRequestV3,
+            TilePaletteRequestV3, SCENE_PALETTE_PLAN_V3_SCHEMA,
+            SCENE_PALETTE_REQUEST_V3_SCHEMA,
+        };
+
+        let asset = PaletteAssetIdentityV1 {
+            category: PaletteAssetCategoryV1::CharSet,
+            logical_name: "metric-probe".to_owned(),
+            source_sha256: "probe-sha256".to_owned(),
+            origin: PaletteAssetOriginV1::Project,
+        };
+        let tile = |source_tile_index| PaletteTileIdentityV1 {
+            asset: asset.clone(),
+            region: PaletteTileRegionV1::ImageRegion,
+            source_tile_index,
+        };
+        let request = ScenePaletteRequestV3 {
+            schema: SCENE_PALETTE_REQUEST_V3_SCHEMA.to_owned(),
+            scene_id: "metric-probe".to_owned(),
+            assets: vec![asset.clone()],
+            tiles: vec![
+                TilePaletteRequestV3 {
+                    identity: tile(0),
+                    color_histogram: vec![(0x002, 64)],
+                    constraints: PaletteConstraintsV1 {
+                        allowed_bank_mask: 0b0100,
+                        transparent_index: None,
+                        priority: 1,
+                    },
+                },
+                TilePaletteRequestV3 {
+                    identity: tile(1),
+                    color_histogram: vec![(0x002, 64)],
+                    constraints: PaletteConstraintsV1 {
+                        allowed_bank_mask: 0b0100,
+                        transparent_index: Some(0),
+                        priority: 1,
+                    },
+                },
+            ],
+        };
+        let mut palettes = (0..4)
+            .map(|_| MdPalette {
+                colors: [0; 16],
+                used_colors: 1,
+            })
+            .collect::<Vec<_>>();
+        palettes[2].colors[1] = 0x004;
+        palettes[2].used_colors = 2;
+        let plan = PaletteAssignmentPlanV3 {
+            schema: SCENE_PALETTE_PLAN_V3_SCHEMA.to_owned(),
+            scene_id: "metric-probe".to_owned(),
+            palettes,
+            tiles: vec![
+                PlannedTilePaletteV3 {
+                    identity: tile(0),
+                    bank: 2,
+                    color_indices: vec![(0x002, 1)],
+                    transparent_index: None,
+                    weighted_distance: 10,
+                },
+                PlannedTilePaletteV3 {
+                    identity: tile(1),
+                    bank: 2,
+                    color_indices: vec![(0x002, 1)],
+                    transparent_index: Some(0),
+                    weighted_distance: 20,
+                },
+            ],
+            diagnostics: vec![],
+            iterations: 1,
+            total_weighted_distance: 30,
+        };
+
+        let metrics = scene_palette_v3_group_metrics(&request, &plan)
+            .expect("metrics bind assignments to request identities");
+        assert_eq!(metrics.len(), 1);
+        assert_eq!(metrics[0].asset, asset);
+        assert_eq!(metrics[0].tiles, 2);
+        assert_eq!(metrics[0].lossy_tiles, 2);
+        assert_eq!(metrics[0].source_color_occurrences, 128);
+        assert_eq!(metrics[0].distinct_source_colors, 1);
+        assert_eq!(metrics[0].distinct_source_colors_remapped, 1);
+        assert_eq!(metrics[0].total_weighted_distance, 30);
+    }
 
     #[test]
     fn md08_bgr9_cram_codes_reconstruct_exactly_for_all_512_colors() {
