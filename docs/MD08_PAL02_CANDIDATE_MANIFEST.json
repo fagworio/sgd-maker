@@ -233,6 +233,9 @@
     "requested_diff_result": "4 documentation files, 41 insertions; no build-affecting changes.",
     "local_source_since_954aaed": "PAL.02 changes the Rust collector/adapter and optional experimental build path; exploration/battle scene requests were measured. No changes to crates/, plugins/, root scripts/, or main.c.",
     "branch_remote_head": "7b8575f88acc74b4357e34beee5124e7654e8ade",
-    "push_status": "pending integration into main; local PAL.02 commits are not yet on the remote feature ref"
+    "published_main_merge_commit": "f6d535b2e9c759a528f889ced4cf07b7b947fdc1",
+    "published_main_remote_readback": "git ls-remote returned f6d535b2e9c759a528f889ced4cf07b7b947fdc1 for refs/heads/main; local main and origin/main were fast-forwarded to the same commit",
+    "feature_ref_status": "remote feature ref remains at 7b8575f88acc74b4357e34beee5124e7654e8ade; feature parent 1d9121deffc2ff4e6766358e7b2884e454c7e332 is included in the published main merge",
+    "push_status": "main merge commit published and verified; feature ref not separately updated"
   }
 }
