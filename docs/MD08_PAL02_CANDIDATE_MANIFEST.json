@@ -235,7 +235,9 @@
     "branch_remote_head": "7b8575f88acc74b4357e34beee5124e7654e8ade",
     "published_main_merge_commit": "f6d535b2e9c759a528f889ced4cf07b7b947fdc1",
     "published_main_remote_readback": "git ls-remote returned f6d535b2e9c759a528f889ced4cf07b7b947fdc1 for refs/heads/main; local main and origin/main were fast-forwarded to the same commit",
+    "published_main_docs_followup": "48a21f3c45842cc6fd51e65edc7a1094c3c3c98f; pushed to main and remote readback matched",
     "feature_ref_status": "remote feature ref remains at 7b8575f88acc74b4357e34beee5124e7654e8ade; feature parent 1d9121deffc2ff4e6766358e7b2884e454c7e332 is included in the published main merge",
-    "push_status": "main merge commit published and verified; feature ref not separately updated"
+    "push_status": "main merge and documentation follow-up published and verified; feature ref not separately updated",
+    "track_locks_status": "megadrive and shared-architecture released after publication; lock metadata removed and nonblocking flock checks reported both free"
   }
 }
