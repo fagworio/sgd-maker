@@ -1,5 +1,14 @@
 # Auditoria e progresso de tileset — PAL.02
 
+## Estado mais recente — 2026-12-22 — IN_PROGRESS
+
+- O modo v3 já planeja e aplica as paletas às imagens de asset em cópias de saída: Map0002 exploração 759/759 tiles `[241,93,288,137]`; batalha 1.283/1.283 `[800,144,202,137]`; diagnósticos vazios. O contrato v3 preserva proveniência e identidade; PAL.01 continua sendo a saída padrão e baseline.
+- Revisão `2fd2ce47fc1f259b28b5fe2818b79ee79fe6bace`; duas builds limpas com assets reais e `QA_AUTODEMO=0` deram ROM idêntica, 262.144 bytes, SHA-256 `466b09c5abf5aed41ad3c5ead7811399180d13b5da2a6650455e1edd8c39dcf8`. Header SHA `97adb54a51dff9c09a9012dfa69055fed6f497c11731ef08d5fd8bb7a8c640a8`; relatório SHA `d99ba60381f4f8547b34d61f88019828493fbeee37f646c293180f0ddd596c30`.
+- Por asset, a métrica BGR9 ponderada não tem regressões: exploração Interior −45.997, Actor1 −3.361.155, System 0, System2A 0; batalha Man2 A 0, Man2 B 0, Horse −105.820, Mantis −325.600, Grassland −1.159.200, System 0, System2A 0. Não é ΔOKLab; ainda há tiles lossy e isso não certifica qualidade visual.
+- Captura BlastEm final: `/home/joaofagner/.cache/sgd-maker/md08-pal02-qa-20261222/pal02-candidate-blastem.png`, SHA `8af6718652e2bf8f6d5c6ad613d568a0d4436b797a7d5ed1ee5a1b4701dba371`; referência RPG_RT: `rpg-rt-testplay.png`, SHA `79d7db01c6b270ed9c722c6d5ece7bdd76e73f74fb723d622b7357ffed174b7f`; prancha `map0002-equivalent-viewport-comparison.png`, 1300×486, SHA `8a33baadcc90d705642161bd8c7a67c44962b2eadf0c868d54b5ca67984519a4`. Mesmo mapa QA; escala, personagens e HUD diferem, portanto não prova paridade.
+- Testes/Clippy: md-assets 47 testes e Clippy all-targets passaram; md-gfx 14 testes e Clippy passaram; md-map 23 testes passaram; testes C `make ... test` passaram. `cargo fmt --manifest-path integrations/md-assets/Cargo.toml -- --check` falhou por formatação preexistente em múltiplos arquivos; `git diff --check` passou.
+- Próximo gate: obter estado/câmera equivalentes, examinar diferenças de renderização e documentar decisão antes de considerar mudança de padrão. PAL.02 e MD08 continuam `IN_PROGRESS`; sem `PASS` de paridade.
+
 Data: 2026-12-21
 Escopo desta fatia: análise do material anexado e contrato inicial versionado de pedidos por tile.
 

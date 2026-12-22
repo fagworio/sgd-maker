@@ -1,12 +1,14 @@
 # Roadmap consolidado — SGD Maker
 
-**Atualização arquitetural:** 2026-12-21
+**Atualização arquitetural:** 2026-12-22
 
-### PAL.02 — planejador quantizado por tile com baseline — IN_PROGRESS (2026-12-21)
+### PAL.02 — planejamento multiasset, aplicação opt-in e gates atuais — IN_PROGRESS (2026-12-22)
 
-Em Map0002 QA, o pedido V2 atribui os 334 tiles-fonte usados às duas paletas disponíveis para o mapa (241 PAL0, 93 PAL1), preservando PAL.01 como baseline de comparação. O erro ponderado RGB3/luminância BGR9 agregado cai 41,3924% (111124→65127); D11 cai 19716→0, enquanto D1, D2 e D5 não pioram nesta métrica. Uma candidata em memória compila (282 padrões, 2027/373 células PAL0/PAL1), sem substituir a ROM de produção.
+O commit `2fd2ce47fc1f259b28b5fe2818b79ee79fe6bace` aplica as atribuições v3 em cópias de assets de exploração e batalha, mantendo a saída PAL.01 como padrão. Build estrito com assets reais planejou/aplicou 759/759 tiles de exploração `[241,93,288,137]` e 1.283/1.283 tiles de batalha `[800,144,202,137]`, sem diagnósticos. Duas builds limpas da revisão geraram ROMs idênticas de 262.144 bytes, SHA-256 `466b09c5abf5aed41ad3c5ead7811399180d13b5da2a6650455e1edd8c39dcf8`; header `97adb54a51dff9c09a9012dfa69055fed6f497c11731ef08d5fd8bb7a8c640a8`; relatório `d99ba60381f4f8547b34d61f88019828493fbeee37f646c293180f0ddd596c30`.
 
-**Limite e próximo gate:** a função objetivo atual não é OKLab e os números não comprovam aparência perceptual, composição no VDP nem paridade com RPG_RT. Manter ativa a medição; fechar gates Rust, gerar/inspecionar reconstrução dos tiles com dados compilados, separar erro cromático de reconstrução, e fazer comparação equivalente BlastEm/RPG_RT antes de ativar a candidata no caminho de ROM. Futuro PAL.02 pode então evoluir o allocator sem reservas permanentes de banco, mantendo transparência e orçamento de hardware.
+Métricas BGR9 ponderadas por asset não mostram delta positivo: `Interior` −45.997, `Actor1` −3.361.155, `System` 0, `System2A` 0; batalha `Man2 A` 0, `Man2 B` 0, `Horse` −105.820, `Mantis` −325.600, `Grassland` −1.159.200, `System` 0 e `System2A` 0. Essas distâncias não são OKLab; tiles continuam lossy. BlastEm e RPG_RT foram capturados na mesma Map0002 QA, mas a diferença de escala, composição de personagens e HUD deixa a prancha diagnóstica, não equivalente nem homologatória.
+
+**Limite e próximo gate:** manter PAL.02 opt-in e `IN_PROGRESS`. A execução/runtime foi observada, mas não prova paridade visual, áudio XGM2, SRAM, ou todos os estados de gameplay. Não alterar a saída padrão até uma comparação de câmera/estado equivalente e revisão das diferenças. Os gates de formatação do workspace MD também continuam pendentes: `cargo fmt --manifest-path integrations/md-assets/Cargo.toml -- --check` acusa divergências preexistentes; nenhuma formatação ampla foi aplicada.
 
 **Evidência de reconstrução:** `md06_compile` emite preview PAL.01 full-sheet e preview dos tiles usados com bancos PAL.02. Preview e build real agora verificam que cada cor reconstruída dos índices compilados converte de volta ao mesmo BGR9. A prancha localizada D11 (script `experiments/md08-real-rtp-graphics/tools/pal02_scene_palette_comparison.py`, source SHA `48ce422b…9ce2901b`, PNG SHA `abea1632…3340b025`) mostra original, baseline e plano; regiões não referenciadas retêm baseline. É evidência do compilador/reconstrução, não de runtime.
 
