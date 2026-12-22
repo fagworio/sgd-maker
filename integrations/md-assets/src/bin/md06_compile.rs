@@ -2,6 +2,7 @@ use serde::Serialize;
 use sgd_maker_md_assets::{
     AssetCategory, DecodedAssetImage, ResourceResolver, SpriteRectSpec, VdpSceneBudget,
     adapt_image_nearest, adapt_scene_palette_plan_v3, apply_scene_palette_plan,
+    apply_scene_palette_plan_to_image_regions_v3,
     encode_sprite_rect_column_major, evaluate_scene_budget,
     extract_battlecharset_pose_48x48, extract_charset_frames_24x32, extract_chipset_sheets,
     extract_system_ui_slices, pad_center_image, render_scene_palette_preview_rgb,
@@ -186,6 +187,9 @@ struct Md08AssetBuildReport {
     scene_palette_v3_bank_tile_counts: [usize; 4],
     scene_palette_v3_total_weighted_distance: u64,
     scene_palette_v3_diagnostics: Vec<PaletteDiagnosticV1>,
+    scene_palette_v3_applied_asset_count: usize,
+    scene_palette_v3_applied_tile_count: usize,
+    scene_palette_v3_applied_bank_tile_counts: [usize; 4],
     battle_scene_palette_schema: String,
     battle_scene_palette_assets: Vec<PaletteAssetIdentityV1>,
     battle_scene_palette_tile_count: usize,
@@ -193,6 +197,9 @@ struct Md08AssetBuildReport {
     battle_scene_palette_bank_tile_counts: [usize; 4],
     battle_scene_palette_total_weighted_distance: u64,
     battle_scene_palette_diagnostics: Vec<PaletteDiagnosticV1>,
+    battle_scene_palette_applied_asset_count: usize,
+    battle_scene_palette_applied_tile_count: usize,
+    battle_scene_palette_applied_bank_tile_counts: [usize; 4],
     map_storage_budget: MapBudgetReport,
     selected_troop_id: u32,
     selected_troop_members: usize,
@@ -1533,6 +1540,31 @@ fn main() -> Result<(), String> {
     .map_err(|diagnostics| format!("scene palette v3 planning failed: {diagnostics:?}"))?;
     let battle_scene_palette_plan_v3 = plan_scene_palettes_v3(&battle_palette_request)
         .map_err(|diagnostics| format!("battle scene palette planning failed: {diagnostics:?}"))?;
+    let applied_exploration_assets = if cfg.use_scene_palette_v2 {
+        Some(apply_scene_palette_plan_to_image_regions_v3(
+            &scene_palette_collection.request_v3,
+            &scene_palette_plan_v3,
+            &exploration_regions,
+        )?)
+    } else {
+        None
+    };
+    let applied_battle_assets = if cfg.use_scene_palette_v2 {
+        Some(apply_scene_palette_plan_to_image_regions_v3(
+            &battle_palette_request,
+            &battle_scene_palette_plan_v3,
+            &battle_regions,
+        )?)
+    } else {
+        None
+    };
+    if cfg.use_scene_palette_v2
+        && scene_palette_plan_v3.palettes[3] != battle_scene_palette_plan_v3.palettes[3]
+    {
+        return Err(
+            "exploration and battle scene plans disagree on shared System/System2 PAL3; runtime uses one System palette".to_owned(),
+        );
+    }
     let scene_palette_quantized_plan =
         adapt_scene_palette_plan_v3(&scene_palette_collection, &scene_palette_plan_v3)?;
     let quantized_chipset = DecodedAssetImage {
@@ -1656,11 +1688,18 @@ fn main() -> Result<(), String> {
         .fold(0u8, |mask, (_, _, block)| mask | (1 << block));
 
     // 2. CharSet (Actor1) -> Explore PAL2 + 24x32 column-major frames for Hero (idx 0) & NPC (idx 4)
-    let (exp_pal2, char_remapped_list) = quantize_shared_palette15(&[&charset]);
-    let charset_q = DecodedAssetImage {
+    let (mut exp_pal2, char_remapped_list) = quantize_shared_palette15(&[&charset]);
+    let mut charset_q = DecodedAssetImage {
         indices: char_remapped_list[0].clone(),
         ..charset.clone()
     };
+    if cfg.use_scene_palette_v2 {
+        let applied = applied_exploration_assets
+            .as_ref()
+            .ok_or("scene palette v3 assets were not applied")?;
+        exp_pal2 = scene_palette_plan_v3.palettes[2].clone();
+        charset_q = applied.image_for(&charset)?.clone();
+    }
     let hero_frames = extract_charset_frames_24x32(&charset_q, 0)?;
     let npc_frames = extract_charset_frames_24x32(&charset_q, 4)?;
     let hero_frames_cm: Vec<Vec<[u8; 32]>> = hero_frames
@@ -1676,8 +1715,8 @@ fn main() -> Result<(), String> {
 
     // 3. Project-selected actor pose sheets share Battle PAL1.
     let actor_pose_refs = actor_pose_images.iter().collect::<Vec<_>>();
-    let (bat_pal1, actor_pose_remapped) = quantize_shared_palette15(&actor_pose_refs);
-    let actor_pose_quantized = actor_pose_images
+    let (mut bat_pal1, actor_pose_remapped) = quantize_shared_palette15(&actor_pose_refs);
+    let mut actor_pose_quantized = actor_pose_images
         .iter()
         .zip(actor_pose_remapped)
         .map(|(image, indices)| DecodedAssetImage {
@@ -1685,6 +1724,15 @@ fn main() -> Result<(), String> {
             ..image.clone()
         })
         .collect::<Vec<_>>();
+    if cfg.use_scene_palette_v2 {
+        let applied = applied_battle_assets
+            .as_ref()
+            .ok_or("battle scene palette v3 assets were not applied")?;
+        bat_pal1 = battle_scene_palette_plan_v3.palettes[1].clone();
+        for (output, source) in actor_pose_quantized.iter_mut().zip(&actor_pose_images) {
+            *output = applied.image_for(source)?.clone();
+        }
+    }
     let mut battle_poses_tiles = Vec::with_capacity(project_battle.actor_assets.len());
     for (actor_index, actor) in project_battle.actor_assets.iter().enumerate() {
         let pose_rows = [
@@ -1711,7 +1759,16 @@ fn main() -> Result<(), String> {
     // its source dimensions, padded only to an 8px tile boundary, then split into
     // hardware sprites no larger than 4x4 tiles.
     let enemy_image_refs = enemy_images.values().collect::<Vec<_>>();
-    let (bat_pal2, enemy_remapped) = quantize_shared_palette15(&enemy_image_refs);
+    let (mut bat_pal2, mut enemy_remapped) = quantize_shared_palette15(&enemy_image_refs);
+    if cfg.use_scene_palette_v2 {
+        let applied = applied_battle_assets
+            .as_ref()
+            .ok_or("battle scene palette v3 assets were not applied")?;
+        bat_pal2 = battle_scene_palette_plan_v3.palettes[2].clone();
+        for ((_, source), output) in enemy_images.iter().zip(&mut enemy_remapped) {
+            *output = applied.image_for(source)?.indices.clone();
+        }
+    }
     let mut enemy_sprite_tiles = Vec::new();
     let mut enemy_sprite_chunks = Vec::new();
     let mut enemy_sprite_assets = Vec::new();
@@ -1729,13 +1786,24 @@ fn main() -> Result<(), String> {
     }
 
     // 5. Backdrop (Grassland 320x240 -> faithful 320x160 viewport) -> Battle PAL0 + deduplicated tiles
-    let (bat_pal0, bg_remapped) =
+    let (mut bat_pal0, mut bg_remapped) =
         quantize_to_md_palette15(&backdrop.palette_rgb, &backdrop.indices);
-    let bg_q = DecodedAssetImage {
-        indices: bg_remapped,
-        ..backdrop.clone()
+    if cfg.use_scene_palette_v2 {
+        let applied = applied_battle_assets
+            .as_ref()
+            .ok_or("battle scene palette v3 assets were not applied")?;
+        bat_pal0 = battle_scene_palette_plan_v3.palettes[0].clone();
+        bg_remapped = applied.image_for(&battle_backdrop)?.indices.clone();
+    }
+    let bg_320x160 = if cfg.use_scene_palette_v2 {
+        bg_remapped
+    } else {
+        let bg_q = DecodedAssetImage {
+            indices: bg_remapped,
+            ..backdrop.clone()
+        };
+        adapt_battle_backdrop(&bg_q)
     };
-    let bg_320x160 = adapt_battle_backdrop(&bg_q);
     let mut bg_raw_tiles = vec![(Tile8x8 { bytes: [0u8; 32] }, 0u8)];
     let mut bg_raw_indices =
         Vec::with_capacity(MD08_BATTLE_BACKDROP_MAP_WIDTH * MD08_BATTLE_BACKDROP_MAP_HEIGHT);
@@ -1767,8 +1835,16 @@ fn main() -> Result<(), String> {
     // 6. System (System.png 160x80) -> PAL3 + window bg gradient + frame + cursor + gauge bars
     let ui_count = ui_strip_img.height / 8;
     let ui_strip_indices = ui_strip_img.indices.clone();
-    let (sys_pal, ui_strip_q) = quantize_system_palette_with_text(&ui_strip_img);
-    let system2_q = remap_to_md_palette(&system2, &sys_pal);
+    let (mut sys_pal, mut ui_strip_q) = quantize_system_palette_with_text(&ui_strip_img);
+    let mut system2_q = remap_to_md_palette(&system2, &sys_pal);
+    if cfg.use_scene_palette_v2 {
+        let applied = applied_exploration_assets
+            .as_ref()
+            .ok_or("scene palette v3 assets were not applied")?;
+        sys_pal = scene_palette_plan_v3.palettes[3].clone();
+        ui_strip_q = applied.image_for(&ui_strip_img)?.indices.clone();
+        system2_q = applied.image_for(&system2)?.indices.clone();
+    }
     let mut system2_tiles = Vec::with_capacity((system2.width / 8) * (system2.height / 8));
     for ty in 0..system2.height / 8 {
         for tx in 0..system2.width / 8 {
@@ -2078,7 +2154,15 @@ fn main() -> Result<(), String> {
             16,
             &indexed_to_rgb(16, 16, &arrow.palette_rgb, &arrow.indices),
         )?;
-        let arrow_q = remap_to_md_palette(&arrow, &sys_pal);
+        let arrow_q = if cfg.use_scene_palette_v2 {
+            (0..16usize)
+                .flat_map(|y| {
+                    system2_q[y * system2.width..y * system2.width + 16].iter().copied()
+                })
+                .collect()
+        } else {
+            remap_to_md_palette(&arrow, &sys_pal)
+        };
         write_png_rgb(
             &cmp_dir.join("system2_3_bgr9.png"),
             16,
@@ -2542,7 +2626,7 @@ fn main() -> Result<(), String> {
         scene_palette_v2_unique_tiles,
         scene_palette_v2_cells_by_bank,
         scene_palette_output_mode: if cfg.use_scene_palette_v2 {
-            "scene_palette_v2_baseline_protected".to_owned()
+            "scene_palette_v3_full_scene_assets".to_owned()
         } else {
             "pal01_global_baseline".to_owned()
         },
@@ -2559,6 +2643,27 @@ fn main() -> Result<(), String> {
         }),
         scene_palette_v3_total_weighted_distance: scene_palette_plan_v3.total_weighted_distance,
         scene_palette_v3_diagnostics: scene_palette_plan_v3.diagnostics.clone(),
+        scene_palette_v3_applied_asset_count: if cfg.use_scene_palette_v2 {
+            scene_palette_collection.request_v3.assets.len()
+        } else {
+            0
+        },
+        scene_palette_v3_applied_tile_count: if cfg.use_scene_palette_v2 {
+            scene_palette_plan_v3.tiles.len()
+        } else {
+            0
+        },
+        scene_palette_v3_applied_bank_tile_counts: if cfg.use_scene_palette_v2 {
+            std::array::from_fn(|bank| {
+                scene_palette_plan_v3
+                    .tiles
+                    .iter()
+                    .filter(|tile| tile.bank as usize == bank)
+                    .count()
+            })
+        } else {
+            [0; 4]
+        },
         battle_scene_palette_schema: battle_palette_request.schema.clone(),
         battle_scene_palette_assets: battle_palette_request.assets.clone(),
         battle_scene_palette_tile_count: battle_palette_request.tiles.len(),
@@ -2573,6 +2678,27 @@ fn main() -> Result<(), String> {
         battle_scene_palette_total_weighted_distance: battle_scene_palette_plan_v3
             .total_weighted_distance,
         battle_scene_palette_diagnostics: battle_scene_palette_plan_v3.diagnostics.clone(),
+        battle_scene_palette_applied_asset_count: if cfg.use_scene_palette_v2 {
+            battle_palette_request.assets.len()
+        } else {
+            0
+        },
+        battle_scene_palette_applied_tile_count: if cfg.use_scene_palette_v2 {
+            battle_scene_palette_plan_v3.tiles.len()
+        } else {
+            0
+        },
+        battle_scene_palette_applied_bank_tile_counts: if cfg.use_scene_palette_v2 {
+            std::array::from_fn(|bank| {
+                battle_scene_palette_plan_v3
+                    .tiles
+                    .iter()
+                    .filter(|tile| tile.bank as usize == bank)
+                    .count()
+            })
+        } else {
+            [0; 4]
+        },
         map_storage_budget: evaluate_map_budget(&compiled_maps, 0),
         selected_troop_id: project_battle.selected_troop_id,
         selected_troop_members: project_battle

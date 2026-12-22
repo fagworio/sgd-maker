@@ -15,8 +15,9 @@ pub use resolver::{
     decode_xyz_indexed,
 };
 pub use scene_palette::{
-    AppliedScenePaletteV2, ScenePaletteCollectionV1, ScenePaletteImageRegionV1,
-    adapt_scene_palette_plan_v3, apply_scene_palette_plan, collect_scene_palette_image_regions,
+    AppliedScenePaletteRegionsV3, AppliedScenePaletteV2, ScenePaletteCollectionV1,
+    ScenePaletteImageRegionV1, adapt_scene_palette_plan_v3, apply_scene_palette_plan,
+    apply_scene_palette_plan_to_image_regions_v3, collect_scene_palette_image_regions,
     collect_scene_palette_request, render_scene_palette_preview_rgb,
 };
 pub use sheets::{
