@@ -24,6 +24,24 @@ pub struct ScenePaletteCollectionV1 {
     /// Stable request tile ID to the md-map identity used by `TilesetInput`.
     pub source_by_tile_id: BTreeMap<u32, PaletteTileSource>,
     pub source_by_identity: BTreeMap<PaletteTileIdentityV1, PaletteTileSource>,
+    /// The map subset of `request_v3.tiles`; other live scene assets may also be present.
+    pub map_tile_identities: BTreeSet<PaletteTileIdentityV1>,
+}
+
+/// One tile-aligned region of an asset that is simultaneously live in a scene.
+/// Partial right/bottom edge tiles are accepted and count only in-bounds pixels.
+#[derive(Debug, Clone)]
+pub struct ScenePaletteImageRegionV1<'a> {
+    pub image: &'a DecodedAssetImage,
+    pub region: PaletteTileRegionV1,
+    pub x: usize,
+    pub y: usize,
+    pub width: usize,
+    pub height: usize,
+    /// Tile index base within this region, before any VRAM packing.
+    pub source_tile_index_base: u16,
+    pub allowed_bank_mask: u8,
+    pub priority: u8,
 }
 
 fn palette_asset_identity(image: &DecodedAssetImage) -> PaletteAssetIdentityV1 {
@@ -163,6 +181,7 @@ pub fn collect_scene_palette_request(
     let mut versioned_requests = Vec::with_capacity(usage.len());
     let mut source_by_tile_id = BTreeMap::new();
     let mut source_by_identity = BTreeMap::new();
+    let mut map_tile_identities = BTreeSet::new();
     let asset_identity = palette_asset_identity(chipset);
     for (tile_id, (source, uses)) in usage.into_iter().enumerate() {
         let tile_id = tile_id as u32;
@@ -208,6 +227,7 @@ pub fn collect_scene_palette_request(
             priority: uses.min(usize::from(u8::MAX)) as u8,
         });
         let identity = palette_tile_identity(&asset_identity, source);
+        map_tile_identities.insert(identity.clone());
         source_by_identity.insert(identity.clone(), source);
         versioned_requests.push(TilePaletteRequestV3 {
             identity,
@@ -240,6 +260,109 @@ pub fn collect_scene_palette_request(
         },
         source_by_tile_id,
         source_by_identity,
+        map_tile_identities,
+    })
+}
+
+/// Collects the exact 8x8 source tiles from assets that are live in one scene.
+/// Bank masks describe this scene's runtime composition; they do not bind banks to categories.
+pub fn collect_scene_palette_image_regions(
+    scene_id: impl Into<String>,
+    regions: &[ScenePaletteImageRegionV1<'_>],
+) -> Result<ScenePaletteRequestV3, String> {
+    let scene_id = scene_id.into();
+    let mut assets = BTreeSet::new();
+    let mut tiles = BTreeMap::<PaletteTileIdentityV1, TilePaletteRequestV3>::new();
+    for region in regions {
+        let image = region.image;
+        if image.width.checked_mul(image.height) != Some(image.indices.len()) {
+            return Err(format!("asset '{}' has inconsistent image dimensions", image.name));
+        }
+        if region.width == 0 || region.height == 0 || region.x % 8 != 0 || region.y % 8 != 0 {
+            return Err(format!(
+                "asset '{}' scene palette regions must be non-empty and 8x8 aligned",
+                image.name
+            ));
+        }
+        let x_end = region
+            .x
+            .checked_add(region.width)
+            .ok_or_else(|| format!("asset '{}' region x extent overflowed", image.name))?;
+        let y_end = region
+            .y
+            .checked_add(region.height)
+            .ok_or_else(|| format!("asset '{}' region y extent overflowed", image.name))?;
+        if x_end > image.width || y_end > image.height {
+            return Err(format!("asset '{}' scene palette region exceeds image bounds", image.name));
+        }
+        if region.allowed_bank_mask == 0 || region.allowed_bank_mask & !0x0f != 0 {
+            return Err(format!(
+                "asset '{}' region has invalid allowed bank mask 0x{:X}",
+                image.name, region.allowed_bank_mask
+            ));
+        }
+
+        let asset = palette_asset_identity(image);
+        assets.insert(asset.clone());
+        let tile_columns = region.width.div_ceil(8);
+        let tile_rows = region.height.div_ceil(8);
+        for tile_y in 0..tile_rows {
+            for tile_x in 0..tile_columns {
+                let source_tile_index = usize::from(region.source_tile_index_base)
+                    .checked_add(tile_y * tile_columns + tile_x)
+                    .and_then(|index| u16::try_from(index).ok())
+                    .ok_or_else(|| format!("asset '{}' has too many source tiles in a region", image.name))?;
+                let identity = PaletteTileIdentityV1 {
+                    asset: asset.clone(),
+                    region: region.region.clone(),
+                    source_tile_index,
+                };
+                let mut color_histogram = BTreeMap::<u16, u32>::new();
+                let mut has_transparency = false;
+                let start_x = region.x + tile_x * 8;
+                let start_y = region.y + tile_y * 8;
+                let end_x = (start_x + 8).min(x_end);
+                let end_y = (start_y + 8).min(y_end);
+                for y in start_y..end_y {
+                    for x in start_x..end_x {
+                        let index = image.indices[y * image.width + x];
+                        if index == 0 {
+                            has_transparency = true;
+                            continue;
+                        }
+                        let [r, g, b] = *image.palette_rgb.get(index as usize).ok_or_else(|| {
+                            format!(
+                                "asset '{}' pixel index {index} exceeds its source palette",
+                                image.name
+                            )
+                        })?;
+                        *color_histogram.entry(rgb_to_md_bgr9(r, g, b)).or_default() += 1;
+                    }
+                }
+                let request = TilePaletteRequestV3 {
+                    identity: identity.clone(),
+                    color_histogram: color_histogram.into_iter().collect(),
+                    constraints: PaletteConstraintsV1 {
+                        allowed_bank_mask: region.allowed_bank_mask,
+                        transparent_index: has_transparency.then_some(0),
+                        priority: region.priority,
+                    },
+                };
+                if tiles.insert(identity, request).is_some() {
+                    return Err(format!(
+                        "scene '{}' repeats an asset tile identity from '{}'",
+                        scene_id, image.name
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(ScenePaletteRequestV3 {
+        schema: SCENE_PALETTE_REQUEST_V3_SCHEMA.to_owned(),
+        scene_id,
+        assets: assets.into_iter().collect(),
+        tiles: tiles.into_values().collect(),
     })
 }
 
@@ -258,17 +381,32 @@ pub fn adapt_scene_palette_plan_v3(
     if plan.palettes.len() != 4 {
         return Err(format!("scene palette v3 plan has {} banks, expected 4", plan.palettes.len()));
     }
-    let expected: BTreeSet<_> = collection.request_v3.tiles.iter().map(|tile| tile.identity.clone()).collect();
-    let actual: BTreeSet<_> = plan.tiles.iter().map(|tile| tile.identity.clone()).collect();
-    if expected.len() != collection.request_v3.tiles.len()
-        || actual.len() != plan.tiles.len()
-        || actual != expected
+    let expected = &collection.map_tile_identities;
+    let requested: BTreeSet<_> = collection
+        .request_v3
+        .tiles
+        .iter()
+        .map(|tile| tile.identity.clone())
+        .collect();
+    let actual: BTreeSet<_> = plan
+        .tiles
+        .iter()
+        .filter(|tile| expected.contains(&tile.identity))
+        .map(|tile| tile.identity.clone())
+        .collect();
+    if requested.len() != collection.request_v3.tiles.len()
+        || !expected.is_subset(&requested)
+        || actual.len() != expected.len()
+        || &actual != expected
     {
-        return Err("scene palette v3 plan identities do not match its request".to_owned());
+        return Err("scene palette v3 plan does not cover the map tile identities exactly".to_owned());
     }
 
-    let mut tiles = Vec::with_capacity(plan.tiles.len());
+    let mut tiles = Vec::with_capacity(expected.len());
     for assignment in &plan.tiles {
+        if !expected.contains(&assignment.identity) {
+            continue;
+        }
         let request = collection
             .request_v3
             .tiles
@@ -307,14 +445,22 @@ pub fn adapt_scene_palette_plan_v3(
         });
     }
     tiles.sort_by_key(|tile| tile.tile_id);
+    let total_weighted_distance = tiles.iter().fold(0u64, |total, tile| {
+        total.saturating_add(tile.weighted_distance)
+    });
     Ok(ScenePalettePlanV2 {
         schema: SCENE_PALETTE_PLAN_V2_SCHEMA.to_owned(),
         scene_id: plan.scene_id.clone(),
         palettes: plan.palettes.clone(),
         tiles,
-        diagnostics: plan.diagnostics.iter().map(|item| item.detail.clone()).collect(),
+        diagnostics: plan
+            .diagnostics
+            .iter()
+            .filter(|item| item.tile.as_ref().is_none_or(|tile| expected.contains(tile)))
+            .map(|item| item.detail.clone())
+            .collect(),
         iterations: plan.iterations,
-        total_weighted_distance: plan.total_weighted_distance,
+        total_weighted_distance,
     })
 }
 
@@ -560,8 +706,9 @@ fn source_regions(source: PaletteTileSource) -> Vec<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_scene_palette_plan, collect_scene_palette_request, render_scene_palette_preview_rgb,
-        source_regions,
+        ScenePaletteImageRegionV1, adapt_scene_palette_plan_v3, apply_scene_palette_plan,
+        collect_scene_palette_image_regions, collect_scene_palette_request,
+        render_scene_palette_preview_rgb, source_regions,
     };
     use crate::resolver::{AssetCategory, AssetOrigin, DecodedAssetImage};
     use sgd_maker_md_gfx::{PaletteTileRegionV1, plan_scene_palettes_quantized, plan_scene_palettes_v3};
@@ -636,6 +783,93 @@ mod tests {
             tile.identity.asset.logical_name == "palette-collector-probe"
                 && tile.identity.region == PaletteTileRegionV1::LowerStatic
         }));
+    }
+
+    #[test]
+    fn pal02_scene_request_collects_coexisting_assets_and_keeps_map_adapter_scoped() {
+        let chipset = DecodedAssetImage {
+            category: AssetCategory::ChipSet,
+            name: "map-probe".to_owned(),
+            width: 480,
+            height: 256,
+            palette_rgb: vec![[0, 0, 0], [32, 64, 96]],
+            indices: vec![1; 480 * 256],
+            origin: AssetOrigin::ProjectLocal,
+            source_path: PathBuf::from("fixture-only/map.xyz"),
+            source_sha256: "a".repeat(64),
+        };
+        let map = MapSource {
+            id: 1,
+            name: "map-probe".to_owned(),
+            width: 1,
+            height: 1,
+            chipset_id: 1,
+            scroll_type: 0,
+            lower_layer: vec![5000],
+            upper_layer: vec![10000],
+        };
+        let mut collection = collect_scene_palette_request("explore-probe", &chipset, &map, 0b0011)
+            .expect("map collection");
+        let mut actor_indices = vec![0; 16 * 8];
+        for y in 0..8 {
+            for x in 0..8 {
+                actor_indices[y * 16 + x] = 1;
+            }
+        }
+        actor_indices[7 * 16 + 15] = 2;
+        let actor = DecodedAssetImage {
+            category: AssetCategory::CharSet,
+            name: "Actor1".to_owned(),
+            width: 16,
+            height: 8,
+            palette_rgb: vec![[0, 0, 0], [224, 48, 32], [32, 208, 224]],
+            indices: actor_indices,
+            origin: AssetOrigin::RtpRoot(0),
+            source_path: PathBuf::from("fixture-only/Actor1.png"),
+            source_sha256: "b".repeat(64),
+        };
+        let actor_request = collect_scene_palette_image_regions(
+            "explore-probe",
+            &[ScenePaletteImageRegionV1 {
+                image: &actor,
+                region: PaletteTileRegionV1::SpriteFrame { frame: 7 },
+                x: 0,
+                y: 0,
+                width: 16,
+                height: 8,
+                source_tile_index_base: 0,
+                allowed_bank_mask: 0b0100,
+                priority: 255,
+            }],
+        )
+        .expect("actor collection");
+        assert_eq!(actor_request.assets.len(), 1);
+        assert_eq!(actor_request.tiles.len(), 2);
+        assert_eq!(actor_request.tiles[0].constraints.allowed_bank_mask, 0b0100);
+        assert_eq!(actor_request.tiles[0].constraints.priority, 255);
+        assert_eq!(actor_request.tiles[0].color_histogram[0].1, 64);
+        assert_eq!(actor_request.tiles[1].constraints.transparent_index, Some(0));
+        assert_eq!(actor_request.tiles[1].color_histogram.len(), 1);
+        assert_eq!(actor_request.tiles[1].color_histogram[0].1, 1);
+
+        collection.request_v3.assets.extend(actor_request.assets);
+        collection.request_v3.tiles.extend(actor_request.tiles);
+        let plan = plan_scene_palettes_v3(&collection.request_v3).expect("joint scene plan");
+        assert_eq!(plan.tiles.len(), collection.request_v3.tiles.len());
+        assert!(plan.tiles.iter().filter(|tile| {
+            tile.identity.asset.category == sgd_maker_md_gfx::PaletteAssetCategoryV1::CharSet
+        }).all(|tile| tile.bank == 2));
+
+        let map_plan = adapt_scene_palette_plan_v3(&collection, &plan).expect("map projection");
+        assert_eq!(map_plan.tiles.len(), collection.map_tile_identities.len());
+        assert_eq!(map_plan.palettes, plan.palettes);
+        assert_eq!(
+            map_plan.total_weighted_distance,
+            map_plan.tiles.iter().map(|tile| tile.weighted_distance).sum::<u64>()
+        );
+        let applied = apply_scene_palette_plan(&chipset, &collection, &map_plan)
+            .expect("map assignments remain applicable");
+        assert_eq!(applied.palette_ids_by_tile.len(), 4);
     }
 
     #[test]
