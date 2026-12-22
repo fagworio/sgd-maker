@@ -1,3 +1,5 @@
+
+---
 # Roadmap consolidado — SGD Maker
 
 **Atualização arquitetural:** 2026-12-20
@@ -66,3 +68,416 @@
 Os gates de engenharia da raiz são `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, unittest Python, auditorias semânticas e `git diff --check`. Workspaces MD isolados precisam de comandos próprios registrados e integrados à CI antes de uma futura integração de workspace. Os gates funcionais de Editor, `RPG_RT.exe`, EasyRPG, BlastEm, RetroArch, MiSTer e hardware não são substituídos por esses checks.
 
 Consulte [ADR 0029](adr/0029-architecture-boundaries-and-multiagent-continuity.md), [Engineering Standard](ENGINEERING_STANDARD.md), [AI Studio R10](ROADMAP_RM2K3_AI_STUDIO.md) e as evidências por trilha no DEVLOG/checkpoints.
+
+---
+## Trilha Mega Drive — contexto histórico e evidência PAL.02
+
+**Atualização desta seção:** 2026-12-22
+
+### PAL.02 — planejamento multiasset, aplicação opt-in e gates atuais — IN_PROGRESS (2026-12-22)
+
+O commit `2fd2ce47fc1f259b28b5fe2818b79ee79fe6bace` aplica as atribuições v3 em cópias de assets de exploração e batalha, mantendo a saída PAL.01 como padrão. Build estrito com assets reais planejou/aplicou 759/759 tiles de exploração `[241,93,288,137]` e 1.283/1.283 tiles de batalha `[800,144,202,137]`, sem diagnósticos. Duas builds limpas da revisão geraram ROMs idênticas de 262.144 bytes, SHA-256 `466b09c5abf5aed41ad3c5ead7811399180d13b5da2a6650455e1edd8c39dcf8`; header `97adb54a51dff9c09a9012dfa69055fed6f497c11731ef08d5fd8bb7a8c640a8`; relatório `d99ba60381f4f8547b34d61f88019828493fbeee37f646c293180f0ddd596c30`.
+
+Métricas BGR9 ponderadas por asset não mostram delta positivo: `Interior` −45.997, `Actor1` −3.361.155, `System` 0, `System2A` 0; batalha `Man2 A` 0, `Man2 B` 0, `Horse` −105.820, `Mantis` −325.600, `Grassland` −1.159.200, `System` 0 e `System2A` 0. Essas distâncias não são OKLab; tiles continuam lossy. BlastEm e RPG_RT foram capturados na mesma Map0002 QA, mas a diferença de escala, composição de personagens e HUD deixa a prancha diagnóstica, não equivalente nem homologatória.
+
+**Limite e próximo gate:** manter PAL.02 opt-in e `IN_PROGRESS`. A execução/runtime foi observada, mas não prova paridade visual, áudio XGM2, SRAM, ou todos os estados de gameplay. Não alterar a saída padrão até uma comparação de câmera/estado equivalente e revisão das diferenças. Os gates de formatação dos workspaces MD também continuam pendentes: `cargo fmt --manifest-path integrations/md-assets/Cargo.toml -- --check` e `cargo fmt --manifest-path integrations/md-map/Cargo.toml -- --check` acusam divergências preexistentes; nenhuma formatação ampla foi aplicada.
+
+**Integração candidata em `main` (worktree isolado):** o merge foi ensaiado sobre `main@fcc2a371` e `feat/md08-real-rtp-graphics@1d9121d`. Conflitos em `inspect.rs`, `DEVLOG.md` e `ROADMAP_CONSOLIDADO.md` foram resolvidos preservando a API mais nova de Project Core e os históricos das duas trilhas. Ajustes de compatibilidade mantêm a identidade numérica de membro de tropa, retiram uma asserção de contagem de itens agora ampliada no fixture, passam `water_sheet_indices` vazio nos exemplos sem água e corrigem cinco avisos Clippy do `md-map` sem alterar regras de autotile.
+
+Validação no tree integrado: `cargo fmt --all -- --check`, Clippy e testes do workspace raiz passaram (sete testes ignorados); Clippy/testes passaram nos crates MD (`md-ir` 17, `md-assets` 47, `md-gfx` 14, `md-map` 23, `md-event` 13, `md-battle` 10, `md-audio` 4). `make assets` estrito e `make test` passaram. Duas builds limpas em modo PAL.02 opt-in geraram ROMs byte-idênticas SHA-256 `466b09c5abf5aed41ad3c5ead7811399180d13b5da2a6650455e1edd8c39dcf8`; header SHA `97adb54a51dff9c09a9012dfa69055fed6f497c11731ef08d5fd8bb7a8c640a8`; relatório integrado SHA `3e53bb9239a6e205c56a8a7b5f289b6772fae970f74d624ba514dbed7f0843fe`. A publicação remota ainda precisa do commit de merge e readback.
+
+**Evidência de reconstrução:** `md06_compile` emite preview PAL.01 full-sheet e preview dos tiles usados com bancos PAL.02. Preview e build real agora verificam que cada cor reconstruída dos índices compilados converte de volta ao mesmo BGR9. A prancha localizada D11 (script `experiments/md08-real-rtp-graphics/tools/pal02_scene_palette_comparison.py`, source SHA `48ce422b…9ce2901b`, PNG SHA `abea1632…3340b025`) mostra original, baseline e plano; regiões não referenciadas retêm baseline. É evidência do compilador/reconstrução, não de runtime.
+
+**Gate de runtime:** auditoria corrigida: `main.c` já carrega PAL0–PAL3 e conserva bits de banco nas células BG_A/B. Adicionado modo opt-in `--scene-palette-v2`/`MD08_SCENE_PALETTE_V2=1`, sem editar `main`; C-animation permanece em PAL0 e usa seus frames remapeados. Cabeçalho candidato QA/RTP gerado e hash registrado no relatório. Próximo gate: build ROM isolada e execução em BlastEm.
+
+### MD08.01-A — preservar banco atribuído por tile no compilador (2026-12-21)
+
+`TilesetInput` agora aceita opcionalmente atribuições por identidade da folha fonte (tile lower/upper, subtile de autotile ou tile de água/frame), e a nametable preserva bancos 0–3 na deduplicação mesmo para padrões 4bpp iguais. O fallback anterior continua em uso na ROM de Map0002: auditoria real passou sem mudança no header SHA `0e80af45…31fad32`; o teste controlado 1×1 verifica todos os quatro bancos e seus bits no word VDP. Esta alteração abre o contrato do compilador, mas ainda não quantiza/remapeia pixels por tile e não demonstra ganho visual.
+
+**Próxima fatia:** gerar planos de paleta e pixels remapeados por tile para Map0002, auditar paredes e piso separadamente e só então habilitar no build da ROM. Manter água, oclusão/prioridade em runtime e paridade RPG_RT/BlastEm como gates independentes.
+
+### PAL.01 — hipótese de pesos por rampa e amostragem da cena (2026-12-21)
+
+### PAL.01 — avaliação de bordas cromáticas do anexo (2026-12-21)
+
+Foi testada a inclusão de bordas BGR9 cromáticas (limiar de distância ponderada 8) no voto de contraste local, para contornos com luminância semelhante. Em Map0002, D1/D2/D5 não mudaram; D11 caiu de 30 para 24 cores efetivas, com erro OKLab médio 0,067→0,072 e perda média de contraste −4,71%→−2,05%. Regra global rejeitada e revertida. Próximo passo continua PAL.02: comparar paletas candidatas por tile 8×8 e impedir regressões por grupo; não alterar a saída da ROM antes de provar ganho em parede sem perda no piso.
+
+Foram avaliadas e rejeitadas duas alterações ao plano global: a amostragem ponderada pelos usos de Map0002 melhorou D2, mas regrediu D5 e achatou D11; um peso aditivo de rampas reduziu erro médio em D11, mas perdeu cores efetivas e contraste e também regrediu D5. O código da ROM foi restaurado ao baseline quantizador homologado. Um helper determinístico para remapear índices usando uma paleta já planejada foi adicionado e testado, ainda sem consumidor no compilador.
+
+**Próxima alteração mínima:** PAL.02 deve definir pedido/resultado versionado por tile 8×8 e cena, para que cada referência possa carregar seu banco; medir Pareto de materiais (cores efetivas, ΔOKLab, contraste e reconstrução) antes de aplicar. Não fixar bancos por material e não antecipar dithering/efeitos. Não declarar ganho visual nesta revisão.
+
+### PAL.01 — regressão sintética de rampa lilás (2026-12-21)
+
+Incluída cobertura para dois tons frios de uma rampa lilás competindo com cores de outros grupos de tiles. A seleção mantém ambos sob suporte primário equivalente; os cinco testes focados de contraste/rampa passaram. A auditoria real Map0002 não foi alterada nesta fatia. A parede continua limitada pela paleta global anterior à composição, então a próxima alteração mínima permanece PAL.02: contrato de pedidos por cena e tile 8×8, sem fixar bancos a materiais.
+
+Uma ordem alternativa de desempate e um bônus de rampa limitado a 24 pontos não mudaram header, métricas ou prancha do ChipSet homologado; ambas foram descartadas. Não atribuir ganho de imagem a essas tentativas.
+
+### PAL.01 — desempate conservador de rampas (2026-12-21)
+
+O seletor usa pares cromáticos suaves como desempate final, somente depois da pontuação anterior e da frequência. Teste sintético confirma seleção conjunta dos níveis de uma rampa sob condições equivalentes. No ChipSet Interior homologado, D1/D2/D5/D11, a paleta e a reconstrução permaneceram iguais à baseline (47.872 pixels, 0 divergências); portanto este incremento não muda a imagem observada. Uma proposta de peso aditivo foi descartada porque regrediu D1 e D2. A paleta continua global; PAL.02 ainda precisa introduzir contexto de cena/tile para resolver a competição entre materiais.
+
+### PAL.01 — remapeamento com peso de luminância (2026-12-21)
+
+No mapa controlado Map0002, foi descartada uma seleção gulosa global porque regredia D1 de 3 cores para 2. A seleção de paleta anterior permanece; o remapeamento agora soma 2× a distância quadrática de luminância à distância RGB BGR9. A auditoria real manteve D1 3/3 e D5 8/9, reduziu a perda média de contraste de vizinhos em D2 de 27,8% para 10,4% e aumentou D11 de 4 para 5 cores efetivas, com menor excesso de contraste. 47.872 pixels reconstruídos sem divergência; ChipSet SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`, header SHA `0e80af45d1bcc87d472a499f310d49d4287aafd1b9a5876bc03a62a2f31fad32`. A seleção é ainda global; não se declara fidelidade visual completa. Próximo passo mínimo segue PAL.02: contrato versionado de pedidos por cena/tile.
+
+### PAL.01 — seleção cromática com suporte espacial (2026-12-21)
+
+A análise visual da Map0002 confirmou a regressão da iteração anterior: reservar níveis de luminância antes do ranking podia reduzir D1 de três cores efetivas para uma. O quantizador agora ranqueia por frequência, exposição a bordas locais e suporte em tiles-fonte 8×8, escolhendo primeiro as 15 cores mais bem pontuadas e preenchendo níveis de luminância ausentes por troca com níveis duplicados. Na auditoria real, D1 preserva 3/3 cores e D5 8/9 (antes 7/9); D2 e D11 ainda perdem cores, e a parede lilás continua alterada. Não é prova de fidelidade visual geral. `make palette-audit` reconstruiu 47.872 pixels opacos sem divergências; header SHA-256 `513efd92feecbf7095fe439d1ccbaf78bb0f633ab2d48b135a64b341352d6108`. Duas builds limpas geraram ROM SHA `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331`; a captura BlastEm atual SHA `3fb961b500a2823bba34baf28fa56227f3df96b233d98270c6d8741bc8e79002` e a prancha de cinco estágios + RPG_RT/BlastEm SHA `17cb99a142d853283ca1f7481282943f10b7074b3d8c06455de2bb0dabd243ae` estão disponíveis. O board revela diferenças de composição e não atesta paridade. O detalhe por padrão está em [`PAL01_PALETTE_AUDIT.md`](PAL01_PALETTE_AUDIT.md). PAL.02 continua sendo a menor evolução arquitetural seguinte: contrato versionado por cena e tile 8×8, sem allocator ou efeitos avançados nesta etapa.
+
+### MD08.01 — primeira integração do mapa de início real (2026-12-21)
+
+`md06_compile` consome agora o mapa indicado pelo `player_start` do LMT, resolve o ChipSet do projeto/RTP e entrega as camadas compiladas ao runtime existente. A seleção geométrica antiga foi removida. A auditoria corrigiu o chunk LDB de ChipSets para `0x14` e alinhou defaults de passabilidade com liblcf. O primeiro build real da fixture escolheu Map 2 “Brian's House” (20×15), início (10,6), ChipSet 3 “Interior”; o relatório mediu 241 tiles únicos e budgets estimados dentro do limite. Duas builds limpas independentes (`TMPDIR=/dev/shm`, `QA_AUTODEMO=0`) produziram ROM byte-idêntica, SHA-256 `a294fa6c9dded0bd4c151eaace5bb7a4195c9856709f40e0c84ca305f1933ba2`. BlastEm mostra a cena real; a comparação RPG_RT equivalente falhou com captura preta e permanece pendente. Formatação, Clippy, testes C, testes de workspace, md-map e md-assets passaram. O vídeo e a prancha precisam ser renovados para o hash atual. A fatia e MD08 seguem `IN_PROGRESS`; não declarar paridade nem PASS.
+**Baseline da trilha AI Studio:** `main@fcc2a37` (P0 arquitetural integrada)
+**Estado de trabalho da trilha Mega Drive:** `feat/md08-real-rtp-graphics`; correção visual de âncoras centro aplicada, ROM e capturas refeitas em 2026-12-21. Push e sincronização Drive desta revisão ficam registrados no checkpoint mais recente.
+
+### PAL.01 — auditoria e baseline do Palette Compiler (2026-12-21)
+
+Implementado o baseline/auditor PAL.01 e refinado o quantizador de `md06_compile` com frequência, bordas locais e suporte por tile 8×8. A primeira versão de reserva de níveis foi substituída após a auditoria detectar regressão em D1. A paleta ainda é global por ChipSet, não há associação fixa PAL0–PAL3 e as perdas remanescentes de D2/D11 estão documentadas em [`PAL01_PALETTE_AUDIT.md`](PAL01_PALETTE_AUDIT.md).
+
+O próximo passo mínimo, PAL.02, é um contrato versionado de pedidos/alocação por cena e tile 8×8 (transparência, prioridade semântica, bancos possíveis e diagnóstico), ainda sem impor algoritmo perceptual, dithering ou efeitos. OKLab, alocação dinâmica, color cycling, Shadow & Highlight e agendamento H-Blank continuam futuros. O refinamento atual tem testes de unitários e gates Rust/C aprovados; build ROM reproduzível, atualização de evidência e sincronização desta revisão ficam registrados no checkpoint.
+
+## Prioridades e estado verificável
+
+| Prioridade | Etapa | Estado auditado | Objetivo e gate de saída |
+| --- | --- | --- | --- |
+| P0 | Auditoria arquitetural | `DONE` — inventário, ADR 0029 e verificações passaram | Mapa de módulos, contratos, dependências, ADRs, divergências e evidência publicados. |
+| P0 | Continuidade multiagente | `DONE` — AGENTS, padrão, checkpoint e CI publicados | `AGENTS.md`, padrão, checkpoint e CI permitem retomar por checkout/contratos/evidência sem histórico de modelo. |
+| P0 | MD08.00-A / MD08.02 / MD08.05 / MD08.07 | `IN_PROGRESS` — além da candidata canônica 1×3, uma fixture QA descartável real com `System.party=[1,2,3,4]` foi compilada duas vezes de forma reproduzível (ROM SHA-256 `2116bcf685692abc9ebad95bd5622b2996656b9054db6f8ed7325f9b05e7abcc`). BlastEm mostra quatro membros do grupo à direita, três inimigos à esquerda e os quatro painéis de status sem sobreposição. O budget de scanline é estimado (11 sprites/280 px), não amostrado no VDP. Continuam sem prova as formações especiais, efeitos/poses simultâneos, variações reais e paridade RPG_RT.exe equivalente de 4×3. | Cobrir a matriz de formações reais e formações especiais, provar ataque/efeitos simultâneos, medir scanlines e comparar cenas equivalentes no RPG_RT.exe. |
+| P1 | R10.12 — AI Studio | `IN_PROGRESS` | Fechar `database.class.create` e expansão retrocompatível de Actor em todas as camadas, inclusive Editor e runtime; manter os gates pendentes em DEVLOG. |
+| P1 | Consolidação do parser | `PLANNED` | Centralizar interpretação semântica e diagnósticos; migrar parsers duplicados somente com testes diferenciais. |
+| P1 | Consolidação da IR | `PLANNED` | Versionar a IR neutra, completar campos/diagnósticos e separar origem de destino. |
+| P2 | Refatoração do compilador | `PLANNED` | Backends com contratos versionados e artefatos reproduzíveis; SGDK continua sendo um backend explícito. |
+| P2 | Refatoração do runtime | `PLANNED` | Isolar o runtime Mega Drive e definir interfaces de evento, batalha, assets, memória e áudio sem presumir outro destino. |
+| P2 | Matriz de compatibilidade RM2K3 | `PLANNED` | Cobertura rastreável por comando, dado, parser, IR, backend e runtime, com diagnóstico para suporte parcial/ausente. |
+| P3 | Validação multiplataforma | `PLANNED` | Adaptadores e evidências separados para EasyRPG, BlastEm, RetroArch/Genesis Plus GX, MiSTer e hardware físico. |
+
+
+## Evidência de fechamento P0 — 2026-12-20
+
+- Auditoria em worktree isolada `codex/p0-architecture-continuity`, baseline `main@644ca10`; o checkout original com alterações locais R10.12/QA permaneceu intocado.
+- Dependências do workspace, `cargo fmt`, Clippy, testes Rust/Python e gates semânticos foram executados. `cargo_test_summary.py`: 392 aprovados, 0 falhas, 7 ignorados; Python: 47 aprovados.
+- `verify_architecture_contracts.py` passou para os seis crates raiz, grafo permitido, documentos obrigatórios, ADR 0029 e hook de CI.
+- A fixture técnica de round-trip retornou `status=pass`, `canonical_xml_equal=true`, `source_files_touched=false`, com 2 chunks unknown antes e 0 depois da conversão `liblcf`. Isso confirma o limite de preservação já documentado; não é prova de round-trip unknown nem homologação no Editor.
+- A fixture `minimal-lcf` comparou 568 valores, 0 divergências e hashes de entrada inalterados. O resultado é estrutural e sintético.
+- A worktree MD08 e seu lock `megadrive` foram preservados; os gates visuais/auditivos da trilha continuam próprios.
+
+`P0` de arquitetura/continuidade está concluída sem alterar as trilhas de implementação. `MD08.00-A` e `R10.12` seguem independentes. A ordem P1–P3 continua sujeita aos gates de R10.12, MD08, parser e IR acima.
+
+## Retomada de implementação MD08 — 2026-12-20
+
+- Causa raiz dos placeholders identificada nos commits MD06 `21e88c5` e MD07 `b604809`; `--require-real-assets` agora falha sem roots/assets reais. A auditoria e testes anti-placeholder estão em [MD08_GRAPHICS_RCA.md](MD08_GRAPHICS_RCA.md).
+- Membros de tropa e vínculos `battler_index` atravessam a projeção read-only de Project Core e a IR versionada. O exporter `md06_compile` consome essa IR; não há parser semântico XML/LDB paralelo em `md-assets`. A mudança limitada de API read-only em `crates/project-core` foi autorizada explicitamente pelo proprietário e ficou sob lock compartilhado.
+- O resolver usou a fixture descartável e o RTP instalado para inventariar 12 categorias e decodificar PNG, BMP e XYZ1/zlib com precedência projeto > RTP. `Battle2` está ausente das duas raízes. Detalhes, origens, transparência, dimensões, cores e hashes estão em [MD08_ASSET_INVENTORY.md](MD08_ASSET_INVENTORY.md).
+- A candidata mais recente foi refeita em duas builds limpas idênticas (`262144` bytes; SHA-256 `3e9374ce7e4d3d89a354a92d739a643aeb1af4f28c391f04297306a396b3d40a`, sem `-DQA_AUTODEMO`). `cargo fmt`, Clippy, testes do workspace e `make test` passaram; o monitor PipeWire/Pulse da saída BlastEm registrou sinal. A alegação histórica de SRAM cold boot foi corrigida: o readback subsequente mostrou slots vazios e não comprova persistência. Consulte [build-info MD08](../sgd-maker-md08-graphics-fix-build-info.md) para hashes e gates.
+- Os dados reais da tropa 0002 executaram como uma party contra três inimigos; o par de capturas RPG_RT/BlastEm usa mesmo ator, tropa e terreno. A prancha tem cinco estágios reais ligados ao SHA de origem. Os testes sintéticos de 3×2/4×4 não comprovam runtime completo: múltiplos heróis, efeitos/armas simultâneos, formações especiais, scanlines e diálogos/NPC permanecem pendentes. MD08 continua `IN_PROGRESS`.
+
+## Baseline auditada e limites
+
+- `main` e `origin/main` estavam em `644ca10`. O checkout original tem mudanças locais de R10.12/QA; a worktree P0 é isolada e não as inclui.
+- A worktree MD08 está em `0a2b0e2`, com alterações locais em documentação e lock `megadrive` ocupado. Esta auditoria não alterou essa worktree.
+- As branches remotas existentes incluem MD02–MD08. MD00/MD01 estão no histórico local, integrados nos estágios posteriores do desenvolvimento. A consulta do GitHub não encontrou PRs neste repositório.
+- Atribuição de commits por agente não está disponível: commits examinados usam a mesma identidade Git. Diferenças são registradas por trilha e componente.
+- A pasta Google Drive `Meu Drive / antigravity / sgdmaker` é plana. O roadmap consolidado está no arquivo canônico `roadmap-consolidado.md`; os goals/checkpoints das trilhas mantêm seus IDs próprios.
+
+## Contratos de transição
+
+### P0 → P1
+
+- Usar `docs/ENGINEERING_STANDARD.md` e ADR 0029 como contrato de revisão.
+- Completar R10.12 e registrar os resultados do Editor/runtime sem incorporar mudanças locais de outro checkout por cópia informal.
+- Definir corpus e paridade de importação antes de mover leitura de eventos de `md-ir`/`md-map` para o parser canônico.
+- Manter a IR neutra e versionada; diagnóstico de compatibilidade não altera dados de origem.
+
+### P1 → P2
+
+- Fixar contratos da IR e a matriz de dados/comandos suportados.
+- Documentar orçamento e inputs por destino.
+- Aprovar interface do backend com compilação determinística e teste de round-trip/semântica apropriado.
+- Separar runtime/ABI de estruturas da IR.
+
+### P2 → P3
+
+- Reproduzir build e resultados em ferramenta/host identificados.
+- Diferenciar execução de emulador da confirmação de hardware físico.
+- Registrar divergências por plataforma e deixar capacidades não comprovadas como `NOT_RUN` ou `BLOCKED`.
+
+## Gates comuns
+
+Os gates de engenharia da raiz são `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, unittest Python, auditorias semânticas e `git diff --check`. Workspaces MD isolados precisam de comandos próprios registrados e integrados à CI antes de uma futura integração de workspace. Os gates funcionais de Editor, `RPG_RT.exe`, EasyRPG, BlastEm, RetroArch, MiSTer e hardware não são substituídos por esses checks.
+
+Consulte [ADR 0029](adr/0029-architecture-boundaries-and-multiagent-continuity.md), [Engineering Standard](ENGINEERING_STANDARD.md), [AI Studio R10](ROADMAP_RM2K3_AI_STUDIO.md) e as evidências por trilha no DEVLOG/checkpoints.
+
+## Continuidade IR MD08 — 2026-12-20
+
+- Engineering Standard/ADR 0029 adotados nesta retomada; branch/worktree, alterações existentes e lock de emulação preservados.
+- `md-ir` agora falha fechado em `battler_index` malformado e em divergência de contagem de membros; testes do crate (12), Clippy, fmt e `git diff --check` passaram.
+- A leitura canônica do Project Core ainda omite `battler_index`, e o exporter permanece com mudanças locais experimentais. A conclusão do contrato, integração de runtime e validação visual/auditiva ainda não ocorreu. Manter MD08.00-A `IN_PROGRESS`.
+
+
+## Continuidade IR MD08 — 2026-12-20
+
+- Engineering Standard/ADR 0029 adotados nesta retomada; branch/worktree, alterações existentes e lock de emulação preservados.
+- `md-ir` falha fechado em `battler_index` malformado e divergência de contagem de membros; testes do crate (12), Clippy, fmt e `git diff --check` passaram.
+- Project Core ainda omite `battler_index` e o exporter contém alterações locais experimentais. Integração do runtime e validação visual/auditiva ainda não ocorreram. Manter MD08.00-A `IN_PROGRESS`.
+
+
+## Correção do caminho semântico MD08 — 2026-12-21
+
+A inspeção atual de `md-assets/src/project_battle.rs` e `md06_compile.rs` confirma consumo da IR carregada pelo Project Core; não há execução de `lcf2xml` nesses caminhos. Registros anteriores sobre o parser XML são históricos de uma tentativa anterior e não descrevem o delta atual. As mudanças em `crates/project-core` permanecem locais na worktree MD08 e requerem revisão coordenada. `cargo check` do binário passou, mas não foi executado export de projeto RM2K3 completo nem runtime multi-entidade da candidata atual.
+
+
+## Gate SRAM — readback observado em 2026-12-21
+
+A tela temporária reportou gravação do slot 1, mas a sessão BlastEm posterior mostrou slots vazios e o `.sram` observado não mudou. Sem correlação de encerramento, flush, ROM e arquivo entre sessões, persistência após cold boot permanece não comprovada.
+
+
+## Qualidade de código MD08 — 2026-12-21
+
+`cargo fmt --all -- --check`, Clippy e `cargo test --workspace` passaram na worktree (363 aprovados, 7 ignorados). O workspace `md-assets` passou formato, Clippy all-targets e 13 testes; `md-battle` passou formato/Clippy e seus 8 testes. Isso fecha somente gates de código/Rust. Exportação completa, runtime/visuais, áudio e persistência SRAM da candidata atual permanecem em aberto.
+
+- O gerador de tabelas C do exporter tem agora teste de ordem/mapeamento para 2 atores e 2 assets Monster; 14 testes de `md-assets`, fmt e Clippy passam. A formação multi-entidade em runtime ainda não foi homologada.
+
+- Implementação local registrada em `62fe40a2f556bc44b51475d7f33c79173d4a63c8`; testes Rust passam, mas integração/CI remota e homologação da ROM candidata não foram concluídas.
+
+
+Push MD08 no snapshot anterior: commit local `30dadc4319ea32bb46c9f7cc1d8e6450a745226f`; transporte HTTPS sem credencial interativa. Esse estado foi supersedido em 2026-12-21 pelo push SSH documentado abaixo.
+
+## Retomada MD08 — publicação Git e captura atual — 2026-12-21
+
+- Push autorizado por SSH avançou `feat/md08-real-rtp-graphics` de `3b47d3b236328f44c7a44b154a3bb81d19deb82d` para `23fedc4f92b9ff2f2f8129ada4cac573853b8275`; a configuração persistente do remote permaneceu HTTPS. Este registro e o checkpoint/build-info serão enviados em commit subsequente e sincronizados no Drive.
+- Os seis artefatos foram restaurados após `make clean`; tamanhos e SHA-256 correspondem ao build-info. No BlastEm, movimento direcional preservou a renderização do mapa. A captura pós-ação ficou parcialmente preta, sem diálogo legível, e não satisfaz evidência de NPC/diálogo.
+- O estado de MD08 segue `IN_PROGRESS`. A matriz completa de formações reais, efeitos/animações simultâneos, formações especiais, medição física por scanline e diálogo/NPC utilizável permanecem gates abertos. Nenhum PASS foi acrescentado.
+
+
+## MD08.02.01 — fidelidade da composição no runtime — 2026-12-21
+
+A inspeção identificou a causa do deslocamento: coordenadas de ator/membro de tropa são centros, mas o layout anterior as usava como cantos superiores esquerdos. O renderer converte centro para retângulos conforme dimensões exportadas e espelha por hardware; a entrada da janela agora limita os sprites a 144 px, sem sobrepor os painéis. BlastEm mostra Horse e dois Mantis à esquerda, Brian à direita e Mantis selecionado. O BattleTest nativo carregou a tropa 0002 usando `RPG_RT.exe BattleTest HideTitle Window 2 0 1 1`; a captura pareada usa o mesmo LDB QA, party, grupo e terreno. A prancha mantém os cinco estágios de asset e acrescenta uma seção comparativa para as duas capturas.
+
+Duas builds limpas (`make clean` e `make all QA_AUTODEMO=0`) produziram ROMs byte idênticas, 262144 bytes, SHA-256 `af1b8abc7bd59689c40ac08f5a1b910d94a94bdd3ce85aa603e040a11272727b`; `make test` passou para layouts sintéticos 1v1/3v2/4v4 e FSM ATB com party de quatro. O teste do extrator também cobre uma party IR de quatro atores em ordem autorada `[4,2,1,3]`, mantendo índices de banco `[3,1,0,2]`; isso não altera a fixture real `System.party=[1]` nem comprova 4×N no BlastEm. A UI foi capturada ao vivo sem sprite sobre painel. O MP4 de 15 s usa H.264/AAC 48 kHz do monitor PipeWire/Pulse; RMS −23,6 dBFS, pico −12,7 dBFS. O budget report estima 11 sprites/280 pixels na cena real; não é amostragem física.
+
+A ROM ainda executa apenas um herói contra a tropa real de três inimigos; 3v2/4vN não foi validado com conteúdo real no BlastEm. A cena equivalente de RPG_RT foi capturada depois de passar os argumentos completos de tropa/formação/condição/terreno; a cópia QA permaneceu byte a byte igual após o ensaio. Formação especial, animações/efeitos simultâneos, scanline de hardware, cold boot SRAM e NPC/diálogo continuam sem evidência correlacionada. Portanto MD08.00-A, MD08.02, MD08.05 e MD08.07 continuam `IN_PROGRESS`; não houve declaração de PASS amplo.
+
+
+## Publicação MD08 — readback — 2026-12-21
+
+Os oito artefatos autorizados foram atualizados in-place na pasta `Meu Drive / antigravity / sgdmaker`. Readback por metadata retornou tamanho e SHA-256 correspondentes aos arquivos locais; a listagem da pasta confirmou os nomes canônicos diretamente nela. Os IDs e a estrutura plana foram preservados. A branch foi enviada por SSH; o readback final confirmou `feat/md08-real-rtp-graphics` em `d518e7d06de05a9d3c9c73c6ae43ed6cdb44638b`. A homologação ampla continua `IN_PROGRESS`, com matriz de formações reais, efeitos/animações simultâneos, amostragem física de scanline, cold boot SRAM e NPC/diálogo ainda em aberto.
+
+## MD08.07 — regressão de formação autorada — 2026-12-21
+
+- O commit `57bb4ee` acrescenta testes no renderer C e no exporter Rust para quatro atores com âncoras autoradas válidas. A formação 2×2 com sprites 48×48 é mantida após conversão de centros em retângulos e não apresenta interseção. O rearranjo dinâmico permanece fallback para coordenadas inválidas ou retângulos sobrepostos.
+- Passaram `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test --manifest-path integrations/md-assets/Cargo.toml` (20 testes), `make -C experiments/md08-real-rtp-graphics test` e `git diff --check`.
+- A tentativa de `RPG_RT.exe BattleTest` na cópia QA carregou a party gravada no LDB (um ator); não expôs troca de party pela CLI. Uma inspeção da cópia temporária mostrou zero eventos de mapa. Logo, a comparação RPG_RT/BlastEm equivalente 4×3 continua pendente junto às formações especiais, efeitos simultâneos e leitura física de scanline. MD08 continua `IN_PROGRESS`.
+
+## MD08.02.01 — deslocamento de ataque por dimensões reais — 2026-12-21
+
+- O renderer calcula o avanço entre as bordas dos retângulos de atacante e alvo, respeitando direção, espaço livre e limite máximo. O herói mira o inimigo selecionado; o inimigo mira o slot de herói selecionado; skills de cura não avançam. Testes cobrem ambos os sentidos, distâncias curtas, contato, limite zero e ponteiro nulo.
+- `make -C experiments/md08-real-rtp-graphics test` passou para layouts 1×1/2×3/3×2/4×3/4×4 e FSM ATB, skills, itens e seleção de alvo. Duas builds limpas com `QA_AUTODEMO=0`, `--require-real-assets`, RTP instalado e `EXTRA_FLAGS` vazio geraram ROMs idênticas de 262144 bytes, SHA-256 `f148e0388437cad5695889eba3db26beb0999a95128592fe39489ba43bd934d1`.
+- BlastEm executou Attack manual no encontro real 1×3. A captura durante o avanço mostra o herói indo para a esquerda, em direção ao Mantis; a prancha de 5 estágios liga a saída a `BattleCharSet/Man2 B.png` e à ROM atual. Captura: `experiments/md08-real-rtp-graphics/out/captures/sgd-maker-md08-graphics-fix-battle.png`; prancha: `experiments/md08-real-rtp-graphics/out/captures/sgd-maker-md08-graphics-fix-comparison.png`.
+- O MP4 atualizado tem 28 s (H.264 640×480 + AAC stereo 48 kHz), 823740 bytes e SHA-256 `8094d689f38cc98dc3066a3e2125f02bd35f0baa073a4988afb98bd186f53934`. Foi gravado da tela BlastEm/X11 e do monitor do sink PipeWire real, sem driver mudo; um único sink input era BlastEm. RMS −23,6 dB e pico −13,4 dB.
+- A captura `experiments/md08-real-rtp-graphics/out/captures/md08-enemy-attack-lunge.png` registra Horse avançando à direita contra Brian no gameplay gravado do mesmo build. Os dois lados do deslocamento agora têm evidência visual. Efeitos/armas simultâneos, party real 3×2/4+, formações especiais, leitura física de sprites por scanline e paridade integral da interface/fundo permanecem gates. MD08 continua `IN_PROGRESS`.
+
+### Complemento MD08 — contrato de formação RPG Maker 2003
+
+- A inspeção Project Core read-only agora exporta o tipo e referência de animação de cada pose, mapeamento de armas, `weapon_animation` de itens, `Troop.auto_alignment`, `terrain_set` e `appear_randomly`. A IR e o compilador preservam as âncoras/ordem de membros e exigem a flag original de alinhamento.
+- O runtime existente atende `auto_alignment=1` com duas colunas calculadas pelas dimensões reais; `auto_alignment=0` conserva coordenadas autoradas. Testes de tamanhos mistos aprovados são sintéticos. A Fixture QA selecionada usa `auto_alignment=0`, 3 membros e 2 assets inimigos, logo não homologa o comportamento habilitado.
+- Tipos de pose de animação comum e camada de arma já são preservados no contrato, mas ainda não são renderizados. A compilação recusa pose de animação comum sem suporte de células; não há fallback de pose. Ficam abertos o Test Play equivalente ao RPG_RT.exe, assets de 3×2/4+, efeitos/armas simultâneos, variação de formação e leitura física de sprites por scanline.
+- O lock `megadrive` estava ocupado pelo PID 2583527 durante esta retomada e a instrução foi aguardar. O incremento atual ainda aguarda build ROM, captures reproduzíveis, commit/push e publicação atualizada. Não declarar PASS; manter `IN_PROGRESS`.
+
+## MD08.01 — correção de indexação do ChipSet no mapa homologado — 2026-12-21
+
+- Escopo controlado: Map0002 `Brian's House` (20×15), ChipSet 3 `Interior`, início (10,6), da fixture QA homologada; os anexos gráficos permanecem apenas referência. Nenhum mapa novo/grande foi criado.
+- Corrigida a ordem semântica de extração D1–D12 usada pelos IDs `4000..=4599`. Corrigido também o alias de IDs C1–C3 (`3000..=3149`) para os primeiros frames reais, colocados fora da faixa dos 144 tiles E. D1–D12 e C1–C3 têm testes de mapeamento por conteúdo.
+- Testes: formatação, Clippy, workspace (sem falhas, um ignorado preexistente), md-map, md-assets, testes C layout/FSM ATB e diff check passaram. `TMPDIR=/dev/shm` contorna quota de `/tmp` no workspace.
+- Duas builds limpas `QA_AUTODEMO=0` produziram ROMs de 262144 bytes idênticas, SHA-256 `b30d0cfed1189456e69e2c1fc3f1650f9a731613e00b6dc38e585ddf8c0f7ad1`. BlastEm executou a ROM e a captura da cena corrigida está em `experiments/md08-real-rtp-graphics/out/captures/md08-map-corrected-d1-d12-c1-c3.png` (SHA-256 `71bb83eaed514fe792bc90d86c121a48d01042b3a5584917514a0a6117e45789`). A tentativa comparável RPG_RT.exe ficou preta e não é evidência.
+- A prancha de cinco estágios está em `experiments/md08-real-rtp-graphics/out/captures/md08-map-five-stage-interior.png` (1800×2030, SHA-256 `644119cb0a0745ae511faaa5922fd3752e5894a9d0fd24c525aa22cc5d3b2745`), vinculada ao ChipSet fonte SHA-256 `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`.
+- Gates restantes: composição/renderização diferencial de camadas e tiles em cena equivalente, animação temporal C/water, prancha atualizada de cinco estágios vinculada ao hash atual e comparação válida RPG_RT.exe x BlastEm. MD08.01 permanece `IN_PROGRESS`; esta ROM compilada não recebe PASS.
+
+## MD08.01 — comparação RPG_RT recuperada — 2026-12-21
+
+- O quadro preto da primeira tentativa usava `RPG_RT.exe TestPlay Window`. No clone QA, `RPG_RT.exe TestPlay` abriu Map0002 Brian's House e produziu captura válida 644×484, SHA-256 `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`.
+- A prancha `md08-map-five-stage-interior.png` (1800×1780, SHA-256 `6eb7a48c51f2d44bbfd22f20c2fc0a03c1d44be57162dba6c255b09fa0c50a89`) agora mostra as saídas BlastEm e RPG_RT lado a lado, vinculadas ao ChipSet fonte por SHA-256. As diferenças visuais confirmam que o renderer segue aquém do original; a captura RPG_RT abre o gate de referência, mas não a paridade. MD08.01 continua `IN_PROGRESS`.
+
+## MD08.01 — remapeamento row-major E/F e origem correta C — 2026-12-21
+
+- A comparação equivalente no Test Play identificou deslocamento de tiles E/F. A referência do renderer RM2K3 confirma ordem de linhas dentro das duas regiões físicas de cada camada e C1–C3 na coluna 3–5, linhas 4–7. A extração agora segue essa indexação; os testes verificam os 144 tiles E, 144 F, doze blocos D e três animações C.
+- ROM reproduzível em duas builds limpas: 262144 bytes, SHA-256 `3bb02ce5c88226b30e64985367ff737941e05659d0f1023ad8a3f7f9123fac33`. Testes format, Clippy, workspace (um ignored), md-map/md-assets e C layout/FSM passaram com `TMPDIR=/dev/shm`.
+- BlastEm `md08-map-corrected-e-f-c.png` SHA `74edc06eafabbeea5e58b91c21ccda563f5570358d270a245e28fb786a7f44ce`; RPG_RT reference `md08-map-rpg-rt-qa-standard-testplay.png` SHA `0ed95662c3957d3300acc54cb796c58df51e27cf1b4c0d8a005ea220d8ac7988`. A prancha vinculada ao ChipSet fonte está em `md08-map-five-stage-interior.png` (1800×1780; SHA `0d612b2de00bb3149eeef7795471f46fdcf5f81c90494e11ecaf350e3e02f0cb`). O arranjo principal de piso/mobília agora acompanha melhor a referência. Diferenças de sprite/HUD/detalhes e animação C/water continuam gates; sem PASS de paridade.
+# MD08.01-C — animação C da cena homologada (2026-12-21)
+
+### Cobertura dos padrões de autotile D
+
+- O teste exercita todos os IDs 0–49 e assegura índices dentro da folha 6×8; as afirmações semânticas explícitas cobrem D46 (quatro bordas), D47/48 (centro) e D49 (preview). Isso é validação de índice/contrato, não substitui evidência visual por variante. `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-map/Cargo.toml`: 11 unitários e 10 integração aprovados.
+- O lock exclusivo pertence ao holder desta meta (`md08-map-c-animation-20261221`, PID 2842142). O `flock` persiste até a sessão fechar, independentemente do tempo; a revisão de checkpoint no metadata não altera o kernel lock. Mantido ativo durante a fatia.
+- O relatório do mapa real agora serializa `map_autotile_usage`. Map0002 contém 187 células D em blocos 0 (37), 1 (103), 4 (6) e 10 (41), com 32 combinações bloco/padrão; não contém água. Esse inventário é cobertura de entrada, não prova visual de variantes.
+- As entradas do relatório incluem coordenadas. A prancha `sgd-maker-md08-graphics-fix-autotiles.png` compara as 32 combinações realmente presentes com os quatro tiles 8×8 referenciados em cada célula; 8.192 pixels BGR9 foram reconstruídos sem divergência. SHA `7c48aec852a7a1fb8084e7a452255ce73cd3e23feb43d9f5639d738188db9e33`, fonte original ChipSet SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`. Isso valida compiler/nametable, não display final em BlastEm.
+- O artefato está publicado na pasta plana Drive, ID `1Y0PKOPCseo6d2RykcfvKWRGt5Z8tQSqL`; readback SHA/tamanho conferiu (117873 B).
+
+## MD08.01 — compilação da água A1/A2/B (2026-12-21)
+
+- `md-map` agora decodifica e monta tiles de água A1/A2/B a partir do ChipSet original, incluindo padrão de borda/profundidade e três quadros de animação. `md-assets` exporta a região de água; codegen armazena quadrantes por quadro; runtime os repõe no BG_B a cada 6 VBlanks, integrado ao ciclo já usado por C.
+- Testes focais passaram: `cargo test --manifest-path integrations/md-map/Cargo.toml` (20 testes), `cargo test --manifest-path integrations/md-assets/Cargo.toml` (26 testes). A seleção invertida das linhas de água profunda B tem caso de regressão.
+- ROM reconstruída com a cena homologada: 262144 bytes, SHA-256 `5943ec081db58d54db78db6935dcfcbc6804bfce659502b552ea337f48dbb995`. Captura BlastEm atual e prancha de cinco estágios atualizadas e hash-registradas em `latest-checkpoint-md08-gfx.md`. O relatório mede 0 tiles de água na Map0002.
+- O relatório `md06_compile` agora inclui `map_storage_budget` usando `evaluate_map_budget`: Map0002 ocupa 16.704 B de VRAM map-only, estima 13.612 B de dados ROM e 556 B de RAM de colisão/estado; faixa de scroll estimada em 256 B por passo. A cena completa segue com 32.096 B de VRAM e 1.152 B/frame estimados de DMA, ambos dentro do modelo.
+- Captura inicial × sul da mesma Map0002 após input real de `Down` documenta scrolling e clamp da câmera: `sgd-maker-md08-graphics-fix-scrolling.png`, 1320×620, SHA-256 `506dec0c047438cb61ae4106eab3a4d37f66007f18352beea6bcd28f843686b5`. Map0002 tem 11 células/tile superior prioritário e 680 células superiores transparentes; ainda faltam cenas equivalentes para todos os padrões especiais.
+- Auditoria corrigiu D46 para bordas exteriores completas, com D47/48 centro e D49 preview. A correção não muda a cena Map0002 (não contém 46), portanto ela precisa continuar amparada por teste; não há comprovação visual desse variante no mapa homologado.
+- Gate visual ainda aberto: Map0002 homologado não possui célula de água. Não se afirma que o comportamento temporal esteja comprovado em BlastEm até haver uma cena/fixture QA pequena e autorizada com água. MD08.01 permanece `IN_PROGRESS`.
+
+- Map0002 tem uma célula C2 e usa quadro do ChipSet Interior em tempo de execução. A compilação guarda C1–C3, quatro quadros cada, empacotados em 48 tiles 8×8. O runtime reponta somente a célula C compilada para 12 slots dedicados e carrega o quadro seguinte a cada 6 VBlanks; Battle e retorno continuam passando pelo fluxo existente.
+- Teste do extrator confirma todos os quadros e quadrantes. Build limpo repetida duas vezes, sem `-DQA_AUTODEMO`, gerou ROMs iguais (262144 bytes; SHA-256 `db902f614b718835e156b054c3fded8e741b6eda7d7cad924a61c0f7b883549d`). BlastEm confirmou diferença temporal localizada no fogo C2; as duas capturas, RPG_RT e prancha de cinco estágios têm hashes no DEVLOG/checkpoint.
+- Orçamento de exploração recalculado: +12 tiles (384 B) de VRAM, 32.096 B totais; a cena usa um bloco C, +128 B DMA por mudança, 1.152 B/frame estimados totais. `vram_fits` e `dma_fits` seguem verdadeiros.
+- Gameplay visual local tem 6 s, H.264 800×600, sem faixa de áudio; PulseAudio não observou áudio audível do BlastEm. Portanto XGM2 real segue sem homologação.
+- Ainda não estão homologados em uma cena real do projeto todos os D autotiles, substituição de tiles, scroll e a matriz de composição/prioridade. A comparação RPG_RT/BlastEm permanece diagnóstica e mostra diferenças. MD08.01 segue `IN_PROGRESS`.
+- Correção de auditoria MD08.01-C: D `46` é borda exterior completa, `47–48` centro, `49` preview. A afirmação anterior de que `46` era centro estava incorreta; Map0002 não contém ID 46. Teste específico agora separa estes casos; ver [`tile_rules.h`](https://github.com/depuschm/godot-lcf-editor/blob/main/extension/src/tile_rules.h). A cobertura visual no mapa homologado não exercita ID 46.
+
+### MD08.01-C — correção semântica independente dos autotiles D (2026-12-21)
+
+A tabela anterior de quadrantes não correspondia exatamente às regras dos lados e cantos RM2K3, apesar de seus testes de faixa passarem. O compilador agora calcula os quatro quadrantes dos padrões 0–46 com regras explícitas de geometria; D47/48 continuam centro e D49 preview. `md06_compile` inclui os quadrantes realmente emitidos no inventário e a prancha os compara ao ChipSet original, evitando que a evidência derive de uma segunda leitura da tabela de implementação. Em Map0002 (20×15), 32 combinações D/187 células foram reconstruídas, com 8192/8192 pixels iguais após quantização BGR9. O ChipSet fonte é `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`; ROM reproduzível (duas builds limpas sem `QA_AUTODEMO`) SHA-256 `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089`. BlastEm e RPG_RT foram comparados para a mesma Map0002; diferenças visuais continuam. Como a cena não usa água e não cobre todos os padrões D, nem a paridade nem a homologação completa de MD08.01 foram aprovadas. Estado: `IN_PROGRESS`.
+- Evidência audiovisual atualizada: gameplay H.264 800×600/10 fps/6 s, SHA-256 `469c59c73deb78b94806ad6f760b6bcc3d20cd02e1318b908e027459256b3de5`, registra input e scroll da Map0002; foi gravado sem áudio. Isso não fecha validação temporal de água nem paridade visual.
+
+### MD08.01 — validação controlada de frames A1/A2/B (2026-12-21)
+
+- Releitura da especificação de continuidade: escopo exclusivo do Map Engine; não mexer em movimento, Event VM, batalha, animações de personagem ou GUI. As duas imagens anexas foram tratadas como referência visual. O trabalho de produção continua em Map0002 `Brian's House` (20×15), sem criar ou modificar mapa grande/canônico.
+- O alvo `make assets` com `--require-real-assets`, fixture QA e RTP instalados recompilou a entrada real: Map ID 2, 284 tiles, 11 quadrantes/tile superior de alta prioridade, 680 quadrantes superiores transparentes e 0 células de água. Budget reportado: 17.280 B VRAM map-only, 14.188 B dados do mapa na ROM, 556 B RAM (300 colisão + 256 estado), faixa de scroll estimada 256 B; ajuste de cenário anterior reporta 32.096 B VRAM e 1.152 B/frame de DMA estimados. ROM presente permaneceu SHA-256 `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089` (262.144 B); prancha atual SHA `763e52361eca0f5c842299ed17d140f17f4cc25bf5510ff384ed5aa45a648eb6`; referência RPG_RT SHA `20089e6d5836c6f9154167c6ec7d2b05bc754872dab0e89f428ad23ab53a0209`.
+- O compilador de água já tinha cobertura A1/A2/B de regiões e quadrantes, mas o teste de integração de frames verificava apenas o tipo A1. Expandido o caso unitário de 1×1 (apenas em memória, não é mapa da fixture) para compilar A1, A2 e B, validar três frames VDP distintos e conferir o frame inicial nas quatro células BG_B. Isso melhora cobertura sem alterar dados/fixtures de projeto ou código runtime.
+- `TMPDIR=/dev/shm cargo test --manifest-path integrations/md-map/Cargo.toml` passou: 11 unitários e 10 integração. `cargo fmt --all -- --check`, `TMPDIR=/dev/shm cargo clippy --workspace --all-targets -- -D warnings`, `TMPDIR=/dev/shm cargo test --workspace` e `TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics test` passaram (1 teste QA local ignorado no workspace). O alvo `LD_LIBRARY_PATH=/home/joaofagner/.local/lib TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics assets` passou e confirmou Map0002.
+- A ROM e as imagens não foram reconstruídas nesta microalteração, pois mudou somente um teste Rust de compilador; os hashes lidos acima permanecem os artefatos atuais de código/runtime. O teste unitário sintético não serve como evidência visual de água em RPG_RT/BlastEm. A Map0002 não possui água, logo a homologação temporal visual de A1/A2/B permanece pendente. A diferença visual já registrada entre RPG_RT e BlastEm também permanece; não alegar paridade. MD08.01 continua `IN_PROGRESS`.
+## 2026-12-21 — evidência explícita de prioridade por quadrante BG_A
+
+- O relatório AOT mantinha `map_upper_priority_tiles=11`, que conta tiles lógicos RM2K3 de 16×16, mas não explicitava os atributos priority no VDP por quadrante. Foi acrescentado `map_upper_priority_quadrants`; contagem real dos `CompiledMap.bg_a_cells` resulta em 44, quatro quadrantes de 8×8 para cada um dos 11 tiles lógicos.
+- O teste `md03_04_05_autotiles_collision_and_vdp_priorities_follow_chipset` agora exige que o tile de alta prioridade marque os quatro quadrantes BG_A; o total sintético esperado é exatamente 4. O tile bridge sem prioridade continua testado como low priority. Sem mudança do runtime.
+- `LD_LIBRARY_PATH=/home/joaofagner/.local/lib TMPDIR=/dev/shm make -C experiments/md08-real-rtp-graphics assets` passou com `--require-real-assets` e Map0002. Relatório: 11 tiles 16×16 / 44 quadrantes 8×8 prioritários; 680 quadrantes transparentes; 0 água. ROM continua sem alteração: SHA-256 `ff57930061ea860c5dac458c3b0d2d50fdaa95710339c716d108ebba71640089`.
+- Testes focais atuais: map priority e `md06_compile` (11) passaram. Gates do workspace ainda serão repetidos antes do commit.
+- Estado continua `IN_PROGRESS`: isso confirma compilação de atributos, não comprova composição visual/oclusão em runtime. RPG_RT/BlastEm ainda diferem e a Map0002 não exercita água.
+- Relatório gráfico actualizado publicado em `sgd-maker-md08-graphics-fix-budget-report.json` (ID `176_Qt1lm-DdhkkEbp5Dm4VXAs_kp9SjH`), com readback de tamanho/checksum na pasta plana. Isso registra hardware/orçamento; não substitui prova visual de oclusão.
+# MD08.01 — rastreabilidade da camada superior (incremental)
+
+- [x] Registrar para cada célula superior real do mapa QA suas quatro referências 8×8 compiladas e atributos VDP no relatório AOT; preservar coordenadas e ID de origem.
+- [x] Confirmar no Map0002 que 11 tiles de prioridade alta produzem 44 quadrantes prioritários e que os 680 quadrantes vazios seguem transparentes.
+- [ ] Validar a oclusão numa captura runtime equivalente a RPG_RT. A contagem compilada não prova o resultado do VDP.
+- [ ] Validar água animada numa cena homologada com células de água; Map0002 contém zero.
+- [ ] Manter comparação visual de cena equivalente e demais gates MD08.01 abertos até evidência real.
+
+### Evidência comparativa MD08.01 — atualização
+
+- [x] Corrigir o gerador da prancha para selecionar uma captura BlastEm que existe e registrar dimensões reais de RPG_RT/BlastEm. Prancha 2000×1670, SHA-256 `1f3dc21f4e5649b17af27716586afed0920e390ad5fb994b089a0748913b1c64`.
+- [ ] Manter aberta a homologação de paridade de composição, prioridade e transparência; a prancha atual continua diagnóstica.
+
+### MD08.01 — evidência temporal de água em mapa QA existente (2026-12-21)
+
+### MD08.01 — confirmar transição existente até Map0003 (2026-12-21)
+
+### MD08.01 — builds reproduzíveis Map0002 e gates (2026-12-21)
+
+Em cópia isolada do commit `48ffd40`, duas builds limpas com `QA_AUTODEMO=0` e `EXTRA_FLAGS` vazio geraram ROMs byte-idênticas de 262.144 B, SHA-256 `006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455`; candidata local `rom-md08-map2-repro-48ffd40.bin`. A entrada compilada é Map0002 20×15 (10,6), 282 tiles, 11 metatiles/44 quadrantes superiores prioritários, 680 quadrantes transparentes, zero células de água. VRAM estimada: 32.608 B exploração e 54.720 B batalha; DMA estimado: 1.152 B e 7.040 B/frame. Formato, Clippy, testes Rust workspace, testes C layout/FSM e 13+10 testes md-map passaram. A prova Runtime/BlastEm desta nova ROM e água equivalente RPG_RT ainda faltam; por isso a candidata não substitui o demo canônico e MD08.01 segue `IN_PROGRESS`.
+
+Leitura read-only de `Map0002.lmu` confirmou que o evento EV0002 em (10,11) já transfere para Map0003 (9,6). Não é necessário editar o LMT ou criar mapa para comparar água em RPG_RT. Os hashes de `RPG_RT.lmt` e Map0001/2/3 conferem com a cópia QA-base; uma cópia QA descartável marcada foi criada e seu manifesto validado. O build real Map0002 continua determinístico no header; `md-map` passou 13 unitários + 10 integração. A execução visual RPG_RT continua pendente porque o inventário de computador não expôs uma janela nativa do editor/runtime. Próximo passo: usar Test Play visual pelo caminho de evento já existente e comparar Map0003; manter a trilha `IN_PROGRESS`.
+
+- Map0003 `World Map` já existe na fixture QA, mede 20×15 e contém 175 células de água; não foi criado ou editado. Map0002 `Brian's House` permanece o cenário-base controlado de produção.
+- `md06_compile --require-real-assets` reportou 13.792 B VRAM, 10.700 B ROM, 556 B RAM e 256 B de DMA estimado por scroll. Build manual experimental `QA_AUTODEMO=0`, spawn Map0003 (9,6), repetida duas vezes: ROM 262.144 B, SHA-256 `40ab0732ae618e3e785c23e4c80e0b4a2941162ca2dd1731c7b565d18f50b052`.
+- BlastEm exibiu a água animada e três estados distintos foram capturados entre 15 frames. A prancha de evidência local `sgd-maker-md08-map3-water-cycle.png` (1920×524) tem SHA-256 `1da346e852ff560df72fa15663f20420fcc86e1ba225bd57fc968d105a072d61`.
+- RPG_RT TestPlay não criou janela visível no Xvfb usado nesta execução; comparação temporal equivalente segue bloqueada. Não tratar as capturas do BlastEm isoladamente como paridade ou PASS.
+- [x] Exercitar água real do Map0003 no BlastEm.
+- [ ] Capturar RPG_RT e BlastEm na mesma posição da mesma água.
+- [ ] Validar em runtime as prioridades/oclusão das camadas superiores e completar os gates de MD08.01.
+
+### MD08.01 — custo de água incluído no orçamento (2026-12-21)
+
+- O orçamento anterior omitira `Md03WaterAnimCell` e reescritas do nametable por troca de frame. A revisão tipada conta 28 B de ROM por entrada (x/y e 12 palavras u16) e 8 B de tilemap por entrada em cada atualização, separadamente do DMA de scroll.
+- Map0003 `World Map`: 175 células → 4.900 B de tabela ROM + 1.400 B escritos no tilemap por atualização (runtime a cada seis frames), 13.792 B VRAM, 15.600 B payload ROM e 556 B RAM. Map0002: 282 tiles únicos, 17.216 B VRAM map-only, 14.152 B payload ROM e 0 B de atualização de água. O array vazio do codegen mantém um elemento nulo de 28 B.
+- `md-map` focado passou (11 unitários, 10 integração); formato, Clippy e testes do workspace passaram, com 1 teste ignorado por fixture local. Alteração não muda runtime/ROM. Medidas não incluem todo o custo de CPU/VDP de sprites e UI.
+- [x] Contabilizar água compilada e expor custo de atualização de nametable.
+- [ ] RPG_RT equivalente da água, prioridades/oclusão em runtime e homologação integral permanecem pendentes.
+
+### MD08.01 — captura equivalente de exploração no RPG_RT (2026-12-21)
+
+- RPG_RT TestPlay abriu a cópia QA Map0002 após configurar `RuntimePackagePath` no prefixo Wine isolado. O prefixo principal, editor e arquivos LCF ficaram intactos.
+- Capturas dos dois runtimes correspondem ao começo LMT (10,6), mesma LMT/LDB/Map0002. RPG_RT 644×484 SHA-256 `31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e`; BlastEm permanece ROM `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331` e screenshot `3fb961b500a2823bba34baf28fa56227f3df96b233d98270c6d8741bc8e79002`. Prancha `sgd-maker-md08-map-engine-comparison.png` (1680×820) SHA-256 `3589293bc9c82d78133e7022474cb583b9df480d983f6f5c213149ab0859d8ba` mostra diferenças reais de composição/escala.
+- As diferenças não estão resolvidas e a água Map0003 ainda não tem captura equivalente. MD08.01 permanece `IN_PROGRESS`.
+
+### MD08.01 — tentativa adicional de Test Play isolado (2026-12-21)
+
+- RPG_RT abriu em Xvfb `:130` a cópia QA descartável marcada; Map0002 foi renderizado em 644×484 com o RTP do prefixo Wine isolado. LMT/LDB/Map0001/2/3 mantiveram os hashes do marcador.
+- Eventos de teclado enviados por `xdotool` não moveram o personagem, então não se alcançou a transferência existente para Map0003. A evidência temporal equivalente da água permanece pendente; a tarefa continua `IN_PROGRESS`.
+
+### MD08.01 — causa do bloqueio de navegação no Test Play (2026-12-21)
+
+- A primeira sessão Xvfb falhou ao criar a keymap em `/tmp` por quota; depois da remoção de dumps temporários próprios, um Xvfb novo recebeu teclas em `xev` e Wine Notepad. RPG_RT, normal e com `-test`, ainda não reagiu às setas, Z ou Escape.
+- LCFs permanecem intactos. `lcf2xml` confirmou o caminho real EV0002 (10,11) → Map0003 (9,6), portanto a pendência é de controle/ativação do runtime. Comparação equivalente da água segue não comprovada e MD08.01 continua `IN_PROGRESS`.
+
+
+### MD08.01 — retomada de captura nativa (2026-12-21)
+
+- O CUA desta sessão retornou `apps=[]`; não foi possível abrir ou observar uma janela nativa de RPG Maker/RPG_RT porque `computer.launch_app` não está exposto. Não havia processo Xvfb `:136`, Editor ou RPG_RT ativo.
+- Os hashes LCF da fixture QA descartável continuam correspondentes ao manifesto. Nenhum mapa ou dado LCF foi alterado nesta retomada.
+- [ ] Capturar pelo RPG_RT a rota existente Map0002→Map0003 e comparar água, composição e prioridades contra a ROM. Manter `IN_PROGRESS` até a evidência visual equivalente.
+
+### MD08.01 — build reproduzível e mapa controlado (HEAD 28871fa)
+
+- [x] Duas builds limpas do Map0002 homologado com assets reais obrigatórios e `QA_AUTODEMO=0`; ROMs byte-idênticas, 262.144 B, SHA-256 `006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455`.
+- [x] Relatório Map0002 idêntico nos dois builds: 20×15, 282 tiles, 11 tiles prioritários/44 quadrantes, 680 transparentes e zero água; `real_assets_required=true`.
+- [x] Compilação estrita de Map0003 existente confirma 175 células de água animada; não foi criado ou alterado mapa.
+- [x] Gates Rust/MD-map/C passaram: fmt, Clippy, 365 workspace tests (7 ignored), 13+10 md-map, layout/FSM C.
+- [ ] Executar esta ROM no BlastEm e obter captura atual; compará-la com RPG_RT na cena equivalente e manter os gates de composição/água abertos até evidência.
+### PAL.02 — contrato inicial de pedidos por tile (2026-12-21)
+
+O material de auditoria reporta 748/748 quadrantes no PAL0, quantização anterior à seleção dos tiles usados e perdas cromáticas concentradas em D2/D11. A ROM `006d9142…b825de455` foi reproduzida, mas as capturas disponíveis pertencem à ROM `c2179c6c…948331`; por isso não constituem homologação da candidata.
+
+Foi iniciado um contrato versionado de pedidos de paleta por tile 8×8 e um planejador determinístico de cores BGR9 exatas com máscara de bancos, prioridade, transparência explícita e diagnóstico de conflito. O `md-map` já possuía atribuição opcional por tile, mas o build atual continua no fallback escalar. Três testes focados passaram. A nova API ainda não integra a coleta de cena, não altera a ROM e não prova melhoria visual. Próximo passo: integrar `md-assets`, selecionar tiles realmente referenciados, gerar índices locais e alimentar a atribuição existente, comparando com a baseline PAL.01. Estado PAL.02: `IN_PROGRESS`.
+### PAL.02 — coleta real de tiles da cena (2026-12-21)
+
+`md06_compile` agora coleta no relatório versionado os tiles 8×8 referenciados pelas camadas reais, incluindo estáticos, autotiles, água (3 frames) e C-animation, ignorando corretamente upper tile vazio 10000. `md-map` já tinha atribuições opcionais por `PaletteTileSource`; a ROM ainda não as recebe. `make assets` estrito com fixture QA/RTP passou: Map0002 produziu 334 requests; no perfil atual apenas PAL0/PAL1 estão disponíveis ao mapa, e o planejador exato atribuiu 129 (88/41), reportou 202 conflitos de união e 3 tiles acima de 15 cores. Header SHA ficou idêntico a `0e80af45…31fad32`; logo, runtime sem alteração. Relatório QA SHA `33ed037437999f3abc06b532b0a7d03c849196cb919139092243db266dd74a48`.
+
+Gate seguinte: incluir histogramas/frequências por cor e remapeamento por tile, avaliar agrupamento/quantização com métricas por material e comparar com PAL.01. Não aplicar saídas incompletas (205/338 tiles não atribuídos). PAL.02 permanece `IN_PROGRESS`.
+### MD08.01 / PAL.02 — consolidação arquitetural e desbloqueio da homologação (2026-12-21)
+
+O passo atual reutiliza `scripts/qa_helper.py`/`QaDisplaySession` e o padrão BlastEm em Xvfb isolado. O Xephyr/Xvfb de host não conseguiu criar locks em `/tmp` por quota individual (`EDQUOT`); para executar o mesmo fluxo, o Xvfb existente no container usa tmpfs. Não foi criada infraestrutura gráfica paralela. PAL.02 permanece opt-in.
+
+Reconciliação: `git diff --stat 28871fa..954aaed` resulta em quatro documentos e 41 inserções sem impacto na build. A mudança de `954aaed` até a implementação PAL.02 inclui código de compilador/planejador e rota experimental opcional, por isso foi compilada em duas execuções limpas. Ambas geraram a ROM SHA `666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5` a partir do código `3f8edc5`; manifesto vincula ROM, header, relatório e flags em [`MD08_PAL02_CANDIDATE_MANIFEST.json`](MD08_PAL02_CANDIDATE_MANIFEST.json).
+
+Frames gerenciados de BlastEm PAL.01/PAL.02 mostram a mesma cena e geometria, com diferença visível na rampa da parede/piso. Isso localiza efeito da candidata em runtime, mas não prova equivalência com RPG_RT. A captura RPG_RT atual é um frame de fade-in; refazer em estado estável e com mapa/câmera equivalentes segue pendente. A métrica é proxy ponderada RGB3/luminância, não OKLab, 212 tiles permanecem lossy e a alocação do mapa se limita a PAL0/PAL1 para respeitar a posse atual de PAL2/PAL3 no runtime. Manter IN_PROGRESS; nenhum gate de paridade ou PAL.02 global foi aprovado.
+### PAL.02 — validação do plano no compilador (2026-12-21)
+
+A fronteira plano→compilador agora rejeita `scene_id` divergente, banco fora da máscara permitida, alteração de transparência, mapeamento de cores duplicado/incompleto/extra e índice fora das entradas usadas pelo banco. Teste negativo exercita cada caso. Gates executados: foco `scene_palette` (6), fmt, Clippy workspace e testes workspace (365 aprovados, 7 ignorados); `make assets` com assets reais e com a opção PAL.02 também passou. A saída PAL.02 observada permanece 334 tiles em PAL0/PAL1 (241/93), 212 lossy, distância 65127.
+
+Esse incremento protege o contrato existente sem alegar que a arquitetura está consolidada. Próxima etapa executável: versionar proveniência de asset e identidade espacial do tile diretamente no pedido, tipar diagnósticos e incluir recursos simultâneos de atores/UI/ fontes/ animações no planejamento antes de ampliar os bancos disponíveis. Manter PAL.02 opt-in e `IN_PROGRESS`; OKLab, regressões por grupos ampliados e paridade RPG_RT não estão concluídos.
+
+A revisão `9c9ac6d2a645547cd596e54db1be963f3331ccb2` foi reconstruída duas vezes, limpa, em worktree isolada. As duas ROMs de 262144 bytes têm SHA `666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5`, idêntico ao candidato que gerou os frames BlastEm já registrados; cabeçalho e relatório também conferidos no manifesto. Isso vincula os frames PAL.02 a esta revisão pelo hash binário, mas não fecha comparação equivalente com RPG_RT.
+
+### PAL.02 — contrato de proveniência v3 usado pelo coletor e planejador (2026-12-21)
+
+O request/plan v3 leva proveniência sem caminhos locais (categoria, nome lógico, SHA e origem), identidade de tile por região/índice, banco permitido, transparência explícita, prioridade e diagnósticos tipados. O coletor real preenche o contrato; `md06_compile` usa o planner v3 com a baseline PAL.01 protegida e adapta as identidades para `md-map` apenas no limite existente. No Map0002 real, o relatório lista 334 identidades de tiles do ChipSet Interior, SHA `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b`.
+
+Suites completas: `md-gfx` 14 testes, `md-assets` 42; ambos Clippy all-targets passaram; fmt, Clippy e testes do workspace raiz passaram (365/7 ignorados). O relatório agora inclui diagnósticos v3 tipados (zero no Map0002), além da proveniência. Header SHA `7e6b958936fb7d2c8f9fa715c7ee8d73fc4707c1cef729276fc4d5688d979955`; report SHA `660d68e32bc723b14f19bfef58a9695881760a7e0a6e3bea3fff81b22c0e1443`. O plano ainda considera apenas o ChipSet Map0002 e deixa PAL2/PAL3 aos consumidores já existentes; incluir atores/UI/fontes/animações simultâneos e comparar RPG_RT são gates abertos. Não declarar PAL.02 concluída.
+
+A revisão de código `50f9611edeb377394edebed32b9e6c1a7510cbd3` foi compilada duas vezes de forma limpa com PAL.02 opt-in, assets reais obrigatórios e `QA_AUTODEMO=0`. ROM SHA nas duas execuções `666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5`, igual ao binário já capturado no BlastEm; manifesto atualizado para associar a captura, header e relatório v3 a essa revisão. Ainda falta comparação equivalente RPG_RT, então o gate de paridade segue aberto.
+
+### Captura BlastEm atual da candidata v3 — 2026-12-21
+
+- Confirmei antes da execução que `experiments/md08-real-rtp-graphics/out/rom.bin` na worktree isolada tem 262144 bytes e SHA-256 `666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5`, igual às duas builds limpas da revisão de código `50f9611edeb377394edebed32b9e6c1a7510cbd3`.
+- Executei esse binário com o container QA já existente `md08-blastem-xdo:local`, em Xvfb isolado `:170`; a captura foi feita por FFmpeg do host a 800×600. PNG `experiments/md08-real-rtp-graphics/out/captures/pal02-v3-provenance-blastem.png`, SHA-256 `18e254865286b7ec79648c00ea599243cac380ccbe2b2885ed4dc9a0b8a8040c`. A inspeção visual mostra o interior, personagens e HUD renderizados.
+- Um frame diagnóstico separado, SHA-256 `8e86e4c1669fe97e48aa0cf4a8223f7f490be32c7f6d7340ec1cd7a07c6404c4`, registra o primeiro erro do runner: HOME temporário parcial impediu criar os diretórios de cache/save. A nova execução montou o HOME temporário completo e abriu a cena. Os dois containers/Xvfb da tarefa foram encerrados; processos preexistentes ficaram intactos.
+- A ROM avulsa já presente na raiz da worktree tem SHA `c2179c6cf956cb5ff216f95572c7536c4826b30c2b47725492a268f131948331` e é de outra candidata; não foi usada como evidência. Os caminhos antigos de captura PAL.01/PAL.02 citados em registros anteriores não foram encontrados neste checkout e não foram reutilizados.
+- O resultado comprova renderização da candidata em BlastEm, não paridade equivalente com RPG_RT, áudio XGM2, batalha, SRAM, cobertura de todos os assets nem a prancha obrigatória de cinco estágios. PAL.02 e MD08 continuam `IN_PROGRESS`.
+
+### Prancha PAL.02 de cinco estágios — 2026-12-21
+
+O script existente `experiments/md08-real-rtp-graphics/tools/md08_map_evidence_board.py` foi reutilizado com `--scene-preview` e `--autotile-block 10` (D11, usado em seis padrões do Map0002). A prancha `experiments/md08-real-rtp-graphics/out/captures/md08-map-five-stage-pal02-v3.png` (2000×1670) tem SHA-256 `0324b401ad2d8e24797ec0feb1627dca84b07f2bd9e19aac1860029270e297ca`. Ela compara a mesma região D11 nas etapas original, baseline BGR9 e preview dos tiles 8×8 remapeados pela cena PAL.02, e termina na captura BlastEm. O estágio 4 usa `chipset_4_tiles_scene_palette_v2.png` recortado pelas coordenadas RM2K3 originais, não o preview PAL.01. O cabeçalho associa a fonte `Interior` SHA-256 `48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b` à ROM SHA `666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5`.
+
+O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (PNG SHA-256 `31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e`) e a captura PAL.02 recém-gerada. A composição não é temporalmente equivalente: posição/quantidade de personagens, HUD e escala diferem. A prancha é rastreio do asset e diagnóstico visual; não comprova paridade estrita. O screenshot BlastEm atual é evidência visual válida da ROM identificada, mas não valida áudio XGM2 nem batalha/SRAM.
+
+### MD08.01 / PAL.02 — conciliação da auditoria anexada — IN_PROGRESS (2026-12-21)
+
+- [x] Reconciliar a auditoria antiga com a implementação atual: PAL.01 quantizava a imagem como um todo; o coletor PAL.02 atual limita pedidos aos tiles 8×8 efetivamente referenciados pelo mapa e suas animações.
+- [x] Preservar a baseline PAL.01: 32 padrões, 187 células, 748 quadrantes, 47.872 pixels opacos, zero divergências, 100% PAL0 na medição original e 17.767 pixels com códigos BGR9 descartados.
+- [x] Manter o contrato v3 existente: proveniência de assets, identidade de tile, histograma/frequência, transparência, prioridade, máscara de banco e diagnóstico tipado; não criar v4 sem lacuna demonstrada.
+- [x] Acrescentar regressão negativa: cor em região não referenciada do ChipSet não pode entrar em nenhum pedido de paleta.
+- [x] Coletar em pedidos separados os assets simultâneos que o runtime atual carrega em exploração e batalha, com proveniência e tiles 8×8: ChipSet do mapa e animações, frames de Actor1 realmente usados, UI derivada de System, System2A, backdrop adaptado, poses de BattleCharSet e Monsters selecionados.
+- [x] Derivar máscaras por região a partir da composição observada no runtime atual. As máscaras atuais refletem os quatro bancos usados pelo renderer; não são associação permanente entre banco e categoria.
+- [ ] Representar o texto do SGDK como requisito de cor de fonte com proveniência do runtime; ele não é um asset RM2K3 atualmente resolvido pelo collector.
+- [ ] Aplicar as atribuições v3 e paletas planejadas aos pixels de atores, UI, backdrop e monstros no caminho ativo de compilação. Por enquanto esses planos são diagnósticos; o modo opt-in só aplica a projeção do mapa.
+- [ ] Avaliar depois quantização perceptual OKLab→BGR9 e agrupamento de tiles com regressões por grupo, p95, rampas/contraste, transparência e budgets CRAM/VRAM/RAM/DMA. Não antecipar dithering, Color Cycling, Shadow & Highlight ou H-Blank.
+- [ ] Refazer cenas RPG_RT/BlastEm em estado equivalente e manter toda evidência vinculada ao SHA da ROM executada. XGM2, batalha e paridade visual permanecem gates separados.
+
+`git diff --stat 28871fa..954aaed` continua sendo a reconciliação histórica de quatro arquivos de documentação/41 inserções; o incremento atual muda Rust no coletor/adapter e o relatório de build. Com assets reais, as requests exploração/batalha retornam 759/1.283 tiles, com zero diagnósticos. O header atual conserva SHA-256 `7e6b958936fb7d2c8f9fa715c7ee8d73fc4707c1cef729276fc4d5688d979955`; o build SGDK mantém ROM SHA-256 `666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5`. A imagem anterior continua ligada a esse SHA, mas a tentativa de captura nova expirou sem frame devido ao Docker sem resposta. PAL.02 permanece `IN_PROGRESS`; o plano ainda não alimenta sprites/UI/battle no runtime e o frame RPG_RT não é equivalente.
+
+No commit `a900c46844656383ae7e522ad457869c440daaa3`, duas builds limpas independentes em cópia isolada `/dev/shm` repetiram a ROM `666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5`. A captura BlastEm armazenada e a prancha de cinco estágios têm esse mesmo hash de ROM; a captura continua vinculada ao binário byte-idêntico, enquanto a paridade RPG_RT e aplicação das paletas aos assets não-map continuam gates abertos.

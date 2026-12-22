@@ -660,7 +660,24 @@ impl ProjectSession {
                 "O ID não corresponde a um registro de equipamento.",
             ));
         }
-        if category == "battler_animations" {
+        if category == "troops" {
+            let members = snapshot.troop_members.get(&id).cloned().unwrap_or_default();
+            let fields = record.as_object_mut().ok_or_else(|| {
+                CoreError::new(
+                    "inspection_unavailable",
+                    "O registro de tropa não tem a estrutura esperada.",
+                )
+            })?;
+            fields.insert(
+                "members".to_owned(),
+                serde_json::to_value(members).map_err(|_| {
+                    CoreError::new(
+                        "inspection_unavailable",
+                        "Os membros da tropa não puderam ser serializados.",
+                    )
+                })?,
+            );
+        } else if category == "battler_animations" {
             let poses = snapshot
                 .battler_animation_poses
                 .get(&id)
@@ -678,6 +695,41 @@ impl ProjectSession {
                     CoreError::new(
                         "inspection_unavailable",
                         "As poses da animação não puderam ser serializadas.",
+                    )
+                })?,
+            );
+            let weapons = snapshot
+                .battler_animation_weapons
+                .get(&id)
+                .cloned()
+                .unwrap_or_default();
+            fields.insert(
+                "weapons".to_owned(),
+                serde_json::to_value(weapons).map_err(|_| {
+                    CoreError::new(
+                        "inspection_unavailable",
+                        "As referências de armas não puderam ser serializadas.",
+                    )
+                })?,
+            );
+        } else if category == "animations" {
+            let frames = snapshot
+                .animation_frames
+                .get(&id)
+                .cloned()
+                .unwrap_or_default();
+            let fields = record.as_object_mut().ok_or_else(|| {
+                CoreError::new(
+                    "inspection_unavailable",
+                    "O registro de animação não tem a estrutura esperada.",
+                )
+            })?;
+            fields.insert(
+                "frames".to_owned(),
+                serde_json::to_value(frames).map_err(|_| {
+                    CoreError::new(
+                        "inspection_unavailable",
+                        "Os quadros de animação não puderam ser serializados.",
                     )
                 })?,
             );
@@ -2192,13 +2244,57 @@ mod tests {
                             id: Some(1),
                             name: Some("Idle".to_owned()),
                             battler_name: Some("Woman1 B".to_owned()),
+                            battler_index: Some(5),
+                            animation_type: Some(1),
+                            battle_animation_id: Some(6),
                         },
                         inspect::BattlerAnimationPoseInfo {
                             id: Some(2),
                             name: Some("Attack".to_owned()),
                             battler_name: None,
+                            battler_index: None,
+                            animation_type: None,
+                            battle_animation_id: None,
                         },
                     ],
+                )]),
+                battler_animation_weapons: BTreeMap::from([(
+                    2,
+                    vec![inspect::BattlerAnimationWeaponInfo {
+                        id: Some(1),
+                        name: Some("Sword".to_owned()),
+                        weapon_name: Some("BattleWeapon".to_owned()),
+                        weapon_index: Some(3),
+                    }],
+                )]),
+                animation_frames: BTreeMap::from([(
+                    1,
+                    vec![inspect::AnimationFrameInfo {
+                        id: Some(1),
+                        cells: vec![inspect::AnimationCellDataInfo {
+                            id: Some(1),
+                            valid: Some(1),
+                            cell_id: Some(6),
+                            x: Some(-12),
+                            y: Some(8),
+                            zoom: Some(120),
+                            tone_red: Some(100),
+                            tone_green: Some(90),
+                            tone_blue: Some(80),
+                            tone_gray: Some(0),
+                            transparency: Some(25),
+                        }],
+                    }],
+                )]),
+                troop_members: BTreeMap::from([(
+                    1,
+                    vec![inspect::TroopMemberInfo {
+                        id: 1,
+                        enemy_id: Some(3),
+                        x: Some(44),
+                        y: Some(80),
+                        invisible: Some(true),
+                    }],
                 )]),
             })
             .unwrap();
@@ -2241,7 +2337,38 @@ mod tests {
             animation["data"]["record"]["poses"][0]["battler_name"],
             "Woman1 B"
         );
+        assert_eq!(animation["data"]["record"]["poses"][0]["battler_index"], 5);
+        assert_eq!(animation["data"]["record"]["poses"][0]["animation_type"], 1);
+        assert_eq!(
+            animation["data"]["record"]["poses"][0]["battle_animation_id"],
+            6
+        );
         assert!(animation["data"]["record"]["poses"][1]["battler_name"].is_null());
+        assert!(animation["data"]["record"]["poses"][1]["battler_index"].is_null());
+        assert_eq!(
+            animation["data"]["record"]["weapons"][0]["weapon_name"],
+            "BattleWeapon"
+        );
+        assert_eq!(animation["data"]["record"]["weapons"][0]["weapon_index"], 3);
+        let common_animation = project.database_record_read("animations", 1).unwrap();
+        assert_eq!(common_animation["data"]["record"]["frames"][0]["id"], 1);
+        assert_eq!(
+            common_animation["data"]["record"]["frames"][0]["cells"][0]["cell_id"],
+            6
+        );
+        assert_eq!(
+            common_animation["data"]["record"]["frames"][0]["cells"][0]["x"],
+            -12
+        );
+        assert_eq!(
+            common_animation["data"]["record"]["frames"][0]["cells"][0]["transparency"],
+            25
+        );
+        let troop = project.database_record_read("troops", 1).unwrap();
+        assert_eq!(troop["data"]["record"]["members"][0]["enemy_id"], 3);
+        assert_eq!(troop["data"]["record"]["members"][0]["x"], 44);
+        assert_eq!(troop["data"]["record"]["members"][0]["y"], 80);
+        assert_eq!(troop["data"]["record"]["members"][0]["invisible"], true);
         assert!(
             project
                 .proposal_context_index()
@@ -2293,6 +2420,9 @@ mod tests {
                 switch_usage_scan: Default::default(),
                 variable_usage_scan: scan,
                 battler_animation_poses: BTreeMap::new(),
+                battler_animation_weapons: BTreeMap::new(),
+                animation_frames: BTreeMap::new(),
+                troop_members: BTreeMap::new(),
             })
             .unwrap();
 
@@ -2336,6 +2466,9 @@ mod tests {
                 switch_usage_scan: scan,
                 variable_usage_scan: Default::default(),
                 battler_animation_poses: BTreeMap::new(),
+                battler_animation_weapons: BTreeMap::new(),
+                animation_frames: BTreeMap::new(),
+                troop_members: BTreeMap::new(),
             })
             .unwrap();
 

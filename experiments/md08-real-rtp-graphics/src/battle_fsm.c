@@ -1,0 +1,554 @@
+#include "battle_fsm.h"
+#include <string.h>
+
+static u32 next_rng(u32 *state) {
+    u32 x = *state;
+    if (x == 0) x = 0x12345678u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    return x;
+}
+
+static u16 eff_atk(const BattlerSlot *b) {
+    return b->atk;
+}
+
+static u16 eff_def(const BattlerSlot *b) {
+    u16 d = b->def;
+    if (b->poison_turns > 0) {
+        d = (d > 1) ? (d / 2) : 1;
+    }
+    return d;
+}
+
+static u16 eff_agi(const BattlerSlot *b) {
+    return b->agi;
+}
+
+u16 battle_calc_attack_damage(const BattlerSlot *atk, const BattlerSlot *def, u32 *rng, u8 *out_crit) {
+    s32 base = (s32)(eff_atk(atk) / 2) - (s32)(eff_def(def) / 4);
+    if (base < 1) base = 1;
+
+    s32 delta = (base * 10) / 100;
+    if (delta > 0) {
+        u32 span = (u32)(delta * 2 + 1);
+        s32 offset = (s32)(next_rng(rng) % span) - delta;
+        base += offset;
+        if (base < 1) base = 1;
+    }
+
+    u8 crit = 0;
+    if ((next_rng(rng) % 100) < atk->crit_rate) {
+        base *= 3;
+        crit = 1;
+    }
+    if (out_crit) *out_crit = crit;
+
+    if (def->defending) {
+        base = def->super_guard ? (base / 4) : (base / 2);
+        if (base < 1) base = 1;
+    }
+    return (u16)base;
+}
+
+u16 battle_calc_skill_amount(const BattlerSlot *caster, const BattlerSlot *target, const Md05SkillSpec *sk, u32 *rng) {
+    s32 base;
+    if (sk->is_heal) {
+        base = (s32)sk->power + ((s32)caster->spi * (s32)sk->magical_rate) / 40;
+    } else {
+        s32 atk_term = ((s32)eff_atk(caster) * (s32)sk->physical_rate) / 20;
+        s32 mag_term = ((s32)caster->spi * (s32)sk->magical_rate) / 40;
+        s32 def_term = ((s32)eff_def(target) * (s32)sk->physical_rate) / 40
+                     + ((s32)target->spi * (s32)sk->magical_rate) / 80;
+        base = (s32)sk->power + atk_term + mag_term - def_term;
+    }
+    if (base < 1) base = 1;
+
+    if (sk->variance > 0) {
+        s32 delta = (base * (s32)(sk->variance * 5)) / 100;
+        if (delta > 0) {
+            u32 span = (u32)(delta * 2 + 1);
+            s32 offset = (s32)(next_rng(rng) % span) - delta;
+            base += offset;
+            if (base < 1) base = 1;
+        }
+    }
+    if (!sk->is_heal && target->defending) {
+        base = target->super_guard ? (base / 4) : (base / 2);
+        if (base < 1) base = 1;
+    }
+    return (u16)base;
+}
+
+void battle_start_with_party(
+    BattleContext *bc,
+    u8 troop_index,
+    const u16 *party_actor_spec_indices,
+    u8 party_count,
+    u32 rng_seed,
+    s16 hero_hp,
+    u16 hero_max_hp,
+    s16 hero_mp,
+    u16 hero_max_mp,
+    u16 atk_bonus,
+    u16 def_bonus,
+    u8 *inv_qty
+) {
+    memset(bc, 0, sizeof(BattleContext));
+    bc->state = BATTLE_INIT;
+    bc->troop_index = (troop_index < MD05_TROOP_COUNT) ? troop_index : 0;
+    bc->rng_state = rng_seed ? rng_seed : 0xCAFEBABEu;
+    bc->timer_frames = 30;
+    bc->ui_dirty = 1;
+    bc->inv_qty_ptr = inv_qty;
+
+    for (u8 i = 0; i < party_count && i < MD05_MAX_PARTY; i++) {
+        if (!party_actor_spec_indices) break;
+        u16 actor_spec_index = party_actor_spec_indices[i];
+        if (actor_spec_index >= MD05_ACTOR_COUNT) continue;
+        const Md05ActorSpec *a = &md05_actors[actor_spec_index];
+        BattlerSlot *s = &bc->party[i];
+        s->active = 1;
+        s->is_enemy = 0;
+        s->spec_index = actor_spec_index;
+        s->asset_index = i;
+        s->name = a->name;
+        if (i == 0) {
+            s->max_hp = hero_max_hp ? hero_max_hp : a->max_hp;
+            s->hp = (hero_hp > 0) ? hero_hp : (s16)s->max_hp;
+            s->max_mp = hero_max_mp ? hero_max_mp : a->max_mp;
+            s->mp = hero_mp;
+            s->atk = a->atk + atk_bonus;
+            s->def = a->def + def_bonus;
+        } else {
+            s->max_hp = a->max_hp;
+            s->hp = (s16)a->max_hp;
+            s->max_mp = a->max_mp;
+            s->mp = (s16)a->max_mp;
+            s->atk = a->atk;
+            s->def = a->def;
+        }
+        s->spi = a->spi;
+        s->agi = a->agi;
+        s->hit_rate = a->hit_rate;
+        s->crit_rate = a->crit_rate;
+        s->super_guard = a->super_guard;
+        s->atb_gauge = 0;
+    }
+
+    const Md05TroopSpec *tr = &md05_troops[bc->troop_index];
+    for (u8 i = 0; i < tr->member_count && i < MD05_MAX_ENEMIES; i++) {
+        u16 eidx = tr->members[i].enemy_index;
+        const Md05EnemySpec *e = &md05_enemies[eidx];
+        BattlerSlot *s = &bc->enemies[i];
+        s->active = 1;
+        s->is_enemy = 1;
+        s->spec_index = eidx;
+        s->name = e->name;
+        s->max_hp = e->max_hp;
+        s->hp = (s16)e->max_hp;
+        s->max_mp = e->max_mp;
+        s->mp = (s16)e->max_mp;
+        s->atk = e->atk;
+        s->def = e->def;
+        s->spi = e->spi;
+        s->agi = e->agi;
+        s->hit_rate = 90;
+        s->crit_rate = 5;
+        s->atb_gauge = 0;
+        bc->total_exp += e->exp;
+        bc->total_gold += e->gold;
+    }
+
+    sprintf(bc->log_line, "%s appears!", tr->name);
+}
+
+static u8 all_enemies_dead(const BattleContext *bc) {
+    for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
+        if (bc->enemies[i].active && !bc->enemies[i].dead) return 0;
+    }
+    return 1;
+}
+
+static u8 all_party_dead(const BattleContext *bc) {
+    for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+        if (bc->party[i].active && !bc->party[i].dead) return 0;
+    }
+    return 1;
+}
+
+static u8 first_living_enemy(const BattleContext *bc) {
+    for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
+        if (bc->enemies[i].active && !bc->enemies[i].dead) return i;
+    }
+    return 0;
+}
+
+static u8 first_living_party(const BattleContext *bc) {
+    for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+        if (bc->party[i].active && !bc->party[i].dead) return i;
+    }
+    return 0;
+}
+
+static u8 step_living_target(const BattlerSlot *slots, u8 count, u8 cursor, s8 direction) {
+    if (count == 0) return 0;
+    for (u8 step = 0; step < count; step++) {
+        cursor = (direction < 0)
+            ? (u8)((cursor == 0) ? count - 1 : cursor - 1)
+            : (u8)((cursor + 1 == count) ? 0 : cursor + 1);
+        if (slots[cursor].active && !slots[cursor].dead) return cursor;
+    }
+    return cursor;
+}
+
+static u8 first_available_battle_item(const BattleContext *bc, u8 start, s8 direction) {
+    if (!bc->inv_qty_ptr) return 0xFF;
+    for (u8 step = 0; step < MD07_ITEM_COUNT; step++) {
+        u8 idx = (direction < 0)
+            ? (u8)((start + MD07_ITEM_COUNT - step) % MD07_ITEM_COUNT)
+            : (u8)((start + step) % MD07_ITEM_COUNT);
+        if (md07_items[idx].kind == ITEM_KIND_MEDICINE && bc->inv_qty_ptr[idx] > 0) return idx;
+    }
+    return 0xFF;
+}
+
+static u8 move_battle_item(const BattleContext *bc, u8 current, s8 direction) {
+    if (current >= MD07_ITEM_COUNT) current = 0;
+    for (u8 step = 1; step <= MD07_ITEM_COUNT; step++) {
+        u8 idx = (direction < 0)
+            ? (u8)((current + MD07_ITEM_COUNT - step) % MD07_ITEM_COUNT)
+            : (u8)((current + step) % MD07_ITEM_COUNT);
+        if (bc->inv_qty_ptr && md07_items[idx].kind == ITEM_KIND_MEDICINE && bc->inv_qty_ptr[idx] > 0) return idx;
+    }
+    return current;
+}
+
+static void apply_damage(BattlerSlot *target, u16 dmg) {
+    target->hp -= (s16)dmg;
+    if (target->hp <= 0) {
+        target->hp = 0;
+        target->dead = 1;
+        target->atb_gauge = 0;
+        target->poison_turns = 0;
+    }
+}
+
+void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
+    u16 confirm = (joy & ~prev_joy) & (BUTTON_A | BUTTON_C | BUTTON_START);
+    u16 cancel = (joy & ~prev_joy) & BUTTON_B;
+    u16 up = (joy & ~prev_joy) & BUTTON_UP;
+    u16 down = (joy & ~prev_joy) & BUTTON_DOWN;
+    u16 left = (joy & ~prev_joy) & BUTTON_LEFT;
+    u16 right = (joy & ~prev_joy) & BUTTON_RIGHT;
+
+    switch (bc->state) {
+        case BATTLE_INIT:
+            if (bc->timer_frames > 0) {
+                bc->timer_frames--;
+            } else {
+                bc->state = BATTLE_ATB_TICK;
+                bc->ui_dirty = 1;
+            }
+            break;
+
+        case BATTLE_ATB_TICK: {
+            for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+                BattlerSlot *s = &bc->party[i];
+                if (!s->active || s->dead) continue;
+                u16 add = (eff_agi(s) + 20) * 4;
+                if ((u32)s->atb_gauge + add >= MD05_ATB_MAX) {
+                    s->atb_gauge = MD05_ATB_MAX;
+                    s->defending = 0;
+                    bc->active_slot = i;
+                    bc->menu_cursor = 0;
+                    bc->state = BATTLE_PLAYER_MENU;
+                    sprintf(bc->log_line, "%s ready! Choose cmd", s->name);
+                    bc->ui_dirty = 1;
+                    return;
+                }
+                s->atb_gauge += add;
+            }
+            for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
+                BattlerSlot *s = &bc->enemies[i];
+                if (!s->active || s->dead) continue;
+                u16 add = (eff_agi(s) + 20) * 4;
+                if ((u32)s->atb_gauge + add >= MD05_ATB_MAX) {
+                    s->atb_gauge = MD05_ATB_MAX;
+                    s->defending = 0;
+                    bc->active_slot = (u8)(MD05_MAX_PARTY + i);
+                    bc->chosen_action = ACT_ATTACK;
+                    bc->target_cursor = first_living_party(bc);
+                    bc->state = BATTLE_EXECUTE_ACTION;
+                    bc->timer_frames = 0;
+                    bc->ui_dirty = 1;
+                    return;
+                }
+                s->atb_gauge += add;
+            }
+            bc->ui_dirty = 1;
+            break;
+        }
+
+        case BATTLE_PLAYER_MENU:
+            if (left && (bc->menu_cursor & 1)) {
+                bc->menu_cursor--;
+                bc->pending_sfx = BSFX_CURSOR;
+                bc->ui_dirty = 1;
+            } else if (right && !(bc->menu_cursor & 1)) {
+                bc->menu_cursor++;
+                bc->pending_sfx = BSFX_CURSOR;
+                bc->ui_dirty = 1;
+            } else if (up && bc->menu_cursor >= 2) {
+                bc->menu_cursor -= 2;
+                bc->pending_sfx = BSFX_CURSOR;
+                bc->ui_dirty = 1;
+            } else if (down && bc->menu_cursor < 2) {
+                bc->menu_cursor += 2;
+                bc->pending_sfx = BSFX_CURSOR;
+                bc->ui_dirty = 1;
+            } else if (confirm) {
+                if (bc->menu_cursor == 0) {
+                    bc->chosen_action = ACT_ATTACK;
+                    bc->target_cursor = first_living_enemy(bc);
+                    bc->state = BATTLE_TARGET_SELECT;
+                    sprintf(bc->log_line, "Choose enemy target");
+                    bc->pending_sfx = BSFX_CONFIRM;
+                } else if (bc->menu_cursor == 1) {
+                    const Md05ActorSpec *a = &md05_actors[bc->party[bc->active_slot].spec_index];
+                    if (a->skill_count > 0) {
+                        bc->skill_cursor = 0;
+                        bc->state = BATTLE_SKILL_SELECT;
+                        sprintf(bc->log_line, "Choose a skill");
+                        bc->pending_sfx = BSFX_CONFIRM;
+                    } else {
+                        sprintf(bc->log_line, "No skills known!");
+                        bc->pending_sfx = BSFX_ERROR;
+                    }
+                } else if (bc->menu_cursor == 2) {
+                    bc->item_cursor = first_available_battle_item(bc, 0, 1);
+                    if (bc->item_cursor != 0xFF) {
+                        bc->state = BATTLE_ITEM_SELECT;
+                        sprintf(bc->log_line, "Choose an item");
+                        bc->pending_sfx = BSFX_CONFIRM;
+                    } else {
+                        sprintf(bc->log_line, "No battle items left!");
+                        bc->pending_sfx = BSFX_ERROR;
+                    }
+                } else {
+                    bc->chosen_action = ACT_DEFEND;
+                    bc->state = BATTLE_EXECUTE_ACTION;
+                    bc->timer_frames = 0;
+                    bc->pending_sfx = BSFX_CONFIRM;
+                }
+                bc->ui_dirty = 1;
+            }
+            break;
+
+        case BATTLE_SKILL_SELECT: {
+            const Md05ActorSpec *a = &md05_actors[bc->party[bc->active_slot].spec_index];
+            if (cancel) {
+                bc->state = BATTLE_PLAYER_MENU;
+                sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
+                bc->pending_sfx = BSFX_CANCEL;
+                bc->ui_dirty = 1;
+            } else if (a->skill_count > 0 && (up || left || down || right)) {
+                if (up || left) {
+                    bc->skill_cursor = (bc->skill_cursor == 0)
+                        ? (u8)(a->skill_count - 1) : (u8)(bc->skill_cursor - 1);
+                } else {
+                    bc->skill_cursor = (u8)((bc->skill_cursor + 1) % a->skill_count);
+                }
+                bc->pending_sfx = BSFX_CURSOR;
+                bc->ui_dirty = 1;
+            } else if (confirm && a->skill_count > 0) {
+                u16 sk_idx = a->skill_indices[bc->skill_cursor % a->skill_count];
+                const Md05SkillSpec *sk = &md05_skills[sk_idx];
+                BattlerSlot *caster = &bc->party[bc->active_slot];
+                if (caster->mp >= (s16)sk->mp_cost) {
+                    bc->chosen_action = ACT_SKILL;
+                    bc->chosen_skill_idx = sk_idx;
+                    bc->target_cursor = sk->is_heal ? first_living_party(bc) : first_living_enemy(bc);
+                    bc->state = BATTLE_TARGET_SELECT;
+                    sprintf(bc->log_line, "%s target", sk->is_heal ? "Choose ally" : "Choose enemy");
+                    bc->pending_sfx = BSFX_CONFIRM;
+                } else {
+                    sprintf(bc->log_line, "Not enough MP!");
+                    bc->pending_sfx = BSFX_ERROR;
+                }
+                bc->ui_dirty = 1;
+            }
+            break;
+        }
+
+        case BATTLE_ITEM_SELECT:
+            if (cancel) {
+                bc->state = BATTLE_PLAYER_MENU;
+                sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
+                bc->pending_sfx = BSFX_CANCEL;
+                bc->ui_dirty = 1;
+            } else if (up || left || down || right) {
+                u8 next = move_battle_item(bc, bc->item_cursor, (up || left) ? -1 : 1);
+                if (next != bc->item_cursor) {
+                    bc->item_cursor = next;
+                    bc->pending_sfx = BSFX_CURSOR;
+                    bc->ui_dirty = 1;
+                }
+            } else if (confirm && bc->item_cursor < MD07_ITEM_COUNT
+                && bc->inv_qty_ptr && bc->inv_qty_ptr[bc->item_cursor] > 0) {
+                bc->chosen_action = ACT_ITEM;
+                bc->chosen_item_idx = bc->item_cursor;
+                bc->target_cursor = first_living_party(bc);
+                bc->state = BATTLE_TARGET_SELECT;
+                sprintf(bc->log_line, "Choose ally target");
+                bc->pending_sfx = BSFX_CONFIRM;
+                bc->ui_dirty = 1;
+            }
+            break;
+
+        case BATTLE_TARGET_SELECT:
+            if (cancel) {
+                bc->state = BATTLE_PLAYER_MENU;
+                sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
+                bc->pending_sfx = BSFX_CANCEL;
+                bc->ui_dirty = 1;
+            } else if (left || up || right || down) {
+                u8 targets_party = (u8)(bc->chosen_action == ACT_ITEM
+                    || (bc->chosen_action == ACT_SKILL && md05_skills[bc->chosen_skill_idx].is_heal));
+                const BattlerSlot *slots = targets_party ? bc->party : bc->enemies;
+                u8 count = targets_party ? MD05_MAX_PARTY : MD05_MAX_ENEMIES;
+                s8 direction = (left || up) ? -1 : 1;
+                u8 next = step_living_target(slots, count, bc->target_cursor, direction);
+                if (next != bc->target_cursor) {
+                    bc->target_cursor = next;
+                    bc->pending_sfx = BSFX_CURSOR;
+                    bc->ui_dirty = 1;
+                }
+            } else if (confirm) {
+                bc->state = BATTLE_EXECUTE_ACTION;
+                bc->timer_frames = 0;
+                bc->pending_sfx = BSFX_CONFIRM;
+                bc->ui_dirty = 1;
+            }
+            break;
+
+        case BATTLE_EXECUTE_ACTION: {
+            if (bc->timer_frames == 0) {
+                BattlerSlot *actor = (bc->active_slot < MD05_MAX_PARTY)
+                    ? &bc->party[bc->active_slot]
+                    : &bc->enemies[bc->active_slot - MD05_MAX_PARTY];
+
+                if (actor->is_enemy) {
+                    BattlerSlot *tgt = &bc->party[bc->target_cursor];
+                    u8 crit = 0;
+                    u16 dmg = battle_calc_attack_damage(actor, tgt, &bc->rng_state, &crit);
+                    apply_damage(tgt, dmg);
+                    bc->pending_sfx = BSFX_ATTACK;
+                    sprintf(bc->log_line, "%s hits %s %u%s",
+                        actor->name, tgt->name, (unsigned)dmg, crit ? " CRIT!" : "");
+                } else if (bc->chosen_action == ACT_DEFEND) {
+                    actor->defending = 1;
+                    sprintf(bc->log_line, "%s defends!", actor->name);
+                } else if (bc->chosen_action == ACT_ITEM) {
+                    const Md07ItemDef *it = &md07_items[bc->chosen_item_idx];
+                    if (bc->inv_qty_ptr && bc->inv_qty_ptr[bc->chosen_item_idx] > 0) {
+                        bc->inv_qty_ptr[bc->chosen_item_idx]--;
+                    }
+                    BattlerSlot *tgt = &bc->party[bc->target_cursor];
+                    tgt->hp += (s16)it->hp_restore;
+                    if (tgt->hp > (s16)tgt->max_hp) tgt->hp = (s16)tgt->max_hp;
+                    tgt->mp += (s16)it->mp_restore;
+                    if (tgt->mp > (s16)tgt->max_mp) tgt->mp = (s16)tgt->max_mp;
+                    if (it->cures_poison) tgt->poison_turns = 0;
+                    bc->pending_sfx = BSFX_HEAL;
+                    sprintf(bc->log_line, "%s used %s", actor->name, it->name);
+                } else if (bc->chosen_action == ACT_ATTACK) {
+                    BattlerSlot *tgt = &bc->enemies[bc->target_cursor];
+                    u8 crit = 0;
+                    u16 dmg = battle_calc_attack_damage(actor, tgt, &bc->rng_state, &crit);
+                    apply_damage(tgt, dmg);
+                    bc->pending_sfx = BSFX_ATTACK;
+                    sprintf(bc->log_line, "%s hits %s %u%s",
+                        actor->name, tgt->name, (unsigned)dmg, crit ? " CRIT!" : "");
+                } else if (bc->chosen_action == ACT_SKILL) {
+                    const Md05SkillSpec *sk = &md05_skills[bc->chosen_skill_idx];
+                    actor->mp -= (s16)sk->mp_cost;
+                    if (actor->mp < 0) actor->mp = 0;
+                    BattlerSlot *tgt = sk->is_heal
+                        ? &bc->party[bc->target_cursor]
+                        : &bc->enemies[bc->target_cursor];
+                    u16 amt = battle_calc_skill_amount(actor, tgt, sk, &bc->rng_state);
+                    if (sk->is_heal) {
+                        tgt->hp += (s16)amt;
+                        if (tgt->hp > (s16)tgt->max_hp) tgt->hp = (s16)tgt->max_hp;
+                        bc->pending_sfx = BSFX_HEAL;
+                        sprintf(bc->log_line, "%s heals %u HP", actor->name, (unsigned)amt);
+                    } else {
+                        apply_damage(tgt, amt);
+                        bc->pending_sfx = BSFX_SKILL;
+                        if (sk->state_id == 2 && !tgt->dead) {
+                            tgt->poison_turns = 3;
+                            sprintf(bc->log_line, "%s:%u +PSN!", sk->name, (unsigned)amt);
+                        } else {
+                            sprintf(bc->log_line, "%s:%u DMG!", sk->name, (unsigned)amt);
+                        }
+                    }
+                }
+                actor->atb_gauge = 0;
+                bc->timer_frames = 45;
+                bc->ui_dirty = 1;
+            } else {
+                bc->timer_frames--;
+                if (bc->timer_frames == 0) {
+                    bc->state = BATTLE_TURN_TICK;
+                    bc->ui_dirty = 1;
+                }
+            }
+            break;
+        }
+
+        case BATTLE_TURN_TICK: {
+            BattlerSlot *actor = (bc->active_slot < MD05_MAX_PARTY)
+                ? &bc->party[bc->active_slot]
+                : &bc->enemies[bc->active_slot - MD05_MAX_PARTY];
+            if (actor->active && !actor->dead && actor->poison_turns > 0) {
+                u16 pdmg = (actor->max_hp / 10);
+                if (pdmg < 2) pdmg = 2;
+                apply_damage(actor, pdmg);
+                actor->poison_turns--;
+                sprintf(bc->log_line, "%s takes %u PSN!", actor->name, (unsigned)pdmg);
+            }
+            if (all_enemies_dead(bc)) {
+                sprintf(bc->log_line, "WIN! +%lu EXP +%lu G",
+                    (unsigned long)bc->total_exp, (unsigned long)bc->total_gold);
+                bc->state = BATTLE_VICTORY;
+                bc->pending_sfx = BSFX_VICTORY;
+                bc->timer_frames = 90;
+            } else if (all_party_dead(bc)) {
+                sprintf(bc->log_line, "DEFEAT...");
+                bc->state = BATTLE_DEFEAT;
+                bc->pending_sfx = BSFX_ERROR;
+                bc->timer_frames = 75;
+            } else {
+                bc->state = BATTLE_ATB_TICK;
+            }
+            bc->ui_dirty = 1;
+            break;
+        }
+
+        case BATTLE_VICTORY:
+        case BATTLE_DEFEAT:
+            if (bc->timer_frames > 0) {
+                bc->timer_frames--;
+            } else if (confirm || bc->timer_frames == 0) {
+                bc->state = BATTLE_EXIT;
+                bc->ui_dirty = 1;
+            }
+            break;
+
+        case BATTLE_EXIT:
+            break;
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "sgd-maker-md-assets"
+version = "0.1.0"
+edition = "2024"
+description = "Hardware-independent RM2K3 Resource Resolver (project + RTP) and asset decoders shared with R11/MD06."
+
+[workspace]
+
+[dependencies]
+flate2 = "1"
+png = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sgd-maker-md-battle = { path = "../md-battle" }
+sgd-maker-md-event = { path = "../md-event" }
+sgd-maker-md-gfx = { path = "../md-gfx" }
+sgd-maker-md-ir = { path = "../md-ir" }
+sgd-maker-md-map = { path = "../md-map" }

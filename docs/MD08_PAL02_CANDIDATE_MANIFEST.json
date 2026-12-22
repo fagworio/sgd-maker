@@ -1,0 +1,238 @@
+{
+  "schema": "sgd.md08.pal02.candidate-manifest.v1",
+  "status": "IN_PROGRESS",
+  "source": {
+    "branch": "feat/md08-real-rtp-graphics",
+    "code_revision": "2fd2ce47fc1f259b28b5fe2818b79ee79fe6bace",
+    "build_affecting_changes_after_code_revision": true,
+    "integration_main_parent": "fcc2a371f25bbb38a3548ae7d23a2641129ed148",
+    "integration_feature_parent": "1d9121deffc2ff4e6766358e7b2884e454c7e332",
+    "real_assets_required": true,
+    "qa_autodemo": false
+  },
+  "build": {
+    "command": "two clean builds: LD_LIBRARY_PATH=/home/joaofagner/.local/lib TMPDIR=/home/joaofagner/.hermes/cache/scratch RM2K3_PROJECT_DIR=\"/home/joaofagner/.hermes/cache/scratch/pal02-qa-20261222/rpg-rt-fixture\" RM2K3_RTP_DIR=\"/home/joaofagner/.local/share/Steam/steamapps/common/RPG Maker 2003/RTP\" make -C experiments/md08-real-rtp-graphics clean all QA_AUTODEMO=0 MD08_SCENE_PALETTE_V2=1",
+    "rom_bytes": 262144,
+    "rom_sha256": "466b09c5abf5aed41ad3c5ead7811399180d13b5da2a6650455e1edd8c39dcf8",
+    "repeat_build_sha256": "466b09c5abf5aed41ad3c5ead7811399180d13b5da2a6650455e1edd8c39dcf8",
+    "header_sha256": "97adb54a51dff9c09a9012dfa69055fed6f497c11731ef08d5fd8bb7a8c640a8",
+    "report_sha256": "3e53bb9239a6e205c56a8a7b5f289b6772fae970f74d624ba514dbed7f0843fe",
+    "report_schema": "sgd.scene_palette_plan.v1",
+    "report_mode": "scene_palette_v3_full_scene_assets",
+    "scene_palette_request_schema": "sgd.scene_palette_request.v3",
+    "scene_palette_asset_provenance": [
+      {
+        "category": "chip_set",
+        "logical_name": "Interior",
+        "source_sha256": "48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b",
+        "origin": "project"
+      },
+      {
+        "category": "char_set",
+        "logical_name": "Actor1",
+        "source_sha256": "965cd87a915093885892d38a2d15599f7188fefa2b36bf09de3db29446d7c10c",
+        "origin": {
+          "rtp": {
+            "root_index": 0
+          }
+        }
+      },
+      {
+        "category": "system",
+        "logical_name": "System",
+        "source_sha256": "5c324ce16c66e99d77a76edd13957036caa7de6bd1715f9af38c29d55b5de240",
+        "origin": "project"
+      },
+      {
+        "category": "system2",
+        "logical_name": "System2A",
+        "source_sha256": "9c1f1675fa2fb1542466530aaefb6e2c5cf2a933a98065594525ef10aded75d7",
+        "origin": {
+          "rtp": {
+            "root_index": 0
+          }
+        }
+      }
+    ],
+    "scene_palette_typed_diagnostics": [],
+    "request_count": 759,
+    "assignments_by_palette": [
+      241,
+      93,
+      288,
+      137
+    ],
+    "unique_compiled_tiles": 282,
+    "clean_build_runs": 2,
+    "baseline_rom_sha256": "006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455",
+    "map_request_count": 334,
+    "map_assignments_by_palette": [
+      241,
+      93,
+      0,
+      0
+    ],
+    "map_weighted_distance": 65127,
+    "exploration_scene": {
+      "schema": "sgd.scene_palette_request.v3",
+      "tile_count": 759,
+      "planned_tiles": 759,
+      "bank_tile_counts": [
+        241,
+        93,
+        288,
+        137
+      ],
+      "weighted_distance": 2241702,
+      "diagnostic_count": 0
+    },
+    "battle_scene": {
+      "schema": "sgd.scene_palette_request.v3",
+      "tile_count": 1283,
+      "planned_tiles": 1283,
+      "bank_tile_counts": [
+        800,
+        144,
+        202,
+        137
+      ],
+      "weighted_distance": 3799900,
+      "diagnostic_count": 0,
+      "asset_provenance": [
+        {
+          "category": "battle_char_set",
+          "logical_name": "Man2 A",
+          "source_sha256": "3ff4e092aa2de07b92eabe4c45620f7881ebe31dbef10df7c1a1025390c3c7dd",
+          "origin": {
+            "rtp": {
+              "root_index": 0
+            }
+          }
+        },
+        {
+          "category": "battle_char_set",
+          "logical_name": "Man2 B",
+          "source_sha256": "580adedab1eddfc93031aa3cdf945cbc5c9666a7ffbfd6569cc43964752cb2c4",
+          "origin": {
+            "rtp": {
+              "root_index": 0
+            }
+          }
+        },
+        {
+          "category": "monster",
+          "logical_name": "Horse",
+          "source_sha256": "08b5b47d555e01b0d80394e8dae2ba1fb727128192fabbe309daaa12b53cba8f",
+          "origin": {
+            "rtp": {
+              "root_index": 0
+            }
+          }
+        },
+        {
+          "category": "monster",
+          "logical_name": "Mantis",
+          "source_sha256": "2d9dd67ae17df50b43c17a87aa5a619c041cec2d0c291b07ffb7155618350cf9",
+          "origin": {
+            "rtp": {
+              "root_index": 0
+            }
+          }
+        },
+        {
+          "category": "backdrop",
+          "logical_name": "Grassland",
+          "source_sha256": "2bde84dda228af547c8b22de1c40c9d11a4c6126ebdc249e86423057786f1960",
+          "origin": {
+            "rtp": {
+              "root_index": 0
+            }
+          }
+        },
+        {
+          "category": "system",
+          "logical_name": "System",
+          "source_sha256": "5c324ce16c66e99d77a76edd13957036caa7de6bd1715f9af38c29d55b5de240",
+          "origin": "project"
+        },
+        {
+          "category": "system2",
+          "logical_name": "System2A",
+          "source_sha256": "9c1f1675fa2fb1542466530aaefb6e2c5cf2a933a98065594525ef10aded75d7",
+          "origin": {
+            "rtp": {
+              "root_index": 0
+            }
+          }
+        }
+      ]
+    }
+  },
+  "runtime_capture": {
+    "runner": "BlastEm in md00-blastem-emu:latest under host Xvfb :178; RPG_RT.exe TestPlay in a dedicated Wine prefix",
+    "palette_v1_capture": {
+      "file": "pal01-baseline-qa-helper-stable.png",
+      "sha256": "1beda3cc92f5b52b1fe835593d8e8bc32587a1bca12b767596286c6b00d73bda",
+      "rom_sha256": "006d914239209925cc7dfbb5b60fdeb0160dd8f2505f0db7a805638b825de455"
+    },
+    "palette_v2_capture": {
+      "file": "pal02-v2-qa-helper-stable.png",
+      "sha256": "3902fefbb7dff210bddf2ccc9154b46e5865fef46229a93bcced2425d5debeda",
+      "rom_sha256": "666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5"
+    },
+    "visual_observation": "Map0002 rendered in both runtimes; the comparison shows differences in scale, character composition and HUD, so it is diagnostic and does not establish parity.",
+    "limitations": [
+      "The objective is weighted BGR9/RGB3 distance, not OKLab; lossy tiles remain.",
+      "RPG_RT and BlastEm differ in scale, character composition and HUD; strict visual parity is not proven.",
+      "The captures are visual only and provide no XGM2 audio evidence."
+    ],
+    "latest_verified_capture": {
+      "file": "/home/joaofagner/.cache/sgd-maker/md08-pal02-qa-20261222/pal02-candidate-blastem.png",
+      "sha256": "8af6718652e2bf8f6d5c6ad613d568a0d4436b797a7d5ed1ee5a1b4701dba371",
+      "rom_sha256": "466b09c5abf5aed41ad3c5ead7811399180d13b5da2a6650455e1edd8c39dcf8",
+      "source_revision": "2fd2ce47fc1f259b28b5fe2818b79ee79fe6bace",
+      "resolution": "800x600",
+      "runner": "md00-blastem-emu:latest container with host Xvfb :178; FFmpeg x11grab",
+      "audio": "SDL dummy; XGM2 not verified",
+      "observation": "Map0002 interior, characters and HUD rendered; strict RPG_RT parity not established"
+    },
+    "diagnostic_capture": {
+      "file": "experiments/md08-real-rtp-graphics/out/captures/pal02-v3-blastem-save-dir-error.png",
+      "sha256": "8e86e4c1669fe97e48aa0cf4a8223f7f490be32c7f6d7340ec1cd7a07c6404c4",
+      "classification": "initial runner error dialog caused by a partial temporary HOME mount; not gameplay evidence"
+    },
+    "historical_five_stage_board": {
+      "file": "experiments/md08-real-rtp-graphics/out/captures/md08-map-five-stage-pal02-v3.png",
+      "sha256": "0324b401ad2d8e24797ec0feb1627dca84b07f2bd9e19aac1860029270e297ca",
+      "source_chipset_sha256": "48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b",
+      "rom_sha256": "666dbf698be0988dd4612ff2c357094bc1c8f4107e64dc2da9ce15bfc4428cd5",
+      "rpg_rt_reference_sha256": "31cbccafcfd4eaaaa10b14810517372812e2c5aca536f1c85d26011bdf822d7e",
+      "strict_parity": false,
+      "limitation": "same QA fixture and Map0002, but character composition, HUD, scale and capture timing differ",
+      "autotile_block": 10,
+      "stage4_preview": "scene_palette_v2, 4bpp/CRAM preview cropped in original RM2K3 source coordinates",
+      "used_in_map_patterns": 6
+    },
+    "rpg_rt_reference": {
+      "file": "/home/joaofagner/.cache/sgd-maker/md08-pal02-qa-20261222/rpg-rt-testplay.png",
+      "sha256": "79d7db01c6b270ed9c722c6d5ece7bdd76e73f74fb723d622b7357ffed174b7f",
+      "scene": "same QA fixture, Map0002 Brian's House"
+    },
+    "current_comparison": {
+      "file": "/home/joaofagner/.cache/sgd-maker/md08-pal02-qa-20261222/map0002-equivalent-viewport-comparison.png",
+      "sha256": "8a33baadcc90d705642161bd8c7a67c44962b2eadf0c868d54b5ca67984519a4",
+      "resolution": "1300x486",
+      "rom_sha256": "466b09c5abf5aed41ad3c5ead7811399180d13b5da2a6650455e1edd8c39dcf8",
+      "rpg_rt_reference_sha256": "79d7db01c6b270ed9c722c6d5ece7bdd76e73f74fb723d622b7357ffed174b7f",
+      "strict_parity": false,
+      "limitation": "same map and fixture; viewport scale, characters and HUD differ"
+    }
+  },
+  "reconciliation": {
+    "requested_diff": "git diff --stat 28871fa..954aaed",
+    "requested_diff_result": "4 documentation files, 41 insertions; no build-affecting changes.",
+    "local_source_since_954aaed": "PAL.02 changes the Rust collector/adapter and optional experimental build path; exploration/battle scene requests were measured. No changes to crates/, plugins/, root scripts/, or main.c.",
+    "branch_remote_head": "7b8575f88acc74b4357e34beee5124e7654e8ade",
+    "push_status": "pending integration into main; local PAL.02 commits are not yet on the remote feature ref"
+  }
+}

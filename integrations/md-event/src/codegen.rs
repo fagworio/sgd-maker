@@ -1,0 +1,183 @@
+use crate::bytecode::{
+    MAX_SWITCHES, MAX_VARIABLES, OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END, OP_JUMP, OP_JUMP_IF_NOT,
+    OP_NOP, OP_SHOW_CHOICES, OP_SHOW_MSG, OP_TRANSFER, OP_WAIT,
+};
+use crate::compiler::CompiledEventSet;
+use std::fmt::Write as _;
+
+/// Generates deterministic SGDK C header data for compiled events, pages, bytecode, and strings.
+pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
+    let mut out = String::new();
+    out.push_str("#ifndef MD04_EVENTS_ASSETS_H\n");
+    out.push_str("#define MD04_EVENTS_ASSETS_H\n\n");
+    out.push_str("#include <genesis.h>\n\n");
+
+    let _ = writeln!(out, "#define MD04_MAX_SWITCHES {MAX_SWITCHES}");
+    let _ = writeln!(out, "#define MD04_MAX_VARIABLES {MAX_VARIABLES}");
+    let _ = writeln!(out, "#define MD04_EVENT_COUNT {}", compiled.events.len());
+    let _ = writeln!(out, "#define MD04_PAGE_COUNT {}", compiled.pages.len());
+    let _ = writeln!(
+        out,
+        "#define MD04_STRING_COUNT {}",
+        compiled.string_offsets.len()
+    );
+    let _ = writeln!(
+        out,
+        "#define MD04_BYTECODE_LEN {}",
+        compiled.bytecode.len().max(1)
+    );
+    let _ = writeln!(
+        out,
+        "#define MD04_STRING_BLOB_LEN {}\n",
+        compiled.string_blob.len().max(1)
+    );
+
+    let _ = writeln!(out, "#define OP_END          0x{OP_END:02X}");
+    let _ = writeln!(out, "#define OP_NOP          0x{OP_NOP:02X}");
+    let _ = writeln!(out, "#define OP_SHOW_MSG     0x{OP_SHOW_MSG:02X}");
+    let _ = writeln!(out, "#define OP_SHOW_CHOICES 0x{OP_SHOW_CHOICES:02X}");
+    let _ = writeln!(out, "#define OP_JUMP         0x{OP_JUMP:02X}");
+    let _ = writeln!(out, "#define OP_CTRL_SWITCH  0x{OP_CTRL_SWITCH:02X}");
+    let _ = writeln!(out, "#define OP_CTRL_VAR     0x{OP_CTRL_VAR:02X}");
+    let _ = writeln!(out, "#define OP_JUMP_IF_NOT  0x{OP_JUMP_IF_NOT:02X}");
+    let _ = writeln!(out, "#define OP_WAIT         0x{OP_WAIT:02X}");
+    let _ = writeln!(out, "#define OP_TRANSFER     0x{OP_TRANSFER:02X}\n");
+
+    out.push_str("typedef struct {\n");
+    out.push_str("    u8 map_index;\n");
+    out.push_str("    u16 event_id;\n");
+    out.push_str("    u16 x;\n");
+    out.push_str("    u16 y;\n");
+    out.push_str("    u16 first_page_index;\n");
+    out.push_str("    u8 page_count;\n");
+    out.push_str("} Md04EventSpec;\n\n");
+
+    out.push_str("typedef struct {\n");
+    out.push_str("    u16 page_id;\n");
+    out.push_str("    u16 switch_a_id;\n");
+    out.push_str("    u16 switch_b_id;\n");
+    out.push_str("    u16 variable_id;\n");
+    out.push_str("    s32 variable_value;\n");
+    out.push_str("    u8 variable_compare_op;\n");
+    out.push_str("    u8 trigger;\n");
+    out.push_str("    u8 layer;\n");
+    out.push_str("    u8 overlap_forbidden;\n");
+    out.push_str("    u8 has_graphic;\n");
+    out.push_str("    u8 graphic_index;\n");
+    out.push_str("    u8 direction;\n");
+    out.push_str("    u32 bytecode_offset;\n");
+    out.push_str("    u16 bytecode_len;\n");
+    out.push_str("} Md04PageSpec;\n\n");
+
+    let _ = writeln!(
+        out,
+        "static const Md04EventSpec md04_events[{}] = {{",
+        compiled.events.len().max(1)
+    );
+    if compiled.events.is_empty() {
+        out.push_str("    { 0, 0, 0, 0, 0, 0 }\n");
+    } else {
+        for ev in &compiled.events {
+            let _ = writeln!(
+                out,
+                "    {{ {}, {}, {}, {}, {}, {} }},",
+                ev.map_index, ev.event_id, ev.x, ev.y, ev.first_page_index, ev.page_count
+            );
+        }
+    }
+    out.push_str("};\n\n");
+
+    let _ = writeln!(
+        out,
+        "static const Md04PageSpec md04_pages[{}] = {{",
+        compiled.pages.len().max(1)
+    );
+    if compiled.pages.is_empty() {
+        out.push_str("    { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }\n");
+    } else {
+        for p in &compiled.pages {
+            let _ = writeln!(
+                out,
+                "    {{ {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {} }},",
+                p.page_id,
+                p.switch_a_id,
+                p.switch_b_id,
+                p.variable_id,
+                p.variable_value,
+                p.variable_compare_op,
+                p.trigger,
+                p.layer,
+                u8::from(p.overlap_forbidden),
+                u8::from(p.has_graphic),
+                p.graphic_index,
+                p.direction,
+                p.bytecode_offset,
+                p.bytecode_len
+            );
+        }
+    }
+    out.push_str("};\n\n");
+
+    out.push_str("static const u8 md04_bytecode[MD04_BYTECODE_LEN] = {\n");
+    if compiled.bytecode.is_empty() {
+        out.push_str("    0x00\n");
+    } else {
+        for (i, b) in compiled.bytecode.iter().enumerate() {
+            if i % 16 == 0 {
+                out.push_str("    ");
+            }
+            let _ = write!(out, "0x{b:02X}");
+            if i + 1 < compiled.bytecode.len() {
+                out.push_str(", ");
+            }
+            if (i + 1) % 16 == 0 || i + 1 == compiled.bytecode.len() {
+                out.push('\n');
+            }
+        }
+    }
+    out.push_str("};\n\n");
+
+    let _ = writeln!(
+        out,
+        "static const u16 md04_string_offsets[{}] = {{",
+        compiled.string_offsets.len().max(1)
+    );
+    if compiled.string_offsets.is_empty() {
+        out.push_str("    0\n");
+    } else {
+        for (i, off) in compiled.string_offsets.iter().enumerate() {
+            if i % 16 == 0 {
+                out.push_str("    ");
+            }
+            let _ = write!(out, "{off}");
+            if i + 1 < compiled.string_offsets.len() {
+                out.push_str(", ");
+            }
+            if (i + 1) % 16 == 0 || i + 1 == compiled.string_offsets.len() {
+                out.push('\n');
+            }
+        }
+    }
+    out.push_str("};\n\n");
+
+    out.push_str("static const u8 md04_string_blob[MD04_STRING_BLOB_LEN] = {\n");
+    if compiled.string_blob.is_empty() {
+        out.push_str("    0x00\n");
+    } else {
+        for (i, b) in compiled.string_blob.iter().enumerate() {
+            if i % 16 == 0 {
+                out.push_str("    ");
+            }
+            let _ = write!(out, "0x{b:02X}");
+            if i + 1 < compiled.string_blob.len() {
+                out.push_str(", ");
+            }
+            if (i + 1) % 16 == 0 || i + 1 == compiled.string_blob.len() {
+                out.push('\n');
+            }
+        }
+    }
+    out.push_str("};\n\n");
+    out.push_str("#endif\n");
+    out
+}

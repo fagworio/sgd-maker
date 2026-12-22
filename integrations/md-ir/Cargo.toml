@@ -1,0 +1,12 @@
+[package]
+name = "sgd-maker-md-ir"
+version = "0.1.0"
+edition = "2024"
+description = "Hardware-independent intermediate representation (IR) for read-only RPG Maker 2003 projects (MD01)."
+
+[workspace]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sgd-maker-project-core = { path = "../../crates/project-core" }

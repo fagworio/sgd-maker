@@ -1,0 +1,470 @@
+use serde::{Deserialize, Serialize};
+use sgd_maker_md_ir::{IrAttributeKind, IrDocument, IrEnemy, IrItem, IrSkill, IrState, IrTroop};
+use std::collections::BTreeMap;
+
+pub const MAX_PARTY_MEMBERS: usize = 4;
+pub const MAX_TROOP_ENEMIES: usize = 4;
+pub const MAX_ACTOR_SKILLS: usize = 8;
+pub const ATB_MAX: u16 = 30_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnsupportedBattlePolicy {
+    Reject,
+    DiagnosticOnly,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleDiagnostic {
+    pub scope: String,
+    pub target_id: u32,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledBattlerActor {
+    pub actor_id: u32,
+    pub name: String,
+    pub max_hp: u16,
+    pub max_mp: u16,
+    pub atk: u16,
+    pub def: u16,
+    pub spi: u16,
+    pub agi: u16,
+    pub hit_rate: u8,
+    pub crit_rate: u8,
+    pub super_guard: bool,
+    pub skill_indices: Vec<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledSkill {
+    pub skill_id: u32,
+    pub name: String,
+    pub scope: u8, // 0=enemy, 1=enemies, 2=self, 3=ally, 4=party
+    pub mp_cost: u16,
+    pub power: i16,
+    pub hit: u8,
+    pub is_heal: bool,
+    pub physical_rate: u8,
+    pub magical_rate: u8,
+    pub variance: u8,
+    pub state_id: u16, // 0 = none
+    pub attr_id: u16,  // 0 = none
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledState {
+    pub state_id: u32,
+    pub name: String,
+    pub restriction: u8,
+    pub hold_turn: u8,
+    pub auto_release_prob: u8,
+    pub affect_type: u8,
+    pub affect_attack: bool,
+    pub affect_defense: bool,
+    pub affect_spirit: bool,
+    pub affect_agility: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledEnemy {
+    pub enemy_id: u32,
+    pub name: String,
+    pub max_hp: u16,
+    pub max_mp: u16,
+    pub atk: u16,
+    pub def: u16,
+    pub spi: u16,
+    pub agi: u16,
+    pub exp: u16,
+    pub gold: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledTroopMember {
+    pub enemy_index: u16,
+    pub x: u16,
+    pub y: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledTroop {
+    pub troop_id: u32,
+    pub name: String,
+    pub auto_alignment: bool,
+    pub members: Vec<CompiledTroopMember>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleBudgetReport {
+    pub actor_count: usize,
+    pub skill_count: usize,
+    pub state_count: usize,
+    pub enemy_count: usize,
+    pub troop_count: usize,
+    pub rom_battle_tables_bytes: usize,
+    pub ram_combatants_bytes: usize,
+    pub ram_fsm_and_rng_bytes: usize,
+    pub total_ram_bytes: usize,
+    pub vram_battle_sprites_bytes: usize,
+    pub rom_fits: bool,
+    pub ram_fits: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledBattleSet {
+    pub actors: Vec<CompiledBattlerActor>,
+    pub skills: Vec<CompiledSkill>,
+    pub states: Vec<CompiledState>,
+    pub enemies: Vec<CompiledEnemy>,
+    pub troops: Vec<CompiledTroop>,
+    pub diagnostics: Vec<BattleDiagnostic>,
+    pub budget: BattleBudgetReport,
+}
+
+fn validate_ascii_name(scope: &str, id: u32, name: &str) -> Result<String, String> {
+    for (idx, ch) in name.chars().enumerate() {
+        if !(0x20..=0x7E).contains(&(ch as u32)) {
+            return Err(format!(
+                "{scope} id={id}: character '{ch}' (U+{:04X}) at index {idx} outside ASCII charset",
+                ch as u32
+            ));
+        }
+    }
+    let mut s = name.to_owned();
+    s.truncate(16);
+    Ok(s)
+}
+
+pub fn compile_battle_database(
+    doc: &IrDocument,
+    policy: UnsupportedBattlePolicy,
+) -> Result<CompiledBattleSet, String> {
+    let mut diagnostics = Vec::new();
+
+    if doc.actors.is_empty() {
+        return Err("battle database requires at least 1 actor".to_owned());
+    }
+    if doc.enemies.is_empty() {
+        return Err("battle database requires at least 1 enemy".to_owned());
+    }
+    if doc.troops.is_empty() {
+        return Err("battle database requires at least 1 troop".to_owned());
+    }
+
+    let items_by_id: BTreeMap<u32, &IrItem> = doc.items.iter().map(|i| (i.id, i)).collect();
+    let classes_by_id: BTreeMap<u32, _> = doc.classes.iter().map(|c| (c.id, c)).collect();
+    let states_by_id: BTreeMap<u32, &IrState> = doc.states.iter().map(|s| (s.id, s)).collect();
+    let _attrs_by_id: BTreeMap<u32, (&str, IrAttributeKind)> = doc
+        .attributes
+        .iter()
+        .map(|a| (a.id, (a.name.as_str(), a.kind)))
+        .collect();
+
+    // Compile Skills
+    let mut skill_idx_by_id = BTreeMap::new();
+    let mut compiled_skills = Vec::new();
+    let mut sorted_skills: Vec<&IrSkill> = doc.skills.iter().collect();
+    sorted_skills.sort_by_key(|s| s.id);
+    for sk in sorted_skills {
+        let kind = sk.kind.unwrap_or(0);
+        if kind != 0 {
+            let msg = format!(
+                "skill id={} ({}) has unsupported type={kind} in MD05 profile (only Type_normal=0 supported)",
+                sk.id, sk.name
+            );
+            match policy {
+                UnsupportedBattlePolicy::Reject => return Err(msg),
+                UnsupportedBattlePolicy::DiagnosticOnly => {
+                    diagnostics.push(BattleDiagnostic {
+                        scope: "skill".to_owned(),
+                        target_id: sk.id,
+                        message: msg,
+                    });
+                    continue;
+                }
+            }
+        }
+        let scope = sk.scope.unwrap_or(0).clamp(0, 4) as u8;
+        let is_heal = matches!(scope, 2..=4);
+        let name = validate_ascii_name("skill", sk.id, &sk.name)?;
+        let idx = compiled_skills.len() as u16;
+        skill_idx_by_id.insert(sk.id, idx);
+        compiled_skills.push(CompiledSkill {
+            skill_id: sk.id,
+            name,
+            scope,
+            mp_cost: sk.sp_cost.unwrap_or(0).clamp(0, 999) as u16,
+            power: sk.power.unwrap_or(0).clamp(-9999, 9999) as i16,
+            hit: sk.hit.unwrap_or(100).clamp(0, 100) as u8,
+            is_heal,
+            physical_rate: if is_heal { 0 } else { 3 },
+            magical_rate: 4,
+            variance: 2, // 10% standard RM2K3 skill variance
+            state_id: if sk.name.to_ascii_lowercase().contains("poison")
+                && states_by_id.contains_key(&2)
+            {
+                2
+            } else {
+                0
+            },
+            attr_id: 0,
+        });
+    }
+
+    // Compile States
+    let mut compiled_states = Vec::new();
+    let mut sorted_states: Vec<&IrState> = doc.states.iter().collect();
+    sorted_states.sort_by_key(|s| s.id);
+    for st in sorted_states {
+        let name = validate_ascii_name("state", st.id, &st.name)?;
+        compiled_states.push(CompiledState {
+            state_id: st.id,
+            name,
+            restriction: st.restriction.unwrap_or(0).clamp(0, 3) as u8,
+            hold_turn: st.hold_turn.clamp(0, 255) as u8,
+            auto_release_prob: st.auto_release_prob.clamp(0, 100) as u8,
+            affect_type: st.affect_type.clamp(0, 2) as u8,
+            affect_attack: st.affect_attack,
+            affect_defense: st.affect_defense,
+            affect_spirit: st.affect_spirit,
+            affect_agility: st.affect_agility,
+        });
+    }
+
+    // Keep the full actor database for events and battle calculations. The active
+    // battle roster is selected separately from RM2K3 System.party.
+    let mut sorted_actors = doc.actors.clone();
+    sorted_actors.sort_by_key(|a| a.id);
+    if sorted_actors.len() > u16::MAX as usize {
+        return Err(format!(
+            "actor database contains {} records; the MD05 actor table supports at most {}",
+            sorted_actors.len(),
+            u16::MAX
+        ));
+    }
+
+    let mut compiled_actors = Vec::new();
+    for actor in sorted_actors {
+        let name = validate_ascii_name("actor", actor.id, &actor.name)?;
+        let super_guard = actor
+            .class_id
+            .and_then(|cid| classes_by_id.get(&cid))
+            .is_some_and(|c| c.super_guard);
+        if let Some(cid) = actor.class_id
+            && let Some(c) = classes_by_id.get(&cid)
+            && c.two_weapon
+        {
+            let msg = format!(
+                "actor id={} class id={cid} uses two_weapon (unsupported)",
+                actor.id
+            );
+            if policy == UnsupportedBattlePolicy::Reject {
+                return Err(msg);
+            }
+            diagnostics.push(BattleDiagnostic {
+                scope: "actor".to_owned(),
+                target_id: actor.id,
+                message: msg,
+            });
+        }
+
+        // Base RM2K3 hero lvl 1 stats + equipment modifiers from project-core contract
+        let mut atk: i32 = 18;
+        let mut def: i32 = 14;
+        let mut spi: i32 = 16;
+        let mut agi: i32 = 22;
+        let mut hit_rate: i32 = 90;
+        let mut crit_rate: i32 = 5;
+
+        if let Some(eq) = &actor.initial_equipment {
+            for slot_id in [
+                eq.weapon_id,
+                eq.shield_id,
+                eq.armor_id,
+                eq.helmet_id,
+                eq.accessory_id,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if slot_id == 0 {
+                    continue;
+                }
+                let item = items_by_id.get(&slot_id).ok_or_else(|| {
+                    format!(
+                        "actor id={} references missing equipment item_id={slot_id}",
+                        actor.id
+                    )
+                })?;
+                if let Some(stats) = &item.equipment_stats {
+                    atk += stats.atk;
+                    def += stats.def;
+                    spi += stats.spi;
+                    agi += stats.agi;
+                    if slot_id == eq.weapon_id.unwrap_or(0) {
+                        hit_rate = stats.hit;
+                        crit_rate = stats.critical_hit;
+                    }
+                }
+            }
+        }
+
+        let mut skill_indices = Vec::new();
+        for ls in actor.learned_skills.iter().take(MAX_ACTOR_SKILLS) {
+            let sidx = *skill_idx_by_id.get(&ls.skill_id).ok_or_else(|| {
+                format!(
+                    "actor id={} learned_skills references missing skill_id={}",
+                    actor.id, ls.skill_id
+                )
+            })?;
+            skill_indices.push(sidx);
+        }
+
+        compiled_actors.push(CompiledBattlerActor {
+            actor_id: actor.id,
+            name,
+            max_hp: 120,
+            max_mp: 30,
+            atk: atk.clamp(1, 999) as u16,
+            def: def.clamp(1, 999) as u16,
+            spi: spi.clamp(1, 999) as u16,
+            agi: agi.clamp(1, 999) as u16,
+            hit_rate: hit_rate.clamp(1, 100) as u8,
+            crit_rate: crit_rate.clamp(0, 100) as u8,
+            super_guard,
+            skill_indices,
+        });
+    }
+
+    // Compile Enemies
+    let mut enemy_idx_by_id = BTreeMap::new();
+    let mut compiled_enemies = Vec::new();
+    let mut sorted_enemies: Vec<&IrEnemy> = doc.enemies.iter().collect();
+    sorted_enemies.sort_by_key(|e| e.id);
+    for en in sorted_enemies {
+        let name = validate_ascii_name("enemy", en.id, &en.name)?;
+        let idx = compiled_enemies.len() as u16;
+        enemy_idx_by_id.insert(en.id, idx);
+        compiled_enemies.push(CompiledEnemy {
+            enemy_id: en.id,
+            name,
+            max_hp: en.max_hp.clamp(1, 9999) as u16,
+            max_mp: en.max_sp.clamp(0, 999) as u16,
+            atk: en.attack.clamp(1, 999) as u16,
+            def: en.defense.clamp(1, 999) as u16,
+            spi: en.spirit.clamp(1, 999) as u16,
+            agi: en.agility.clamp(1, 999) as u16,
+            exp: en.exp.clamp(0, 9999) as u16,
+            gold: en.gold.clamp(0, 9999) as u16,
+        });
+    }
+
+    // Compile Troops
+    let mut compiled_troops = Vec::new();
+    let mut sorted_troops: Vec<&IrTroop> = doc.troops.iter().collect();
+    sorted_troops.sort_by_key(|t| t.id);
+    for tr in sorted_troops {
+        let name = validate_ascii_name("troop", tr.id, &tr.name)?;
+        let auto_alignment = tr.auto_alignment.ok_or_else(|| {
+            format!(
+                "troop id={} has no valid auto_alignment flag in Project Core IR",
+                tr.id
+            )
+        })?;
+        if tr.members.len() > MAX_TROOP_ENEMIES {
+            return Err(format!(
+                "troop id={} has {} members (> max {MAX_TROOP_ENEMIES})",
+                tr.id,
+                tr.members.len()
+            ));
+        }
+        if tr.members.len() != tr.member_count {
+            return Err(format!(
+                "troop id={} declares {} members but IR contains {} decoded member records",
+                tr.id,
+                tr.member_count,
+                tr.members.len()
+            ));
+        }
+        if tr.page_count != 0 {
+            let message = format!(
+                "troop id={} has {} battle event pages; this battle profile does not compile troop events",
+                tr.id, tr.page_count
+            );
+            match policy {
+                UnsupportedBattlePolicy::Reject => return Err(message),
+                UnsupportedBattlePolicy::DiagnosticOnly => {
+                    diagnostics.push(BattleDiagnostic {
+                        scope: "troop_event_pages".to_owned(),
+                        target_id: tr.id,
+                        message,
+                    });
+                }
+            }
+        }
+        if tr.members.iter().any(|member| member.invisible) {
+            return Err(format!(
+                "troop id={} contains initially invisible enemies; troop event appearance is not supported",
+                tr.id
+            ));
+        }
+        let mut members = Vec::new();
+        for m in &tr.members {
+            let eidx = *enemy_idx_by_id.get(&m.enemy_id).ok_or_else(|| {
+                format!(
+                    "troop id={} member id={} references missing enemy_id={}",
+                    tr.id, m.id, m.enemy_id
+                )
+            })?;
+            members.push(CompiledTroopMember {
+                enemy_index: eidx,
+                x: m.x.clamp(0, 320) as u16,
+                y: m.y.clamp(0, 224) as u16,
+            });
+        }
+        compiled_troops.push(CompiledTroop {
+            troop_id: tr.id,
+            name,
+            auto_alignment,
+            members,
+        });
+    }
+
+    let rom_battle_tables_bytes = compiled_actors.len() * 40
+        + compiled_skills.len() * 32
+        + compiled_states.len() * 28
+        + compiled_enemies.len() * 36
+        + compiled_troops.len() * 36;
+    let ram_combatants_bytes = (MAX_PARTY_MEMBERS + MAX_TROOP_ENEMIES) * 32;
+    let ram_fsm_and_rng_bytes = 128;
+    let total_ram_bytes = ram_combatants_bytes + ram_fsm_and_rng_bytes;
+    // Battle sprites: up to 4 enemy 32x32 sprites (16 tiles * 32B = 512B each -> 2048B)
+    let vram_battle_sprites_bytes = MAX_TROOP_ENEMIES * 16 * 32;
+
+    let budget = BattleBudgetReport {
+        actor_count: compiled_actors.len(),
+        skill_count: compiled_skills.len(),
+        state_count: compiled_states.len(),
+        enemy_count: compiled_enemies.len(),
+        troop_count: compiled_troops.len(),
+        rom_battle_tables_bytes,
+        ram_combatants_bytes,
+        ram_fsm_and_rng_bytes,
+        total_ram_bytes,
+        vram_battle_sprites_bytes,
+        rom_fits: rom_battle_tables_bytes <= 131_072,
+        ram_fits: total_ram_bytes <= 4_096,
+    };
+
+    Ok(CompiledBattleSet {
+        actors: compiled_actors,
+        skills: compiled_skills,
+        states: compiled_states,
+        enemies: compiled_enemies,
+        troops: compiled_troops,
+        diagnostics,
+        budget,
+    })
+}

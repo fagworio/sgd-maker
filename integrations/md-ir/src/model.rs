@@ -1,0 +1,598 @@
+use serde::{Deserialize, Serialize};
+
+/// Version of the hardware-independent intermediate representation (MD01).
+pub const IR_SCHEMA_VERSION: &str = "1.3";
+
+/// Top-level hardware-independent intermediate representation of an RPG Maker 2003 project.
+///
+/// This model intentionally excludes target hardware details (such as Mega Drive VRAM,
+/// 15-color palettes, tileplanes, or M68K/Z80 layout) and binary LCF chunk details.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrDocument {
+    pub ir_version: String,
+    pub source: IrProjectMetadata,
+    pub maps: Vec<IrMap>,
+    pub actors: Vec<IrActor>,
+    #[serde(default)]
+    pub classes: Vec<IrClass>,
+    pub skills: Vec<IrSkill>,
+    pub items: Vec<IrItem>,
+    #[serde(default)]
+    pub states: Vec<IrState>,
+    #[serde(default)]
+    pub attributes: Vec<IrAttribute>,
+    #[serde(default)]
+    pub animations: Vec<IrAnimation>,
+    #[serde(default)]
+    pub enemies: Vec<IrEnemy>,
+    #[serde(default)]
+    pub troops: Vec<IrTroop>,
+    #[serde(default)]
+    pub battler_animations: Vec<IrBattlerAnimation>,
+}
+
+impl IrDocument {
+    /// Serializes the IR document to deterministic, pretty-printed JSON.
+    pub fn to_deterministic_json(&self) -> Result<String, serde_json::Error> {
+        let mut normalized = self.clone();
+        normalized.maps.sort_by_key(|m| m.id);
+        for map in &mut normalized.maps {
+            map.events.sort_by_key(|e| e.id);
+            for ev in &mut map.events {
+                ev.pages.sort_by_key(|p| p.id);
+            }
+        }
+        normalized.actors.sort_by_key(|a| a.id);
+        normalized.classes.sort_by_key(|c| c.id);
+        normalized.skills.sort_by_key(|s| s.id);
+        normalized.items.sort_by_key(|i| i.id);
+        normalized.states.sort_by_key(|s| s.id);
+        normalized.attributes.sort_by_key(|a| a.id);
+        normalized.animations.sort_by_key(|animation| animation.id);
+        for animation in &mut normalized.animations {
+            animation.frames.sort_by_key(|frame| frame.id);
+        }
+        normalized.enemies.sort_by_key(|e| e.id);
+        normalized.troops.sort_by_key(|t| t.id);
+        normalized
+            .battler_animations
+            .sort_by_key(|animation| animation.id);
+        for animation in &mut normalized.battler_animations {
+            animation.poses.sort_by_key(|pose| pose.id);
+        }
+        for actor in &mut normalized.actors {
+            actor.learned_skills.sort_by_key(|s| (s.level, s.skill_id));
+        }
+        serde_json::to_string_pretty(&normalized)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrProjectMetadata {
+    pub project_id: String,
+    pub project_revision: String,
+    pub project_name: Option<String>,
+    pub source_engine: String,
+    pub player_start: Option<IrPlayerStart>,
+    #[serde(default = "default_starting_party_actor_ids")]
+    pub starting_party_actor_ids: Vec<u32>,
+}
+
+fn default_starting_party_actor_ids() -> Vec<u32> {
+    vec![1]
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrPlayerStart {
+    pub map_id: u32,
+    pub map_name: Option<String>,
+    pub x: u32,
+    pub y: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrMapKind {
+    Root,
+    Map,
+    Area,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrMap {
+    pub id: u32,
+    pub name: String,
+    pub parent_id: Option<u32>,
+    pub kind: IrMapKind,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub events: Vec<IrMapEvent>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrEventTrigger {
+    ActionKey,
+    PlayerTouch,
+    EventTouch,
+    Autorun,
+    Parallel,
+}
+
+impl IrEventTrigger {
+    pub fn from_rm2k3(code: u32) -> Self {
+        match code {
+            0 => Self::ActionKey,
+            1 => Self::PlayerTouch,
+            2 => Self::EventTouch,
+            3 => Self::Autorun,
+            _ => Self::Parallel,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrEventLayer {
+    BelowPlayer,
+    SameLevel,
+    AbovePlayer,
+}
+
+impl IrEventLayer {
+    pub fn from_rm2k3(code: u32) -> Self {
+        match code {
+            0 => Self::BelowPlayer,
+            2 => Self::AbovePlayer,
+            _ => Self::SameLevel,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrCompareOp {
+    Equal,
+    GreaterEqual,
+    LessEqual,
+    Greater,
+    Less,
+    NotEqual,
+}
+
+impl IrCompareOp {
+    pub fn from_rm2k3(code: i32) -> Self {
+        match code {
+            0 => Self::Equal,
+            1 => Self::GreaterEqual,
+            2 => Self::LessEqual,
+            3 => Self::Greater,
+            4 => Self::Less,
+            _ => Self::NotEqual,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrPageCondition {
+    pub switch_a_id: Option<u32>,
+    pub switch_b_id: Option<u32>,
+    pub variable_id: Option<u32>,
+    pub variable_value: i32,
+    pub compare_op: Option<IrCompareOp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrNpcGraphic {
+    pub character_name: String,
+    pub character_index: u32,
+    pub direction: u8,
+    pub pattern: u8,
+    pub translucent: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrSwitchOp {
+    SetOn,
+    SetOff,
+    Toggle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrVariableOp {
+    Set,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum IrVariableOperand {
+    Constant(i32),
+    Variable(u32),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum IrConditionKind {
+    Switch {
+        switch_id: u32,
+        expected_on: bool,
+    },
+    Variable {
+        variable_id: u32,
+        op: IrCompareOp,
+        operand: IrVariableOperand,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum IrChoiceCancelMode {
+    Disallow,
+    Choice(u8),
+    Branch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum IrEventCommand {
+    ShowMessage {
+        lines: Vec<String>,
+    },
+    ShowChoices {
+        options: Vec<String>,
+        cancel_mode: IrChoiceCancelMode,
+    },
+    ChoiceOption {
+        option_index: u8,
+        label: String,
+    },
+    ChoiceEnd,
+    ControlSwitch {
+        switch_id: u32,
+        op: IrSwitchOp,
+    },
+    ControlVariable {
+        variable_id: u32,
+        op: IrVariableOp,
+        operand: IrVariableOperand,
+    },
+    ConditionalBranch {
+        condition: IrConditionKind,
+        has_else: bool,
+    },
+    ElseBranch,
+    EndBranch,
+    Wait {
+        frames: u32,
+    },
+    TransferPlayer {
+        map_id: u32,
+        x: u32,
+        y: u32,
+        direction: u8,
+    },
+    End,
+    Unsupported {
+        opcode: i32,
+        indent: i32,
+        text: String,
+        parameters: Vec<i32>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrEventPage {
+    pub id: u32,
+    pub condition: IrPageCondition,
+    pub graphic: IrNpcGraphic,
+    pub trigger: IrEventTrigger,
+    pub layer: IrEventLayer,
+    pub overlap_forbidden: bool,
+    pub commands: Vec<IrEventCommand>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrMapEvent {
+    pub id: u32,
+    pub name: String,
+    pub x: u32,
+    pub y: u32,
+    pub pages: Vec<IrEventPage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrActor {
+    pub id: u32,
+    pub name: String,
+    pub title: Option<String>,
+    pub class_id: Option<u32>,
+    pub initial_level: Option<i32>,
+    pub final_level: Option<i32>,
+    pub character: Option<String>,
+    pub face: Option<String>,
+    #[serde(default)]
+    pub battle_x: Option<i32>,
+    #[serde(default)]
+    pub battle_y: Option<i32>,
+    #[serde(default)]
+    pub battler_animation_id: Option<u32>,
+    pub initial_equipment: Option<IrInitialEquipment>,
+    pub learned_skills: Vec<IrLearnedSkill>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrBattlerAnimation {
+    pub id: u32,
+    pub name: String,
+    pub speed: Option<i32>,
+    pub poses: Vec<IrBattlerAnimationPose>,
+    #[serde(default)]
+    pub weapons: Vec<IrBattlerAnimationWeapon>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrBattlerAnimationPose {
+    pub id: Option<u32>,
+    pub name: Option<String>,
+    pub battler_name: Option<String>,
+    pub battler_index: Option<i32>,
+    pub animation_type: Option<i32>,
+    pub battle_animation_id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrBattlerAnimationWeapon {
+    pub id: Option<u32>,
+    pub name: Option<String>,
+    pub weapon_name: Option<String>,
+    pub weapon_index: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrAnimation {
+    pub id: u32,
+    pub name: String,
+    pub animation_name: Option<String>,
+    pub large: Option<bool>,
+    pub scope: Option<i32>,
+    pub position: Option<i32>,
+    #[serde(default)]
+    pub frames: Vec<IrAnimationFrame>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrAnimationFrame {
+    pub id: Option<u32>,
+    #[serde(default)]
+    pub cells: Vec<IrAnimationCellData>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrAnimationCellData {
+    pub id: Option<u32>,
+    pub valid: Option<i32>,
+    pub cell_id: Option<i32>,
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub zoom: Option<i32>,
+    pub tone_red: Option<i32>,
+    pub tone_green: Option<i32>,
+    pub tone_blue: Option<i32>,
+    pub tone_gray: Option<i32>,
+    pub transparency: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrInitialEquipment {
+    pub weapon_id: Option<u32>,
+    pub shield_id: Option<u32>,
+    pub armor_id: Option<u32>,
+    pub helmet_id: Option<u32>,
+    pub accessory_id: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrLearnedSkill {
+    pub level: i32,
+    pub skill_id: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrSkill {
+    pub id: u32,
+    pub name: String,
+    pub description: Option<String>,
+    pub kind: Option<i32>,
+    pub scope: Option<i32>,
+    pub sp_cost: Option<i32>,
+    pub power: Option<i32>,
+    pub hit: Option<i32>,
+    pub animation_id: Option<i32>,
+    pub switch_id: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrItemKind {
+    Common,
+    Weapon,
+    Shield,
+    Armor,
+    Helmet,
+    Accessory,
+    Medicine,
+    Book,
+    Material,
+    Special,
+    Switch,
+    Unknown,
+}
+
+impl IrItemKind {
+    pub fn from_rm2k3_type(code: Option<i32>) -> Self {
+        match code {
+            Some(0) => Self::Common,
+            Some(1) => Self::Weapon,
+            Some(2) => Self::Shield,
+            Some(3) => Self::Armor,
+            Some(4) => Self::Helmet,
+            Some(5) => Self::Accessory,
+            Some(6) => Self::Medicine,
+            Some(7) => Self::Book,
+            Some(8) => Self::Material,
+            Some(9) => Self::Special,
+            Some(10) => Self::Switch,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrEquipmentStats {
+    pub atk: i32,
+    pub def: i32,
+    pub spi: i32,
+    pub agi: i32,
+    pub two_handed: bool,
+    pub sp_cost: i32,
+    pub hit: i32,
+    pub critical_hit: i32,
+    pub animation_id: Option<u32>,
+    pub weapon_animation: Option<i32>,
+    pub state_chance: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrItem {
+    pub id: u32,
+    pub name: String,
+    pub description: Option<String>,
+    pub kind: IrItemKind,
+    pub price: Option<i32>,
+    pub uses: Option<i32>,
+    pub equipment_stats: Option<IrEquipmentStats>,
+    pub occasion_field: Option<bool>,
+    pub occasion_battle: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrDiagnosticSeverity {
+    Info,
+    Warning,
+}
+
+/// Non-blocking compatibility or export diagnostic emitted separately from the IR payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrDiagnostic {
+    pub code: String,
+    pub severity: IrDiagnosticSeverity,
+    pub scope: String,
+    pub target_id: Option<u32>,
+    pub message: String,
+}
+
+/// Result of loading an RM2K3 project into MD01+ IR: the neutral IR plus non-blocking diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrBundle {
+    pub document: IrDocument,
+    pub compatibility_diagnostics: Vec<IrDiagnostic>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrClass {
+    pub id: u32,
+    pub name: String,
+    pub two_weapon: bool,
+    pub lock_equipment: bool,
+    pub auto_battle: bool,
+    pub super_guard: bool,
+    pub skill_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrState {
+    pub id: u32,
+    pub name: String,
+    pub state_type: Option<i32>,
+    pub priority: Option<i32>,
+    pub restriction: Option<i32>,
+    pub persistence: Option<i32>,
+    pub hold_turn: i32,
+    pub auto_release_prob: i32,
+    pub affect_type: i32,
+    pub affect_attack: bool,
+    pub affect_defense: bool,
+    pub affect_spirit: bool,
+    pub affect_agility: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrAttributeKind {
+    Physical,
+    Magical,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrAttribute {
+    pub id: u32,
+    pub name: String,
+    pub kind: IrAttributeKind,
+    pub a_rate: i32,
+    pub b_rate: i32,
+    pub c_rate: i32,
+    pub d_rate: i32,
+    pub e_rate: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrEnemy {
+    pub id: u32,
+    pub name: String,
+    pub battler_name: Option<String>,
+    pub max_hp: i32,
+    pub max_sp: i32,
+    pub attack: i32,
+    pub defense: i32,
+    pub spirit: i32,
+    pub agility: i32,
+    pub exp: i32,
+    pub gold: i32,
+    pub drop_id: Option<i32>,
+    pub action_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrTroopMember {
+    pub id: u32,
+    pub enemy_id: u32,
+    pub x: i32,
+    pub y: i32,
+    pub invisible: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrTroop {
+    pub id: u32,
+    pub name: String,
+    pub member_count: usize,
+    pub page_count: usize,
+    #[serde(default)]
+    pub auto_alignment: Option<bool>,
+    #[serde(default)]
+    pub terrain_set: Option<Vec<bool>>,
+    #[serde(default)]
+    pub appear_randomly: Option<bool>,
+    #[serde(default)]
+    pub members: Vec<IrTroopMember>,
+}
