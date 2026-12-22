@@ -417,3 +417,5 @@ A revisão `a900c46844656383ae7e522ad457869c440daaa3` foi extraída em `/dev/shm
 O header gerado mede SHA-256 `7e6b958936fb7d2c8f9fa715c7ee8d73fc4707c1cef729276fc4d5688d979955`; relatório `md06_budget_report.json`, SHA-256 `ccaa41543b09b7074ab1226a10e73f61fda15b6993fbf982b69d0b6672d18d12`. O request exploração contém 759 tiles e distribui `[241,93,288,137]`; batalha contém 1.283 e distribui `[800,144,202,137]`, ambos sem diagnóstico. A distância ponderada é 1.705.727/3.119.340, respectivamente, na heurística RGB3/luminância BGR9.
 
 A captura BlastEm e a prancha de cinco estágios existentes usam o mesmo SHA de ROM, portanto continuam vinculadas à saída byte-idêntica. A captura é de exploração; a prancha D11 mantém a ressalva de composição não equivalente a RPG_RT. O plano multiasset ainda não remapeia sprites, UI, backdrop ou monstros ativos e não representa melhoria visual desses recursos. Estado PAL.02/MD08: `IN_PROGRESS`.
+
+Os registros desta revisão foram commitados em `a51c9b0896b744d17e15f3eb3ae7c50599187353` e publicados por SSH em `feat/md08-real-rtp-graphics`; `git ls-remote` confirmou o mesmo SHA no remoto.

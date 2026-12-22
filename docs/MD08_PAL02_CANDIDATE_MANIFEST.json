@@ -220,7 +220,7 @@
     "requested_diff": "git diff --stat 28871fa..954aaed",
     "requested_diff_result": "4 documentation files, 41 insertions; no build-affecting changes.",
     "local_source_since_954aaed": "PAL.02 changes the Rust collector/adapter and optional experimental build path; exploration/battle scene requests were measured. No changes to crates/, plugins/, root scripts/, or main.c.",
-    "branch_remote_head": "ec9f3746e8ff393a9b64bab0891f7003af01876d",
-    "push_status": "pending SSH attempt; previous HTTPS attempt lacked interactive credentials"
+    "branch_remote_head": "a51c9b0896b744d17e15f3eb3ae7c50599187353",
+    "push_status": "success over SSH; git ls-remote confirmed the same HEAD"
   }
 }
