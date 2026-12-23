@@ -311,6 +311,9 @@
       "map_storage_budget.sprite_vram_bytes is zero; a unified CRAM/VRAM/RAM/ROM/DMA allocation proof is absent.",
       "PAL.02 uses a deterministic single plan and weighted BGR9 metrics; multiple candidate strategies, OKLab/continuity/temporal evaluation, and strict runtime parity remain open."
     ],
-    "publish_status": "code commit created; main push and remote readback pending"
+    "published_code_commit": "46f008a0a15af60b5738976b3acea87f10d91323",
+    "published_docs_followup": "4f112deae09e06ddde489c4605b99396a41d9901",
+    "remote_main_readback": "git ls-remote returned 4f112deae09e06ddde489c4605b99396a41d9901 for refs/heads/main",
+    "publish_status": "published_to_main_and_remote_readback_verified"
   }
 }
