@@ -11,10 +11,12 @@
    - Nenhum arquivo de `crates/project-core/`, `crates/transaction-store/`, `crates/mcp-server/`, `plugins/sgd-maker-ai-studio/` ou `scripts/qa_helper.py` é modificado.
    - `integrations/md-ir` possui `[workspace]` próprio em `integrations/md-ir/Cargo.toml` e depende apenas de `sgd-maker-project-core`, `serde` e `serde_json`.
 
-## 2. Estrutura do `IrDocument` (`ir_version: "1.0"`)
+## 2. Estrutura do `IrDocument` (`ir_version: "1.4"`)
 - `source` (`IrProjectMetadata`): `project_id`, `project_revision`, `project_name`, `source_engine` (`"rpg_maker_2003"`), `player_start` (`map_id`, `map_name`, `x`, `y`).
 - `maps` (`Vec<IrMap>`): ordenados por `id` (`id`, `name`, `parent_id`, `kind`: `root | map | area | unknown`, `width`, `height`).
-- `actors` (`Vec<IrActor>`): ordenados por `id` (`id`, `name`, `title`, `class_id`, `initial_level`, `final_level`, `character`, `face`, `initial_equipment`, `learned_skills` ordenados por `(level, skill_id)`).
+- `actors` (`Vec<IrActor>`): ordenados por `id` (`id`, `name`, `title`, `class_id`, `initial_level`, `final_level`, `character`, `character_index`, `face`, `initial_equipment`, `learned_skills` ordenados por `(level, skill_id)`).
+
+`character_index: Option<i32>` é preservado do registro de ator do Project Core; o IR não converte ausência em slot zero. O campo foi adicionado em 1.4 com desserialização retrocompatível (`None` para JSON antigo). Consumidores de assets estritos validam `0..8` e falham fechados se nome/índice não estiverem disponíveis.
 - `skills` (`Vec<IrSkill>`): ordenados por `id` (`id`, `name`, `description`, `kind`, `scope`, `sp_cost`, `power`, `hit`, `animation_id`, `switch_id`).
 - `items` (`Vec<IrItem>`): ordenados por `id` (`id`, `name`, `description`, `kind`: `common | weapon | shield | armor | helmet | accessory | medicine | book | material | special | switch | unknown`, `price`, `uses`, `equipment_stats`, `occasion_field`, `occasion_battle`).
 

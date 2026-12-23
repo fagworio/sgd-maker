@@ -55,6 +55,7 @@ fn synthetic_battle_doc() -> IrDocument {
             initial_level: Some(1),
             final_level: Some(50),
             character: None,
+            character_index: None,
             face: None,
             battle_x: None,
             battle_y: None,

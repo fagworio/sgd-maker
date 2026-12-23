@@ -271,6 +271,7 @@ fn parse_actors(arr: Option<&Vec<Value>>) -> Vec<IrActor> {
                 initial_level: as_i32(entry.get("initial_level")),
                 final_level: as_i32(entry.get("final_level")),
                 character: as_opt_str(entry.get("character")),
+                character_index: as_i32(entry.get("character_index")),
                 face: as_opt_str(entry.get("face")),
                 battle_x: as_i32(entry.get("battle_x")),
                 battle_y: as_i32(entry.get("battle_y")),
@@ -831,9 +832,32 @@ fn read_database_record(
 #[cfg(test)]
 mod battle_database_tests {
     use super::{
-        parse_animation_record, parse_battler_animation_record, parse_items, parse_troop_record,
+        parse_actors, parse_animation_record, parse_battler_animation_record, parse_items,
+        parse_troop_record,
     };
     use serde_json::json;
+
+    #[test]
+    fn actor_record_preserves_map_charset_index() {
+        let records = vec![json!({
+            "id": 7,
+            "name": "Mage",
+            "character": "Actor2",
+            "character_index": 6
+        })];
+        let actor = parse_actors(Some(&records)).pop().expect("actor record");
+        let serialized = serde_json::to_value(actor).expect("serialized IR actor");
+
+        assert_eq!(serialized["character"], "Actor2");
+        assert_eq!(serialized["character_index"], 6);
+
+        let legacy_records = vec![json!({"id": 8, "name": "Old Mage", "character": "Actor1"})];
+        let legacy = parse_actors(Some(&legacy_records))
+            .pop()
+            .expect("legacy actor record");
+        let legacy_json = serde_json::to_value(legacy).expect("serialized legacy IR actor");
+        assert!(legacy_json["character_index"].is_null());
+    }
 
     #[test]
     fn troop_record_preserves_member_order_coordinates_and_visibility() {

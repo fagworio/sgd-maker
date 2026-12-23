@@ -94,7 +94,23 @@ Validação no tree integrado: `cargo fmt --all -- --check`, Clippy e testes do 
 
 `TilesetInput` agora aceita opcionalmente atribuições por identidade da folha fonte (tile lower/upper, subtile de autotile ou tile de água/frame), e a nametable preserva bancos 0–3 na deduplicação mesmo para padrões 4bpp iguais. O fallback anterior continua em uso na ROM de Map0002: auditoria real passou sem mudança no header SHA `0e80af45…31fad32`; o teste controlado 1×1 verifica todos os quatro bancos e seus bits no word VDP. Esta alteração abre o contrato do compilador, mas ainda não quantiza/remapeia pixels por tile e não demonstra ganho visual.
 
-**Próxima fatia:** gerar planos de paleta e pixels remapeados por tile para Map0002, auditar paredes e piso separadamente e só então habilitar no build da ROM. Manter água, oclusão/prioridade em runtime e paridade RPG_RT/BlastEm como gates independentes.
+**Próxima fatia:** terminar PAL.02.07-A: rastrear a origem da porta e preservar a importação/seleção dos gráficos de evento, composição, transparência e prioridade. A antiga sequência map-only fica supersedida por essa auditoria estrutural; manter PAL.02 opt-in.
+
+### PAL.02.07-A..F e PAL.02.08 — subetapas reconciliadas (2026-12-22)
+
+Os identificadores propostos no anexo foram reconciliados como subetapas da trilha PAL.02 existente, não como trilha paralela. Eles não alteram o status global (`IN_PROGRESS`) nem autorizam ativação padrão. O quadro de divergências do anexo é esquemático; os resultados abaixo vêm de testes, relatórios e capturas executados.
+
+| Subetapa | Estado | Escopo e gate |
+| --- | --- | --- |
+| PAL.02.07-A — integridade estrutural/importação | `IN_PROGRESS` | Corrigido o descarte de `character_index` na IR e a seleção fixa `Actor1/slot 0` do ator líder. Ainda falta importar/selecionar gráficos por página de evento e fechar composição/transparência/prioridade em mapas reais. |
+| PAL.02.07-B — agrupamento gráfico/continuidade | `PLANNED` | Evoluir o coletor existente em `md-assets::scene_palette`; provar identidade, convivência e continuidade espacial/temporal sem regras por jogo/material. |
+| PAL.02.07-C — registro/reciclagem de cores | `PLANNED` | Estender proveniência v3 e paletas compartilhadas existentes em `md-gfx::scene_palette`; avaliar equivalência perceptual e preservar cores minoritárias. |
+| PAL.02.07-D — candidatos e seleção determinística | `PLANNED` | Evoluir `plan_scene_palettes_v3_with_baseline`; hoje há uma solução determinística, sem torneio de estratégias nem métrica OKLab de seleção. |
+| PAL.02.07-E — recursos físicos integrados | `PLANNED` | Integrar `md-gfx`, `md-map` e `md-assets` budgets para CRAM/VRAM/RAM/ROM/DMA; não duplicar limites. O relatório atual `map_storage_budget.sprite_vram_bytes=0` não comprova orçamento completo da cena. |
+| PAL.02.07-F — homologação visual/funcional/desempenho | `GATED` | Há smoke/capturas diagnósticas; homologação fica bloqueada até fechar A–E e comparar cena/estado equivalentes, Test Play/runtime, desempenho e regressões estruturais. |
+| PAL.02.08 — consolidação | `PLANNED` | Só após fechar os gates de A–F; PAL.02 continua opt-in até lá. |
+
+Mapeamento dos nomes conceituais para módulos existentes: Asset Group Analyzer → coletor `md-assets::scene_palette` + seleção tipada do ator; Shared Color Registry e Palette Candidate Optimizer → contratos/planejador v3 em `md-gfx::scene_palette`; Hardware Resource Allocator → integrar budgets já existentes; Visual Quality Evaluator → ampliar métricas de `md06_compile`; Runtime Resource Manager → evoluir o runtime já existente em `experiments/md08-real-rtp-graphics/src/main.c`. As máscaras de banco atuais representam as restrições do consumidor desta ROM, não uma regra universal por categoria; a próxima otimização não deve torná-las permanentes. Nenhum módulo vazio ou implementação paralela foi criado.
 
 ### PAL.01 — hipótese de pesos por rampa e amostragem da cena (2026-12-21)
 

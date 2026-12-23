@@ -1,16 +1,14 @@
 use serde::Serialize;
 use sgd_maker_md_assets::{
-    AssetCategory, DecodedAssetImage, ResourceResolver, SpriteRectSpec, VdpSceneBudget,
-    adapt_image_nearest, adapt_scene_palette_plan_v3, apply_scene_palette_plan,
-    apply_scene_palette_plan_to_image_regions_v3,
-    encode_sprite_rect_column_major, evaluate_scene_budget,
+    AssetCategory, DecodedAssetImage, ResourceResolver, ScenePaletteImageRegionV1, SpriteRectSpec,
+    VdpSceneBudget, adapt_image_nearest, adapt_scene_palette_plan_v3, apply_scene_palette_plan,
+    apply_scene_palette_plan_to_image_regions_v3, collect_scene_palette_image_regions,
+    collect_scene_palette_request, encode_sprite_rect_column_major, evaluate_scene_budget,
     extract_battlecharset_pose_48x48, extract_charset_frames_24x32, extract_chipset_sheets,
-    extract_system_ui_slices, pad_center_image, render_scene_palette_preview_rgb,
-    collect_scene_palette_image_regions, ScenePaletteImageRegionV1,
-    project_battle::ProjectBattleData,
+    extract_system_ui_slices, pad_center_image, project_battle::ProjectBattleData,
     project_battle::select_project_battle_data, quantize_to_md_palette15,
-    quantize_to_md_palette15_local_contrast,
-    collect_scene_palette_request,
+    quantize_to_md_palette15_local_contrast, render_scene_palette_preview_rgb,
+    resolve_project_exploration_character,
 };
 use sgd_maker_md_battle::{
     UnsupportedBattlePolicy, compile_battle_database, emit_sgdk_battle_header,
@@ -336,6 +334,9 @@ struct Md08AssetBuildReport {
     selected_map_height: u32,
     selected_map_chipset_id: u32,
     selected_map_chipset_name: String,
+    selected_exploration_actor_id: u32,
+    selected_exploration_charset: String,
+    selected_exploration_character_index: u8,
     map_tile_count: usize,
     map_autotile_usage: Vec<MapAutotileUsage>,
     map_upper_priority_tiles: usize,
@@ -1508,15 +1509,25 @@ fn main() -> Result<(), String> {
             project_battle.actor_assets.len()
         ));
     }
+    let exploration_character =
+        resolve_project_exploration_character(&ir_document.actors, selected_actor.actor_id)?;
 
     let chipset =
         resolver.load_indexed_image(AssetCategory::ChipSet, &source_chipset.chipset_name)?;
     // PAL2 carries character sprites and PAL3 the System/HUD in this runtime scene,
     // so the map request may use PAL0/PAL1. This is a scene constraint, not a category rule.
-    let mut scene_palette_collection =
-        collect_scene_palette_request(format!("map-{}", source_map.id), &chipset, source_map, 0b0011)?;
+    let mut scene_palette_collection = collect_scene_palette_request(
+        format!("map-{}", source_map.id),
+        &chipset,
+        source_map,
+        0b0011,
+    )?;
     let scene_palette_plan = plan_scene_palettes(&scene_palette_collection.request);
-    let charset = resolver.load_indexed_image(AssetCategory::CharSet, "Actor1")?;
+    let charset =
+        resolver.load_indexed_image(AssetCategory::CharSet, &exploration_character.charset_name)?;
+    // The legacy runtime NPC profile still uses Actor1 slot 4; event-page sprite selection is a
+    // separate pending structural gate and must not be confused with the party-leader graphic.
+    let npc_charset = resolver.load_indexed_image(AssetCategory::CharSet, "Actor1")?;
     let mut actor_pose_images = Vec::with_capacity(project_battle.actor_assets.len() * 4);
     for actor in &project_battle.actor_assets {
         for pose in [&actor.idle, &actor.attack, &actor.skill, &actor.victory] {
@@ -1557,13 +1568,18 @@ fn main() -> Result<(), String> {
     let ui_strip_img = system_ui_palette_request_image(&system)?;
     let legacy_sys_pal = quantize_system_palette_with_text(&ui_strip_img).0;
 
+    let leader_char_index = usize::from(exploration_character.character_index);
+    let mut exploration_sprite_groups = vec![(&charset, leader_char_index)];
+    if charset != npc_charset || leader_char_index != 4 {
+        exploration_sprite_groups.push((&npc_charset, 4));
+    }
     let mut exploration_regions = Vec::new();
-    for char_index in [0usize, 4] {
+    for (sprite_sheet, char_index) in exploration_sprite_groups {
         let character_x = (char_index % 4) * 72;
         let character_y = (char_index / 4) * 128;
         for frame in 0..12usize {
             exploration_regions.push(ScenePaletteImageRegionV1 {
-                image: &charset,
+                image: sprite_sheet,
                 region: PaletteTileRegionV1::SpriteFrame {
                     frame: (char_index * 12 + frame) as u16,
                 },
@@ -1681,6 +1697,9 @@ fn main() -> Result<(), String> {
     )?;
 
     let mut provenance_sources = vec![&chipset, &charset, &backdrop, &system, &system2];
+    if charset != npc_charset {
+        provenance_sources.push(&npc_charset);
+    }
     provenance_sources.extend(actor_pose_images.iter());
     provenance_sources.extend(enemy_images.values());
     let provenance = provenance_sources
@@ -1890,12 +1909,24 @@ fn main() -> Result<(), String> {
         .iter()
         .fold(0u8, |mask, (_, _, block)| mask | (1 << block));
 
-    // 2. CharSet (Actor1) -> Explore PAL2 + 24x32 column-major frames for Hero (idx 0) & NPC (idx 4)
-    let (mut exp_pal2, char_remapped_list) = quantize_shared_palette15(&[&charset]);
+    // 2. Selected party-leader CharSet plus the legacy NPC profile share Explore PAL2.
+    let mut exploration_charsets = vec![&charset];
+    if charset != npc_charset {
+        exploration_charsets.push(&npc_charset);
+    }
+    let (mut exp_pal2, char_remapped_list) = quantize_shared_palette15(&exploration_charsets);
     let legacy_exp_pal2 = exp_pal2.clone();
     let mut charset_q = DecodedAssetImage {
         indices: char_remapped_list[0].clone(),
         ..charset.clone()
+    };
+    let mut npc_charset_q = if charset == npc_charset {
+        charset_q.clone()
+    } else {
+        DecodedAssetImage {
+            indices: char_remapped_list[1].clone(),
+            ..npc_charset.clone()
+        }
     };
     if cfg.use_scene_palette_v2 {
         let applied = applied_exploration_assets
@@ -1903,9 +1934,10 @@ fn main() -> Result<(), String> {
             .ok_or("scene palette v3 assets were not applied")?;
         exp_pal2 = scene_palette_plan_v3.palettes[2].clone();
         charset_q = applied.image_for(&charset)?.clone();
+        npc_charset_q = applied.image_for(&npc_charset)?.clone();
     }
-    let hero_frames = extract_charset_frames_24x32(&charset_q, 0)?;
-    let npc_frames = extract_charset_frames_24x32(&charset_q, 4)?;
+    let hero_frames = extract_charset_frames_24x32(&charset_q, leader_char_index)?;
+    let npc_frames = extract_charset_frames_24x32(&npc_charset_q, 4)?;
     let hero_frames_cm: Vec<Vec<[u8; 32]>> = hero_frames
         .iter()
         .map(|f| encode_sprite_rect_column_major(f, 24, 0, 0, 3, 4))
@@ -1914,8 +1946,17 @@ fn main() -> Result<(), String> {
         .iter()
         .map(|f| encode_sprite_rect_column_major(f, 24, 0, 0, 3, 4))
         .collect();
-    assert_non_trivial_tiles("CharSet/Actor1/Hero", &hero_frames_cm[6])?;
-    assert_non_trivial_tiles("CharSet/Actor1/NPC", &npc_frames_cm[6])?;
+    assert_non_trivial_tiles(
+        &format!(
+            "CharSet/{}/actor-{}/slot-{}/party-leader",
+            charset.name, exploration_character.actor_id, leader_char_index
+        ),
+        &hero_frames_cm[6],
+    )?;
+    assert_non_trivial_tiles(
+        &format!("CharSet/{}/slot-4/runtime-npc-profile", npc_charset.name),
+        &npc_frames_cm[6],
+    )?;
 
     // 3. Project-selected actor pose sheets share Battle PAL1.
     let (mut bat_pal1, actor_pose_remapped) = quantize_shared_palette15(&actor_pose_refs);
@@ -2120,8 +2161,8 @@ fn main() -> Result<(), String> {
             &decode_4bpp_tiles_grid_to_rgb(&rebuilt_c, 12, 8, &exp_pal0, false),
         )?;
 
-        // 2. CharSet Hero Down Walk Frame (24x32)
-        let hero_orig = extract_charset_frames_24x32(&charset, 0)?;
+        // 2. Selected party leader CharSet frame (24x32).
+        let hero_orig = extract_charset_frames_24x32(&charset, leader_char_index)?;
         write_png_rgb(
             &cmp_dir.join("charset_1_orig.png"),
             charset.width,
@@ -2803,6 +2844,9 @@ fn main() -> Result<(), String> {
         selected_map_height: source_map.height,
         selected_map_chipset_id: source_chipset.id,
         selected_map_chipset_name: source_chipset.chipset_name.clone(),
+        selected_exploration_actor_id: exploration_character.actor_id,
+        selected_exploration_charset: exploration_character.charset_name.clone(),
+        selected_exploration_character_index: exploration_character.character_index,
         map_tile_count: map_tiles_raw.len(),
         map_autotile_usage: map_autotile_usage(&source_map.lower_layer, source_map.width),
         map_upper_priority_tiles: compiled_start_map.high_priority_upper_tiles,

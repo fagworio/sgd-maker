@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Version of the hardware-independent intermediate representation (MD01).
-pub const IR_SCHEMA_VERSION: &str = "1.3";
+pub const IR_SCHEMA_VERSION: &str = "1.4";
 
 /// Top-level hardware-independent intermediate representation of an RPG Maker 2003 project.
 ///
@@ -318,6 +318,8 @@ pub struct IrActor {
     pub initial_level: Option<i32>,
     pub final_level: Option<i32>,
     pub character: Option<String>,
+    #[serde(default)]
+    pub character_index: Option<i32>,
     pub face: Option<String>,
     #[serde(default)]
     pub battle_x: Option<i32>,

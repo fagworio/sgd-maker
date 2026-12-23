@@ -1,5 +1,6 @@
 pub mod optimizer;
 pub mod project_battle;
+pub mod project_exploration;
 pub mod resolver;
 pub mod scene_palette;
 pub mod sheets;
@@ -13,6 +14,9 @@ pub use optimizer::{
 pub use resolver::{
     AssetCategory, AssetOrigin, DecodedAssetImage, ResolvedAssetPath, ResourceResolver,
     decode_xyz_indexed,
+};
+pub use project_exploration::{
+    ProjectExplorationCharacter, resolve_project_exploration_character,
 };
 pub use scene_palette::{
     AppliedScenePaletteRegionsV3, AppliedScenePaletteV2, ScenePaletteCollectionV1,

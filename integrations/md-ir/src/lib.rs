@@ -155,6 +155,7 @@ mod tests {
                 initial_level: Some(1),
                 final_level: Some(99),
                 character: None,
+                character_index: None,
                 face: None,
                 battle_x: None,
                 battle_y: None,

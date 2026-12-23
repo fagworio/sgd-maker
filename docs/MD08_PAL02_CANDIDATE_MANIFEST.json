@@ -239,5 +239,77 @@
     "feature_ref_status": "remote feature ref remains at 7b8575f88acc74b4357e34beee5124e7654e8ade; feature parent 1d9121deffc2ff4e6766358e7b2884e454c7e332 is included in the published main merge",
     "push_status": "main merge and documentation follow-up published and verified; feature ref not separately updated",
     "track_locks_status": "megadrive and shared-architecture released after publication; lock metadata removed and nonblocking flock checks reported both free"
+  },
+  "latest_verified_increment": {
+    "base_main_revision": "02b623b76268c749639ba06f8de2bfb05361433f",
+    "branch": "feat/md08-pal02-actor-graphics-selection",
+    "scope": "PAL.02.07-A partial: preserve and use the selected party actor's map charset metadata; the candidate record above remains historical and unchanged.",
+    "ir_schema_version": "1.4",
+    "selected_exploration_actor": {
+      "actor_id": 1,
+      "charset_name": "Actor4",
+      "character_index": 0
+    },
+    "qa_fixture": {
+      "map_id": 2,
+      "map_name": "Brian's House",
+      "width": 20,
+      "height": 15,
+      "player_start": [10, 6],
+      "file_count": 47,
+      "symlink_count": 0
+    },
+    "artifact_directory": "/home/joaofagner/.cache/sgd-maker/pal02-actor-selection-02b623b",
+    "pal01_same_revision_comparison": {
+      "clean_build_runs": 2,
+      "rom_bytes": 262144,
+      "rom_sha256": "13428148fed892546d14ef346a64e0d32c763fc0e36792e5ece6cbfce9052a8d",
+      "header_sha256": "46dc53452372572341a40a1c7e0f43f892404267130e21d380e07f863a22b4fe",
+      "report_sha256": "9eb3b0c7512db3fc5c5c2665d08e2e72a11988dd9b7c313a1678604fd584d792",
+      "blastem_capture_sha256": "b1bb04145a04940bfbf99add7bf2a2204fd5b1fc29419f9ddbb046da724302aa"
+    },
+    "pal02_opt_in_candidate": {
+      "clean_build_runs": 2,
+      "rom_bytes": 262144,
+      "rom_sha256": "842f7fa387fa0707cdd243f46315697e35d107bd08e5af9dae4cd5730c0a2d82",
+      "header_sha256": "c53f077a8e7bc3077d22a7476bd4f6f5f48a0d0f8bf218a53f44a7ff8a26ee0e",
+      "report_sha256": "1ea174df4c28b4197b21acd3f6c09bdf856086ce35c42c8dc1fee5da8d6b3c2a",
+      "exploration_assets_applied": 5,
+      "exploration_tiles_applied": 759,
+      "exploration_tiles_by_bank": [241, 93, 288, 137],
+      "exploration_diagnostics": 0,
+      "battle_assets_applied": 7,
+      "battle_tiles_applied": 1283,
+      "battle_tiles_by_bank": [800, 144, 202, 137],
+      "battle_diagnostics": 0,
+      "blastem_capture_sha256": "2f8949653421399607fff1dbb55862e7be46cd42662b75907d2ea2c659c51043"
+    },
+    "scene_asset_provenance": [
+      {"category": "chip_set", "logical_name": "Interior", "source_sha256": "48ce422b8fd503a06574f10f2b241b97d8536a0b274da68c7d5c56dd9ce2901b", "origin": "project"},
+      {"category": "char_set", "logical_name": "Actor1", "source_sha256": "965cd87a915093885892d38a2d15599f7188fefa2b36bf09de3db29446d7c10c", "origin": {"rtp": {"root_index": 0}}},
+      {"category": "char_set", "logical_name": "Actor4", "source_sha256": "15ed14e1e4c51aac332d20d7f49c644049b930fdb8fe504bbd518d7c242ade54", "origin": {"rtp": {"root_index": 0}}},
+      {"category": "system", "logical_name": "System", "source_sha256": "5c324ce16c66e99d77a76edd13957036caa7de6bd1715f9af38c29d55b5de240", "origin": "project"},
+      {"category": "system2", "logical_name": "System2A", "source_sha256": "9c1f1675fa2fb1542466530aaefb6e2c5cf2a933a98065594525ef10aded75d7", "origin": {"rtp": {"root_index": 0}}}
+    ],
+    "visual_diagnostic": {
+      "file": "/home/joaofagner/.cache/sgd-maker/pal02-actor-selection-02b623b/pal02-actor-selection-visual-diagnostic.png",
+      "sha256": "5819479bcd3b9dc1e741c0f3b188da3e65b736f619c4546c93d9554ee90489cd",
+      "resolution": "2400x636",
+      "rpg_rt_reference_sha256": "79d7db01c6b270ed9c722c6d5ece7bdd76e73f74fb723d622b7357ffed174b7f",
+      "strict_parity": false,
+      "observations": [
+        "Actor4 is selected for the party leader; the center sprite changes relative to the fixed Actor1 selection.",
+        "The ROM shows two sprites where RPG_RT shows three central party characters.",
+        "The bottom door is absent in the ROM and present in RPG_RT; its source as a map layer or event is unresolved.",
+        "The custom HUD remains on the ROM map; viewport and composition differ."
+      ]
+    },
+    "open_gates": [
+      "Map-event codegen drops CompiledPage.graphic_name and the runtime draws graphical pages with fixed Actor1 slot 4; event-specific graphics/animation remain incomplete.",
+      "Door source, tile composition, and per-event transparency/priority are not yet fully traced against the disposable source fixture.",
+      "map_storage_budget.sprite_vram_bytes is zero; a unified CRAM/VRAM/RAM/ROM/DMA allocation proof is absent.",
+      "PAL.02 uses a deterministic single plan and weighted BGR9 metrics; multiple candidate strategies, OKLab/continuity/temporal evaluation, and strict runtime parity remain open."
+    ],
+    "publish_status": "pending"
   }
 }

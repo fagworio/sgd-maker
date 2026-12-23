@@ -1,6 +1,19 @@
 # Checkpoint MD08 — composição de batalha e formação dinâmica
 
-## Estado canônico atual — PAL.02 aplicada em QA isolada (2026-12-22)
+## Iteração PAL.02.07-A parcial — seleção de gráfico do ator líder (2026-12-22)
+
+- Baseline/branch/worktree: `main@02b623b76268c749639ba06f8de2bfb05361433f`; `feat/md08-pal02-actor-graphics-selection`, `/home/joaofagner/workfolder/sgd-maker-md08-pal02-actor-selection`. Locks `megadrive` e `shared-architecture` desta sessão mantidos durante implementação; nenhum outro worktree foi editado.
+- Mudança: `IrActor.character_index` preservado em IR 1.4 e `md06_compile` usa o ID do primeiro ator da party para resolver seu charset/slot. `Actor1` slot 4 continua sendo o perfil NPC legado; gráficos de páginas de evento não foram corrigidos neste incremento.
+- RED/GREEN: teste do IR falhou antes de preservar `character_index`; testes de seleção cobrem ator solicitado, id ausente, campo/slot inválido e nome path-like. O path-like foi observado falhando sem validação e passando depois do filtro.
+- QA real, fonte em cópia isolada (47 arquivos, 0 symlinks): Map0002 `Brian's House` 20×15, início (10,6), ator 1 → `Actor4`/slot 0. Planejamento v3 exploração 5 assets/759 tiles e batalha 7 assets/1.283 tiles, sem diagnósticos tipados.
+- Builds limpas, duas por modo: PAL.01 `13428148fed892546d14ef346a64e0d32c763fc0e36792e5ece6cbfce9052a8d`; PAL.02 opt-in `842f7fa387fa0707cdd243f46315697e35d107bd08e5af9dae4cd5730c0a2d82`, ambas 262.144 bytes e repetíveis. Headers `46dc53452372572341a40a1c7e0f43f892404267130e21d380e07f863a22b4fe` / `c53f077a8e7bc3077d22a7476bd4f6f5f48a0d0f8bf218a53f44a7ff8a26ee0e`; relatórios `9eb3b0c7512db3fc5c5c2665d08e2e72a11988dd9b7c313a1678604fd584d792` / `1ea174df4c28b4197b21acd3f6c09bdf856086ce35c42c8dc1fee5da8d6b3c2a`.
+- Capturas sem cursor e prancha comparativa estão em `/home/joaofagner/.cache/sgd-maker/pal02-actor-selection-02b623b/`; prancha SHA `5819479bcd3b9dc1e741c0f3b188da3e65b736f619c4546c93d9554ee90489cd`. Falta paridade: porta inferior ausente, dois sprites no runtime contra três na referência e HUD adicional. `md-event` guarda `graphic_name` em `CompiledPage`, mas o codegen C o omite e o runtime usa sprite fixo; porta pode ser tile ou evento, ainda sem atribuição comprovada.
+- Verificação: workspace raiz fmt/Clippy/test passou; Clippy/testes nos 7 manifests MD passaram; `make test` C passou. `cargo fmt --manifest-path` segue falhando em arquivos preexistentes de md-assets/md-map/md-gfx; módulo novo passa `rustfmt --edition 2024 --check`. Nenhum PASS de paridade ou allocator físico integrado.
+- Publicação ainda pendente neste checkpoint: diff/documentação em revisão; manter PAL.02 opt-in e `IN_PROGRESS`. O checkout principal e o `md08-Map0002.emu` não foram alterados.
+
+## Histórico — estado após merge f6d535b (2026-12-22)
+
+## Snapshot histórico — PAL.02 aplicada em QA isolada (2026-12-22)
 
 - Branch `feat/md08-real-rtp-graphics`, worktree `/home/joaofagner/workfolder/sgd-maker-md08-gfx`, revisão de conteúdo `1d9121deffc2ff4e6766358e7b2884e454c7e332` (inclui `2fd2ce47`). No início da integração, `main`/`origin/main` eram `fcc2a371f25bbb38a3548ae7d23a2641129ed148`; merge `f6d535b2e9c759a528f889ced4cf07b7b947fdc1` (pais `fcc2a371` + `1d9121d`) e follow-up documental `48a21f3c45842cc6fd51e65edc7a1094c3c3c98f` foram enviados, lidos de volta e fast-forwardados no checkout local. O feature ref remoto permanece em `7b8575f88acc74b4357e34beee5124e7654e8ade`; o arquivo não rastreado `md08-Map0002.emu` permaneceu intacto.
 - As atribuições v3 são aplicadas em cópias de imagens de exploração e batalha, sem alterar a saída padrão: Map0002 planeja/aplica 759/759 tiles `[241,93,288,137]`; batalha planeja/aplica 1.283/1.283 `[800,144,202,137]`; ambas sem diagnósticos tipados.
