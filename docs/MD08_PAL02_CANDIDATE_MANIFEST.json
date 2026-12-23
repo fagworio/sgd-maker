@@ -243,6 +243,7 @@
   "latest_verified_increment": {
     "base_main_revision": "02b623b76268c749639ba06f8de2bfb05361433f",
     "branch": "feat/md08-pal02-actor-graphics-selection",
+    "source_revision": "46f008a0a15af60b5738976b3acea87f10d91323",
     "scope": "PAL.02.07-A partial: preserve and use the selected party actor's map charset metadata; the candidate record above remains historical and unchanged.",
     "ir_schema_version": "1.4",
     "selected_exploration_actor": {
@@ -310,6 +311,6 @@
       "map_storage_budget.sprite_vram_bytes is zero; a unified CRAM/VRAM/RAM/ROM/DMA allocation proof is absent.",
       "PAL.02 uses a deterministic single plan and weighted BGR9 metrics; multiple candidate strategies, OKLab/continuity/temporal evaluation, and strict runtime parity remain open."
     ],
-    "publish_status": "pending"
+    "publish_status": "code commit created; main push and remote readback pending"
   }
 }
