@@ -324,6 +324,11 @@ static void append_event_sprites(u8 in_front, u8 *sprite_index) {
 }
 
 static void update_explore_sprites_and_hud(void) {
+    if (menu_page != MENU_NONE) {
+        VDP_clearSprites();
+        VDP_updateSprites(0, DMA);
+        return;
+    }
     static const u8 walk_seq[4] = { 0, 1, 2, 1 };
     u8 pat = moving ? walk_seq[(walk_tick >> 2) & 3] : 1;
     u8 frame_idx = (u8)(facing_dir * 3 + pat);
@@ -701,6 +706,7 @@ static void open_event_menu_page(MenuPage initial_page) {
     event_menu_active = 1;
     set_menu_backdrop(1);
     VDP_setWindowVPos(TRUE, 12);
+    update_explore_sprites_and_hud();
     play_sfx(BSFX_CONFIRM);
     render_menu_window();
 }
@@ -1323,6 +1329,7 @@ int main(bool hardReset) {
                             menu_dirty = 1;
                             set_menu_backdrop(1);
                             VDP_setWindowVPos(TRUE, 12);
+                            update_explore_sprites_and_hud();
                             play_sfx(BSFX_CONFIRM);
                             render_menu_window();
                         } else if (edge & (BUTTON_A | BUTTON_C)) {

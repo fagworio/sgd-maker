@@ -1,5 +1,7 @@
 # Auditoria e progresso de tileset — PAL.02
 
+- **Follow-up menu e batalha (`abe5cf1c…`):** `main.c` oculta sprites do mapa com `menu_page != MENU_NONE` (menu sem sobreposição em `blastem-abe5cf1c-save.png` `1123b6c9…`); batalha ao vivo capturada (`blastem-abe5cf1c-battle-live.png` `dced3a47…`); 2 builds limpas determinísticas `abe5cf1cbf9f398050ec072b205e45c679b0b3a8386a141ba436f28c68bd1a62`. Gates abertos: `26` opcodes em `OP_NOP` diagnóstico, SRAM cold boot (`SLOT 1 IS EMPTY!`), MP4 áudio XGM2 e cota `403` do Google Drive.
+
 ## Atualização 2026-12-28 — PAL.02.07-F: Map0002/Map0003, opcodes estritos e BlastEm — IN_PROGRESS
 
 - **Copas das árvores:** `ChipSet/Interior.png` confirma pixels opacos em `idx=2, 4, 5` (94–105 pixels `0` e 151–162 opacos), validando a renderização de `ev 3..10, 12..15` (`AbovePlayer`).

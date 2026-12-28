@@ -1,5 +1,7 @@
 # Checkpoint MD08 — composição de batalha e formação dinâmica
 
+- **Follow-up menu/batalha:** `main.c` oculta sprites do mapa durante `menu_page != MENU_NONE`; 2 builds limpas determinísticas ROM `abe5cf1cbf9f398050ec072b205e45c679b0b3a8386a141ba436f28c68bd1a62`; capturas `blastem-abe5cf1c-save.png` (`1123b6c9…`) e `blastem-abe5cf1c-battle-live.png` (`dced3a47…`). Gates abertos: `26` opcodes em `OP_NOP` diagnóstico, SRAM cold boot, MP4 áudio XGM2 e cota `403` Google Drive.
+
 ## Continuação PAL.02.07-F — auditoria de opcodes, Map0002/Map0003 e Test Play (2026-12-28)
 
 - **Baseline/branch/worktree:** `main@668276f`, `feat/md08-pal02-actor-graphics-selection`, `/home/joaofagner/workfolder/sgd-maker-md08-pal02-actor-selection`. Locks `megadrive` e `shared-architecture` (`agy-pal02-07f-20261228`).

@@ -1,3 +1,5 @@
+- **Follow-up menu, batalha e ROM final (`abe5cf1c…`):** `main.c` agora oculta os sprites do mapa enquanto `menu_page != MENU_NONE`, eliminando a sobreposição de copas `AbovePlayer` sobre o plano `WINDOW`. Duas builds limpas independentes geraram ROM idêntica SHA-256 `abe5cf1cbf9f398050ec072b205e45c679b0b3a8386a141ba436f28c68bd1a62` (header `6a146f8a…`, relatório `f72a0802…`). Capturas no BlastEm confirmaram menu limpo (`blastem-abe5cf1c-save.png` `1123b6c9…`), batalha ao vivo (`blastem-abe5cf1c-battle-live.png` `dced3a47…`, Horse + 2 Mantis, Brian, Grassland, 60.3 fps) e `make test` C aprovado. Gates ainda abertos: `26` opcodes em `OP_NOP` diagnóstico, persistência SRAM cold boot no BlastEm (`SLOT 1 IS EMPTY!`), MP4 de áudio XGM2 audível e cota `403 RATE_LIMIT_EXCEEDED` no Google Drive.
+
 ## 2026-12-28 — PAL.02.07-F (auditoria e gates funcionais): Map0002/Map0003, opcodes estritos e Test Play — IN_PROGRESS
 
 - **Baseline de entrada:** `main@668276f` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-pal02-07f-20261228`).
