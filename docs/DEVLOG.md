@@ -1,3 +1,22 @@
+## 2026-12-28 — P1b Consolidação da IR Neutra RM2K3 v1.5, desacoplamento total dos backends e validação diferencial (`sgd-maker09.md`) — DONE
+
+- **Baseline de entrada:** `main@a81ab38` (`feat/md08-pal02-actor-graphics-selection`), ROM `ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49`, locks `megadrive` e `shared-architecture` (`agy-ir-consolidation-p1b-20261228`).
+- **Consolidação do parser binário em `crates/project-core/src/lcf_parser.rs`:**
+  - Migrado o parsing binário de eventos LMU (`parse_lmu_events_raw`, `parse_event_commands_bytes`), `Terrain` (`parse_ldb_terrains`), `Terms` / vocabulário de `System` (`parse_ldb_terms`), `Start` / posições iniciais de veículos em `RPG_RT.lmt` (`parse_lmt_starts`) e campos de veículos/músicas em `ParsedSystem`, todos conferidos contra `crates/project-core/src/lcf_audit_schema.tsv`.
+  - Eliminado 100% do parsing binário residual (`read_varint`, `read_chunks`, `skip_lcf_header`, `decode_u32_scalar`, `decode_bool_scalar`, `-238` linhas) de `integrations/md-ir/src/lmu_events.rs`.
+- **IR Neutra versionada `v1.5` (`integrations/md-ir`, retrocompatível via `#[serde(default)]`):**
+  - Expostos `IrTerrain`, `IrVehicle`/`IrVehicleKind`, `IrTerms`, `IrUnknownChunk` (proveniência estruturada de chunks desconhecidos) e diagnósticos de compatibilidade (`compat_unknown_lcf_chunk`, `compat_vehicle_configured`, `compat_terrain_damage_or_bush`, `compat_unresolved_chipset_ref`, `compat_unresolved_common_event_ref`).
+  - Adicionado binário read-only `integrations/md-ir/src/bin/md01_dump_ir.rs` para exportação determinística da IR JSON.
+- **Desacoplamento completo dos backends:**
+  - Removida `sgd-maker-project-core` de `integrations/md-gfx/Cargo.toml` (`inventory.rs` migrado de `inspect_value` para `IrDocument`). Confirmado que `md-assets`, `md-gfx`, `md-map`, `md-event`, `md-battle` e `md-audio` (**100% dos 6 crates de backend**) não dependem mais de `project-core`; somente `integrations/md-ir` traduz `project-core → IR v1.5`.
+- **Validação diferencial automatizada (`scripts/verify_ir_differential.py` vs `lcf2xml`):**
+  - Executada sobre `fixtures/ci/minimal-lcf` (70 valores, 0 divergências) e `SGD Maker QA Fixture` (469 valores, 0 divergências, 15 `unknown_chunks` rastreados, 57 diagnósticos): **total 539 valores comparados, 0 divergências**, `source_files_touched: false`.
+- **Regressão obrigatória MD08 e gates completos:**
+  - Duas builds limpas independentes (`make clean && make QA_AUTODEMO=0`): ROM **byte-idêntica** `ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49` (`MD08_REGRESSION_IDENTICAL=PASS`), preservando integralmente `PAL.02` (`oklab_chromatic_ramps`).
+  - Fallback `PAL.01` (`make palette-audit`): `patterns=32 source_pixels=47872 reconstruction_mismatches=0`.
+  - Workspace raiz (`fmt`, `clippy`, `test`), 7 crates MD (`clippy` + `test`), `make test` C, `verify_architecture_contracts.py` (`PASS`) e `git diff --check` passaram.
+- **Próxima etapa do roadmap:** `Consolidação da IR` marcada como `DONE`; **`P2 — Refatoração do compilador`** promovida para `READY` em `docs/ROADMAP_CONSOLIDADO.md` e `docs/PARSER_CONSOLIDATION_INVENTORY.md`.
+
 ## 2026-12-28 — PAL.02 Evolução pontual de coerência cromática contextual (`oklab_chromatic_ramps` em `md-gfx`) — DONE
 
 - **Baseline de entrada:** `main@53de99a` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-pal02-chromatic-ramps-20261228`), sem reabrir MD08 nem adicionar custo em CRAM/RAM/CPU/DMA do Mega Drive.

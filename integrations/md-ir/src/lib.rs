@@ -13,7 +13,8 @@ pub use model::{
     IrEventLayer, IrEventPage, IrEventTrigger, IrInitialEquipment, IrItem, IrItemKind,
     IrLearnedSkill, IrMap, IrMapEvent, IrMapKind, IrMoveCommand, IrMoveRoute, IrMusic,
     IrNpcGraphic, IrPageCondition, IrPlayerStart, IrProjectMetadata, IrSkill, IrSound, IrState,
-    IrSwitchOp, IrSystemConfig, IrTroop, IrTroopMember, IrVariableOp, IrVariableOperand,
+    IrSwitchOp, IrSystemConfig, IrTerrain, IrTerms, IrTroop, IrTroopMember, IrUnknownChunk,
+    IrVariableOp, IrVariableOperand, IrVehicle, IrVehicleKind,
 };
 pub use reader::{IrError, load_ir_from_project};
 
@@ -243,6 +244,19 @@ mod tests {
                 assert!(
                     bundle.document.system.is_some(),
                     "QA fixture IR must expose System config"
+                );
+                assert!(
+                    !bundle.document.terrains.is_empty(),
+                    "QA fixture IR must expose Terrain records"
+                );
+                assert_eq!(
+                    bundle.document.vehicles.len(),
+                    3,
+                    "QA fixture IR must expose Boat, Ship and Airship vehicles"
+                );
+                assert!(
+                    bundle.document.terms.is_some(),
+                    "QA fixture IR must expose Terms vocabulary"
                 );
                 let map2 = bundle
                     .document

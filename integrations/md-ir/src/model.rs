@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-/// Version of the hardware-independent intermediate representation (MD01).
-pub const IR_SCHEMA_VERSION: &str = "1.4";
+/// Version of the hardware-independent intermediate representation (MD01 / P1b).
+pub const IR_SCHEMA_VERSION: &str = "1.5";
 
 /// Top-level hardware-independent intermediate representation of an RPG Maker 2003 project.
 ///
@@ -35,6 +35,14 @@ pub struct IrDocument {
     pub common_events: Vec<IrCommonEvent>,
     #[serde(default)]
     pub system: Option<IrSystemConfig>,
+    #[serde(default)]
+    pub terrains: Vec<IrTerrain>,
+    #[serde(default)]
+    pub vehicles: Vec<IrVehicle>,
+    #[serde(default)]
+    pub terms: Option<IrTerms>,
+    #[serde(default)]
+    pub unknown_chunks: Vec<IrUnknownChunk>,
 }
 
 impl IrDocument {
@@ -71,6 +79,15 @@ impl IrDocument {
         }
         normalized.chipsets.sort_by_key(|c| c.id);
         normalized.common_events.sort_by_key(|ce| ce.id);
+        normalized.terrains.sort_by_key(|t| t.id);
+        normalized.unknown_chunks.sort_by(|a, b| {
+            (&a.source_file, &a.scope, a.record_id, a.chunk_tag).cmp(&(
+                &b.source_file,
+                &b.scope,
+                b.record_id,
+                b.chunk_tag,
+            ))
+        });
         serde_json::to_string_pretty(&normalized)
     }
 }
@@ -755,4 +772,102 @@ pub struct IrSystemConfig {
     pub buzzer_se: IrSound,
     pub message_stretch: u32,
     pub font_id: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrTerrain {
+    pub id: u32,
+    pub name: String,
+    pub damage: i32,
+    pub encounter_rate: u32,
+    pub background_name: String,
+    pub boat_pass: bool,
+    pub ship_pass: bool,
+    pub airship_pass: bool,
+    pub airship_land: bool,
+    pub bush_depth: u32,
+    pub footstep: Option<IrSound>,
+    pub on_damage_se: bool,
+    pub background_type: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrVehicleKind {
+    Boat,
+    Ship,
+    Airship,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrVehicle {
+    pub kind: IrVehicleKind,
+    pub character_name: String,
+    pub character_index: u32,
+    pub bgm: IrMusic,
+    pub start_map_id: u32,
+    pub start_x: u32,
+    pub start_y: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrTerms {
+    pub encounter: String,
+    pub special_combat: String,
+    pub escape_success: String,
+    pub escape_failure: String,
+    pub victory: String,
+    pub defeat: String,
+    pub exp_received: String,
+    pub gold_received_a: String,
+    pub gold_received_b: String,
+    pub item_received: String,
+    pub attacking: String,
+    pub gold: String,
+    pub battle_fight: String,
+    pub battle_auto: String,
+    pub battle_escape: String,
+    pub command_attack: String,
+    pub command_defend: String,
+    pub command_item: String,
+    pub command_skill: String,
+    pub menu_equipment: String,
+    pub menu_save: String,
+    pub menu_quit: String,
+    pub new_game: String,
+    pub load_game: String,
+    pub exit_game: String,
+    pub status: String,
+    pub level: String,
+    pub health_points: String,
+    pub spirit_points: String,
+    pub normal_status: String,
+    pub exp_short: String,
+    pub lvl_short: String,
+    pub hp_short: String,
+    pub sp_short: String,
+    pub sp_cost: String,
+    pub attack: String,
+    pub defense: String,
+    pub spirit: String,
+    pub agility: String,
+    pub weapon: String,
+    pub shield: String,
+    pub armor: String,
+    pub helmet: String,
+    pub accessory: String,
+    pub save_game_message: String,
+    pub load_game_message: String,
+    pub file: String,
+    pub exit_game_message: String,
+    pub yes: String,
+    pub no: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrUnknownChunk {
+    pub source_file: String,
+    pub scope: String,
+    pub record_id: Option<u32>,
+    pub chunk_tag: u32,
 }

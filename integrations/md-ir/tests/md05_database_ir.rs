@@ -142,6 +142,10 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
         chipsets: Vec::new(),
         common_events: Vec::new(),
         system: None,
+        terrains: Vec::new(),
+        vehicles: Vec::new(),
+        terms: None,
+        unknown_chunks: Vec::new(),
     };
 
     let json = doc1.to_deterministic_json().expect("json");

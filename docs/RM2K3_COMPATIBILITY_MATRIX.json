@@ -1,21 +1,21 @@
 {
   "schema": "sgd.rm2k3_compatibility_matrix.v1",
   "generated_at": "2026-12-28",
-  "baseline_commit": "8004c3ae7f7243ac00aae0a3eb4ef1fab1bb1380",
-  "rom_sha256": "6cf5d37949a463b6f2aa1c4dfa603a027d62969c144ab54c1281887dc9ddaa22",
+  "baseline_commit": "a81ab38c91645f479bac140d4c9784016462ef6b",
+  "rom_sha256": "ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49",
   "fixture_scope": "SGD Maker QA Fixture (Map0002 Brian's House, Map0003 World, Troop 1 Grassland 2)",
   "resources": [
     {
       "rm2k3_id": "lcf.ldb_lmt_lmu",
       "category": "project_data",
       "parser_support": "canonical_readonly_consolidated_plus_bounded_write",
-      "ir_representation": "IrDocument (v1.4 retrocompatible) in integrations/md-ir with IrChipset, IrCommonEvent, IrMoveRoute, IrSystemConfig and map layers",
-      "backend_support": "md-map decoupled from project-core (consumes md-ir only); md06_compile strict real-asset mode",
+      "ir_representation": "IrDocument (v1.5 retrocompatible) in integrations/md-ir with IrChipset, IrCommonEvent, IrMoveRoute, IrSystemConfig, IrTerrain, IrVehicle, IrTerms, IrUnknownChunk and map layers/events",
+      "backend_support": "all 6 backend crates (md-gfx, md-map, md-event, md-battle, md-audio, md-assets) decoupled from project-core (consume md-ir only)",
       "runtime_support": "compiled C headers (md06_assets.h)",
-      "tests": "project-core lcf_parser (4 unit+fixture+negative tests), md-ir (21 tests), md-map (22 tests), md-assets (67 tests)",
+      "tests": "project-core lcf_parser (5 tests), md-ir (21 tests), verify_ir_differential.py vs lcf2xml (539 values, 0 divergences), md-assets (67 tests)",
       "rpg_rt_evidence": "QA fixture boots in RPG_RT.exe (Map0002 verified)",
-      "megadrive_evidence": "ROM 6cf5d379... byte-identical across 2 clean builds after P1 parser consolidation",
-      "known_limitations": "Terrain/Vehicle/vocabulary and full differential EasyRPG/liblcf corpus planned in IR Consolidation (P1b)",
+      "megadrive_evidence": "ROM ba2973a5... byte-identical across 2 clean builds after P1b IR consolidation",
+      "known_limitations": "Terrain/Vehicle/Terms are represented in IR v1.5 and differentially verified against lcf2xml, but not yet executed in the MD runtime (planned in P2+)",
       "status": "PARTIAL"
     },
     {
@@ -100,7 +100,7 @@
       "rm2k3_id": "ui.system_system2",
       "category": "ui",
       "parser_support": "canonical_readonly_in_project_core",
-      "ir_representation": "IrSystemConfig (system_name, system2_name, BGM/SE, font_id, message_stretch) in md-ir",
+      "ir_representation": "IrSystemConfig + IrTerms vocabulary (50 fields differentially verified vs lcf2xml) in md-ir v1.5",
       "backend_support": "9-slice window frame, gauges, System2A cursor in PAL3",
       "runtime_support": "WINDOW plane boxes, bars, H-flipped System2A right-pointing cursor",
       "tests": "md-assets UI slice tests",

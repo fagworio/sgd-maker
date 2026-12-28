@@ -123,6 +123,9 @@ pub struct ParsedSystem {
     pub boat_name: String,
     pub ship_name: String,
     pub airship_name: String,
+    pub boat_index: u32,
+    pub ship_index: u32,
+    pub airship_index: u32,
     pub title_name: String,
     pub gameover_name: String,
     pub system_name: String,
@@ -133,12 +136,18 @@ pub struct ParsedSystem {
     pub battle_music: ParsedMusic,
     pub battle_end_music: ParsedMusic,
     pub inn_music: ParsedMusic,
+    pub boat_music: ParsedMusic,
+    pub ship_music: ParsedMusic,
+    pub airship_music: ParsedMusic,
+    pub gameover_music: ParsedMusic,
     pub cursor_se: ParsedSound,
     pub decision_se: ParsedSound,
     pub cancel_se: ParsedSound,
     pub buzzer_se: ParsedSound,
     pub message_stretch: u32,
     pub font_id: u32,
+    pub show_frame: bool,
+    pub frame_name: String,
     pub unknown_chunks: Vec<u32>,
 }
 
@@ -149,6 +158,9 @@ impl Default for ParsedSystem {
             boat_name: String::new(),
             ship_name: String::new(),
             airship_name: String::new(),
+            boat_index: 0,
+            ship_index: 0,
+            airship_index: 0,
             title_name: String::new(),
             gameover_name: String::new(),
             system_name: String::new(),
@@ -159,15 +171,183 @@ impl Default for ParsedSystem {
             battle_music: ParsedMusic::default(),
             battle_end_music: ParsedMusic::default(),
             inn_music: ParsedMusic::default(),
+            boat_music: ParsedMusic::default(),
+            ship_music: ParsedMusic::default(),
+            airship_music: ParsedMusic::default(),
+            gameover_music: ParsedMusic::default(),
             cursor_se: ParsedSound::default(),
             decision_se: ParsedSound::default(),
             cancel_se: ParsedSound::default(),
             buzzer_se: ParsedSound::default(),
             message_stretch: 0,
             font_id: 0,
+            show_frame: false,
+            frame_name: String::new(),
             unknown_chunks: Vec::new(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ParsedPageCondition {
+    pub flags: u32,
+    pub switch_a_id: u32,
+    pub switch_b_id: u32,
+    pub variable_id: u32,
+    pub variable_value: i32,
+    pub item_id: u32,
+    pub actor_id: u32,
+    pub timer_sec: u32,
+    pub timer2_sec: u32,
+    pub compare_operator: i32,
+    pub unknown_chunks: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ParsedEventGraphic {
+    pub character_name: String,
+    pub character_index: u32,
+    pub direction: u8,
+    pub pattern: u8,
+    pub translucent: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedEventPage {
+    pub id: u32,
+    pub condition: ParsedPageCondition,
+    pub graphic: ParsedEventGraphic,
+    pub move_type: u32,
+    pub move_frequency: u32,
+    pub trigger: u32,
+    pub layer: u32,
+    pub overlap_forbidden: bool,
+    pub animation_type: u32,
+    pub move_speed: u32,
+    pub move_route: Option<ParsedMoveRoute>,
+    pub commands: Vec<ParsedEventCommand>,
+    pub unknown_chunks: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedMapEvent {
+    pub id: u32,
+    pub name: String,
+    pub x: u32,
+    pub y: u32,
+    pub pages: Vec<ParsedEventPage>,
+    pub unknown_chunks: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedTerrain {
+    pub id: u32,
+    pub name: String,
+    pub damage: i32,
+    pub encounter_rate: u32,
+    pub background_name: String,
+    pub boat_pass: bool,
+    pub ship_pass: bool,
+    pub airship_pass: bool,
+    pub airship_land: bool,
+    pub bush_depth: u32,
+    pub footstep: Option<ParsedSound>,
+    pub on_damage_se: bool,
+    pub background_type: u32,
+    pub unknown_chunks: Vec<u32>,
+}
+
+impl Default for ParsedTerrain {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            name: String::new(),
+            damage: 0,
+            encounter_rate: 100,
+            background_name: String::new(),
+            boat_pass: false,
+            ship_pass: false,
+            airship_pass: true,
+            airship_land: true,
+            bush_depth: 0,
+            footstep: None,
+            on_damage_se: false,
+            background_type: 0,
+            unknown_chunks: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ParsedTerms {
+    pub encounter: String,
+    pub special_combat: String,
+    pub escape_success: String,
+    pub escape_failure: String,
+    pub victory: String,
+    pub defeat: String,
+    pub exp_received: String,
+    pub gold_received_a: String,
+    pub gold_received_b: String,
+    pub item_received: String,
+    pub attacking: String,
+    pub gold: String,
+    pub battle_fight: String,
+    pub battle_auto: String,
+    pub battle_escape: String,
+    pub command_attack: String,
+    pub command_defend: String,
+    pub command_item: String,
+    pub command_skill: String,
+    pub menu_equipment: String,
+    pub menu_save: String,
+    pub menu_quit: String,
+    pub new_game: String,
+    pub load_game: String,
+    pub exit_game: String,
+    pub status: String,
+    pub level: String,
+    pub health_points: String,
+    pub spirit_points: String,
+    pub normal_status: String,
+    pub exp_short: String,
+    pub lvl_short: String,
+    pub hp_short: String,
+    pub sp_short: String,
+    pub sp_cost: String,
+    pub attack: String,
+    pub defense: String,
+    pub spirit: String,
+    pub agility: String,
+    pub weapon: String,
+    pub shield: String,
+    pub armor: String,
+    pub helmet: String,
+    pub accessory: String,
+    pub save_game_message: String,
+    pub load_game_message: String,
+    pub file: String,
+    pub exit_game_message: String,
+    pub yes: String,
+    pub no: String,
+    pub unknown_chunks: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ParsedStarts {
+    pub party_map_id: u32,
+    pub party_x: u32,
+    pub party_y: u32,
+    pub boat_map_id: u32,
+    pub boat_x: u32,
+    pub boat_y: u32,
+    pub ship_map_id: u32,
+    pub ship_x: u32,
+    pub ship_y: u32,
+    pub airship_map_id: u32,
+    pub airship_x: u32,
+    pub airship_y: u32,
+    pub unknown_chunks: Vec<u32>,
 }
 
 fn read_u32(buf: &[u8], pos: &mut usize) -> Result<u32, String> {
@@ -569,6 +749,9 @@ pub fn parse_ldb_system(ldb_bytes: &[u8]) -> Result<ParsedSystem, String> {
                 0x0b => sys.boat_name = decode_string_lossy(fval),
                 0x0c => sys.ship_name = decode_string_lossy(fval),
                 0x0d => sys.airship_name = decode_string_lossy(fval),
+                0x0e => sys.boat_index = decode_u32_scalar(fval)?,
+                0x0f => sys.ship_index = decode_u32_scalar(fval)?,
+                0x10 => sys.airship_index = decode_u32_scalar(fval)?,
                 0x11 => sys.title_name = decode_string_lossy(fval),
                 0x12 => sys.gameover_name = decode_string_lossy(fval),
                 0x13 => sys.system_name = decode_string_lossy(fval),
@@ -584,20 +767,20 @@ pub fn parse_ldb_system(ldb_bytes: &[u8]) -> Result<ParsedSystem, String> {
                 0x20 => sys.battle_music = parse_music(fval)?,
                 0x21 => sys.battle_end_music = parse_music(fval)?,
                 0x22 => sys.inn_music = parse_music(fval)?,
+                0x23 => sys.boat_music = parse_music(fval)?,
+                0x24 => sys.ship_music = parse_music(fval)?,
+                0x25 => sys.airship_music = parse_music(fval)?,
+                0x26 => sys.gameover_music = parse_music(fval)?,
                 0x29 => sys.cursor_se = parse_sound(fval)?,
                 0x2a => sys.decision_se = parse_sound(fval)?,
                 0x2b => sys.cancel_se = parse_sound(fval)?,
                 0x2c => sys.buzzer_se = parse_sound(fval)?,
                 0x47 => sys.message_stretch = decode_u32_scalar(fval)?,
                 0x48 => sys.font_id = decode_u32_scalar(fval)?,
-                0x0e..=0x10
-                | 0x15
-                | 0x1a
-                | 0x23..=0x26
-                | 0x2d..=0x34
-                | 0x3d..=0x42
-                | 0x51..=0x61 => {
-                    // Known RM2K3 System chunks outside current P1 subset.
+                0x63 => sys.show_frame = decode_bool_scalar(fval)?,
+                0x64 => sys.frame_name = decode_string_lossy(fval),
+                0x15 | 0x1a | 0x2d..=0x34 | 0x3d..=0x42 | 0x51..=0x62 | 0x65 | 0x6f => {
+                    // Known RM2K3 System chunks outside current subset.
                 }
                 other => sys.unknown_chunks.push(other),
             }
@@ -605,6 +788,329 @@ pub fn parse_ldb_system(ldb_bytes: &[u8]) -> Result<ParsedSystem, String> {
     }
 
     Ok(sys)
+}
+
+/// Parses a raw RM2K3 event command stream into `ParsedEventCommand` records.
+pub fn parse_event_commands_bytes(bytes: &[u8]) -> Result<Vec<ParsedEventCommand>, String> {
+    parse_event_commands(bytes)
+}
+
+fn parse_page_condition(bytes: &[u8]) -> Result<ParsedPageCondition, String> {
+    let mut pos = 0usize;
+    let chunks = read_chunks(bytes, &mut pos)?;
+    let mut cond = ParsedPageCondition {
+        switch_a_id: 1,
+        switch_b_id: 1,
+        variable_id: 1,
+        item_id: 1,
+        actor_id: 1,
+        compare_operator: 1, // RM2K3 default: >=
+        ..Default::default()
+    };
+
+    for (tag, val) in chunks {
+        match tag {
+            0x01 => cond.flags = decode_u32_scalar(val)?,
+            0x02 => cond.switch_a_id = decode_u32_scalar(val)?,
+            0x03 => cond.switch_b_id = decode_u32_scalar(val)?,
+            0x04 => cond.variable_id = decode_u32_scalar(val)?,
+            0x05 => cond.variable_value = decode_u32_scalar(val)? as i32,
+            0x06 => cond.item_id = decode_u32_scalar(val)?,
+            0x07 => cond.actor_id = decode_u32_scalar(val)?,
+            0x08 => cond.timer_sec = decode_u32_scalar(val)?,
+            0x09 => cond.timer2_sec = decode_u32_scalar(val)?,
+            0x0a => cond.compare_operator = decode_u32_scalar(val)? as i32,
+            other => cond.unknown_chunks.push(other),
+        }
+    }
+    Ok(cond)
+}
+
+fn parse_event_page_raw(id: u32, bytes: &[u8]) -> Result<ParsedEventPage, String> {
+    let mut pos = 0usize;
+    let chunks = read_chunks(bytes, &mut pos)?;
+    let mut condition = ParsedPageCondition {
+        switch_a_id: 1,
+        switch_b_id: 1,
+        variable_id: 1,
+        item_id: 1,
+        actor_id: 1,
+        compare_operator: 1,
+        ..Default::default()
+    };
+    let mut graphic = ParsedEventGraphic::default();
+    let mut move_type = 0u32;
+    let mut move_frequency = 3u32;
+    let mut trigger = 0u32;
+    let mut layer = 1u32;
+    let mut overlap_forbidden = false;
+    let mut animation_type = 0u32;
+    let mut move_speed = 3u32;
+    let mut move_route = None;
+    let mut commands = Vec::new();
+    let mut unknown_chunks = Vec::new();
+
+    for (tag, val) in chunks {
+        match tag {
+            0x02 => condition = parse_page_condition(val)?,
+            0x15 => graphic.character_name = decode_string_lossy(val),
+            0x16 => graphic.character_index = decode_u32_scalar(val)?,
+            0x17 => graphic.direction = decode_u32_scalar(val)? as u8,
+            0x18 => graphic.pattern = decode_u32_scalar(val)? as u8,
+            0x19 => graphic.translucent = decode_bool_scalar(val)?,
+            0x1f => move_type = decode_u32_scalar(val)?,
+            0x20 => move_frequency = decode_u32_scalar(val)?,
+            0x21 => trigger = decode_u32_scalar(val)?,
+            0x22 => layer = decode_u32_scalar(val)?,
+            0x23 => overlap_forbidden = decode_bool_scalar(val)?,
+            0x24 => animation_type = decode_u32_scalar(val)?,
+            0x25 => move_speed = decode_u32_scalar(val)?,
+            0x29 => move_route = Some(parse_move_route_bytes(val)?),
+            0x33 => {} // event_commands_size
+            0x34 => commands = parse_event_commands(val)?,
+            other => unknown_chunks.push(other),
+        }
+    }
+
+    Ok(ParsedEventPage {
+        id,
+        condition,
+        graphic,
+        move_type,
+        move_frequency,
+        trigger,
+        layer,
+        overlap_forbidden,
+        animation_type,
+        move_speed,
+        move_route,
+        commands,
+        unknown_chunks,
+    })
+}
+
+/// Parses `Map.events` (`0x51`) from an RM2K3 `.lmu` file strictly in read-only mode.
+pub fn parse_lmu_events_raw(lmu_bytes: &[u8]) -> Result<Vec<ParsedMapEvent>, String> {
+    let (mut pos, _) = skip_lcf_header(lmu_bytes, Some("LcfMapUnit"))?;
+    let root_chunks = read_chunks(lmu_bytes, &mut pos)?;
+    let mut events = Vec::new();
+
+    for (tag, val) in root_chunks {
+        if tag != 0x51 {
+            continue;
+        }
+        let mut epos = 0usize;
+        let count = read_u32(val, &mut epos)?;
+        for _ in 0..count {
+            let ev_id = read_u32(val, &mut epos)?;
+            let ev_chunks = read_chunks(val, &mut epos)?;
+            let mut name = String::new();
+            let mut x = 0u32;
+            let mut y = 0u32;
+            let mut pages = Vec::new();
+            let mut unknown_chunks = Vec::new();
+
+            for (etag, eval) in ev_chunks {
+                match etag {
+                    0x01 => name = decode_string_lossy(eval),
+                    0x02 => x = decode_u32_scalar(eval)?,
+                    0x03 => y = decode_u32_scalar(eval)?,
+                    0x05 => {
+                        let mut ppos = 0usize;
+                        let pcount = read_u32(eval, &mut ppos)?;
+                        for _ in 0..pcount {
+                            let pid = read_u32(eval, &mut ppos)?;
+                            let start = ppos;
+                            let _ = read_chunks(eval, &mut ppos)?;
+                            pages.push(parse_event_page_raw(pid, &eval[start..ppos])?);
+                        }
+                    }
+                    other => unknown_chunks.push(other),
+                }
+            }
+            pages.sort_by_key(|p| p.id);
+            events.push(ParsedMapEvent {
+                id: ev_id,
+                name,
+                x,
+                y,
+                pages,
+                unknown_chunks,
+            });
+        }
+    }
+
+    events.sort_by_key(|e| e.id);
+    Ok(events)
+}
+
+/// Parses `Terrain` records (`0x10` in `RPG_RT.ldb`) in read-only mode.
+pub fn parse_ldb_terrains(ldb_bytes: &[u8]) -> Result<Vec<ParsedTerrain>, String> {
+    let (mut pos, _) = skip_lcf_header(ldb_bytes, Some("LcfDataBase"))?;
+    let root_chunks = read_chunks(ldb_bytes, &mut pos)?;
+    let mut terrains = Vec::new();
+
+    for (tag, payload) in root_chunks {
+        if tag != 0x10 {
+            continue;
+        }
+        let mut tpos = 0usize;
+        let count = read_u32(payload, &mut tpos)?;
+        for _ in 0..count {
+            let id = read_u32(payload, &mut tpos)?;
+            let fields = read_chunks(payload, &mut tpos)?;
+            let mut terrain = ParsedTerrain {
+                id,
+                ..Default::default()
+            };
+            for (ftag, fval) in fields {
+                match ftag {
+                    0x01 => terrain.name = decode_string_lossy(fval),
+                    0x02 => terrain.damage = decode_u32_scalar(fval)? as i32,
+                    0x03 => terrain.encounter_rate = decode_u32_scalar(fval)?,
+                    0x04 => terrain.background_name = decode_string_lossy(fval),
+                    0x05 => terrain.boat_pass = decode_bool_scalar(fval)?,
+                    0x06 => terrain.ship_pass = decode_bool_scalar(fval)?,
+                    0x07 => terrain.airship_pass = decode_bool_scalar(fval)?,
+                    0x09 => terrain.airship_land = decode_bool_scalar(fval)?,
+                    0x0b => terrain.bush_depth = decode_u32_scalar(fval)?,
+                    0x0f => terrain.footstep = Some(parse_sound(fval)?),
+                    0x10 => terrain.on_damage_se = decode_bool_scalar(fval)?,
+                    0x11 => terrain.background_type = decode_u32_scalar(fval)?,
+                    0x15..=0x19 | 0x1e..=0x23 | 0x28..=0x30 => {
+                        // Known RM2K3 Terrain parallax/battle-grid chunks.
+                    }
+                    other => terrain.unknown_chunks.push(other),
+                }
+            }
+            terrains.push(terrain);
+        }
+    }
+
+    terrains.sort_by_key(|t| t.id);
+    Ok(terrains)
+}
+
+/// Parses `Terms` vocabulary (`0x15` in `RPG_RT.ldb`) in read-only mode.
+pub fn parse_ldb_terms(ldb_bytes: &[u8]) -> Result<ParsedTerms, String> {
+    let (mut pos, _) = skip_lcf_header(ldb_bytes, Some("LcfDataBase"))?;
+    let root_chunks = read_chunks(ldb_bytes, &mut pos)?;
+    let mut terms = ParsedTerms::default();
+
+    for (tag, payload) in root_chunks {
+        if tag != 0x15 {
+            continue;
+        }
+        let mut tpos = 0usize;
+        let fields = read_chunks(payload, &mut tpos)?;
+        for (ftag, fval) in fields {
+            match ftag {
+                0x01 => terms.encounter = decode_string_lossy(fval),
+                0x02 => terms.special_combat = decode_string_lossy(fval),
+                0x03 => terms.escape_success = decode_string_lossy(fval),
+                0x04 => terms.escape_failure = decode_string_lossy(fval),
+                0x05 => terms.victory = decode_string_lossy(fval),
+                0x06 => terms.defeat = decode_string_lossy(fval),
+                0x07 => terms.exp_received = decode_string_lossy(fval),
+                0x08 => terms.gold_received_a = decode_string_lossy(fval),
+                0x09 => terms.gold_received_b = decode_string_lossy(fval),
+                0x0a => terms.item_received = decode_string_lossy(fval),
+                0x0b => terms.attacking = decode_string_lossy(fval),
+                0x5f => terms.gold = decode_string_lossy(fval),
+                0x65 => terms.battle_fight = decode_string_lossy(fval),
+                0x66 => terms.battle_auto = decode_string_lossy(fval),
+                0x67 => terms.battle_escape = decode_string_lossy(fval),
+                0x68 => terms.command_attack = decode_string_lossy(fval),
+                0x69 => terms.command_defend = decode_string_lossy(fval),
+                0x6a => terms.command_item = decode_string_lossy(fval),
+                0x6b => terms.command_skill = decode_string_lossy(fval),
+                0x6c => terms.menu_equipment = decode_string_lossy(fval),
+                0x6e => terms.menu_save = decode_string_lossy(fval),
+                0x70 => terms.menu_quit = decode_string_lossy(fval),
+                0x72 => terms.new_game = decode_string_lossy(fval),
+                0x73 => terms.load_game = decode_string_lossy(fval),
+                0x75 => terms.exit_game = decode_string_lossy(fval),
+                0x76 => terms.status = decode_string_lossy(fval),
+                0x7b => terms.level = decode_string_lossy(fval),
+                0x7c => terms.health_points = decode_string_lossy(fval),
+                0x7d => terms.spirit_points = decode_string_lossy(fval),
+                0x7e => terms.normal_status = decode_string_lossy(fval),
+                0x7f => terms.exp_short = decode_string_lossy(fval),
+                0x80 => terms.lvl_short = decode_string_lossy(fval),
+                0x81 => terms.hp_short = decode_string_lossy(fval),
+                0x82 => terms.sp_short = decode_string_lossy(fval),
+                0x83 => terms.sp_cost = decode_string_lossy(fval),
+                0x84 => terms.attack = decode_string_lossy(fval),
+                0x85 => terms.defense = decode_string_lossy(fval),
+                0x86 => terms.spirit = decode_string_lossy(fval),
+                0x87 => terms.agility = decode_string_lossy(fval),
+                0x88 => terms.weapon = decode_string_lossy(fval),
+                0x89 => terms.shield = decode_string_lossy(fval),
+                0x8a => terms.armor = decode_string_lossy(fval),
+                0x8b => terms.helmet = decode_string_lossy(fval),
+                0x8c => terms.accessory = decode_string_lossy(fval),
+                0x92 => terms.save_game_message = decode_string_lossy(fval),
+                0x93 => terms.load_game_message = decode_string_lossy(fval),
+                0x94 => terms.file = decode_string_lossy(fval),
+                0x97 => terms.exit_game_message = decode_string_lossy(fval),
+                0x98 => terms.yes = decode_string_lossy(fval),
+                0x99 => terms.no = decode_string_lossy(fval),
+                0x0c..=0x5e
+                | 0x60..=0x64
+                | 0x6d
+                | 0x6f
+                | 0x71
+                | 0x74
+                | 0x77..=0x7a
+                | 0x8d..=0x91
+                | 0x95..=0x96 => {
+                    // Known RM2K3 Terms vocabulary chunks outside current IR subset.
+                }
+                other => terms.unknown_chunks.push(other),
+            }
+        }
+    }
+
+    Ok(terms)
+}
+
+/// Parses the `Start` block (party and vehicle start positions) from `RPG_RT.lmt`.
+pub fn parse_lmt_starts(lmt_bytes: &[u8]) -> Result<ParsedStarts, String> {
+    let (mut pos, _) = skip_lcf_header(lmt_bytes, Some("LcfMapTree"))?;
+    // 1. Skip MapInfo table: count * (id + chunks)
+    let map_count = read_u32(lmt_bytes, &mut pos)?;
+    for _ in 0..map_count {
+        let _map_id = read_u32(lmt_bytes, &mut pos)?;
+        let _info_chunks = read_chunks(lmt_bytes, &mut pos)?;
+    }
+    // 2. Skip tree_order: count * id
+    let order_count = read_u32(lmt_bytes, &mut pos)?;
+    for _ in 0..order_count {
+        let _node_id = read_u32(lmt_bytes, &mut pos)?;
+    }
+    // 3. Skip active_node
+    let _active_node = read_u32(lmt_bytes, &mut pos)?;
+    // 4. Parse Start object chunks
+    let start_chunks = read_chunks(lmt_bytes, &mut pos)?;
+    let mut starts = ParsedStarts::default();
+    for (tag, val) in start_chunks {
+        match tag {
+            0x01 => starts.party_map_id = decode_u32_scalar(val)?,
+            0x02 => starts.party_x = decode_u32_scalar(val)?,
+            0x03 => starts.party_y = decode_u32_scalar(val)?,
+            0x0b => starts.boat_map_id = decode_u32_scalar(val)?,
+            0x0c => starts.boat_x = decode_u32_scalar(val)?,
+            0x0d => starts.boat_y = decode_u32_scalar(val)?,
+            0x15 => starts.ship_map_id = decode_u32_scalar(val)?,
+            0x16 => starts.ship_x = decode_u32_scalar(val)?,
+            0x17 => starts.ship_y = decode_u32_scalar(val)?,
+            0x1f => starts.airship_map_id = decode_u32_scalar(val)?,
+            0x20 => starts.airship_x = decode_u32_scalar(val)?,
+            0x21 => starts.airship_y = decode_u32_scalar(val)?,
+            other => starts.unknown_chunks.push(other),
+        }
+    }
+    Ok(starts)
 }
 
 #[cfg(test)]
@@ -786,6 +1292,19 @@ mod tests {
                 );
                 let qa_sys = parse_ldb_system(&qa_ldb).expect("qa system");
                 assert!(!qa_sys.system_name.is_empty());
+                let qa_terrains = parse_ldb_terrains(&qa_ldb).expect("qa terrains");
+                assert!(
+                    !qa_terrains.is_empty(),
+                    "QA fixture must expose Terrain records"
+                );
+                let qa_terms = parse_ldb_terms(&qa_ldb).expect("qa terms");
+                assert!(
+                    !qa_terms.new_game.is_empty() || !qa_terms.gold.is_empty(),
+                    "QA fixture must expose Terms vocabulary"
+                );
+                let qa_lmt = std::fs::read(qa_fixture.join("RPG_RT.lmt")).expect("qa lmt");
+                let qa_starts = parse_lmt_starts(&qa_lmt).expect("qa starts");
+                assert!(qa_starts.party_map_id > 0);
 
                 for map_id in [2u32, 3u32] {
                     let lmu_path = qa_fixture.join(format!("Map{map_id:04}.lmu"));
@@ -801,9 +1320,79 @@ mod tests {
                             parsed.upper_layer.len(),
                             (parsed.width as usize) * (parsed.height as usize)
                         );
+                        let events = parse_lmu_events_raw(&bytes)
+                            .unwrap_or_else(|e| panic!("Map{map_id:04}.lmu events failed: {e}"));
+                        assert!(!events.is_empty());
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn parses_terrains_terms_lmt_starts_and_rejects_bad_lmt() {
+        // Terrain record with damage, bush_depth, boat_pass and unknown chunk 0x77
+        let mut trec = encode_varint(1);
+        trec.extend(chunk(0x01, b"Swamp"));
+        trec.extend(chunk(0x02, &encode_varint(5)));
+        trec.extend(chunk(0x05, &encode_varint(1)));
+        trec.extend(chunk(0x0b, &encode_varint(2)));
+        trec.extend(chunk(0x77, b"ext"));
+        trec.push(0);
+        let mut ttable = encode_varint(1);
+        ttable.extend(trec);
+
+        let mut terms_payload = chunk(0x5f, b"G");
+        terms_payload.extend(chunk(0x72, b"New Game"));
+        terms_payload.extend(chunk(0x98, b"Yes"));
+        terms_payload.extend(chunk(0x99, b"No"));
+        terms_payload.extend(chunk(0x7e, b"Normal"));
+        terms_payload.extend(chunk(0xf0, b"unknown_term"));
+        terms_payload.push(0);
+
+        let mut ldb = encode_varint(11);
+        ldb.extend(b"LcfDataBase");
+        ldb.extend(chunk(0x10, &ttable));
+        ldb.extend(chunk(0x15, &terms_payload));
+
+        let terrains = parse_ldb_terrains(&ldb).expect("parse terrains");
+        assert_eq!(terrains.len(), 1);
+        assert_eq!(terrains[0].name, "Swamp");
+        assert_eq!(terrains[0].damage, 5);
+        assert!(terrains[0].boat_pass);
+        assert_eq!(terrains[0].bush_depth, 2);
+        assert_eq!(terrains[0].unknown_chunks, vec![0x77]);
+
+        let terms = parse_ldb_terms(&ldb).expect("parse terms");
+        assert_eq!(terms.gold, "G");
+        assert_eq!(terms.new_game, "New Game");
+        assert_eq!(terms.yes, "Yes");
+        assert_eq!(terms.no, "No");
+        assert_eq!(terms.unknown_chunks, vec![0xf0]);
+
+        // LMT Start block with party + boat + airship
+        let mut lmt = encode_varint(10);
+        lmt.extend(b"LcfMapTree");
+        lmt.extend(encode_varint(1)); // 1 map info
+        lmt.extend(encode_varint(0)); // root id=0
+        lmt.push(0); // end of MapInfo chunks
+        lmt.extend(encode_varint(1)); // tree_order count
+        lmt.extend(encode_varint(0)); // tree_order[0]=0
+        lmt.extend(encode_varint(0)); // active_node=0
+        lmt.extend(chunk(0x01, &encode_varint(2))); // party_map_id
+        lmt.extend(chunk(0x02, &encode_varint(10))); // party_x
+        lmt.extend(chunk(0x03, &encode_varint(8))); // party_y
+        lmt.extend(chunk(0x0b, &encode_varint(3))); // boat_map_id
+        lmt.extend(chunk(0x0c, &encode_varint(4))); // boat_x
+        lmt.extend(chunk(0x0d, &encode_varint(5))); // boat_y
+        lmt.push(0);
+
+        let starts = parse_lmt_starts(&lmt).expect("parse starts");
+        assert_eq!(starts.party_map_id, 2);
+        assert_eq!(starts.boat_map_id, 3);
+        assert_eq!((starts.boat_x, starts.boat_y), (4, 5));
+
+        assert!(parse_lmt_starts(b"\x0bLcfDataBase").is_err());
+        assert!(parse_lmu_events_raw(b"\x0bLcfDataBase").is_err());
     }
 }

@@ -1,20 +1,20 @@
 # Matriz de Compatibilidade RM2K3 × Mega Drive (`v1`)
 
-Fonte estruturada: [RM2K3_COMPATIBILITY_MATRIX.json](RM2K3_COMPATIBILITY_MATRIX.json) (`sgd.rm2k3_compatibility_matrix.v1`, ROM `6cf5d379…`, baseline pós-P1 `8004c3a`).
+Fonte estruturada: [RM2K3_COMPATIBILITY_MATRIX.json](RM2K3_COMPATIBILITY_MATRIX.json) (`sgd.rm2k3_compatibility_matrix.v1`, ROM `ba2973a5…`, baseline pós-P1b `a81ab38`).
 
 > [!NOTE]
 > Compilar zero comandos não suportados nos mapas da fixture QA (`Map0002`, `Map0003`) **não** equivale à cobertura integral do RPG Maker 2003. Cada linha abaixo separa implementação, testes, evidência `RPG_RT` e evidência Mega Drive.
 
 | Recurso RM2K3 | Categoria | Parser / IR | Backend / Runtime MD | Evidência RPG_RT | Evidência Mega Drive | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| LDB, LMT e LMU | `project_data` | Parser canônico `project-core::lcf_parser` + `md-ir` v1.4 (`md-map` desacoplado) | `md06_compile` estrito | QA fixture boots (`Map0002`) | ROM `6cf5d379…` byte-idêntica (2 builds limpas) | `PARTIAL` |
+| LDB, LMT e LMU | `project_data` | Parser canônico `project-core::lcf_parser` + `md-ir` v1.5 (6 backends desacoplados; 539 valores / 0 div. vs `lcf2xml`) | `md06_compile` estrito | QA fixture boots (`Map0002`) | ROM `ba2973a5…` byte-idêntica (2 builds limpas) | `PARTIAL` |
 | ChipSet e TileMap | `graphics` | Completo (lower/upper) | `md-map` + `PAL.02` OKLab (padrão) | `rpg-rt-testplay.png` | `exploration.png`, `comparison.png`, `diff_board_4panel.png` (MAE 44.47) | `VERIFIED_QA_FIXTURE` |
 | Autotiles (D0..D49) | `graphics` | IDs raw → `md-map::autotile` | 48 variantes, bancos PAL0/PAL1 | `rpg-rt-testplay.png` (D1/D2/D5/D11) | `comparison.png` (0 trace diags) | `VERIFIED_QA_FIXTURE` |
 | Água e C-animation | `graphics` | Lower tile IDs | Overlay 4 frames C + 3 frames água | `NOT_RUN` (temporal) | Lareira Map0002 (333 px @ 120 ms) | `PARTIAL` |
 | CharSet (24×32) | `graphics` | `IrActor` + `IrNpcGraphic` | 3×4 column-major (12 frames), `PAL2` | `rpg-rt-testplay.png` | `0` px opacos perdidos (7.276 px), teste sintético 3×4 | `VERIFIED_QA_FIXTURE` |
 | Tile-events (16×16) | `graphics` | `IrNpcGraphic` tile | 2×2 banco único OKLab (`PAL0`/`PAL1`) | `rpg-rt-testplay.png` | Livro vermelho `PAL0`, escada/copas `PAL1` | `VERIFIED_QA_FIXTURE` |
 | Prioridade de camadas | `graphics` | `Below`/`Same`/`AbovePlayer` | `vdp_priority` + Y-sort | `rpg-rt-testplay.png` | `exploration.png` + `menu.png` | `PARTIAL` |
-| System / System2 | `ui` | Parser canônico + `IrSystemConfig` em `md-ir` | 9-slice, barras, cursor `→` em `PAL3` | `NOT_RUN` | `menu.png` `0957888c…`, `battle.png` `7c5a64ec…` | `PARTIAL` |
+| System / System2 | `ui` | Parser canônico + `IrSystemConfig` + `IrTerms` (v1.5, validado vs `lcf2xml`) | 9-slice, barras, cursor `→` em `PAL3` | `NOT_RUN` | `menu.png` `0957888c…`, `battle.png` `7c5a64ec…` | `PARTIAL` |
 | Diálogos e escolhas | `events` | `ShowMessage`/`ShowChoices` | `OP_SHOW_MSG`/`OP_SHOW_CHOICES` (5) | `NOT_RUN` | Testes Rust/C (ASCII-only fail-closed) | `PARTIAL` |
 | Faces e Pictures | `events` | Subconjunto IR | `OP_SET_FACE` (texto), `OP_PICTURE_OP` (estado+wait) | `NOT_RUN` | Testes C/Rust (sem PNG VDP) | `PARTIAL` |
 | CommonEvents / MoveEvent | `events` | Parser canônico + `IrCommonEvent`/`IrMoveRoute` em `md-ir` | `OP_CALL_COMMON_EVENT`, `OP_MOVE_EVENT` (estado) | `NOT_RUN` | Parser/IR verificados na QA fixture (`CommonEvent id=20`); execução MD segue parcial | `PARTIAL` |

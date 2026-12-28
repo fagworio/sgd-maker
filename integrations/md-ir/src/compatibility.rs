@@ -111,5 +111,92 @@ pub fn evaluate_compatibility(doc: &IrDocument) -> Vec<IrDiagnostic> {
         }
     }
 
+    if !doc.chipsets.is_empty() {
+        for map in &doc.maps {
+            if let Some(cid) = map.chipset_id
+                && !doc.chipsets.iter().any(|c| c.id == cid)
+            {
+                diagnostics.push(IrDiagnostic {
+                    code: "compat_unresolved_chipset_ref".to_string(),
+                    severity: IrDiagnosticSeverity::Warning,
+                    scope: "map".to_string(),
+                    target_id: Some(map.id),
+                    message: format!(
+                        "Map {} references chipset_id={} which is missing from IR chipsets.",
+                        map.id, cid
+                    ),
+                });
+            }
+        }
+    }
+
+    if !doc.common_events.is_empty() {
+        for map in &doc.maps {
+            for ev in &map.events {
+                for page in &ev.pages {
+                    for cmd in &page.commands {
+                        if let IrEventCommand::CallCommonEvent { common_event_id } = cmd
+                            && !doc.common_events.iter().any(|ce| ce.id == *common_event_id)
+                        {
+                            diagnostics.push(IrDiagnostic {
+                                code: "compat_unresolved_common_event_ref".to_string(),
+                                severity: IrDiagnosticSeverity::Warning,
+                                scope: "event_command".to_string(),
+                                target_id: Some(ev.id),
+                                message: format!(
+                                    "Map {} event {} calls common_event_id={} missing from IR common_events.",
+                                    map.id, ev.id, common_event_id
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for terrain in &doc.terrains {
+        if terrain.damage != 0 || terrain.bush_depth > 0 {
+            diagnostics.push(IrDiagnostic {
+                code: "compat_terrain_damage_or_bush".to_string(),
+                severity: IrDiagnosticSeverity::Info,
+                scope: "terrain".to_string(),
+                target_id: Some(terrain.id),
+                message: format!(
+                    "Terrain {} ('{}') uses damage={} / bush_depth={} not yet emulated in MD runtime.",
+                    terrain.id, terrain.name, terrain.damage, terrain.bush_depth
+                ),
+            });
+        }
+    }
+
+    for vehicle in &doc.vehicles {
+        if vehicle.start_map_id > 0 {
+            diagnostics.push(IrDiagnostic {
+                code: "compat_vehicle_configured".to_string(),
+                severity: IrDiagnosticSeverity::Info,
+                scope: "vehicle".to_string(),
+                target_id: Some(vehicle.start_map_id),
+                message: format!(
+                    "Vehicle {:?} ('{}') starts on map_id={} ({},{}); vehicle navigation is not yet emulated in MD runtime.",
+                    vehicle.kind, vehicle.character_name, vehicle.start_map_id, vehicle.start_x, vehicle.start_y
+                ),
+            });
+        }
+    }
+
+    for unknown in &doc.unknown_chunks {
+        diagnostics.push(IrDiagnostic {
+            code: "compat_unknown_lcf_chunk".to_string(),
+            severity: IrDiagnosticSeverity::Warning,
+            scope: unknown.scope.clone(),
+            target_id: unknown.record_id,
+            message: format!(
+                "Unknown LCF chunk {:#x} in {} (scope={}, record_id={:?}).",
+                unknown.chunk_tag, unknown.source_file, unknown.scope, unknown.record_id
+            ),
+        });
+    }
+
     diagnostics
 }

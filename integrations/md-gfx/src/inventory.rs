@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 use sgd_maker_md_ir::IrDocument;
-use sgd_maker_project_core::inspect::inspect_value;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::BufReader;
@@ -127,13 +126,11 @@ fn resolve_asset_file(
     None
 }
 
-/// Builds a read-only graphic inventory from `project-core` inspection and `IrDocument`.
+/// Builds a read-only graphic inventory strictly from `IrDocument` (decoupled from `project-core`).
 pub fn build_graphic_inventory(
     project_dir: &Path,
     ir_doc: &IrDocument,
 ) -> Result<GraphicInventory, String> {
-    let report = inspect_value(project_dir);
-
     let mut requested: BTreeSet<(GraphicCategory, String)> = BTreeSet::new();
     for actor in &ir_doc.actors {
         if let Some(ch) = actor.character.as_deref().filter(|s| !s.is_empty()) {
@@ -143,20 +140,26 @@ pub fn build_graphic_inventory(
             requested.insert((GraphicCategory::FaceSet, fc.to_string()));
         }
     }
-    if let Some(refs) = report.get("references").and_then(|v| v.as_array()) {
-        for r in refs {
-            let field = r.get("field").and_then(|v| v.as_str()).unwrap_or("");
-            let value = r.get("value").and_then(|v| v.as_str()).unwrap_or("");
-            if value.is_empty() {
-                continue;
+    for chipset in &ir_doc.chipsets {
+        if !chipset.chipset_name.is_empty() {
+            requested.insert((GraphicCategory::ChipSet, chipset.chipset_name.clone()));
+        }
+    }
+    for map in &ir_doc.maps {
+        for ev in &map.events {
+            for page in &ev.pages {
+                if !page.graphic.character_name.is_empty() {
+                    requested.insert((
+                        GraphicCategory::CharSet,
+                        page.graphic.character_name.clone(),
+                    ));
+                }
             }
-            let cat = match field {
-                "character_name" => GraphicCategory::CharSet,
-                "face_name" => GraphicCategory::FaceSet,
-                "chipset_name" => GraphicCategory::ChipSet,
-                _ => continue,
-            };
-            requested.insert((cat, value.to_string()));
+        }
+    }
+    for vehicle in &ir_doc.vehicles {
+        if !vehicle.character_name.is_empty() {
+            requested.insert((GraphicCategory::CharSet, vehicle.character_name.clone()));
         }
     }
 

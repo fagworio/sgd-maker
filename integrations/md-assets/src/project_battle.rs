@@ -398,6 +398,10 @@ mod tests {
             chipsets: Vec::new(),
             common_events: Vec::new(),
             system: None,
+            terrains: Vec::new(),
+            vehicles: Vec::new(),
+            terms: None,
+            unknown_chunks: Vec::new(),
         }
     }
 

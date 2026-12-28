@@ -1,108 +1,36 @@
 use crate::model::{
     IrChoiceCancelMode, IrCompareOp, IrConditionKind, IrEventCommand, IrEventLayer, IrEventPage,
     IrEventTrigger, IrMapEvent, IrMoveCommand, IrMoveRoute, IrNpcGraphic, IrPageCondition,
-    IrSwitchOp, IrVariableOp, IrVariableOperand,
+    IrSwitchOp, IrUnknownChunk, IrVariableOp, IrVariableOperand,
 };
-use sgd_maker_project_core::lcf_parser::{ParsedEventCommand, parse_move_route_bytes};
+use sgd_maker_project_core::lcf_parser::{
+    ParsedEventCommand, ParsedPageCondition, parse_lmu_events_raw,
+};
 
-fn read_varint(buf: &[u8], pos: &mut usize) -> Result<u32, String> {
-    let mut val = 0u32;
-    loop {
-        let b = *buf
-            .get(*pos)
-            .ok_or_else(|| "unexpected EOF reading LCF varint".to_owned())?;
-        *pos += 1;
-        val = (val << 7) | u32::from(b & 0x7f);
-        if (b & 0x80) == 0 {
-            return Ok(val);
-        }
-    }
-}
-
-fn read_chunks<'a>(buf: &'a [u8], pos: &mut usize) -> Result<Vec<(u32, &'a [u8])>, String> {
-    let mut chunks = Vec::new();
-    while *pos < buf.len() {
-        let tag = read_varint(buf, pos)?;
-        if tag == 0 {
-            break;
-        }
-        let len = read_varint(buf, pos)? as usize;
-        let end = pos
-            .checked_add(len)
-            .ok_or_else(|| "LCF chunk length overflow".to_owned())?;
-        let slice = buf
-            .get(*pos..end)
-            .ok_or_else(|| format!("LCF chunk {tag:#x} exceeds buffer"))?;
-        *pos = end;
-        chunks.push((tag, slice));
-    }
-    Ok(chunks)
-}
-
-fn skip_lcf_header(buf: &[u8]) -> Result<usize, String> {
-    let mut pos = 0usize;
-    let len = read_varint(buf, &mut pos)? as usize;
-    let end = pos + len;
-    if end > buf.len() {
-        return Err("LCF header exceeds buffer".to_owned());
-    }
-    Ok(end)
-}
-
-fn decode_u32_scalar(bytes: &[u8]) -> Result<u32, String> {
-    let mut pos = 0usize;
-    read_varint(bytes, &mut pos)
-}
-
-fn decode_bool_scalar(bytes: &[u8]) -> Result<bool, String> {
-    Ok(decode_u32_scalar(bytes)? != 0)
-}
-
-fn parse_condition(bytes: &[u8]) -> Result<IrPageCondition, String> {
-    let mut pos = 0usize;
-    let chunks = read_chunks(bytes, &mut pos)?;
-    let mut flags = 0u32;
-    let mut switch_a_id = 1u32;
-    let mut switch_b_id = 1u32;
-    let mut variable_id = 1u32;
-    let mut variable_value = 0i32;
-    let mut compare_op = 1i32; // RM2K3 default: >=
-
-    for (tag, val) in chunks {
-        match tag {
-            0x01 => flags = decode_u32_scalar(val)?,
-            0x02 => switch_a_id = decode_u32_scalar(val)?,
-            0x03 => switch_b_id = decode_u32_scalar(val)?,
-            0x04 => variable_id = decode_u32_scalar(val)?,
-            0x05 => variable_value = decode_u32_scalar(val)? as i32,
-            0x0a => compare_op = decode_u32_scalar(val)? as i32,
-            _ => {}
-        }
-    }
-
-    Ok(IrPageCondition {
-        switch_a_id: if (flags & 0x01) != 0 {
-            Some(switch_a_id)
+fn lower_page_condition(raw: &ParsedPageCondition) -> IrPageCondition {
+    IrPageCondition {
+        switch_a_id: if (raw.flags & 0x01) != 0 {
+            Some(raw.switch_a_id)
         } else {
             None
         },
-        switch_b_id: if (flags & 0x02) != 0 {
-            Some(switch_b_id)
+        switch_b_id: if (raw.flags & 0x02) != 0 {
+            Some(raw.switch_b_id)
         } else {
             None
         },
-        variable_id: if (flags & 0x04) != 0 {
-            Some(variable_id)
+        variable_id: if (raw.flags & 0x04) != 0 {
+            Some(raw.variable_id)
         } else {
             None
         },
-        variable_value,
-        compare_op: if (flags & 0x04) != 0 {
-            Some(IrCompareOp::from_rm2k3(compare_op))
+        variable_value: raw.variable_value,
+        compare_op: if (raw.flags & 0x04) != 0 {
+            Some(IrCompareOp::from_rm2k3(raw.compare_operator))
         } else {
             None
         },
-    })
+    }
 }
 
 fn parse_raw_command(code: i32, indent: i32, text: String, params: Vec<i32>) -> IrEventCommand {
@@ -269,44 +197,6 @@ fn parse_raw_command(code: i32, indent: i32, text: String, params: Vec<i32>) -> 
     }
 }
 
-fn parse_event_commands(bytes: &[u8]) -> Result<Vec<IrEventCommand>, String> {
-    let mut pos = 0usize;
-    let mut commands = Vec::new();
-    while pos < bytes.len() {
-        let code = read_varint(bytes, &mut pos)? as i32;
-        let indent = read_varint(bytes, &mut pos)? as i32;
-        let str_len = read_varint(bytes, &mut pos)? as usize;
-        let str_end = pos
-            .checked_add(str_len)
-            .ok_or_else(|| "event command string overflow".to_owned())?;
-        let str_bytes = bytes
-            .get(pos..str_end)
-            .ok_or_else(|| "event command string exceeds buffer".to_owned())?;
-        pos = str_end;
-        let text = String::from_utf8_lossy(str_bytes).into_owned();
-        let param_count = read_varint(bytes, &mut pos)? as usize;
-        let mut params = Vec::with_capacity(param_count);
-        for _ in 0..param_count {
-            params.push(read_varint(bytes, &mut pos)? as i32);
-        }
-
-        let cmd = parse_raw_command(code, indent, text, params);
-        // Merge consecutive RM2K3 ShowMessage_2 (20110) lines into preceding ShowMessage.
-        if code == 20110
-            && let Some(IrEventCommand::ShowMessage { lines }) = commands.last_mut()
-            && let IrEventCommand::ShowMessage {
-                lines: mut extra_lines,
-            } = cmd
-        {
-            lines.append(&mut extra_lines);
-            continue;
-        }
-        commands.push(cmd);
-    }
-    normalize_choice_options(&mut commands)?;
-    Ok(commands)
-}
-
 pub(crate) fn lower_event_commands(
     raw_commands: &[ParsedEventCommand],
 ) -> Result<Vec<IrEventCommand>, String> {
@@ -386,32 +276,54 @@ fn normalize_choice_options(commands: &mut [IrEventCommand]) -> Result<(), Strin
     Ok(())
 }
 
-fn parse_event_page(id: u32, bytes: &[u8]) -> Result<IrEventPage, String> {
-    let mut pos = 0usize;
-    let chunks = read_chunks(bytes, &mut pos)?;
-    let mut condition = IrPageCondition::default();
-    let mut graphic = IrNpcGraphic::default();
-    let mut trigger = IrEventTrigger::ActionKey;
-    let mut layer = IrEventLayer::SameLevel;
-    let mut overlap_forbidden = false;
-    let mut move_route = None;
-    let mut commands = Vec::new();
+/// Lowers `Map.events` (`0x51`) from an RM2K3 `.lmu` file via `project-core::lcf_parser`
+/// and also returns any unknown chunk diagnostics with provenance.
+pub(crate) fn parse_lmu_events_with_unknowns(
+    lmu_bytes: &[u8],
+    source_file: &str,
+) -> Result<(Vec<IrMapEvent>, Vec<IrUnknownChunk>), String> {
+    let raw_events = parse_lmu_events_raw(lmu_bytes)?;
+    let mut events = Vec::with_capacity(raw_events.len());
+    let mut unknowns = Vec::new();
 
-    for (tag, val) in chunks {
-        match tag {
-            0x02 => condition = parse_condition(val)?,
-            0x15 => graphic.character_name = String::from_utf8_lossy(val).into_owned(),
-            0x16 => graphic.character_index = decode_u32_scalar(val)?,
-            0x17 => graphic.direction = decode_u32_scalar(val)? as u8,
-            0x18 => graphic.pattern = decode_u32_scalar(val)? as u8,
-            0x19 => graphic.translucent = decode_bool_scalar(val)?,
-            0x21 => trigger = IrEventTrigger::from_rm2k3(decode_u32_scalar(val)?),
-            0x22 => layer = IrEventLayer::from_rm2k3(decode_u32_scalar(val)?),
-            0x23 => overlap_forbidden = decode_bool_scalar(val)?,
-            0x29 => {
-                let parsed = parse_move_route_bytes(val)?;
-                move_route = Some(IrMoveRoute {
-                    commands: parsed
+    for raw_ev in raw_events {
+        for tag in raw_ev.unknown_chunks {
+            unknowns.push(IrUnknownChunk {
+                source_file: source_file.to_owned(),
+                scope: "map_event".to_owned(),
+                record_id: Some(raw_ev.id),
+                chunk_tag: tag,
+            });
+        }
+        let mut pages = Vec::with_capacity(raw_ev.pages.len());
+        for raw_page in raw_ev.pages {
+            for tag in raw_page.unknown_chunks {
+                unknowns.push(IrUnknownChunk {
+                    source_file: source_file.to_owned(),
+                    scope: format!("map_event_{}_page_{}", raw_ev.id, raw_page.id),
+                    record_id: Some(raw_page.id),
+                    chunk_tag: tag,
+                });
+            }
+            for tag in &raw_page.condition.unknown_chunks {
+                unknowns.push(IrUnknownChunk {
+                    source_file: source_file.to_owned(),
+                    scope: format!("map_event_{}_page_{}_condition", raw_ev.id, raw_page.id),
+                    record_id: Some(raw_page.id),
+                    chunk_tag: *tag,
+                });
+            }
+            let move_route = raw_page.move_route.map(|mr| {
+                for tag in mr.unknown_chunks {
+                    unknowns.push(IrUnknownChunk {
+                        source_file: source_file.to_owned(),
+                        scope: format!("map_event_{}_page_{}_move_route", raw_ev.id, raw_page.id),
+                        record_id: Some(raw_page.id),
+                        chunk_tag: tag,
+                    });
+                }
+                IrMoveRoute {
+                    commands: mr
                         .commands
                         .into_iter()
                         .map(|c| IrMoveCommand {
@@ -421,85 +333,52 @@ fn parse_event_page(id: u32, bytes: &[u8]) -> Result<IrEventPage, String> {
                             known: c.known,
                         })
                         .collect(),
-                    repeat: parsed.repeat,
-                    skippable: parsed.skippable,
-                });
-            }
-            0x34 => commands = parse_event_commands(val)?,
-            _ => {}
-        }
-    }
-
-    Ok(IrEventPage {
-        id,
-        condition,
-        graphic,
-        trigger,
-        layer,
-        overlap_forbidden,
-        move_route,
-        commands,
-    })
-}
-
-/// Parses `Map.events` (`0x51`) from a raw RM2K3 `.lmu` file strictly in read-only mode.
-pub fn parse_lmu_events(lmu_bytes: &[u8]) -> Result<Vec<IrMapEvent>, String> {
-    let mut pos = skip_lcf_header(lmu_bytes)?;
-    let root_chunks = read_chunks(lmu_bytes, &mut pos)?;
-    let mut events = Vec::new();
-
-    for (tag, val) in root_chunks {
-        if tag != 0x51 {
-            continue;
-        }
-        let mut epos = 0usize;
-        let count = read_varint(val, &mut epos)?;
-        for _ in 0..count {
-            let ev_id = read_varint(val, &mut epos)?;
-            let ev_chunks = read_chunks(val, &mut epos)?;
-            let mut name = String::new();
-            let mut x = 0u32;
-            let mut y = 0u32;
-            let mut pages = Vec::new();
-
-            for (etag, eval) in ev_chunks {
-                match etag {
-                    0x01 => name = String::from_utf8_lossy(eval).into_owned(),
-                    0x02 => x = decode_u32_scalar(eval)?,
-                    0x03 => y = decode_u32_scalar(eval)?,
-                    0x05 => {
-                        let mut ppos = 0usize;
-                        let pcount = read_varint(eval, &mut ppos)?;
-                        for _ in 0..pcount {
-                            let pid = read_varint(eval, &mut ppos)?;
-                            let start = ppos;
-                            // Advance past page chunks to slice the exact page payload.
-                            let _ = read_chunks(eval, &mut ppos)?;
-                            pages.push(parse_event_page(pid, &eval[start..ppos])?);
-                        }
-                    }
-                    _ => {}
+                    repeat: mr.repeat,
+                    skippable: mr.skippable,
                 }
-            }
-            pages.sort_by_key(|p| p.id);
-            events.push(IrMapEvent {
-                id: ev_id,
-                name,
-                x,
-                y,
-                pages,
+            });
+            let commands = lower_event_commands(&raw_page.commands)?;
+            pages.push(IrEventPage {
+                id: raw_page.id,
+                condition: lower_page_condition(&raw_page.condition),
+                graphic: IrNpcGraphic {
+                    character_name: raw_page.graphic.character_name,
+                    character_index: raw_page.graphic.character_index,
+                    direction: raw_page.graphic.direction,
+                    pattern: raw_page.graphic.pattern,
+                    translucent: raw_page.graphic.translucent,
+                },
+                trigger: IrEventTrigger::from_rm2k3(raw_page.trigger),
+                layer: IrEventLayer::from_rm2k3(raw_page.layer),
+                overlap_forbidden: raw_page.overlap_forbidden,
+                move_route,
+                commands,
             });
         }
+        pages.sort_by_key(|p| p.id);
+        events.push(IrMapEvent {
+            id: raw_ev.id,
+            name: raw_ev.name,
+            x: raw_ev.x,
+            y: raw_ev.y,
+            pages,
+        });
     }
 
     events.sort_by_key(|e| e.id);
-    Ok(events)
+    Ok((events, unknowns))
+}
+
+/// Parses `Map.events` (`0x51`) from a raw RM2K3 `.lmu` file via the canonical `project-core` parser.
+pub fn parse_lmu_events(lmu_bytes: &[u8]) -> Result<Vec<IrMapEvent>, String> {
+    parse_lmu_events_with_unknowns(lmu_bytes, "Map.lmu").map(|(events, _)| events)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_event_commands, parse_raw_command};
+    use super::{lower_event_commands, parse_raw_command};
     use serde_json::json;
+    use sgd_maker_project_core::lcf_parser::parse_event_commands_bytes;
 
     fn encode_varint(value: u32, bytes: &mut Vec<u8>) {
         let mut groups = vec![(value & 0x7f) as u8];
@@ -550,7 +429,8 @@ mod tests {
         append_command(20141, 0, "", &[], &mut bytes);
         append_command(0, 0, "", &[], &mut bytes);
 
-        let commands = parse_event_commands(&bytes).expect("parsed event choices");
+        let raw = parse_event_commands_bytes(&bytes).expect("parsed raw event choices");
+        let commands = lower_event_commands(&raw).expect("lowered event choices");
 
         let super::IrEventCommand::ShowChoices { options, .. } = &commands[0] else {
             panic!("first command should be ShowChoices");
