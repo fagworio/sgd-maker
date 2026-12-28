@@ -1,11 +1,21 @@
+pub mod compiler_contract;
+pub mod hardware_budget;
+pub mod map_trace;
 pub mod optimizer;
+pub mod pipeline;
 pub mod project_battle;
 pub mod project_exploration;
 pub mod project_map_events;
-pub mod map_trace;
 pub mod resolver;
 pub mod scene_palette;
+pub mod sgdk_emitter;
 pub mod sheets;
+
+pub use compiler_contract::{
+    BACKEND_CONTRACT_VERSION, BACKEND_ID, BACKEND_MANIFEST_SCHEMA, BackendBuildManifest,
+    BackendCapabilities, BackendCompileConfig, BackendDiagnostic, BackendDiagnosticSeverity,
+    BackendHardwareBudget, BackendPaletteMode, SUPPORTED_IR_VERSIONS, validate_ir_for_backend,
+};
 
 pub use optimizer::{
     MD_MAX_SPRITE_PIXELS_PER_SCANLINE, MD_MAX_SPRITES_PER_SCANLINE, MD_MAX_SPRITES_TOTAL,

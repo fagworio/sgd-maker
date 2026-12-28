@@ -155,14 +155,19 @@ pub enum IrEventTrigger {
 }
 
 impl IrEventTrigger {
-    pub fn from_rm2k3(code: u32) -> Self {
+    pub fn try_from_rm2k3(code: u32) -> Result<Self, u32> {
         match code {
-            0 => Self::ActionKey,
-            1 => Self::PlayerTouch,
-            2 => Self::EventTouch,
-            3 => Self::Autorun,
-            _ => Self::Parallel,
+            0 => Ok(Self::ActionKey),
+            1 => Ok(Self::PlayerTouch),
+            2 => Ok(Self::EventTouch),
+            3 => Ok(Self::Autorun),
+            4 => Ok(Self::Parallel),
+            other => Err(other),
         }
+    }
+
+    pub fn from_rm2k3(code: u32) -> Self {
+        Self::try_from_rm2k3(code).unwrap_or(Self::Parallel)
     }
 }
 
@@ -175,12 +180,17 @@ pub enum IrEventLayer {
 }
 
 impl IrEventLayer {
-    pub fn from_rm2k3(code: u32) -> Self {
+    pub fn try_from_rm2k3(code: u32) -> Result<Self, u32> {
         match code {
-            0 => Self::BelowPlayer,
-            2 => Self::AbovePlayer,
-            _ => Self::SameLevel,
+            0 => Ok(Self::BelowPlayer),
+            1 => Ok(Self::SameLevel),
+            2 => Ok(Self::AbovePlayer),
+            other => Err(other),
         }
+    }
+
+    pub fn from_rm2k3(code: u32) -> Self {
+        Self::try_from_rm2k3(code).unwrap_or(Self::SameLevel)
     }
 }
 
@@ -196,15 +206,20 @@ pub enum IrCompareOp {
 }
 
 impl IrCompareOp {
-    pub fn from_rm2k3(code: i32) -> Self {
+    pub fn try_from_rm2k3(code: i32) -> Result<Self, i32> {
         match code {
-            0 => Self::Equal,
-            1 => Self::GreaterEqual,
-            2 => Self::LessEqual,
-            3 => Self::Greater,
-            4 => Self::Less,
-            _ => Self::NotEqual,
+            0 => Ok(Self::Equal),
+            1 => Ok(Self::GreaterEqual),
+            2 => Ok(Self::LessEqual),
+            3 => Ok(Self::Greater),
+            4 => Ok(Self::Less),
+            5 => Ok(Self::NotEqual),
+            other => Err(other),
         }
+    }
+
+    pub fn from_rm2k3(code: i32) -> Self {
+        Self::try_from_rm2k3(code).unwrap_or(Self::NotEqual)
     }
 }
 

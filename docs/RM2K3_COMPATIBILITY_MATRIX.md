@@ -1,13 +1,13 @@
 # Matriz de Compatibilidade RM2K3 × Mega Drive (`v1`)
 
-Fonte estruturada: [RM2K3_COMPATIBILITY_MATRIX.json](RM2K3_COMPATIBILITY_MATRIX.json) (`sgd.rm2k3_compatibility_matrix.v1`, ROM `ba2973a5…`, baseline pós-P1b `a81ab38`).
+Fonte estruturada: [RM2K3_COMPATIBILITY_MATRIX.json](RM2K3_COMPATIBILITY_MATRIX.json) (`sgd.rm2k3_compatibility_matrix.v1`, ROM `ba2973a5…`, baseline pós-P2 Compilador `316e069`).
 
 > [!NOTE]
 > Compilar zero comandos não suportados nos mapas da fixture QA (`Map0002`, `Map0003`) **não** equivale à cobertura integral do RPG Maker 2003. Cada linha abaixo separa implementação, testes, evidência `RPG_RT` e evidência Mega Drive.
 
 | Recurso RM2K3 | Categoria | Parser / IR | Backend / Runtime MD | Evidência RPG_RT | Evidência Mega Drive | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| LDB, LMT e LMU | `project_data` | Parser canônico `project-core::lcf_parser` + `md-ir` v1.5 (6 backends desacoplados; 539 valores / 0 div. vs `lcf2xml`) | `md06_compile` estrito | QA fixture boots (`Map0002`) | ROM `ba2973a5…` byte-idêntica (2 builds limpas) | `PARTIAL` |
+| LDB, LMT e LMU | `project_data` | Parser canônico + `md-ir` v1.5 (`try_from_rm2k3`; 765 valores / 0 div. estruturais, 3 `Terms` Shift-JIS rastreados) | Compilador modular P2 (`compiler_contract`, `hardware_budget`, `sgdk_emitter`, `pipeline`) | QA fixture boots (`Map0002`) | ROM `ba2973a5…` byte-idêntica (2 builds limpas) | `PARTIAL` |
 | ChipSet e TileMap | `graphics` | Completo (lower/upper) | `md-map` + `PAL.02` OKLab (padrão) | `rpg-rt-testplay.png` | `exploration.png`, `comparison.png`, `diff_board_4panel.png` (MAE 44.47) | `VERIFIED_QA_FIXTURE` |
 | Autotiles (D0..D49) | `graphics` | IDs raw → `md-map::autotile` | 48 variantes, bancos PAL0/PAL1 | `rpg-rt-testplay.png` (D1/D2/D5/D11) | `comparison.png` (0 trace diags) | `VERIFIED_QA_FIXTURE` |
 | Água e C-animation | `graphics` | Lower tile IDs | Overlay 4 frames C + 3 frames água | `NOT_RUN` (temporal) | Lareira Map0002 (333 px @ 120 ms) | `PARTIAL` |

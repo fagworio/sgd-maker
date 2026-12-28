@@ -118,6 +118,11 @@ def compare_value(
 ) -> None:
     stats["values_compared"] += 1
     if ir_val != ref_val:
+        if isinstance(ir_val, str) and "\ufffd" in ir_val and isinstance(ref_val, str):
+            stats["encoding_non_utf8_fields"].append(
+                {"path": path, "ir_lossy_utf8": ir_val, "lcf2xml_raw": ref_val}
+            )
+            return
         stats["divergences"].append(
             {"path": path, "ir": ir_val, "lcf2xml": ref_val}
         )
@@ -136,6 +141,7 @@ def validate_fixture(
         "ir_version": doc["ir_version"],
         "values_compared": 0,
         "divergences": [],
+        "encoding_non_utf8_fields": [],
         "unknown_chunks_count": len(doc.get("unknown_chunks", [])),
         "diagnostics_count": len(bundle.get("compatibility_diagnostics", [])),
         "non_comparable_fields": [
@@ -275,21 +281,76 @@ def validate_fixture(
         xterms = db.find("./terms/Terms")
         iterms = doc.get("terms") or {}
         if xterms is not None:
-            for field in ["gold", "new_game", "load_game", "exit_game", "yes", "no", "attack", "defense", "spirit", "agility", "weapon", "shield", "armor", "helmet", "accessory"]:
-                compare_value(stats, f"ldb.terms.{field}", iterms.get(field, ""), xml_text(xterms, field))
+            term_field_map = [
+                ("encounter", "encounter"),
+                ("special_combat", "special_combat"),
+                ("escape_success", "escape_success"),
+                ("escape_failure", "escape_failure"),
+                ("victory", "victory"),
+                ("defeat", "defeat"),
+                ("exp_received", "exp_received"),
+                ("gold_received_a", "gold_recieved_a"),
+                ("gold_received_b", "gold_recieved_b"),
+                ("item_received", "item_recieved"),
+                ("attacking", "attacking"),
+                ("gold", "gold"),
+                ("battle_fight", "battle_fight"),
+                ("battle_auto", "battle_auto"),
+                ("battle_escape", "battle_escape"),
+                ("command_attack", "command_attack"),
+                ("command_defend", "command_defend"),
+                ("command_item", "command_item"),
+                ("command_skill", "command_skill"),
+                ("menu_equipment", "menu_equipment"),
+                ("menu_save", "menu_save"),
+                ("menu_quit", "menu_quit"),
+                ("new_game", "new_game"),
+                ("load_game", "load_game"),
+                ("exit_game", "exit_game"),
+                ("status", "status"),
+                ("level", "level"),
+                ("health_points", "health_points"),
+                ("spirit_points", "spirit_points"),
+                ("normal_status", "normal_status"),
+                ("exp_short", "exp_short"),
+                ("lvl_short", "lvl_short"),
+                ("hp_short", "hp_short"),
+                ("sp_short", "sp_short"),
+                ("sp_cost", "sp_cost"),
+                ("attack", "attack"),
+                ("defense", "defense"),
+                ("spirit", "spirit"),
+                ("agility", "agility"),
+                ("weapon", "weapon"),
+                ("shield", "shield"),
+                ("armor", "armor"),
+                ("helmet", "helmet"),
+                ("accessory", "accessory"),
+                ("save_game_message", "save_game_message"),
+                ("load_game_message", "load_game_message"),
+                ("file", "file"),
+                ("exit_game_message", "exit_game_message"),
+                ("yes", "yes"),
+                ("no", "no"),
+            ]
+            for ir_field, xml_field in term_field_map:
+                compare_value(stats, f"ldb.terms.{ir_field}", iterms.get(ir_field, ""), xml_text(xterms, xml_field))
 
-        # 5. LMT Start + Vehicles
+        # 5. LMT Start + Vehicles (fail explicitly if any of the 3 vehicles is missing from IR)
         lmt_root = run_lcf2xml(lcf2xml_bin, project_dir / "RPG_RT.lmt", work)
         tree = lmt_root.find("TreeMap") if lmt_root.tag != "TreeMap" else lmt_root
         xstart = tree.find("./start/Start")
         ir_vehicles = {v["kind"]: v for v in doc.get("vehicles", [])}
+        compare_value(stats, "lmt.vehicles.count", len(ir_vehicles), 3)
         if xstart is not None:
             for kind, prefix in [("boat", "boat"), ("ship", "ship"), ("airship", "airship")]:
-                if kind in ir_vehicles:
-                    iv = ir_vehicles[kind]
-                    compare_value(stats, f"lmt.start.{kind}_map_id", iv["start_map_id"], xml_int(xstart, f"{prefix}_map_id"))
-                    compare_value(stats, f"lmt.start.{kind}_x", iv["start_x"], xml_int(xstart, f"{prefix}_x"))
-                    compare_value(stats, f"lmt.start.{kind}_y", iv["start_y"], xml_int(xstart, f"{prefix}_y"))
+                if kind not in ir_vehicles:
+                    compare_value(stats, f"lmt.start.{kind}", None, "present")
+                    continue
+                iv = ir_vehicles[kind]
+                compare_value(stats, f"lmt.start.{kind}_map_id", iv["start_map_id"], xml_int(xstart, f"{prefix}_map_id"))
+                compare_value(stats, f"lmt.start.{kind}_x", iv["start_x"], xml_int(xstart, f"{prefix}_x"))
+                compare_value(stats, f"lmt.start.{kind}_y", iv["start_y"], xml_int(xstart, f"{prefix}_y"))
 
         # 6. Maps (LMU layers + events + pages + move_route)
         for imap in doc.get("maps", []):
@@ -344,6 +405,34 @@ def validate_fixture(
                         ip["graphic"]["translucent"],
                         xml_bool(xp, "translucent"),
                     )
+                    compare_value(
+                        stats,
+                        f"lmu[{mid}].events[{eid}].pages[{pid}].overlap_forbidden",
+                        ip["overlap_forbidden"],
+                        xml_bool(xp, "overlap_forbidden"),
+                    )
+                    xmr = xp.find("./move_route/MoveRoute")
+                    imr = ip.get("move_route")
+                    if xmr is not None and imr is not None:
+                        compare_value(
+                            stats,
+                            f"lmu[{mid}].events[{eid}].pages[{pid}].move_route.repeat",
+                            imr["repeat"],
+                            xml_bool(xmr, "repeat", True),
+                        )
+                        compare_value(
+                            stats,
+                            f"lmu[{mid}].events[{eid}].pages[{pid}].move_route.skippable",
+                            imr["skippable"],
+                            xml_bool(xmr, "skippable", False),
+                        )
+                        xmc_count = len(xmr.findall("./move_commands/MoveCommand"))
+                        compare_value(
+                            stats,
+                            f"lmu[{mid}].events[{eid}].pages[{pid}].move_route.commands.count",
+                            len(imr["commands"]),
+                            xmc_count,
+                        )
 
     after_hashes = sha256_tree(project_dir)
     stats["source_files_touched"] = before_hashes != after_hashes
@@ -364,6 +453,11 @@ def main() -> int:
         action="store_true",
         help="Also validate ~/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture if present",
     )
+    parser.add_argument(
+        "--require-qa-fixture",
+        action="store_true",
+        help="Fail closed if --include-qa-fixture is set and the QA fixture is absent",
+    )
     args = parser.parse_args()
 
     repo_root = Path(args.repo_root).resolve()
@@ -376,6 +470,9 @@ def main() -> int:
         qa = Path.home() / ".local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture"
         if qa.is_dir():
             fixtures.append(("qa-fixture", qa))
+        elif args.require_qa_fixture:
+            print(f"ERROR: required QA fixture not found at {qa}", file=sys.stderr)
+            return 2
 
     results = [
         validate_fixture(repo_root, lcf2xml_bin, fdir, label)

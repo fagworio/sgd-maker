@@ -7,7 +7,29 @@ use sgd_maker_project_core::lcf_parser::{
     ParsedEventCommand, ParsedPageCondition, parse_lmu_events_raw,
 };
 
-fn lower_page_condition(raw: &ParsedPageCondition) -> IrPageCondition {
+fn lower_page_condition(
+    raw: &ParsedPageCondition,
+    source_file: &str,
+    ev_id: u32,
+    page_id: u32,
+    unknowns: &mut Vec<IrUnknownChunk>,
+) -> IrPageCondition {
+    let compare_op = if (raw.flags & 0x04) != 0 {
+        match IrCompareOp::try_from_rm2k3(raw.compare_operator) {
+            Ok(op) => Some(op),
+            Err(code) => {
+                unknowns.push(IrUnknownChunk {
+                    source_file: source_file.to_owned(),
+                    scope: format!("map_event_{ev_id}_page_{page_id}_unknown_compare_op"),
+                    record_id: Some(page_id),
+                    chunk_tag: code as u32,
+                });
+                None
+            }
+        }
+    } else {
+        None
+    };
     IrPageCondition {
         switch_a_id: if (raw.flags & 0x01) != 0 {
             Some(raw.switch_a_id)
@@ -25,11 +47,7 @@ fn lower_page_condition(raw: &ParsedPageCondition) -> IrPageCondition {
             None
         },
         variable_value: raw.variable_value,
-        compare_op: if (raw.flags & 0x04) != 0 {
-            Some(IrCompareOp::from_rm2k3(raw.compare_operator))
-        } else {
-            None
-        },
+        compare_op,
     }
 }
 
@@ -338,9 +356,40 @@ pub(crate) fn parse_lmu_events_with_unknowns(
                 }
             });
             let commands = lower_event_commands(&raw_page.commands)?;
+            let trigger = match IrEventTrigger::try_from_rm2k3(raw_page.trigger) {
+                Ok(t) => t,
+                Err(code) => {
+                    unknowns.push(IrUnknownChunk {
+                        source_file: source_file.to_owned(),
+                        scope: format!("map_event_{}_page_{}_unknown_trigger", raw_ev.id, raw_page.id),
+                        record_id: Some(raw_page.id),
+                        chunk_tag: code,
+                    });
+                    IrEventTrigger::ActionKey
+                }
+            };
+            let layer = match IrEventLayer::try_from_rm2k3(raw_page.layer) {
+                Ok(l) => l,
+                Err(code) => {
+                    unknowns.push(IrUnknownChunk {
+                        source_file: source_file.to_owned(),
+                        scope: format!("map_event_{}_page_{}_unknown_layer", raw_ev.id, raw_page.id),
+                        record_id: Some(raw_page.id),
+                        chunk_tag: code,
+                    });
+                    IrEventLayer::SameLevel
+                }
+            };
+            let condition = lower_page_condition(
+                &raw_page.condition,
+                source_file,
+                raw_ev.id,
+                raw_page.id,
+                &mut unknowns,
+            );
             pages.push(IrEventPage {
                 id: raw_page.id,
-                condition: lower_page_condition(&raw_page.condition),
+                condition,
                 graphic: IrNpcGraphic {
                     character_name: raw_page.graphic.character_name,
                     character_index: raw_page.graphic.character_index,
@@ -348,8 +397,8 @@ pub(crate) fn parse_lmu_events_with_unknowns(
                     pattern: raw_page.graphic.pattern,
                     translucent: raw_page.graphic.translucent,
                 },
-                trigger: IrEventTrigger::from_rm2k3(raw_page.trigger),
-                layer: IrEventLayer::from_rm2k3(raw_page.layer),
+                trigger,
+                layer,
                 overlap_forbidden: raw_page.overlap_forbidden,
                 move_route,
                 commands,

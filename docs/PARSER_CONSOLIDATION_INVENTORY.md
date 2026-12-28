@@ -28,9 +28,16 @@
 4. **Validação diferencial automatizada (`scripts/verify_ir_differential.py` + `md01_dump_ir`):** **539 valores comparados e 0 divergências** contra `lcf2xml` (`liblcf`) em `minimal-lcf` (70 valores) e `SGD Maker QA Fixture` (469 valores), `source_files_touched: false`.
 5. **Regressão MD08:** duas builds limpas (`make clean && make QA_AUTODEMO=0`) geraram a ROM homologada **byte-idêntica** `ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49`; `make palette-audit` (`PAL.01`) manteve `0` mismatches.
 
-## 4. Próxima tarefa executável do roadmap (**P2 — Refatoração do Compilador**)
+## 4. Estado após P2 — Refatoração do Compilador (`DONE`)
+
+1. **Contratos versionados do backend (`integrations/md-assets/src/compiler_contract.rs`):** definidos `BACKEND_ID = "megadrive-sgdk"`, `BACKEND_CONTRACT_VERSION = "1.0"`, `BACKEND_MANIFEST_SCHEMA = "sgd.md_backend_manifest.v1"`, `SUPPORTED_IR_VERSIONS = &["1.4", "1.5"]`, `BackendCompileConfig`, `BackendCapabilities`, `BackendHardwareBudget`, `BackendBuildManifest` e `validate_ir_for_backend` (rejeitando versões de IR incompatíveis e alvos/coordenadas inválidos).
+2. **Modularização de `md06_compile.rs` (4.416 → 8 linhas):** responsabilidades extraídas para módulos de biblioteca testáveis em `integrations/md-assets/src/`: `compiler_contract.rs`, `hardware_budget.rs`, `sgdk_emitter.rs` e `pipeline.rs` (`run_compile` / `run_cli`).
+3. **Gates de entrada P2 fechados:** `IrEventTrigger::try_from_rm2k3`, `IrEventLayer::try_from_rm2k3` e `IrCompareOp::try_from_rm2k3` com registro explícito em `unknown_chunks` para códigos fora de faixa; `scripts/verify_ir_differential.py` expandido com `--require-qa-fixture`, 50 campos de `Terms`, `MoveRoute`, `overlap_forbidden`, verificação obrigatória dos 3 veículos e separação explícita de `encoding_non_utf8_fields` (`765` valores comparados, `0` divergências estruturais, `3` termos Shift-JIS legados auditados).
+4. **Regressão MD08:** duas builds limpas (`make clean && make QA_AUTODEMO=0`) geraram a ROM **byte-idêntica** `ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49`; `make palette-audit` (`PAL.01`) manteve `0` mismatches.
+
+## 5. Próxima tarefa executável do roadmap (**P2 — Refatoração do Runtime**)
 
 - **Escopo incremental (próxima etapa, não iniciada aqui):**
-  1. Definir contratos versionados de entrada/saída do backend de compilação (`IR v1.5 → BackendPlan → Artefatos SGDK reproduzíveis`).
-  2. Separar a orquestração monolítica de `integrations/md-assets/src/bin/md06_compile.rs` em passes componíveis e testáveis (assets, mapas, eventos, batalha, paletas, orçamento, emissão de headers).
-  3. Formalizar o orçamento de hardware (VRAM, CRAM, DMA por frame, ROM, RAM) como estágio explícito e reutilizável do compilador.
+  1. Isolar o runtime C do Mega Drive em `experiments/md08-real-rtp-graphics/src/` com interfaces explícitas para cena/exploração, VM de eventos, FSM de batalha, gerenciador de recursos VDP/DMA, áudio XGM2 e persistência SRAM.
+  2. Formalizar os contratos entre o emissor SGDK (`sgdk_emitter.rs`) e os cabeçalhos consumidos pelo runtime, preservando a margem de DMA na batalha (`7.040 / 7.680 B/frame`).
+  3. Manter a ROM homologada e todos os testes unitários C (`battle_layout_test`, `battle_fsm_test`, `event_vm_menu_test`) verdes durante a refatoração.

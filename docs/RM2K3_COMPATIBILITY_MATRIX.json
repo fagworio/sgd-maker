@@ -1,7 +1,7 @@
 {
   "schema": "sgd.rm2k3_compatibility_matrix.v1",
   "generated_at": "2026-12-28",
-  "baseline_commit": "a81ab38c91645f479bac140d4c9784016462ef6b",
+  "baseline_commit": "316e069d9ace06775d536dfd175dbc3b862f8dca",
   "rom_sha256": "ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49",
   "fixture_scope": "SGD Maker QA Fixture (Map0002 Brian's House, Map0003 World, Troop 1 Grassland 2)",
   "resources": [
@@ -9,13 +9,13 @@
       "rm2k3_id": "lcf.ldb_lmt_lmu",
       "category": "project_data",
       "parser_support": "canonical_readonly_consolidated_plus_bounded_write",
-      "ir_representation": "IrDocument (v1.5 retrocompatible) in integrations/md-ir with IrChipset, IrCommonEvent, IrMoveRoute, IrSystemConfig, IrTerrain, IrVehicle, IrTerms, IrUnknownChunk and map layers/events",
-      "backend_support": "all 6 backend crates (md-gfx, md-map, md-event, md-battle, md-audio, md-assets) decoupled from project-core (consume md-ir only)",
+      "ir_representation": "IrDocument (v1.5 retrocompatible) in integrations/md-ir with strict enum provenance (try_from_rm2k3) and IrUnknownChunk",
+      "backend_support": "modularized compiler (compiler_contract v1.0, hardware_budget, sgdk_emitter, pipeline + thin md06_compile CLI); all 6 backend crates decoupled from project-core",
       "runtime_support": "compiled C headers (md06_assets.h)",
-      "tests": "project-core lcf_parser (5 tests), md-ir (21 tests), verify_ir_differential.py vs lcf2xml (539 values, 0 divergences), md-assets (67 tests)",
+      "tests": "project-core lcf_parser (5), md-ir (21), md-assets (73 incl. compiler_contract/sgdk_emitter), verify_ir_differential.py --require-qa-fixture (765 values, 0 structural divergences, 3 Shift-JIS terms tracked)",
       "rpg_rt_evidence": "QA fixture boots in RPG_RT.exe (Map0002 verified)",
-      "megadrive_evidence": "ROM ba2973a5... byte-identical across 2 clean builds after P1b IR consolidation",
-      "known_limitations": "Terrain/Vehicle/Terms are represented in IR v1.5 and differentially verified against lcf2xml, but not yet executed in the MD runtime (planned in P2+)",
+      "megadrive_evidence": "ROM ba2973a5... byte-identical across 2 clean builds after P2 compiler refactor",
+      "known_limitations": "Legacy non-UTF-8 codepages (e.g. 3 Shift-JIS Terms in QA fixture: attacking, command_attack, command_defend) are decoded as lossy UTF-8; Terrain/Vehicle/Terms runtime execution planned in P2 Runtime+",
       "status": "PARTIAL"
     },
     {

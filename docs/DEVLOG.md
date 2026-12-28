@@ -1,3 +1,19 @@
+## 2026-12-28 — P2 Refatoração do Compilador (contratos versionados, modularização de `md06_compile.rs`, orçamento explícito e emissor SGDK) (`sgd-maker10.md`) — DONE
+
+- **Baseline de entrada:** `main@316e069` (`feat/md08-pal02-actor-graphics-selection`), ROM `ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49`, locks `megadrive` e `shared-architecture` (`agy-compiler-refactor-p2-20261228`).
+- **Fechamento dos gates de entrada P2:**
+  - Adicionados `IrEventTrigger::try_from_rm2k3`, `IrEventLayer::try_from_rm2k3` e `IrCompareOp::try_from_rm2k3` em `integrations/md-ir/src/model.rs`, com registro explícito em `unknown_chunks` em `integrations/md-ir/src/lmu_events.rs` para códigos fora da faixa RM2K3 (sem fallback silencioso).
+  - Expandido `scripts/verify_ir_differential.py` com `--require-qa-fixture`, comparação de todos os 50 campos de `Terms`, `MoveRoute` (`repeat`, `skippable`, `commands.count`), `overlap_forbidden`, verificação obrigatória dos 3 veículos (`boat`, `ship`, `airship`) e separação explícita de `encoding_non_utf8_fields`: **765 valores comparados, 0 divergências estruturais**, e **3 campos Shift-JIS legados** (`ldb.terms.attacking`, `command_attack`, `command_defend`) auditados explicitamente.
+- **Contratos versionados e modularização do compilador em `integrations/md-assets/src/`:**
+  - Criado `compiler_contract.rs`: `BACKEND_ID = "megadrive-sgdk"`, `BACKEND_CONTRACT_VERSION = "1.0"`, `BACKEND_MANIFEST_SCHEMA = "sgd.md_backend_manifest.v1"`, `SUPPORTED_IR_VERSIONS = &["1.4", "1.5"]`, `BackendCompileConfig`, `BackendCapabilities`, `BackendHardwareBudget` (validando VRAM 64 KiB e DMA 7.680 B/frame fail-closed), `BackendBuildManifest` (com hashes SHA-256 de inputs e outputs) e `validate_ir_for_backend` + 4 testes unitários isolados.
+  - Extraídos `hardware_budget.rs` (layout e orçamento VDP de batalha/exploração), `sgdk_emitter.rs` (emissão C determinística + 2 testes unitários isolados) e `pipeline.rs` (`run_compile` retornando `BackendBuildManifest`, `run_cli`).
+  - Reduzido `integrations/md-assets/src/bin/md06_compile.rs` de **4.416 linhas para 8 linhas** (ponto de entrada fino).
+- **Regressão obrigatória MD08 e gates completos:**
+  - Duas builds limpas independentes (`make clean && make QA_AUTODEMO=0`): ROM **100% byte-idêntica** `ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49` (`MD08_REGRESSION_IDENTICAL=PASS`), preservando integralmente `PAL.02` (`oklab_chromatic_ramps`).
+  - Fallback `PAL.01` (`make palette-audit`): `patterns=32 source_pixels=47872 reconstruction_mismatches=0`.
+  - Workspace raiz (`fmt`, `clippy`, `test`), 7 crates MD (`clippy` + `test`, sendo `md-assets` com 73 testes), `verify_architecture_contracts.py` (`PASS`), `verify_ir_differential.py --include-qa-fixture --require-qa-fixture` (`PASS`), `make test` C e `git diff --check` passaram.
+- **Próxima etapa do roadmap:** `P2 — Refatoração do compilador` marcada como `DONE`; **`P2 — Refatoração do runtime`** promovida para `READY` em `docs/ROADMAP_CONSOLIDADO.md` e `docs/PARSER_CONSOLIDATION_INVENTORY.md`.
+
 ## 2026-12-28 — P1b Consolidação da IR Neutra RM2K3 v1.5, desacoplamento total dos backends e validação diferencial (`sgd-maker09.md`) — DONE
 
 - **Baseline de entrada:** `main@a81ab38` (`feat/md08-pal02-actor-graphics-selection`), ROM `ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49`, locks `megadrive` e `shared-architecture` (`agy-ir-consolidation-p1b-20261228`).
