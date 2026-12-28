@@ -37,6 +37,13 @@
 #define MD_VRAM_TILE_BYTES 32u
 #define MD_VRAM_MAX_BYTES 65536u
 #define MD_VRAM_MAX_TILES (MD_VRAM_MAX_BYTES / MD_VRAM_TILE_BYTES)
+/* SGDK reserves VDP tables (BG_A/BG_B/WINDOW/SAT/HScroll = 16 KiB = 512 tiles)
+ * and system font (FONT_LEN = 96 tiles) at the top of VRAM. */
+#define MD_VRAM_RESERVED_VDP_TABLES_TILES 512u
+#define MD_VRAM_FONT_TILES 96u
+#define MD_VRAM_USER_TILE_LIMIT (MD_VRAM_MAX_TILES - MD_VRAM_RESERVED_VDP_TABLES_TILES - MD_VRAM_FONT_TILES)
+#define MD_CRAM_PALETTE_BYTES 32u
+#define MD_SAT_ENTRY_BYTES 8u
 #define MD_DMA_MAX_BYTES_PER_FRAME 7680u
 #define MD_ASSET_DMA_TILES_PER_FRAME 220u
 #define MD_MAX_HARDWARE_SPRITES 80u
@@ -119,12 +126,17 @@ typedef struct {
 typedef struct {
     u16 vram_tiles_used;
     u16 vram_tiles_peak;
+    /* Active-display / VBlank DMA transfers per frame. */
     u16 dma_bytes_this_frame;
     u16 dma_bytes_peak_frame;
+    /* Scene-load DMA transfers while display is blanked (VDP_setEnable(FALSE)). */
+    u32 dma_bytes_load_scene;
+    u16 dma_bytes_load_peak_chunk;
     u8 sprites_this_frame;
     u8 sprites_peak_frame;
     u8 vram_budget_exceeded;
     u8 dma_budget_exceeded;
+    u8 vram_load_aborted_count;
 } ResourceTelemetry;
 
 typedef struct {

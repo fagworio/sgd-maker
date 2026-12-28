@@ -3,6 +3,7 @@
 
 u8 resource_plan_explore_vram(
     u16 tile_user_index,
+    u16 max_user_tile_end,
     u16 map_tile_count,
     u16 event_sprite_vram_tiles,
     u16 event_tile_graphic_count,
@@ -11,6 +12,7 @@ u8 resource_plan_explore_vram(
     ExploreVramLayout *out
 ) {
     u32 cursor = tile_user_index;
+    u32 limit = (max_user_tile_end <= MD_VRAM_MAX_TILES) ? max_user_tile_end : MD_VRAM_MAX_TILES;
     memset(out, 0, sizeof(*out));
     out->map_vram_tile = (u16)cursor;
     cursor += map_tile_count;
@@ -28,12 +30,14 @@ u8 resource_plan_explore_vram(
     cursor += system2_tile_count;
 
     out->end_vram_tile = (cursor <= 0xFFFFu) ? (u16)cursor : 0xFFFFu;
-    out->fits_vram = (u8)(cursor <= MD_VRAM_MAX_TILES);
+    out->max_user_tile_end = (u16)limit;
+    out->fits_vram = (u8)(cursor <= limit && limit > tile_user_index);
     return out->fits_vram;
 }
 
 u8 resource_plan_battle_vram(
     u16 tile_user_index,
+    u16 max_user_tile_end,
     u16 bg_tile_count,
     u8 max_party,
     u16 enemy_tile_count,
@@ -42,6 +46,7 @@ u8 resource_plan_battle_vram(
     BattleVramLayout *out
 ) {
     u32 cursor = tile_user_index;
+    u32 limit = (max_user_tile_end <= MD_VRAM_MAX_TILES) ? max_user_tile_end : MD_VRAM_MAX_TILES;
     memset(out, 0, sizeof(*out));
     out->bg_vram_tile = (u16)cursor;
     cursor += bg_tile_count;
@@ -59,8 +64,24 @@ u8 resource_plan_battle_vram(
     cursor += system2_tile_count;
 
     out->end_vram_tile = (cursor <= 0xFFFFu) ? (u16)cursor : 0xFFFFu;
-    out->fits_vram = (u8)(cursor <= MD_VRAM_MAX_TILES);
+    out->max_user_tile_end = (u16)limit;
+    out->fits_vram = (u8)(cursor <= limit && limit > tile_user_index);
     return out->fits_vram;
+}
+
+u8 resource_gate_vram_layout(ResourceTelemetry *t, u8 fits_vram, u16 end_vram_tile) {
+    if (!fits_vram) {
+        t->vram_budget_exceeded = 1;
+        if (t->vram_load_aborted_count < 255) {
+            t->vram_load_aborted_count++;
+        }
+        return 0;
+    }
+    t->vram_tiles_used = end_vram_tile;
+    if (end_vram_tile > t->vram_tiles_peak) {
+        t->vram_tiles_peak = end_vram_tile;
+    }
+    return 1;
 }
 
 void resource_telemetry_reset(ResourceTelemetry *t) {
@@ -70,6 +91,10 @@ void resource_telemetry_reset(ResourceTelemetry *t) {
 void resource_telemetry_frame_begin(ResourceTelemetry *t) {
     t->dma_bytes_this_frame = 0;
     t->sprites_this_frame = 0;
+}
+
+void resource_telemetry_load_begin(ResourceTelemetry *t) {
+    t->dma_bytes_load_scene = 0;
 }
 
 void resource_telemetry_record_dma(ResourceTelemetry *t, u16 bytes) {
@@ -83,6 +108,13 @@ void resource_telemetry_record_dma(ResourceTelemetry *t, u16 bytes) {
     }
 }
 
+void resource_telemetry_record_load_dma(ResourceTelemetry *t, u16 bytes) {
+    t->dma_bytes_load_scene += (u32)bytes;
+    if (bytes > t->dma_bytes_load_peak_chunk) {
+        t->dma_bytes_load_peak_chunk = bytes;
+    }
+}
+
 void resource_telemetry_record_sprites(ResourceTelemetry *t, u8 sprite_count) {
     t->sprites_this_frame = sprite_count;
     if (sprite_count > t->sprites_peak_frame) {
@@ -90,12 +122,12 @@ void resource_telemetry_record_sprites(ResourceTelemetry *t, u8 sprite_count) {
     }
 }
 
-void resource_telemetry_set_vram_usage(ResourceTelemetry *t, u16 tiles_used) {
+void resource_telemetry_set_vram_usage(ResourceTelemetry *t, u16 tiles_used, u16 limit_tiles) {
     t->vram_tiles_used = tiles_used;
     if (tiles_used > t->vram_tiles_peak) {
         t->vram_tiles_peak = tiles_used;
     }
-    if (tiles_used > MD_VRAM_MAX_TILES) {
+    if (tiles_used > limit_tiles) {
         t->vram_budget_exceeded = 1;
     }
 }
@@ -110,9 +142,8 @@ void resource_load_tiles_staggered(
     for (u16 offset = 0; offset < tile_count; offset += MD_ASSET_DMA_TILES_PER_FRAME) {
         u16 count = (u16)(tile_count - offset);
         if (count > MD_ASSET_DMA_TILES_PER_FRAME) count = MD_ASSET_DMA_TILES_PER_FRAME;
-        resource_telemetry_frame_begin(&res->telemetry);
         VDP_loadTileData((const u32 *)tiles[offset], (u16)(tile_base + offset), count, DMA);
-        resource_telemetry_record_dma(&res->telemetry, (u16)(count * MD_VRAM_TILE_BYTES));
+        resource_telemetry_record_load_dma(&res->telemetry, (u16)(count * MD_VRAM_TILE_BYTES));
         VDP_waitVSync();
     }
 }
@@ -131,10 +162,12 @@ void resource_load_map_c_animation_frame(VdpResourceState *res) {
     }
 }
 
-void resource_load_explore_vram(VdpResourceState *res) {
+u8 resource_load_explore_vram(VdpResourceState *res) {
     ExploreVramLayout layout;
-    resource_plan_explore_vram(
+    u16 vram_limit = (u16)(TILE_USER_MAX_INDEX + 1u);
+    u8 fits = resource_plan_explore_vram(
         TILE_USER_INDEX,
+        vram_limit,
         MD08_MAP_TILE_COUNT,
         MD08_EVENT_SPRITE_VRAM_TILES,
         MD04_EVENT_TILE_GRAPHIC_COUNT,
@@ -142,6 +175,10 @@ void resource_load_explore_vram(VdpResourceState *res) {
         MD08_SYSTEM2_TILE_COUNT,
         &layout
     );
+    /* Fail-closed: abort before any CRAM/VRAM transfer if layout exceeds safe user tile space. */
+    if (!resource_gate_vram_layout(&res->telemetry, fits, layout.end_vram_tile)) {
+        return 0;
+    }
 
     res->map_c_anim_vram_tile = layout.map_c_anim_vram_tile;
     res->hero_vram_tile = layout.hero_vram_tile;
@@ -159,12 +196,15 @@ void resource_load_explore_vram(VdpResourceState *res) {
         res->last_event_graphic_frame[i] = 255;
     }
 
+    resource_telemetry_load_begin(&res->telemetry);
     PAL_setPalette(PAL0, md08_explore_pal0, DMA);
     PAL_setPalette(PAL1, md08_explore_pal1, DMA);
     PAL_setPalette(PAL2, md08_explore_pal2, DMA);
     PAL_setPalette(PAL3, md08_system_palette, DMA);
+    resource_telemetry_record_load_dma(&res->telemetry, (u16)(4u * MD_CRAM_PALETTE_BYTES));
 
     VDP_loadTileData((const u32 *)md08_map_tiles_data, layout.map_vram_tile, MD08_MAP_TILE_COUNT, DMA);
+    resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_MAP_TILE_COUNT * MD_VRAM_TILE_BYTES));
     resource_load_map_c_animation_frame(res);
     if (MD04_EVENT_TILE_GRAPHIC_COUNT > 0) {
         VDP_loadTileData(
@@ -173,16 +213,24 @@ void resource_load_explore_vram(VdpResourceState *res) {
             MD04_EVENT_TILE_GRAPHIC_COUNT * 4,
             DMA
         );
+        resource_telemetry_record_load_dma(
+            &res->telemetry,
+            (u16)((MD04_EVENT_TILE_GRAPHIC_COUNT * 4u) * MD_VRAM_TILE_BYTES)
+        );
     }
     VDP_loadTileData((const u32 *)md08_ui_tiles, res->ui_vram_tile, MD08_UI_TILE_COUNT, DMA);
+    resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_UI_TILE_COUNT * MD_VRAM_TILE_BYTES));
     VDP_loadTileData((const u32 *)md08_system2_tiles, res->system2_vram_tile, MD08_SYSTEM2_TILE_COUNT, DMA);
-    resource_telemetry_set_vram_usage(&res->telemetry, layout.end_vram_tile);
+    resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_SYSTEM2_TILE_COUNT * MD_VRAM_TILE_BYTES));
+    return 1;
 }
 
-void resource_load_battle_vram(VdpResourceState *res) {
+u8 resource_load_battle_vram(VdpResourceState *res) {
     BattleVramLayout layout;
-    resource_plan_battle_vram(
+    u16 vram_limit = (u16)(TILE_USER_MAX_INDEX + 1u);
+    u8 fits = resource_plan_battle_vram(
         TILE_USER_INDEX,
+        vram_limit,
         MD08_BG_TILE_COUNT,
         MD05_MAX_PARTY,
         MD08_ENEMY_TILE_COUNT,
@@ -190,6 +238,10 @@ void resource_load_battle_vram(VdpResourceState *res) {
         MD08_SYSTEM2_TILE_COUNT,
         &layout
     );
+    /* Fail-closed: abort before any CRAM/VRAM transfer if layout exceeds safe user tile space. */
+    if (!resource_gate_vram_layout(&res->telemetry, fits, layout.end_vram_tile)) {
+        return 0;
+    }
 
     for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
         res->battle_hero_vram_tile[i] = layout.battle_hero_vram_tile[i];
@@ -199,15 +251,17 @@ void resource_load_battle_vram(VdpResourceState *res) {
     res->ui_vram_tile = layout.ui_vram_tile;
     res->system2_vram_tile = layout.system2_vram_tile;
 
+    resource_telemetry_load_begin(&res->telemetry);
     PAL_setPalette(PAL0, md08_battle_pal0, DMA);
     PAL_setPalette(PAL1, md08_battle_pal1, DMA);
     PAL_setPalette(PAL2, md08_battle_pal2, DMA);
     PAL_setPalette(PAL3, md08_system_palette, DMA);
+    resource_telemetry_record_load_dma(&res->telemetry, (u16)(4u * MD_CRAM_PALETTE_BYTES));
 
     resource_load_tiles_staggered(res, md08_bg_tiles, layout.bg_vram_tile, MD08_BG_TILE_COUNT);
     resource_load_tiles_staggered(res, md08_enemy_tiles, res->battle_enemy_vram_tile, MD08_ENEMY_TILE_COUNT);
     resource_load_tiles_staggered(res, md08_ui_tiles, res->ui_vram_tile, MD08_UI_TILE_COUNT);
     resource_load_tiles_staggered(res, md08_system2_tiles, res->system2_vram_tile, MD08_SYSTEM2_TILE_COUNT);
-    resource_telemetry_set_vram_usage(&res->telemetry, layout.end_vram_tile);
+    return 1;
 }
 #endif

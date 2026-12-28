@@ -80,12 +80,17 @@ flowchart TD
 
 ### Baseline física verificada (`Map0002` + Batalha `Grassland 2`)
 
+> [!IMPORTANT]
+> **Gates fail-closed e telemetria DMA (corrigidos na auditoria P2 Matriz):**
+> - `resource_load_explore_vram()` e `resource_load_battle_vram()` verificam explicitamente `resource_gate_vram_layout()` contra `TILE_USER_MAX_INDEX + 1` (respeitando os 16 KiB de tabelas VDP `0xC000..0xFFFF` e os 96 tiles da fonte `FONT_LEN`, limite seguro de `1.440` tiles de usuário no host), abortando com `0` transferências e incrementando `vram_load_aborted_count` se o layout exceder o limite.
+> - `ResourceTelemetry` separa explicitamente transferências durante display ativo/VBlank (`dma_bytes_this_frame` / `dma_bytes_peak_frame`: tiles de herói, sprites de eventos, C-anim, pose de batalha, tint CRAM `3×32 B` e SAT `spr_idx × 8 B`) de transferências de carregamento de cena com display desligado (`dma_bytes_load_scene` / `dma_bytes_load_peak_chunk`: mapa, fundo, inimigos, UI, System2A e paletas `4×32 B`).
+
 | Recurso | Estimativa Compilador (`md06_budget_report.json`) | Limite Hardware | Margem | Validação Runtime (`resource_mgr.c`) |
 | --- | ---: | ---: | ---: | --- |
-| VRAM — armazenamento mapa | 19.008 B (29,0%) | 65.536 B | 46.528 B | `resource_plan_explore_vram` fail-closed (`<= 2.048` tiles) |
-| VRAM — exploração | 32.992 B (50,3%) | 65.536 B | 32.544 B | `ResourceTelemetry.vram_tiles_peak` + `vram_budget_exceeded` |
-| VRAM — batalha | 54.944 B (83,8%) | 65.536 B | 10.592 B | `resource_plan_battle_vram` fail-closed (`<= 2.048` tiles) |
-| DMA — exploração / frame | 1.920 B/frame (25,0%) | 7.680 B/frame | 5.760 B/frame | `ResourceTelemetry.dma_bytes_peak_frame` |
+| VRAM — armazenamento mapa | 19.008 B (29,0%) | 65.536 B | 46.528 B | `resource_plan_explore_vram` fail-closed (`<= TILE_USER_MAX_INDEX + 1`) |
+| VRAM — exploração | 32.992 B (50,3%) | 65.536 B | 32.544 B | `resource_gate_vram_layout` + `vram_load_aborted_count` |
+| VRAM — batalha | 54.944 B (83,8%) | 65.536 B | 10.592 B | `resource_plan_battle_vram` fail-closed (`<= TILE_USER_MAX_INDEX + 1`) |
+| DMA — exploração / frame | 1.920 B/frame (25,0%) | 7.680 B/frame | 5.760 B/frame | `dma_bytes_peak_frame` (tiles + CRAM tint + SAT) |
 | DMA — batalha / frame | 7.040 B/frame (91,7%) | 7.680 B/frame | **640 B/frame** | `resource_load_tiles_staggered` (cap 220 tiles = 7.040 B/frame) |
 | CRAM | 4 bancos × 16 cores | 4 bancos | 0 | `PAL0..PAL3` (`PAL.02` `oklab_chromatic_ramps`, fallback `PAL.01`) |
 | SRAM | 192 B (2 slots × 96 B) | 64 KiB cart | 65.344 B | `sizeof(Md07SaveData) <= 96` verificado em teste C |

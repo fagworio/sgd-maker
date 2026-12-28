@@ -92,8 +92,8 @@ static void test_party_domain(void) {
 
 static void test_resource_budgets_and_telemetry(void) {
     ExploreVramLayout exp_layout;
-    /* Baseline Map0002 explore VRAM budget (32,992 B = 1,031 tiles <= 2,048). */
-    assert(resource_plan_explore_vram(16, 594, 24, 15, 17, 20, &exp_layout) == 1);
+    /* Baseline Map0002 explore VRAM fits safely within user tile space (<= 1,440 tiles before font/VDP tables). */
+    assert(resource_plan_explore_vram(16, MD_VRAM_USER_TILE_LIMIT, 594, 24, 15, 17, 20, &exp_layout) == 1);
     assert(exp_layout.map_vram_tile == 16);
     assert(exp_layout.map_c_anim_vram_tile == 610);
     assert(exp_layout.hero_vram_tile == 622);
@@ -102,38 +102,60 @@ static void test_resource_budgets_and_telemetry(void) {
     assert(exp_layout.ui_vram_tile == 718);
     assert(exp_layout.system2_vram_tile == 735);
     assert(exp_layout.end_vram_tile == 755);
+    assert(exp_layout.end_vram_tile <= MD_VRAM_USER_TILE_LIMIT);
 
-    /* Overflow detection must fail closed. */
-    ExploreVramLayout overflow_exp;
-    assert(resource_plan_explore_vram(16, 2040, 24, 0, 17, 20, &overflow_exp) == 0);
-    assert(overflow_exp.fits_vram == 0);
+    /* Negative test: encroaching into SGDK reserved font/VDP table region (>= 1,440 tiles) must fail closed. */
+    ExploreVramLayout vdp_table_overlap;
+    assert(resource_plan_explore_vram(16, MD_VRAM_USER_TILE_LIMIT, 1380, 24, 15, 17, 20, &vdp_table_overlap) == 0);
+    assert(vdp_table_overlap.fits_vram == 0);
+    assert(vdp_table_overlap.end_vram_tile > MD_VRAM_USER_TILE_LIMIT);
+
+    /* Negative test: fail-closed gate must reject invalid layout before any VDP write and increment abort counter. */
+    ResourceTelemetry t;
+    resource_telemetry_reset(&t);
+    assert(resource_gate_vram_layout(&t, vdp_table_overlap.fits_vram, vdp_table_overlap.end_vram_tile) == 0);
+    assert(t.vram_budget_exceeded == 1);
+    assert(t.vram_load_aborted_count == 1);
+    assert(t.vram_tiles_used == 0);
+    assert(t.dma_bytes_load_scene == 0);
 
     BattleVramLayout bat_layout;
-    /* Baseline battle VRAM budget (<= 2,048 tiles). */
-    assert(resource_plan_battle_vram(16, 720, MD05_MAX_PARTY, 480, 17, 20, &bat_layout) == 1);
+    /* Baseline battle VRAM fits safely within user tile space (<= 1,440 tiles). */
+    assert(resource_plan_battle_vram(16, MD_VRAM_USER_TILE_LIMIT, 720, MD05_MAX_PARTY, 480, 17, 20, &bat_layout) == 1);
     assert(bat_layout.battle_hero_vram_tile[0] == 736);
     assert(bat_layout.battle_hero_vram_tile[1] == 772);
     assert(bat_layout.battle_enemy_vram_tile == 880);
     assert(bat_layout.fits_vram == 1);
 
+    /* Negative test: battle overflow into reserved VDP tables fails closed. */
     BattleVramLayout overflow_bat;
-    assert(resource_plan_battle_vram(16, 1800, MD05_MAX_PARTY, 400, 17, 20, &overflow_bat) == 0);
+    assert(resource_plan_battle_vram(16, MD_VRAM_USER_TILE_LIMIT, 950, MD05_MAX_PARTY, 400, 17, 20, &overflow_bat) == 0);
+    assert(resource_gate_vram_layout(&t, overflow_bat.fits_vram, overflow_bat.end_vram_tile) == 0);
+    assert(t.vram_load_aborted_count == 2);
 
-    /* Telemetry tracks frame DMA/sprite peaks and detects budget breach. */
-    ResourceTelemetry t;
+    /* Telemetry distinguishes blanked scene-load DMA from active-display/VBlank frame DMA. */
     resource_telemetry_reset(&t);
-    resource_telemetry_set_vram_usage(&t, 1717);
-    assert(t.vram_tiles_peak == 1717);
+    assert(resource_gate_vram_layout(&t, bat_layout.fits_vram, bat_layout.end_vram_tile) == 1);
+    assert(t.vram_tiles_peak == bat_layout.end_vram_tile);
     assert(t.vram_budget_exceeded == 0);
 
+    resource_telemetry_load_begin(&t);
+    resource_telemetry_record_load_dma(&t, 4 * MD_CRAM_PALETTE_BYTES);
+    resource_telemetry_record_load_dma(&t, 7040);
+    assert(t.dma_bytes_load_scene == 7168);
+    assert(t.dma_bytes_load_peak_chunk == 7040);
+    assert(t.dma_bytes_this_frame == 0);
+    assert(t.dma_budget_exceeded == 0);
+
     resource_telemetry_frame_begin(&t);
-    resource_telemetry_record_dma(&t, 7040);
+    resource_telemetry_record_dma(&t, 1152); /* hero pose 36 tiles */
+    resource_telemetry_record_dma(&t, 28 * MD_SAT_ENTRY_BYTES); /* SAT 28 sprites */
     resource_telemetry_record_sprites(&t, 28);
-    assert(t.dma_bytes_peak_frame == 7040);
+    assert(t.dma_bytes_peak_frame == 1376);
     assert(t.sprites_peak_frame == 28);
     assert(t.dma_budget_exceeded == 0);
 
-    resource_telemetry_record_dma(&t, 700);
+    resource_telemetry_record_dma(&t, 7000);
     assert(t.dma_budget_exceeded == 1);
 }
 

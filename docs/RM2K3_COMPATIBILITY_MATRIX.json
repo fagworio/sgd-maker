@@ -1,8 +1,8 @@
 {
   "schema": "sgd.rm2k3_compatibility_matrix.v1",
   "generated_at": "2026-12-28",
-  "baseline_commit": "316e069d9ace06775d536dfd175dbc3b862f8dca",
-  "rom_sha256": "dc9c57e2a20ade0be0086e0bfc37d7e95213f472305a13e5d36d48a3d00889da",
+  "baseline_commit": "eb15c0e15b30e2f13649e5ebf4b751587136ca3c",
+  "rom_sha256": "b65fb0f100b5cf771887d9e08851cd7aab176aecaf8162063724b185413d81e6",
   "fixture_scope": "SGD Maker QA Fixture (Map0002 Brian's House, Map0003 World, Troop 1 Grassland 2)",
   "resources": [
     {
@@ -16,7 +16,12 @@
       "rpg_rt_evidence": "QA fixture boots in RPG_RT.exe (Map0002 verified)",
       "megadrive_evidence": "ROM ba2973a5... byte-identical across 2 clean builds after P2 compiler refactor",
       "known_limitations": "Legacy non-UTF-8 codepages (e.g. 3 Shift-JIS Terms in QA fixture: attacking, command_attack, command_defend) are decoded as lossy UTF-8; Terrain/Vehicle/Terms runtime execution planned in P2 Runtime+",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "PARTIAL",
+      "visual_parity": "N/A",
+      "temporal_parity": "N/A",
+      "difference_classification": "legacy_encoding_and_runtime_subset",
+      "known_gaps": "3 Shift-JIS Terms + 24 additional legacy Japanese Terms in LDB decoded as lossy UTF-8; Terrain/Vehicle not executed in MD runtime"
     },
     {
       "rm2k3_id": "gfx.chipset_tilemap",
@@ -27,9 +32,14 @@
       "runtime_support": "BG_B + BG_A nametables + CRAM PAL0/PAL1",
       "tests": "md-map (23 tests), md-gfx (15 tests), md-assets palette & trace tests",
       "rpg_rt_evidence": "rpg-rt-testplay.png (Map0002)",
-      "megadrive_evidence": "exploration.png 08555fa2..., comparison.png e51c238c..., diff_board_4panel.png b6a86641... (MAE RGB 44.47)",
+      "megadrive_evidence": "p2_matrix_explore_diff_board.png (MAE RGB 42.73/255 vs RPG_RT.exe, PAL.02 oklab_chromatic_ramps, D11 lilac preserved)",
       "known_limitations": "BGR9 15-color bank competition causes chromatic shifts on lilac walls (D11) and floor",
-      "status": "VERIFIED_QA_FIXTURE"
+      "status": "VERIFIED_QA_FIXTURE",
+      "semantic_parity": "VERIFIED_QA_FIXTURE",
+      "visual_parity": "ACCEPTED_PHYSICAL_LIMITATION",
+      "temporal_parity": "N/A",
+      "difference_classification": "accepted_physical_limitation",
+      "known_gaps": "BGR9 512-color + 4x15 CRAM banks; MAE improved 44.47 -> 42.73/255 with PAL.02 oklab_chromatic_ramps (D11 lilac preserved)"
     },
     {
       "rm2k3_id": "gfx.autotiles",
@@ -42,7 +52,12 @@
       "rpg_rt_evidence": "rpg-rt-testplay.png (Map0002 D1/D2/D5/D11)",
       "megadrive_evidence": "comparison.png e51c238c... (D11 5-stage trace, 0 trace diagnostics)",
       "known_limitations": "Visual parity verified on QA fixture patterns; full 50-variant visual corpus pending",
-      "status": "VERIFIED_QA_FIXTURE"
+      "status": "VERIFIED_QA_FIXTURE",
+      "semantic_parity": "VERIFIED_QA_FIXTURE",
+      "visual_parity": "VERIFIED_QA_FIXTURE",
+      "temporal_parity": "N/A",
+      "difference_classification": "accepted_physical_limitation",
+      "known_gaps": "48-variant D-block autotiles verified on Map0002; full 50-variant corpus pending"
     },
     {
       "rm2k3_id": "gfx.water_c_animation",
@@ -52,10 +67,15 @@
       "backend_support": "C-animation 4-frame overlay + water 3-frame animation",
       "runtime_support": "VRAM DMA frame swap every 6 ticks",
       "tests": "c_animation_trace_uses_runtime_vram_slots_and_checks_all_frames",
-      "rpg_rt_evidence": "NOT_RUN (temporal side-by-side capture pending)",
-      "megadrive_evidence": "Map0002 fireplace flame C-animation verified (333 px delta at 120 ms)",
+      "rpg_rt_evidence": "rpgrt_01_explore_start.png vs rpgrt_01b_explore_anim.png (192 px delta at 250 ms)",
+      "megadrive_evidence": "01_explore_start.png vs 01b_explore_anim.png (327 px delta at 250 ms)",
       "known_limitations": "Map0003 water animation temporal side-by-side vs RPG_RT not yet captured",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "VERIFIED_QA_FIXTURE",
+      "visual_parity": "PARTIAL",
+      "temporal_parity": "VERIFIED_QA_FIXTURE",
+      "difference_classification": "documented_adaptation",
+      "known_gaps": "Fireplace C-animation confirmed temporally in both RPG_RT (192 px/250ms) and BlastEm (327 px/250ms); Map0003 water side-by-side pending"
     },
     {
       "rm2k3_id": "gfx.charset_sprites",
@@ -68,7 +88,12 @@
       "rpg_rt_evidence": "rpg-rt-testplay.png (Hero Actor4[0], NPC Actor1[0], Door Object1[0])",
       "megadrive_evidence": "exploration.png + gameplay.mp4 369c2777... (0 lost opaque pixels across 7276 px)",
       "known_limitations": "Translucent flag approximated by 50% checkerboard stipple (VDP has no sprite alpha)",
-      "status": "VERIFIED_QA_FIXTURE"
+      "status": "VERIFIED_QA_FIXTURE",
+      "semantic_parity": "VERIFIED_QA_FIXTURE",
+      "visual_parity": "ACCEPTED_PHYSICAL_LIMITATION",
+      "temporal_parity": "VERIFIED_QA_FIXTURE",
+      "difference_classification": "accepted_physical_limitation",
+      "known_gaps": "0 lost opaque pixels across 12 frames; translucent NPC uses 50% checkerboard stipple (no VDP sprite alpha)"
     },
     {
       "rm2k3_id": "gfx.tile_events",
@@ -81,7 +106,12 @@
       "rpg_rt_evidence": "rpg-rt-testplay.png (ladder idx=46, red diary idx=79, tree canopies idx=2/4/5)",
       "megadrive_evidence": "exploration.png 08555fa2... (red diary PAL0, ladder/canopies PAL1)",
       "known_limitations": "Translucent tile-events use 50% stipple",
-      "status": "VERIFIED_QA_FIXTURE"
+      "status": "VERIFIED_QA_FIXTURE",
+      "semantic_parity": "VERIFIED_QA_FIXTURE",
+      "visual_parity": "VERIFIED_QA_FIXTURE",
+      "temporal_parity": "N/A",
+      "difference_classification": "accepted_physical_limitation",
+      "known_gaps": "Opaque tile-events (red diary PAL0, ladder/canopies PAL1) verified vs RPG_RT"
     },
     {
       "rm2k3_id": "gfx.layer_priority",
@@ -91,10 +121,15 @@
       "backend_support": "vdp_priority bit + Y-sort relative to hero",
       "runtime_support": "append_event_sprites in_front/behind hero",
       "tests": "event_vm_menu_test.c",
-      "rpg_rt_evidence": "rpg-rt-testplay.png (canopies AbovePlayer, NPC/hero Y-order)",
-      "megadrive_evidence": "exploration.png + menu.png 0957888c...",
+      "rpg_rt_evidence": "rpgrt_02_explore_moved.png (lower wall top edge occludes hero feet)",
+      "megadrive_evidence": "p2_matrix_movement_priority_board.png (gap explicitly classified)",
       "known_limitations": "Expand occlusion scenarios across multiple maps",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "PARTIAL",
+      "visual_parity": "PARTIAL",
+      "temporal_parity": "N/A",
+      "difference_classification": "partial_runtime_gap",
+      "known_gaps": "Differential RPG_RT x BlastEm movement capture detected lower-wall top-edge star-priority occlusion gap over hero feet"
     },
     {
       "rm2k3_id": "ui.system_system2",
@@ -107,7 +142,12 @@
       "rpg_rt_evidence": "NOT_RUN (menu/battle RPG_RT reference capture pending)",
       "megadrive_evidence": "menu.png 0957888c..., battle.png 7c5a64ec...",
       "known_limitations": "Uses SGDK built-in ASCII font; RM2K3 bitmap/TTF font not yet imported",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "PARTIAL",
+      "visual_parity": "DOCUMENTED_ADAPTATION",
+      "temporal_parity": "N/A",
+      "difference_classification": "documented_adaptation",
+      "known_gaps": "SGDK built-in ASCII font instead of RM2K3 bitmap/TTF font; menu RPG_RT capture blocked on Map0002 due to map menu lock"
     },
     {
       "rm2k3_id": "event.dialog_choices",
@@ -120,7 +160,12 @@
       "rpg_rt_evidence": "NOT_RUN (dialog RPG_RT capture pending)",
       "megadrive_evidence": "Verified in C VM tests and BlastEm runtime",
       "known_limitations": "ASCII-only string table (non-ASCII rejected fail-closed, e.g. Map0001 event 11)",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "PARTIAL",
+      "visual_parity": "NOT_RUN",
+      "temporal_parity": "NOT_RUN",
+      "difference_classification": "insufficient_evidence",
+      "known_gaps": "ASCII-only fail-closed string table; RPG_RT dialog side-by-side capture pending"
     },
     {
       "rm2k3_id": "event.faces_pictures",
@@ -133,7 +178,12 @@
       "rpg_rt_evidence": "NOT_RUN",
       "megadrive_evidence": "Unit-tested in C VM and strict build (0 unsupported in Map0002/Map0003)",
       "known_limitations": "48x48 face portraits and Picture PNG layers not rendered in VDP",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "PARTIAL",
+      "visual_parity": "UNSUPPORTED_FEATURE",
+      "temporal_parity": "PARTIAL",
+      "difference_classification": "unsupported_feature",
+      "known_gaps": "48x48 face portraits and Picture PNG layers not rendered on VDP"
     },
     {
       "rm2k3_id": "event.common_events_move_route",
@@ -146,7 +196,12 @@
       "rpg_rt_evidence": "NOT_RUN",
       "megadrive_evidence": "Unit-tested in C VM",
       "known_limitations": "CommonEvent bytecode table and full RM2K3 MoveRoute execution not yet implemented",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "PARTIAL",
+      "visual_parity": "NOT_RUN",
+      "temporal_parity": "NOT_RUN",
+      "difference_classification": "unsupported_feature",
+      "known_gaps": "Parsed into IR v1.5; CommonEvent bytecode table and full MoveRoute runtime execution pending"
     },
     {
       "rm2k3_id": "event.switches_variables_flow",
@@ -159,7 +214,12 @@
       "rpg_rt_evidence": "NOT_RUN",
       "megadrive_evidence": "Unit-tested in Rust and C; Tint BGR9 and InputNumber verified in C tests",
       "known_limitations": "Switch/variable limits bounded to 256/128 in Work RAM",
-      "status": "VERIFIED_UNIT"
+      "status": "VERIFIED_UNIT",
+      "semantic_parity": "VERIFIED_UNIT",
+      "visual_parity": "N/A",
+      "temporal_parity": "NOT_RUN",
+      "difference_classification": "insufficient_evidence",
+      "known_gaps": "256 switches / 128 variables verified in Rust/C unit tests; RPG_RT interactive side-by-side pending"
     },
     {
       "rm2k3_id": "event.map_transfer",
@@ -172,7 +232,12 @@
       "rpg_rt_evidence": "NOT_RUN",
       "megadrive_evidence": "Strict compilation passes for Map0002->Map0001/Map0003 and Map0003->Map0002",
       "known_limitations": "Multi-map resident ROM switching deferred beyond single-map MD08 demo",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "PARTIAL",
+      "visual_parity": "NOT_RUN",
+      "temporal_parity": "NOT_RUN",
+      "difference_classification": "unsupported_feature",
+      "known_gaps": "Strict compilation validated for Map0002<->Map0003; multi-map resident ROM switching deferred"
     },
     {
       "rm2k3_id": "ui.main_menu",
@@ -185,7 +250,12 @@
       "rpg_rt_evidence": "NOT_RUN (RPG_RT menu screenshot pending)",
       "megadrive_evidence": "menu.png 0957888c... (cursor ->, upper scene sprites preserved)",
       "known_limitations": "Layout adapted for 320x224 Mega Drive; not 1:1 RM2K3 menu layout",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "PARTIAL",
+      "visual_parity": "DOCUMENTED_ADAPTATION",
+      "temporal_parity": "N/A",
+      "difference_classification": "documented_adaptation",
+      "known_gaps": "320x224 Mega Drive layout adaptation; Map0002 RPG_RT menu disabled by map event"
     },
     {
       "rm2k3_id": "db.inventory_equipment",
@@ -198,7 +268,12 @@
       "rpg_rt_evidence": "NOT_RUN",
       "megadrive_evidence": "Verified in C battle FSM tests and menu runtime",
       "known_limitations": "Armor/helmet/accessory equip slots in runtime menu partial",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "PARTIAL",
+      "visual_parity": "NOT_RUN",
+      "temporal_parity": "N/A",
+      "difference_classification": "partial_runtime_gap",
+      "known_gaps": "Weapon/shield + medicine verified in C unit tests; armor/helmet/accessory slots partial"
     },
     {
       "rm2k3_id": "battle.atb_system",
@@ -209,9 +284,14 @@
       "runtime_support": "battle_fsm.c + battle_layout.c + in-place WINDOW UI",
       "tests": "md-battle (10 tests), battle_layout_test.c, battle_fsm_test.c",
       "rpg_rt_evidence": "NOT_RUN (Map0002 has no random encounter; RPG_RT battle capture pending)",
-      "megadrive_evidence": "battle.png 7c5a64ec..., 92-frame FSM stability audit (0 drops_to_zero across 4 UI regions), hero facing left",
+      "megadrive_evidence": "110-frame 5-region temporal stability audit (0 border/enemy/group/log/field drops, 0 isolated command flicker)",
       "known_limitations": "Battle DMA budget estimated at 7040/7680 B/frame (91.7%, 640 B margin)",
-      "status": "VERIFIED_MD_ONLY"
+      "status": "VERIFIED_MD_ONLY",
+      "semantic_parity": "VERIFIED_MD_ONLY",
+      "visual_parity": "VERIFIED_MD_ONLY",
+      "temporal_parity": "VERIFIED_MD_ONLY",
+      "difference_classification": "insufficient_evidence",
+      "known_gaps": "110/110 frames 5-region temporal stability (0 border/panel drops, 0 isolated command flicker); RPG_RT battle capture pending (Map0002 has no encounter)"
     },
     {
       "rm2k3_id": "db.skills_states",
@@ -224,7 +304,12 @@
       "rpg_rt_evidence": "NOT_RUN",
       "megadrive_evidence": "Verified in C battle_fsm_test.c",
       "known_limitations": "Full RM2K3 state resistance/attribute curves not yet mapped",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "PARTIAL",
+      "visual_parity": "NOT_RUN",
+      "temporal_parity": "NOT_RUN",
+      "difference_classification": "partial_runtime_gap",
+      "known_gaps": "Damage/heal/poison/defend/dead verified in battle_fsm_test.c; full RM2K3 resistance curves pending"
     },
     {
       "rm2k3_id": "audio.bgm_sfx",
@@ -237,7 +322,12 @@
       "rpg_rt_evidence": "NOT_RUN (MIDI/WAV auditory comparison pending)",
       "megadrive_evidence": "gameplay.mp4 369c2777... (-24.1 dB mean / -13.4 dB peak; YM2612 ch0-2 & ch5 DAC active)",
       "known_limitations": "Direct MIDI->VGM automated conversion not yet implemented",
-      "status": "PARTIAL"
+      "status": "PARTIAL",
+      "semantic_parity": "PARTIAL",
+      "visual_parity": "N/A",
+      "temporal_parity": "PARTIAL",
+      "difference_classification": "documented_adaptation",
+      "known_gaps": "XGM2 FM + 9 PCM SFX verified (-23.21 dBFS YM2612 ch0); direct MIDI->VGM conversion not yet automated"
     },
     {
       "rm2k3_id": "system.save_load_sram",
@@ -250,9 +340,54 @@
       "rpg_rt_evidence": "NOT_RUN",
       "megadrive_evidence": "save.sram (32768 B, SHA 4a7864e0...) persisted and loaded after cold boot (LOADED SLOT 1 (LV1 50G))",
       "known_limitations": "Persists party/position/switches/variables subset; full LSD schema not applicable to MD SRAM",
-      "status": "VERIFIED_MD_ONLY"
+      "status": "VERIFIED_MD_ONLY",
+      "semantic_parity": "VERIFIED_MD_ONLY",
+      "visual_parity": "N/A",
+      "temporal_parity": "VERIFIED_MD_ONLY",
+      "difference_classification": "documented_adaptation",
+      "known_gaps": "2-container cold boot SRAM (32 KiB, SGD7 v1, LOADED SLOT 1) verified; binary save compatibility with RM2K3 LSD not required"
     }
   ],
-  "previous_rom_sha256": "ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49",
-  "p2_runtime_modularized": true
+  "previous_rom_sha256": "dc9c57e2a20ade0be0086e0bfc37d7e95213f472305a13e5d36d48a3d00889da",
+  "p2_runtime_modularized": true,
+  "rpgrt_reference_environment": "RPG_RT.exe (1,032,704 B) via Wine/Xvfb on disposable copy of SGD Maker QA Fixture",
+  "legacy_encoding_audit": {
+    "source_file": "SGD Maker QA Fixture/RPG_RT.ldb",
+    "chunk": "0x15 (Terms)",
+    "expected_encoding": "Shift-JIS (CP932)",
+    "differential_tracked_fields": [
+      {
+        "field": "ldb.terms.attacking",
+        "field_id_hex": "0x0b",
+        "raw_hex": "82cc8d558c828149",
+        "shift_jis_decoded": "の攻撃！",
+        "project_core_utf8_lossy": "�̍U���I",
+        "lcf2xml_cp1252": "‚Ì�UŒ‚�I"
+      },
+      {
+        "field": "ldb.terms.command_attack",
+        "field_id_hex": "0x68",
+        "raw_hex": "8d558c82",
+        "shift_jis_decoded": "攻撃",
+        "project_core_utf8_lossy": "�U��",
+        "lcf2xml_cp1252": "�UŒ‚"
+      },
+      {
+        "field": "ldb.terms.command_defend",
+        "field_id_hex": "0x69",
+        "raw_hex": "96688ce4",
+        "shift_jis_decoded": "防御",
+        "project_core_utf8_lossy": "�h��",
+        "lcf2xml_cp1252": "–hŒä"
+      }
+    ],
+    "additional_non_ascii_terms_in_ldb_count": 24,
+    "status": "PARTIAL (audited explicitly without masking as semantic equivalence)"
+  },
+  "p3_preconditions_and_gaps": [
+    "Fix lower-wall star-priority occlusion over hero sprite in explore_scene / BG_A priority mapping (Group A finding).",
+    "Capture RPG_RT.exe reference evidence for battle, dialog, choices and menu on a fixture map where menu/encounter are enabled.",
+    "Decide and implement Shift-JIS (CP932) / codepage decoding in project-core before claiming full LDB text parity.",
+    "Maintain 640 B/frame battle DMA margin under all transitions and complete remaining run_compile() decomposition."
+  ]
 }

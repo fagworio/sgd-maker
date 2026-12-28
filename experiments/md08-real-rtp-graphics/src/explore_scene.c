@@ -204,9 +204,11 @@ void explore_scene_update_sprites_and_hud(RuntimeState *rt) {
     if (spr_idx > 0) {
         VDP_setSpriteLink(spr_idx - 1, 0);
         VDP_updateSprites(spr_idx, DMA);
+        resource_telemetry_record_dma(&rt->resources.telemetry, (u16)((u16)spr_idx * MD_SAT_ENTRY_BYTES));
     } else {
         VDP_clearSprites();
         VDP_updateSprites(0, DMA);
+        resource_telemetry_record_dma(&rt->resources.telemetry, MD_SAT_ENTRY_BYTES);
     }
 
     ui_render_explore_hud(rt);
@@ -219,6 +221,7 @@ static void apply_explore_screen_tint(RuntimeState *rt) {
         PAL_setPalette(PAL0, md08_explore_pal0, DMA);
         PAL_setPalette(PAL1, md08_explore_pal1, DMA);
         PAL_setPalette(PAL2, md08_explore_pal2, DMA);
+        resource_telemetry_record_dma(&rt->resources.telemetry, (u16)(3u * MD_CRAM_PALETTE_BYTES));
         return;
     }
     const u16 *src_pals[3] = { md08_explore_pal0, md08_explore_pal1, md08_explore_pal2 };
@@ -230,6 +233,7 @@ static void apply_explore_screen_tint(RuntimeState *rt) {
         }
         PAL_setPalette(p, tinted, DMA);
     }
+    resource_telemetry_record_dma(&rt->resources.telemetry, (u16)(3u * MD_CRAM_PALETTE_BYTES));
 }
 
 static void set_menu_backdrop(const RuntimeState *rt, u8 enable) {
@@ -409,7 +413,11 @@ void explore_scene_enter(RuntimeState *rt) {
     VDP_setTextPalette(PAL3);
     VDP_setTextPriority(TRUE);
 
-    resource_load_explore_vram(&rt->resources);
+    if (!resource_load_explore_vram(&rt->resources)) {
+        SYS_doVBlankProcess();
+        VDP_setEnable(TRUE);
+        return;
+    }
 
     const Md03MapAsset *m = &md03_maps[rt->explore.map_index];
     const u16 *bg_b_src = m->bg_b;

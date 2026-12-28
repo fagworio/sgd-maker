@@ -176,6 +176,10 @@ static void render_battle_sprites(RuntimeState *rt) {
     resource_telemetry_record_sprites(&rt->resources.telemetry, spr_idx);
     if (spr_idx > 0) VDP_setSpriteLink(spr_idx - 1, 0);
     VDP_updateSprites(spr_idx, DMA);
+    resource_telemetry_record_dma(
+        &rt->resources.telemetry,
+        (u16)((spr_idx > 0 ? (u16)spr_idx : 1u) * MD_SAT_ENTRY_BYTES)
+    );
 }
 
 static void draw_battle_ui_frame(u16 ui_tile) {
@@ -370,7 +374,11 @@ void battle_scene_enter(RuntimeState *rt) {
     VDP_setTextPalette(PAL3);
     VDP_setTextPriority(TRUE);
 
-    resource_load_battle_vram(&rt->resources);
+    if (!resource_load_battle_vram(&rt->resources)) {
+        SYS_doVBlankProcess();
+        VDP_setEnable(TRUE);
+        return;
+    }
 
     for (u16 ty = 0; ty < MD08_BG_MAP_HEIGHT; ty++) {
         for (u16 tx = 0; tx < MD08_BG_MAP_WIDTH; tx++) {
