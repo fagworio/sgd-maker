@@ -4,13 +4,14 @@
 #include "event_sprite.h"
 
 const Md04EventSpec md04_events[MD04_EVENT_COUNT] = {
-    {.map_index = 0, .event_id = 1, .first_page_index = 0, .page_count = 3},
+    {.map_index = 0, .event_id = 1, .first_page_index = 0, .page_count = 4},
 };
 
 const Md04PageSpec md04_pages[MD04_PAGE_COUNT] = {
     {.page_id = 1, .bytecode_offset = 0, .bytecode_len = 1},
     {.page_id = 2, .bytecode_offset = 1, .bytecode_len = 1},
     {.page_id = 3, .bytecode_offset = 2, .bytecode_len = 23},
+    {.page_id = 4, .bytecode_offset = 25, .bytecode_len = 41},
 };
 
 const Md04EventGraphicSpec md04_event_graphics[MD04_EVENT_GRAPHIC_STORAGE_COUNT] = {
@@ -30,6 +31,16 @@ const u8 md04_bytecode[MD04_BYTECODE_LEN] = {
     0x00, 0x00, 0x00, 0x30,
     0x00, 0x00, 0x00, 0x40,
     0x00, 0x00, 0x00, 0x50,
+    // Page 4 (offset 25, len 41): extended strict opcodes
+    OP_SET_FACE, 0x00, 0x00, 2, 1, 1,
+    OP_TINT_SCREEN, 80, 90, 110, 100, 0x00, 0x00, 0,
+    OP_PICTURE_OP, 0, 3, 0x00, 0x00, 0x00, 0x20, 0x00, 0x10,
+    OP_MOVE_EVENT, 0x00, 0x05, 4,
+    OP_SET_MENU_ACCESS, 0,
+    OP_CALL_COMMON_EVENT, 0x00, 0x14,
+    OP_INPUT_NUMBER, 2, 0x00, 0x01,
+    OP_PICTURE_OP, 2, 3,
+    OP_END,
 };
 
 const u16 md04_string_offsets[MD04_STRING_COUNT] = {0};
@@ -124,6 +135,33 @@ static void test_event_tile_sprite_resolution_validates_asset_and_priority(void)
     ));
 }
 
+static void test_extended_strict_opcodes_execute_and_input_number_commits(void) {
+    EventVm vm;
+    vm_init(&vm);
+    assert(vm.menu_allowed == 1);
+    vm_start_page(&vm, 3);
+    vm_step_frame(&vm, 0, 0);
+    assert(vm.state == VM_STATE_WAIT_INPUT_NUMBER);
+    assert(vm.face_index == 2);
+    assert(vm.face_position == 1);
+    assert(vm.face_flipped == 1);
+    assert(vm.tint_r == 80 && vm.tint_g == 90 && vm.tint_b == 110);
+    assert(vm.active_picture_id == 3);
+    assert(vm.picture_x == 32 && vm.picture_y == 16);
+    assert(vm.last_move_event_target == 5 && vm.last_move_event_steps == 4);
+    assert(vm.menu_allowed == 0);
+    assert(vm.last_common_event_id == 20);
+    assert(vm.input_number_digits == 2 && vm.input_number_var_id == 2);
+
+    vm_step_frame(&vm, BUTTON_UP, 0);
+    vm_step_frame(&vm, BUTTON_UP, 0);
+    assert(vm.input_number_value == 2);
+    vm_step_frame(&vm, BUTTON_A, 0);
+    assert(vm_get_variable(&vm, 2) == 2);
+    assert(vm.active_picture_id == 0);
+    assert(vm.state == VM_STATE_IDLE);
+}
+
 int main(void) {
     assert(run_page(0) == VM_STATE_OPEN_SAVE_MENU);
     assert(run_page(1) == VM_STATE_OPEN_LOAD_MENU);
@@ -131,5 +169,6 @@ int main(void) {
     test_five_choice_entries_are_not_truncated();
     test_event_sprite_resolution_consumes_asset_identity_and_frame_metadata();
     test_event_tile_sprite_resolution_validates_asset_and_priority();
+    test_extended_strict_opcodes_execute_and_input_number_commits();
     return 0;
 }

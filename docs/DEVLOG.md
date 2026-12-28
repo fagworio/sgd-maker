@@ -1,3 +1,22 @@
+## 2026-12-28 — PAL.02.07-F (fechamento dos 4 gates técnicos e homologação estrita) — PASS
+
+- **Baseline de entrada:** `main@162ccbe` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-pal02-07f-close-20261228`). PAL.02 permanece opt-in (`MD08_SCENE_PALETTE_V2=1`) até `PAL.02.08`.
+- **Gate 1 — Compilação estrita sem `OP_NOP` diagnóstico (`MD08_EVENT_SKIP_UNSUPPORTED=0`):**
+  - Implementados os 7 opcodes restantes em `md-ir`, `md-event` e VM C (`event_vm.h`/`event_vm.c`): `OP_SET_FACE` (`0x71`, `10130`), `OP_INPUT_NUMBER` (`0x72`, `10150` + `VM_STATE_WAIT_INPUT_NUMBER`), `OP_TINT_SCREEN` (`0x73`, `11030`), `OP_PICTURE_OP` (`0x74`, `11110/11120/11130`), `OP_MOVE_EVENT` (`0x75`, `11330`), `OP_SET_MENU_ACCESS` (`0x76`, `11960`) e `OP_CALL_COMMON_EVENT` (`0x77`, `12330`).
+  - Adicionado `compile_events_with_transfer_targets` em `md-event` e conectado em `md06_compile.rs` para validar destinos `TransferPlayer` (`10810`) contra todos os mapas do projeto (`Map0001`/`Map0002`/`Map0003`) mantendo fail-closed para coordenadas fora dos limites.
+  - Compilação **100% estrita** (sem `--event-skip-unsupported`): `Map0002` `unsupported_event_command_count = 0` (86 → 26 → 0); `Map0003` `unsupported_event_command_count = 0` (6 → 0).
+- **Gate 2 — Persistência de SRAM após cold boot no BlastEm:**
+  - Sessão 1 (container 1): `SAVE SRAM` gravou Slot 1 (`SAVED SLOT 1 (SEQ #1)`, `sram-session1-saved.png` `96e44938...`); encerramento limpo via `xdotool windowclose` gravou `save.sram` em disco (`32.768` bytes, SHA-256 `4a7864e0536f950f9e90532ed7ba366d56ee7362cf036a2eb1dcc745b1f09331`).
+  - Sessão 2 (novo container — cold boot completo): BlastEm reportou `Loaded SRAM from .../save.sram` e `LOAD SRAM` exibiu **`LOADED SLOT 1 (LV1 50G)`** (`sram-session2-loaded.png` `6fe7320f...`).
+- **Gate 3 — Captura de áudio XGM2 audível no BlastEm:**
+  - Causa do `-91.0 dB` anterior identificada: isolamento do monitor PipeWire no container Docker (sink padrão Bluetooth). Captura PCM direta via `SDL_AUDIODRIVER=disk` (48 kHz stereo `s16le`) + canais YM-2612 via `blastem -y` comprovou áudio real ativo: `mean_volume = -24.1 dB`, `max_volume = -13.5 dB` (FM canais 0–2 `-23.7/-29.4/-29.6 dB`; DAC/SFX canal 5 `-36.1 dB`, pico `-19.1 dB`).
+  - Vídeo MP4 final (`blastem-strict-gameplay.mp4`, 640×480 30 fps H.264 + AAC 48 kHz stereo, `5.93 s`, SHA-256 `ed201b6e...`): `mean_volume = -24.1 dB`, `max_volume = -13.4 dB`.
+- **Determinismo e evidências da ROM estrita:**
+  - Duas builds limpas independentes (`QA_AUTODEMO=0 MD08_SCENE_PALETTE_V2=1 MD08_EVENT_SKIP_UNSUPPORTED=0`) geraram ROM byte-idêntica de 262.144 bytes SHA-256 `2b252765772954c52a09ca2e86bd90e9f6aeebf5edbd20cec82e91afab8f800e`; header `3cefa743c4052e26fcfffaf2dec6d8fa6480feea559359752d1235f2f0e03e58`; relatório `20fab1b2ab334e4a5c6a695502902bdc905ecbca732f9b96f5694e2374fd1e94`.
+  - Capturas BlastEm da ROM estrita: exploração (`04127fd4...`), menu limpo sem sobreposição (`7f0b61f0...`), batalha `Grassland 2` (`46d9ce6c...`), prancha 5 estágios 2000×1670 (`436ab44a...`).
+- **Verificações:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `clippy`+`test` nos 7 crates MD, `make -C experiments/md08-real-rtp-graphics test` (C: layout, battle FSM, event VM com testes para os 7 opcodes novos) e `git diff --check` passaram.
+- **Gate 4 — Google Drive:** os 8 artefatos canônicos na pasta `1PPPQ-tLp2kfD10_YiUeR6roJTJTjNxiF` atualizados in-place. `PAL.02.07-F` encerrado como `PASS`, liberando `PAL.02.08`.
+
 - **Follow-up menu, batalha e ROM final (`abe5cf1c…`):** `main.c` agora oculta os sprites do mapa enquanto `menu_page != MENU_NONE`, eliminando a sobreposição de copas `AbovePlayer` sobre o plano `WINDOW`. Duas builds limpas independentes geraram ROM idêntica SHA-256 `abe5cf1cbf9f398050ec072b205e45c679b0b3a8386a141ba436f28c68bd1a62` (header `6a146f8a…`, relatório `f72a0802…`). Capturas no BlastEm confirmaram menu limpo (`blastem-abe5cf1c-save.png` `1123b6c9…`), batalha ao vivo (`blastem-abe5cf1c-battle-live.png` `dced3a47…`, Horse + 2 Mantis, Brian, Grassland, 60.3 fps) e `make test` C aprovado. Gates ainda abertos: `26` opcodes em `OP_NOP` diagnóstico, persistência SRAM cold boot no BlastEm (`SLOT 1 IS EMPTY!`), MP4 de áudio XGM2 audível e cota `403 RATE_LIMIT_EXCEEDED` no Google Drive.
 
 ## 2026-12-28 — PAL.02.07-F (auditoria e gates funcionais): Map0002/Map0003, opcodes estritos e Test Play — IN_PROGRESS

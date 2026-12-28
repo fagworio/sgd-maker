@@ -1,8 +1,9 @@
 use crate::bytecode::{
     MAX_ACTIVE_NPCS, MAX_BYTECODE_PER_PAGE, MAX_CHOICES_PER_PROMPT, MAX_STRING_BYTES, MAX_SWITCHES,
-    MAX_VARIABLES, NO_EVENT_GRAPHIC, OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END, OP_ERASE_EVENT,
-    OP_JUMP, OP_JUMP_IF_NOT, OP_NOP, OP_OPEN_LOAD_MENU, OP_OPEN_SAVE_MENU, OP_SHOW_CHOICES,
-    OP_SHOW_MSG, OP_TRANSFER, OP_WAIT,
+    MAX_VARIABLES, NO_EVENT_GRAPHIC, OP_CALL_COMMON_EVENT, OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END,
+    OP_ERASE_EVENT, OP_INPUT_NUMBER, OP_JUMP, OP_JUMP_IF_NOT, OP_MOVE_EVENT, OP_NOP,
+    OP_OPEN_LOAD_MENU, OP_OPEN_SAVE_MENU, OP_PICTURE_OP, OP_SET_FACE, OP_SET_MENU_ACCESS,
+    OP_SHOW_CHOICES, OP_SHOW_MSG, OP_TINT_SCREEN, OP_TRANSFER, OP_WAIT,
 };
 use serde::de::Error as DeError;
 use serde::{Deserialize, Serialize};
@@ -326,6 +327,10 @@ enum ControlFrame {
 }
 
 fn push_u16_be(buf: &mut Vec<u8>, v: u16) {
+    buf.extend_from_slice(&v.to_be_bytes());
+}
+
+fn push_i16_be(buf: &mut Vec<u8>, v: i16) {
     buf.extend_from_slice(&v.to_be_bytes());
 }
 
@@ -702,6 +707,113 @@ fn compile_page_bytecode(
             IrEventCommand::OpenLoadMenu => {
                 bc.push(OP_OPEN_LOAD_MENU);
             }
+            IrEventCommand::ChangeFaceGraphic {
+                face_name,
+                face_index,
+                position,
+                flipped,
+            } => {
+                let str_id = strings
+                    .intern(face_name)
+                    .map_err(|e| format!("{}: {e}", loc(cmd_idx)))?;
+                bc.push(OP_SET_FACE);
+                push_u16_be(&mut bc, str_id);
+                bc.push(*face_index);
+                bc.push(*position);
+                bc.push(u8::from(*flipped));
+            }
+            IrEventCommand::InputNumber {
+                digits,
+                variable_id,
+            } => {
+                let vid = validate_variable_id(*variable_id)
+                    .map_err(|e| format!("{}: {e}", loc(cmd_idx)))?;
+                bc.push(OP_INPUT_NUMBER);
+                bc.push((*digits).clamp(1, 6));
+                push_u16_be(&mut bc, vid);
+            }
+            IrEventCommand::TintScreen {
+                red,
+                green,
+                blue,
+                saturation,
+                frames,
+                wait,
+            } => {
+                let f = u16::try_from(*frames).unwrap_or(u16::MAX);
+                bc.push(OP_TINT_SCREEN);
+                bc.push(*red);
+                bc.push(*green);
+                bc.push(*blue);
+                bc.push(*saturation);
+                push_u16_be(&mut bc, f);
+                bc.push(u8::from(*wait));
+            }
+            IrEventCommand::ShowPicture {
+                picture_id,
+                name,
+                x: px,
+                y: py,
+            } => {
+                let str_id = strings
+                    .intern(name)
+                    .map_err(|e| format!("{}: {e}", loc(cmd_idx)))?;
+                bc.push(OP_PICTURE_OP);
+                bc.push(0); // Show
+                bc.push(*picture_id);
+                push_u16_be(&mut bc, str_id);
+                push_i16_be(
+                    &mut bc,
+                    (*px).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+                );
+                push_i16_be(
+                    &mut bc,
+                    (*py).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+                );
+            }
+            IrEventCommand::MovePicture {
+                picture_id,
+                x: px,
+                y: py,
+                frames,
+                wait,
+            } => {
+                let f = u16::try_from(*frames).unwrap_or(u16::MAX);
+                bc.push(OP_PICTURE_OP);
+                bc.push(1); // Move
+                bc.push(*picture_id);
+                push_i16_be(
+                    &mut bc,
+                    (*px).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+                );
+                push_i16_be(
+                    &mut bc,
+                    (*py).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+                );
+                push_u16_be(&mut bc, f);
+                bc.push(u8::from(*wait));
+            }
+            IrEventCommand::ErasePicture { picture_id } => {
+                bc.push(OP_PICTURE_OP);
+                bc.push(2); // Erase
+                bc.push(*picture_id);
+            }
+            IrEventCommand::MoveEvent {
+                target_id,
+                step_count,
+            } => {
+                bc.push(OP_MOVE_EVENT);
+                push_u16_be(&mut bc, u16::try_from(*target_id).unwrap_or(u16::MAX));
+                bc.push(*step_count);
+            }
+            IrEventCommand::ChangeMenuAccess { allow } => {
+                bc.push(OP_SET_MENU_ACCESS);
+                bc.push(u8::from(*allow));
+            }
+            IrEventCommand::CallCommonEvent { common_event_id } => {
+                bc.push(OP_CALL_COMMON_EVENT);
+                push_u16_be(&mut bc, u16::try_from(*common_event_id).unwrap_or(u16::MAX));
+            }
             IrEventCommand::Label { id } => {
                 labels.entry(*id).or_insert(bc.len());
             }
@@ -782,6 +894,17 @@ pub fn compile_events_with_options(
     maps: &[&IrMap],
     policy: UnsupportedOpcodePolicy,
     opaque_upper_tiles: Option<&BTreeSet<u8>>,
+) -> Result<CompiledEventSet, String> {
+    compile_events_with_transfer_targets(maps, policy, opaque_upper_tiles, &[])
+}
+
+/// Compiles all map events from `maps`, with optional opaque ChipSet upper-tile event graphics
+/// and additional project map dimensions `(map_id, width, height)` for `TransferPlayer` validation.
+pub fn compile_events_with_transfer_targets(
+    maps: &[&IrMap],
+    policy: UnsupportedOpcodePolicy,
+    opaque_upper_tiles: Option<&BTreeSet<u8>>,
+    extra_transfer_targets: &[(u32, u32, u32)],
 ) -> Result<CompiledEventSet, String> {
     let mut graphic_keys = BTreeSet::new();
     let mut tile_graphic_keys = BTreeSet::new();
@@ -884,6 +1007,16 @@ pub fn compile_events_with_options(
             m.id,
             (map_idx, m.width.unwrap_or(20), m.height.unwrap_or(15)),
         );
+    }
+    let mut next_extra_idx = maps.len();
+    for &(target_id, width, height) in extra_transfer_targets {
+        if map_index_by_id.contains_key(&target_id) {
+            continue;
+        }
+        let map_idx =
+            u8::try_from(next_extra_idx).map_err(|_| "map count exceeds u8::MAX".to_owned())?;
+        map_index_by_id.insert(target_id, (map_idx, width, height));
+        next_extra_idx += 1;
     }
 
     let mut compiled_events = Vec::new();

@@ -13,7 +13,8 @@ typedef enum {
     VM_STATE_MAP_TRANSFER = 5,
     VM_STATE_OPEN_SAVE_MENU = 6,
     VM_STATE_OPEN_LOAD_MENU = 7,
-    VM_STATE_WAIT_MENU = 8
+    VM_STATE_WAIT_MENU = 8,
+    VM_STATE_WAIT_INPUT_NUMBER = 9
 } EventVmState;
 
 #define MAX_ACTIVE_NPCS MD04_MAX_ACTIVE_NPCS
@@ -46,6 +47,27 @@ typedef struct {
     u16 pending_spawn_x;
     u16 pending_spawn_y;
     u8 pending_dir;
+
+    // Extended RM2K3 event state (strict bytecode support)
+    u16 face_str_id;
+    u8 face_index;
+    u8 face_position;
+    u8 face_flipped;
+    u8 input_number_digits;
+    u16 input_number_var_id;
+    s32 input_number_value;
+    u8 tint_r;
+    u8 tint_g;
+    u8 tint_b;
+    u8 tint_sat;
+    u8 active_picture_id;
+    u16 picture_str_id;
+    s16 picture_x;
+    s16 picture_y;
+    u16 last_move_event_target;
+    u8 last_move_event_steps;
+    u8 menu_allowed;
+    u16 last_common_event_id;
 
     // RM2K3 Switches & Variables in Mega Drive Work RAM
     u8 switches[MD04_MAX_SWITCHES / 8];

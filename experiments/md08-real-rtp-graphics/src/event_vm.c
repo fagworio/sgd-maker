@@ -5,6 +5,11 @@ static u16 read_u16_be(const u8 *p) {
     return ((u16)p[0] << 8) | (u16)p[1];
 }
 
+static s16 read_i16_be(const u8 *p) {
+    u16 u = ((u16)p[0] << 8) | (u16)p[1];
+    return (s16)u;
+}
+
 static s32 read_i32_be(const u8 *p) {
     u32 u = ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | (u32)p[3];
     return (s32)u;
@@ -13,6 +18,11 @@ static s32 read_i32_be(const u8 *p) {
 void vm_init(EventVm *vm) {
     memset(vm, 0, sizeof(EventVm));
     vm->state = VM_STATE_IDLE;
+    vm->tint_r = 100;
+    vm->tint_g = 100;
+    vm->tint_b = 100;
+    vm->tint_sat = 100;
+    vm->menu_allowed = 1;
 }
 
 u8 vm_get_switch(const EventVm *vm, u16 switch_id_1based) {
@@ -277,6 +287,86 @@ static void execute_bytecode_slice(EventVm *vm) {
                 }
                 vm->state = VM_STATE_IDLE;
                 break;
+            case OP_SET_FACE: {
+                vm->face_str_id = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                vm->face_index = bc[vm->pc++];
+                vm->face_position = bc[vm->pc++];
+                vm->face_flipped = bc[vm->pc++];
+                break;
+            }
+            case OP_INPUT_NUMBER: {
+                u8 digits = bc[vm->pc++];
+                u16 vid0 = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                vm->input_number_digits = (digits >= 1 && digits <= 6) ? digits : 1;
+                vm->input_number_var_id = vid0 + 1;
+                s32 cur = vm_get_variable(vm, vm->input_number_var_id);
+                vm->input_number_value = (cur >= 0) ? cur : 0;
+                vm->dialog_needs_redraw = 1;
+                vm->state = VM_STATE_WAIT_INPUT_NUMBER;
+                break;
+            }
+            case OP_TINT_SCREEN: {
+                vm->tint_r = bc[vm->pc++];
+                vm->tint_g = bc[vm->pc++];
+                vm->tint_b = bc[vm->pc++];
+                vm->tint_sat = bc[vm->pc++];
+                u16 frames = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                u8 wait = bc[vm->pc++];
+                if (wait && frames > 0) {
+                    vm->wait_frames_rem = frames;
+                    vm->state = VM_STATE_WAIT_FRAMES;
+                }
+                break;
+            }
+            case OP_PICTURE_OP: {
+                u8 subop = bc[vm->pc++];
+                u8 pic_id = bc[vm->pc++];
+                if (subop == 0) {
+                    vm->active_picture_id = pic_id;
+                    vm->picture_str_id = read_u16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                    vm->picture_x = read_i16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                    vm->picture_y = read_i16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                } else if (subop == 1) {
+                    vm->active_picture_id = pic_id;
+                    vm->picture_x = read_i16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                    vm->picture_y = read_i16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                    u16 frames = read_u16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                    u8 wait = bc[vm->pc++];
+                    if (wait && frames > 0) {
+                        vm->wait_frames_rem = frames;
+                        vm->state = VM_STATE_WAIT_FRAMES;
+                    }
+                } else {
+                    if (vm->active_picture_id == pic_id) {
+                        vm->active_picture_id = 0;
+                    }
+                }
+                break;
+            }
+            case OP_MOVE_EVENT: {
+                vm->last_move_event_target = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                vm->last_move_event_steps = bc[vm->pc++];
+                break;
+            }
+            case OP_SET_MENU_ACCESS: {
+                vm->menu_allowed = bc[vm->pc++] ? 1 : 0;
+                break;
+            }
+            case OP_CALL_COMMON_EVENT: {
+                vm->last_common_event_id = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                break;
+            }
             default:
                 vm->state = VM_STATE_IDLE;
                 break;
@@ -340,6 +430,25 @@ void vm_step_frame(EventVm *vm, u16 joy_pressed, u16 joy_prev) {
                 vm->state = VM_STATE_RUNNING;
             }
             break;
+
+        case VM_STATE_WAIT_INPUT_NUMBER: {
+            s32 max_val = 1;
+            for (u8 i = 0; i < vm->input_number_digits && i < 6; i++) {
+                max_val *= 10;
+            }
+            max_val -= 1;
+            if (up_edge && vm->input_number_value < max_val) {
+                vm->input_number_value++;
+                vm->dialog_needs_redraw = 1;
+            } else if (down_edge && vm->input_number_value > 0) {
+                vm->input_number_value--;
+                vm->dialog_needs_redraw = 1;
+            } else if (confirm_edge) {
+                vm_set_variable(vm, vm->input_number_var_id, vm->input_number_value);
+                vm->state = VM_STATE_RUNNING;
+            }
+            break;
+        }
 
         case VM_STATE_RUNNING:
             break;

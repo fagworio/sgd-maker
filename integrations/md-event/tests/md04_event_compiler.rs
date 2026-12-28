@@ -488,3 +488,95 @@ fn md04_compiles_opaque_tile_event_graphics_and_skips_transparent_tiles() {
     assert!(header.contains("#define MD04_EVENT_TILE_GRAPHIC_COUNT 1"));
     assert!(header.contains("md04_event_tile_graphics[1]"));
 }
+
+#[test]
+fn md04_compiles_extended_strict_opcodes_and_extra_transfer_targets() {
+    use sgd_maker_md_event::{
+        OP_CALL_COMMON_EVENT, OP_INPUT_NUMBER, OP_MOVE_EVENT, OP_PICTURE_OP, OP_SET_FACE,
+        OP_SET_MENU_ACCESS, OP_TINT_SCREEN, OP_TRANSFER, compile_events_with_transfer_targets,
+    };
+
+    let mut maps = sample_maps();
+    maps[0].events[0].pages[0].commands = vec![
+        IrEventCommand::ChangeFaceGraphic {
+            face_name: "Face1".to_owned(),
+            face_index: 2,
+            position: 1,
+            flipped: true,
+        },
+        IrEventCommand::InputNumber {
+            digits: 3,
+            variable_id: 2,
+        },
+        IrEventCommand::TintScreen {
+            red: 80,
+            green: 90,
+            blue: 100,
+            saturation: 100,
+            frames: 12,
+            wait: true,
+        },
+        IrEventCommand::ShowPicture {
+            picture_id: 1,
+            name: "Pic1".to_owned(),
+            x: 160,
+            y: 120,
+        },
+        IrEventCommand::MovePicture {
+            picture_id: 1,
+            x: 180,
+            y: 120,
+            frames: 6,
+            wait: false,
+        },
+        IrEventCommand::ErasePicture { picture_id: 1 },
+        IrEventCommand::MoveEvent {
+            target_id: 10001,
+            step_count: 2,
+        },
+        IrEventCommand::ChangeMenuAccess { allow: false },
+        IrEventCommand::CallCommonEvent {
+            common_event_id: 20,
+        },
+        IrEventCommand::TransferPlayer {
+            map_id: 99,
+            x: 5,
+            y: 6,
+            direction: 2,
+        },
+        IrEventCommand::End,
+    ];
+
+    let compiled = compile_events_with_transfer_targets(
+        &[&maps[0]],
+        UnsupportedOpcodePolicy::Reject,
+        None,
+        &[(99, 20, 15)],
+    )
+    .expect("strict mode compiles extended opcodes and project transfer target");
+
+    assert!(compiled.diagnostics.is_empty());
+    let bc = &compiled.bytecode[compiled.pages[0].bytecode_offset as usize
+        ..(compiled.pages[0].bytecode_offset as usize + compiled.pages[0].bytecode_len as usize)];
+    for op in [
+        OP_SET_FACE,
+        OP_INPUT_NUMBER,
+        OP_TINT_SCREEN,
+        OP_PICTURE_OP,
+        OP_MOVE_EVENT,
+        OP_SET_MENU_ACCESS,
+        OP_CALL_COMMON_EVENT,
+        OP_TRANSFER,
+    ] {
+        assert!(bc.contains(&op), "missing opcode 0x{op:02X}");
+    }
+
+    let err = compile_events_with_transfer_targets(
+        &[&maps[0]],
+        UnsupportedOpcodePolicy::Reject,
+        None,
+        &[(99, 4, 4)],
+    )
+    .expect_err("out-of-bounds extra transfer target must still fail closed");
+    assert!(err.contains("out of bounds"));
+}

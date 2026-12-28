@@ -282,6 +282,50 @@ pub enum IrEventCommand {
     },
     OpenSaveMenu,
     OpenLoadMenu,
+    ChangeFaceGraphic {
+        face_name: String,
+        face_index: u8,
+        position: u8,
+        flipped: bool,
+    },
+    InputNumber {
+        digits: u8,
+        variable_id: u32,
+    },
+    TintScreen {
+        red: u8,
+        green: u8,
+        blue: u8,
+        saturation: u8,
+        frames: u32,
+        wait: bool,
+    },
+    ShowPicture {
+        picture_id: u8,
+        name: String,
+        x: i32,
+        y: i32,
+    },
+    MovePicture {
+        picture_id: u8,
+        x: i32,
+        y: i32,
+        frames: u32,
+        wait: bool,
+    },
+    ErasePicture {
+        picture_id: u8,
+    },
+    MoveEvent {
+        target_id: u32,
+        step_count: u8,
+    },
+    ChangeMenuAccess {
+        allow: bool,
+    },
+    CallCommonEvent {
+        common_event_id: u32,
+    },
     Label {
         id: u32,
     },

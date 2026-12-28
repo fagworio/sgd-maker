@@ -11,6 +11,13 @@ pub const OP_TRANSFER: u8 = 0x50;
 pub const OP_OPEN_SAVE_MENU: u8 = 0x60;
 pub const OP_OPEN_LOAD_MENU: u8 = 0x61;
 pub const OP_ERASE_EVENT: u8 = 0x70;
+pub const OP_SET_FACE: u8 = 0x71;
+pub const OP_INPUT_NUMBER: u8 = 0x72;
+pub const OP_TINT_SCREEN: u8 = 0x73;
+pub const OP_PICTURE_OP: u8 = 0x74;
+pub const OP_MOVE_EVENT: u8 = 0x75;
+pub const OP_SET_MENU_ACCESS: u8 = 0x76;
+pub const OP_CALL_COMMON_EVENT: u8 = 0x77;
 
 pub const MAX_SWITCHES: usize = 256;
 pub const MAX_VARIABLES: usize = 128;
@@ -22,6 +29,7 @@ pub const MAX_STRING_BYTES: usize = 16_384;
 
 /// Supported RM2K3 event opcodes in MD04.
 pub const SUPPORTED_RM2K3_OPCODES: &[i32] = &[
-    0, 10, 10110, 20110, 10140, 20140, 20141, 10210, 10220, 12010, 22010, 22011, 11410, 10810,
-    5001, 11910, 12110, 12120, 12320, 12410, 22410,
+    0, 10, 10110, 20110, 10130, 10140, 20140, 20141, 10150, 10210, 10220, 10810, 11030, 11110,
+    11120, 11130, 11330, 11410, 11910, 11960, 12010, 22010, 22011, 12110, 12120, 12320, 12330,
+    12410, 22410, 5001,
 ];

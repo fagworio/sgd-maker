@@ -18,8 +18,7 @@ use sgd_maker_md_battle::{
 };
 use sgd_maker_md_event::{
     EventDiagnostic, MAX_ACTIVE_NPCS, NO_EVENT_GRAPHIC, UnsupportedOpcodePolicy,
-    compile_events_with_options,
-    emit_sgdk_events_header,
+    compile_events_with_transfer_targets, emit_sgdk_events_header,
 };
 use sgd_maker_md_gfx::{
     MdPalette, PaletteAssetCategoryV1, PaletteAssetIdentityV1, PaletteAssignmentPlanV3,
@@ -130,7 +129,10 @@ fn scene_palette_v3_group_metrics(
     let mut colors_by_asset = BTreeMap::<PaletteAssetIdentityV1, BTreeSet<u16>>::new();
     let mut remapped_by_asset = BTreeMap::<PaletteAssetIdentityV1, BTreeSet<u16>>::new();
     for assignment in &plan.tiles {
-        if assignments.insert(assignment.identity.clone(), ()).is_some() {
+        if assignments
+            .insert(assignment.identity.clone(), ())
+            .is_some()
+        {
             return Err("scene palette v3 metrics plan repeats a tile identity".to_owned());
         }
         let tile = requests
@@ -170,18 +172,23 @@ fn scene_palette_v3_group_metrics(
                 .or_default()
                 .insert(*color);
         }
-        let baseline_tile_distance = tile.color_histogram.iter().fold(0u64, |sum, (color, count)| {
-            let nearest = baseline
-                .colors
+        let baseline_tile_distance =
+            tile.color_histogram
                 .iter()
-                .enumerate()
-                .skip(1)
-                .take(baseline.used_colors.saturating_sub(1))
-                .map(|(index, candidate)| (index, bgr9_weighted_distance_sq(*color, *candidate)))
-                .min_by_key(|(index, distance)| (*distance, *index))
-                .map_or(0, |(_, distance)| distance);
-            sum.saturating_add(nearest.saturating_mul(u64::from(*count)))
-        });
+                .fold(0u64, |sum, (color, count)| {
+                    let nearest = baseline
+                        .colors
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .take(baseline.used_colors.saturating_sub(1))
+                        .map(|(index, candidate)| {
+                            (index, bgr9_weighted_distance_sq(*color, *candidate))
+                        })
+                        .min_by_key(|(index, distance)| (*distance, *index))
+                        .map_or(0, |(_, distance)| distance);
+                    sum.saturating_add(nearest.saturating_mul(u64::from(*count)))
+                });
         metric.baseline_weighted_distance = metric.baseline_weighted_distance.saturating_add(
             baseline_tile_distance.saturating_mul(u64::from(tile.constraints.priority.max(1))),
         );
@@ -199,7 +206,9 @@ fn scene_palette_v3_group_metrics(
         }
     }
     if assignments.len() != requests.len()
-        || assignments.keys().collect::<std::collections::BTreeSet<_>>()
+        || assignments
+            .keys()
+            .collect::<std::collections::BTreeSet<_>>()
             != requests.keys().collect::<std::collections::BTreeSet<_>>()
     {
         return Err("scene palette v3 metrics plan does not cover the request exactly".to_owned());
@@ -258,12 +267,12 @@ fn preserve_scene_palette_bank_baseline(
                 .min_by_key(|(index, distance)| (*distance, *index))
                 .ok_or_else(|| "scene palette bank baseline has no opaque colors".to_owned())?;
             color_indices.push((*source_color, index as u8));
-            weighted_distance = weighted_distance
-                .saturating_add(distance.saturating_mul(u64::from(*count)));
+            weighted_distance =
+                weighted_distance.saturating_add(distance.saturating_mul(u64::from(*count)));
         }
         assignment.color_indices = color_indices;
-        assignment.weighted_distance = weighted_distance
-            .saturating_mul(u64::from(tile.constraints.priority.max(1)));
+        assignment.weighted_distance =
+            weighted_distance.saturating_mul(u64::from(tile.constraints.priority.max(1)));
     }
     plan.total_weighted_distance = plan
         .tiles
@@ -309,13 +318,10 @@ fn map_autotile_usage(lower_layer: &[u32], map_width: u32) -> Vec<MapAutotileUsa
     let mut coordinates = BTreeMap::<(u8, u8), Vec<[u32; 2]>>::new();
     for (index, raw) in lower_layer.iter().enumerate() {
         if let Some(LowerTileKind::Autotile { block, autotile_id }) = decode_lower_tile(*raw) {
-            coordinates
-                .entry((block, autotile_id))
-                .or_default()
-                .push([
-                    (index % map_width as usize) as u32,
-                    (index / map_width as usize) as u32,
-                ]);
+            coordinates.entry((block, autotile_id)).or_default().push([
+                (index % map_width as usize) as u32,
+                (index / map_width as usize) as u32,
+            ]);
         }
     }
     coordinates
@@ -497,7 +503,9 @@ fn adapt_battle_backdrop(img: &DecodedAssetImage) -> Vec<u8> {
     adapt_image_nearest(img, MD08_BATTLE_BACKDROP_WIDTH, MD08_BATTLE_BACKDROP_HEIGHT)
 }
 
-fn system_ui_palette_request_image(system: &DecodedAssetImage) -> Result<DecodedAssetImage, String> {
+fn system_ui_palette_request_image(
+    system: &DecodedAssetImage,
+) -> Result<DecodedAssetImage, String> {
     let ui_slices = extract_system_ui_slices(system)?;
     let make_bar_raw = |fill_idx: u8| -> [u8; 64] {
         let mut pixels = [0u8; 64];
@@ -551,9 +559,18 @@ fn merge_scene_palette_requests(
     target.assets.sort();
     target.assets.dedup();
     target.tiles.extend(additional.tiles);
-    target.tiles.sort_by(|left, right| left.identity.cmp(&right.identity));
-    if target.tiles.windows(2).any(|pair| pair[0].identity == pair[1].identity) {
-        return Err(format!("scene '{}' repeats a palette tile identity", target.scene_id));
+    target
+        .tiles
+        .sort_by(|left, right| left.identity.cmp(&right.identity));
+    if target
+        .tiles
+        .windows(2)
+        .any(|pair| pair[0].identity == pair[1].identity)
+    {
+        return Err(format!(
+            "scene '{}' repeats a palette tile identity",
+            target.scene_id
+        ));
     }
     Ok(())
 }
@@ -626,7 +643,9 @@ fn parse_cli() -> Result<CliConfig, String> {
             }
             "--start-x" => {
                 i += 1;
-                let value = args.get(i).ok_or("--start-x requires an unsigned integer")?;
+                let value = args
+                    .get(i)
+                    .ok_or("--start-x requires an unsigned integer")?;
                 start_x = Some(
                     value
                         .parse::<u32>()
@@ -635,7 +654,9 @@ fn parse_cli() -> Result<CliConfig, String> {
             }
             "--start-y" => {
                 i += 1;
-                let value = args.get(i).ok_or("--start-y requires an unsigned integer")?;
+                let value = args
+                    .get(i)
+                    .ok_or("--start-y requires an unsigned integer")?;
                 start_y = Some(
                     value
                         .parse::<u32>()
@@ -711,18 +732,23 @@ fn scene_palette_distance(
     palette: &MdPalette,
 ) -> u64 {
     request.tiles.iter().fold(0u64, |scene_total, tile| {
-        let tile_total = tile.color_histogram.iter().fold(0u64, |total, (color, count)| {
-            let nearest = palette
-                .colors
-                .iter()
-                .enumerate()
-                .skip(1)
-                .take(palette.used_colors.saturating_sub(1))
-                .map(|(index, candidate)| (index, bgr9_weighted_distance_sq(*color, *candidate)))
-                .min_by_key(|(index, distance)| (*distance, *index))
-                .map_or(0, |(_, distance)| distance);
-            total.saturating_add(nearest.saturating_mul(u64::from(*count)))
-        });
+        let tile_total = tile
+            .color_histogram
+            .iter()
+            .fold(0u64, |total, (color, count)| {
+                let nearest = palette
+                    .colors
+                    .iter()
+                    .enumerate()
+                    .skip(1)
+                    .take(palette.used_colors.saturating_sub(1))
+                    .map(|(index, candidate)| {
+                        (index, bgr9_weighted_distance_sq(*color, *candidate))
+                    })
+                    .min_by_key(|(index, distance)| (*distance, *index))
+                    .map_or(0, |(_, distance)| distance);
+                total.saturating_add(nearest.saturating_mul(u64::from(*count)))
+            });
         scene_total.saturating_add(tile_total.saturating_mul(u64::from(tile.priority.max(1))))
     })
 }
@@ -740,19 +766,21 @@ fn tile_palette_distance(
     tile: &sgd_maker_md_gfx::TilePaletteRequestV2,
     palette: &MdPalette,
 ) -> u64 {
-    tile.color_histogram.iter().fold(0u64, |total, (color, count)| {
-        let nearest = palette
-            .colors
-            .iter()
-            .enumerate()
-            .skip(1)
-            .take(palette.used_colors.saturating_sub(1))
-            .map(|(index, candidate)| (index, bgr9_weighted_distance_sq(*color, *candidate)))
-            .min_by_key(|(index, distance)| (*distance, *index))
-            .map_or(0, |(_, distance)| distance);
-        total.saturating_add(nearest.saturating_mul(u64::from(*count)))
-    })
-    .saturating_mul(u64::from(tile.priority.max(1)))
+    tile.color_histogram
+        .iter()
+        .fold(0u64, |total, (color, count)| {
+            let nearest = palette
+                .colors
+                .iter()
+                .enumerate()
+                .skip(1)
+                .take(palette.used_colors.saturating_sub(1))
+                .map(|(index, candidate)| (index, bgr9_weighted_distance_sq(*color, *candidate)))
+                .min_by_key(|(index, distance)| (*distance, *index))
+                .map_or(0, |(_, distance)| distance);
+            total.saturating_add(nearest.saturating_mul(u64::from(*count)))
+        })
+        .saturating_mul(u64::from(tile.priority.max(1)))
 }
 
 fn write_png_rgb(path: &Path, width: usize, height: usize, rgb: &[u8]) -> Result<(), String> {
@@ -1808,10 +1836,16 @@ fn main() -> Result<(), String> {
     } else {
         UnsupportedOpcodePolicy::Reject
     };
-    let compiled_events = compile_events_with_options(
+    let project_transfer_targets: Vec<(u32, u32, u32)> = ir_document
+        .maps
+        .iter()
+        .map(|m| (m.id, m.width.unwrap_or(20), m.height.unwrap_or(15)))
+        .collect();
+    let compiled_events = compile_events_with_transfer_targets(
         &[event_source_map],
         event_opcode_policy,
         Some(&opaque_event_upper_tiles),
+        &project_transfer_targets,
     )?;
     if compiled_events.events.len() > MAX_ACTIVE_NPCS {
         return Err(format!(
@@ -2015,7 +2049,12 @@ fn main() -> Result<(), String> {
         priority: 200,
     }];
     for (actor_index, actor) in project_battle.actor_assets.iter().enumerate() {
-        let pose_rows = [actor.idle.row, actor.attack.row, actor.skill.row, actor.victory.row];
+        let pose_rows = [
+            actor.idle.row,
+            actor.attack.row,
+            actor.skill.row,
+            actor.victory.row,
+        ];
         for (pose_index, row) in pose_rows.into_iter().enumerate() {
             battle_regions.push(ScenePaletteImageRegionV1 {
                 image: &actor_pose_images[actor_index * 4 + pose_index],
@@ -2130,11 +2169,11 @@ fn main() -> Result<(), String> {
         3,
         &legacy_sys_pal,
     )?;
-    let battle_scene_palette_selection_v3 = plan_scene_palettes_v3_candidates(
-        &battle_palette_request,
-        Some((&legacy_bat_pal1, 1)),
-    )
-    .map_err(|diagnostics| format!("battle scene palette v3 planning failed: {diagnostics:?}"))?;
+    let battle_scene_palette_selection_v3 =
+        plan_scene_palettes_v3_candidates(&battle_palette_request, Some((&legacy_bat_pal1, 1)))
+            .map_err(|diagnostics| {
+                format!("battle scene palette v3 planning failed: {diagnostics:?}")
+            })?;
     let mut battle_scene_palette_plan_v3 = battle_scene_palette_selection_v3.plan.clone();
     preserve_scene_palette_bank_baseline(
         &battle_palette_request,
@@ -2190,8 +2229,11 @@ fn main() -> Result<(), String> {
             palette_ids_by_tile: None,
         },
     )?;
-    let applied_scene_palette =
-        apply_scene_palette_plan(&chipset, &scene_palette_collection, &scene_palette_quantized_plan)?;
+    let applied_scene_palette = apply_scene_palette_plan(
+        &chipset,
+        &scene_palette_collection,
+        &scene_palette_quantized_plan,
+    )?;
     if let Some(cmp_dir) = &cfg.comparison_dir {
         write_png_rgb(
             &cmp_dir.join("chipset_global_bgr9_full.png"),
@@ -2247,7 +2289,12 @@ fn main() -> Result<(), String> {
         let source = scene_palette_collection
             .source_by_tile_id
             .get(&assignment.tile_id)
-            .ok_or_else(|| format!("palette plan references unknown tile {}", assignment.tile_id))?;
+            .ok_or_else(|| {
+                format!(
+                    "palette plan references unknown tile {}",
+                    assignment.tile_id
+                )
+            })?;
         if matches!(source, PaletteTileSource::LowerStatic { tile_index } if tile_index / 4 >= 144)
             && assignment.bank != 0
         {
@@ -2828,7 +2875,9 @@ fn main() -> Result<(), String> {
         let arrow_q = if cfg.use_scene_palette_v2 {
             (0..16usize)
                 .flat_map(|y| {
-                    system2_q[y * system2.width..y * system2.width + 16].iter().copied()
+                    system2_q[y * system2.width..y * system2.width + 16]
+                        .iter()
+                        .copied()
                 })
                 .collect()
         } else {
@@ -2857,10 +2906,8 @@ fn main() -> Result<(), String> {
     // Evaluate the initial exploration sprite layout plus worst-case event-frame uploads.
     let map_width_px = source_map.width as i32 * 16;
     let map_height_px = source_map.height as i32 * 16;
-    let camera_x = (selected_start_x as i32 * 16 + 8 - 160)
-        .clamp(0, (map_width_px - 320).max(0));
-    let camera_y = (selected_start_y as i32 * 16 + 8 - 112)
-        .clamp(0, (map_height_px - 224).max(0));
+    let camera_x = (selected_start_x as i32 * 16 + 8 - 160).clamp(0, (map_width_px - 320).max(0));
+    let camera_y = (selected_start_y as i32 * 16 + 8 - 112).clamp(0, (map_height_px - 224).max(0));
     let mut explore_sprites = vec![SpriteRectSpec {
         x: selected_start_x as i32 * 16 - camera_x - 4,
         y: selected_start_y as i32 * 16 - camera_y - 16,
@@ -3098,27 +3145,28 @@ fn main() -> Result<(), String> {
             }
         }
         let tiles = encode_sprite_rect_column_major(&pixels, 16, 0, 0, 2, 2);
-        let bank = if cfg.use_scene_palette_v2 {
-            let mut bank_counts = [0usize; 4];
-            for q in 0u16..4 {
-                if let Some(&b) = applied_scene_palette.palette_ids_by_tile.get(
-                    &PaletteTileSource::UpperStatic {
-                        tile_index: u16::from(asset.upper_tile_index) * 4 + q,
-                    },
-                ) && usize::from(b) < 4
-                {
-                    bank_counts[usize::from(b)] += 1;
+        let bank =
+            if cfg.use_scene_palette_v2 {
+                let mut bank_counts = [0usize; 4];
+                for q in 0u16..4 {
+                    if let Some(&b) = applied_scene_palette.palette_ids_by_tile.get(
+                        &PaletteTileSource::UpperStatic {
+                            tile_index: u16::from(asset.upper_tile_index) * 4 + q,
+                        },
+                    ) && usize::from(b) < 4
+                    {
+                        bank_counts[usize::from(b)] += 1;
+                    }
                 }
-            }
-            bank_counts
-                .iter()
-                .enumerate()
-                .max_by_key(|&(_, count)| count)
-                .map(|(idx, _)| idx as u8)
-                .unwrap_or(0)
-        } else {
-            0
-        };
+                bank_counts
+                    .iter()
+                    .enumerate()
+                    .max_by_key(|&(_, count)| count)
+                    .map(|(idx, _)| idx as u8)
+                    .unwrap_or(0)
+            } else {
+                0
+            };
         event_tile_graphics.push(tiles);
         event_tile_palettes.push(bank);
     }
@@ -3181,8 +3229,10 @@ fn main() -> Result<(), String> {
     }
     fs::write(&cfg.assets_h, out).map_err(|e| format!("write {}: {e}", cfg.assets_h.display()))?;
 
-    let scene_palette_global_baseline_weighted_distance =
-        scene_palette_distance(&scene_palette_collection.quantization_request, &baseline_exp_pal0);
+    let scene_palette_global_baseline_weighted_distance = scene_palette_distance(
+        &scene_palette_collection.quantization_request,
+        &baseline_exp_pal0,
+    );
     let scene_palette_v2_distance_delta = i64::try_from(
         i128::from(scene_palette_global_baseline_weighted_distance)
             - i128::from(scene_palette_quantized_plan.total_weighted_distance),
@@ -3196,13 +3246,14 @@ fn main() -> Result<(), String> {
             i64::MIN
         }
     });
-    let scene_palette_v2_distance_reduction_ppm = if scene_palette_global_baseline_weighted_distance == 0 {
-        0
-    } else {
-        (i128::from(scene_palette_v2_distance_delta) * 1_000_000
-            / i128::from(scene_palette_global_baseline_weighted_distance))
+    let scene_palette_v2_distance_reduction_ppm =
+        if scene_palette_global_baseline_weighted_distance == 0 {
+            0
+        } else {
+            (i128::from(scene_palette_v2_distance_delta) * 1_000_000
+                / i128::from(scene_palette_global_baseline_weighted_distance))
             .clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
-    };
+        };
     let requests_by_id = scene_palette_collection
         .quantization_request
         .tiles
@@ -3211,14 +3262,22 @@ fn main() -> Result<(), String> {
         .collect::<BTreeMap<_, _>>();
     let mut scene_palette_v2_groups = BTreeMap::<String, ScenePaletteGroupMetric>::new();
     for assignment in &scene_palette_quantized_plan.tiles {
-        let request_tile = requests_by_id
-            .get(&assignment.tile_id)
-            .ok_or_else(|| format!("scene palette plan references missing request tile {}", assignment.tile_id))?;
+        let request_tile = requests_by_id.get(&assignment.tile_id).ok_or_else(|| {
+            format!(
+                "scene palette plan references missing request tile {}",
+                assignment.tile_id
+            )
+        })?;
         let source = scene_palette_collection
             .source_by_tile_id
             .get(&assignment.tile_id)
             .copied()
-            .ok_or_else(|| format!("scene palette plan lacks source identity for tile {}", assignment.tile_id))?;
+            .ok_or_else(|| {
+                format!(
+                    "scene palette plan lacks source identity for tile {}",
+                    assignment.tile_id
+                )
+            })?;
         let group = scene_palette_v2_groups
             .entry(scene_palette_source_group(source))
             .or_default();
@@ -3236,7 +3295,12 @@ fn main() -> Result<(), String> {
             PaletteAssetCategoryV1::ChipSet => &baseline_exp_pal0,
             PaletteAssetCategoryV1::CharSet => &legacy_exp_pal2,
             PaletteAssetCategoryV1::System | PaletteAssetCategoryV1::System2 => &legacy_sys_pal,
-            _ => return Err(format!("no PAL.01 exploration baseline for {:?}", asset.category)),
+            _ => {
+                return Err(format!(
+                    "no PAL.01 exploration baseline for {:?}",
+                    asset.category
+                ));
+            }
         };
         exploration_baseline_palettes.insert(asset.clone(), palette.clone());
     }
@@ -3247,7 +3311,12 @@ fn main() -> Result<(), String> {
             PaletteAssetCategoryV1::Monster => &legacy_bat_pal2,
             PaletteAssetCategoryV1::Backdrop => &legacy_bat_pal0,
             PaletteAssetCategoryV1::System | PaletteAssetCategoryV1::System2 => &legacy_sys_pal,
-            _ => return Err(format!("no PAL.01 battle baseline for {:?}", asset.category)),
+            _ => {
+                return Err(format!(
+                    "no PAL.01 battle baseline for {:?}",
+                    asset.category
+                ));
+            }
         };
         battle_baseline_palettes.insert(asset.clone(), palette.clone());
     }
@@ -3351,7 +3420,11 @@ fn main() -> Result<(), String> {
         scene_palette_requested_tiles: scene_palette_collection.request.tiles.len(),
         scene_palette_assigned_tiles: scene_palette_plan.tiles.len(),
         scene_palette_bank_tile_counts: std::array::from_fn(|bank| {
-            scene_palette_plan.tiles.iter().filter(|tile| tile.bank as usize == bank).count()
+            scene_palette_plan
+                .tiles
+                .iter()
+                .filter(|tile| tile.bank as usize == bank)
+                .count()
         }),
         scene_palette_diagnostics: scene_palette_plan.diagnostics,
         scene_palette_v2_assigned_tiles: scene_palette_quantized_plan.tiles.len(),
@@ -3427,7 +3500,9 @@ fn main() -> Result<(), String> {
         },
         scene_palette_v3_selected_strategy: scene_palette_selection_v3.selected_strategy,
         scene_palette_v3_continuity: evaluate_group_continuity(&scene_palette_plan_v3),
-        scene_palette_v3_shared_colors_unique: scene_palette_selection_v3.registry.unique_bgr9_count,
+        scene_palette_v3_shared_colors_unique: scene_palette_selection_v3
+            .registry
+            .unique_bgr9_count,
         scene_palette_v3_shared_colors_recycled_pairs: scene_palette_selection_v3
             .registry
             .recycled_equivalent_pairs,
@@ -3477,8 +3552,7 @@ fn main() -> Result<(), String> {
         },
         map_storage_budget: evaluate_map_budget(
             &compiled_maps,
-            12 + event_sprite_vram_tiles_reserved
-                + compiled_events.tile_graphic_assets.len() * 4,
+            12 + event_sprite_vram_tiles_reserved + compiled_events.tile_graphic_assets.len() * 4,
         ),
         selected_troop_id: project_battle.selected_troop_id,
         selected_troop_members: project_battle
@@ -3509,14 +3583,14 @@ fn main() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        adapt_battle_backdrop, assert_non_trivial_tiles, bgr9_to_rgb8,
-        evaluate_project_battle_budget, layout_enemy_rectangles, layout_party_rectangles,
-        map_autotile_usage, map_upper_layer_usage, preserve_scene_palette_bank_baseline,
-        resolve_map_selection, rgb_to_md_bgr9, scene_palette_v3_group_metrics,
-        validate_event_graphic_asset_ids, write_battle_sprite_tables_c, EncodedBattleSprite,
-        EncodedBattleSpriteChunk, MapSource, VdpCell, MD08_BATTLE_BACKDROP_HEIGHT,
+        EncodedBattleSprite, EncodedBattleSpriteChunk, MD08_BATTLE_BACKDROP_HEIGHT,
         MD08_BATTLE_BACKDROP_MAP_HEIGHT, MD08_BATTLE_BACKDROP_MAP_WIDTH,
-        MD08_BATTLE_BACKDROP_WIDTH,
+        MD08_BATTLE_BACKDROP_WIDTH, MapSource, VdpCell, adapt_battle_backdrop,
+        assert_non_trivial_tiles, bgr9_to_rgb8, evaluate_project_battle_budget,
+        layout_enemy_rectangles, layout_party_rectangles, map_autotile_usage,
+        map_upper_layer_usage, preserve_scene_palette_bank_baseline, resolve_map_selection,
+        rgb_to_md_bgr9, scene_palette_v3_group_metrics, validate_event_graphic_asset_ids,
+        write_battle_sprite_tables_c,
     };
     use sgd_maker_md_assets::project_battle::{ActorBattleAssets, BattlePoseAsset};
     use sgd_maker_md_assets::{AssetCategory, AssetOrigin, DecodedAssetImage, SpriteRectSpec};
@@ -3528,9 +3602,8 @@ mod tests {
         use sgd_maker_md_gfx::{
             MdPalette, PaletteAssetCategoryV1, PaletteAssetIdentityV1, PaletteAssetOriginV1,
             PaletteAssignmentPlanV3, PaletteConstraintsV1, PaletteTileIdentityV1,
-            PaletteTileRegionV1, PlannedTilePaletteV3, ScenePaletteRequestV3,
-            TilePaletteRequestV3, SCENE_PALETTE_PLAN_V3_SCHEMA,
-            SCENE_PALETTE_REQUEST_V3_SCHEMA,
+            PaletteTileRegionV1, PlannedTilePaletteV3, SCENE_PALETTE_PLAN_V3_SCHEMA,
+            SCENE_PALETTE_REQUEST_V3_SCHEMA, ScenePaletteRequestV3, TilePaletteRequestV3,
         };
 
         let asset = PaletteAssetIdentityV1 {
@@ -3630,9 +3703,8 @@ mod tests {
         use sgd_maker_md_gfx::{
             MdPalette, PaletteAssetCategoryV1, PaletteAssetIdentityV1, PaletteAssetOriginV1,
             PaletteAssignmentPlanV3, PaletteConstraintsV1, PaletteTileIdentityV1,
-            PaletteTileRegionV1, PlannedTilePaletteV3, ScenePaletteRequestV3,
-            TilePaletteRequestV3, SCENE_PALETTE_PLAN_V3_SCHEMA,
-            SCENE_PALETTE_REQUEST_V3_SCHEMA,
+            PaletteTileRegionV1, PlannedTilePaletteV3, SCENE_PALETTE_PLAN_V3_SCHEMA,
+            SCENE_PALETTE_REQUEST_V3_SCHEMA, ScenePaletteRequestV3, TilePaletteRequestV3,
         };
 
         let asset = PaletteAssetIdentityV1 {
@@ -3703,9 +3775,8 @@ mod tests {
         for red in 0..8u8 {
             for green in 0..8u8 {
                 for blue in 0..8u8 {
-                    let packed = (u16::from(blue) << 9)
-                        | (u16::from(green) << 5)
-                        | (u16::from(red) << 1);
+                    let packed =
+                        (u16::from(blue) << 9) | (u16::from(green) << 5) | (u16::from(red) << 1);
                     let reconstructed = bgr9_to_rgb8(packed);
                     assert_eq!(
                         rgb_to_md_bgr9(reconstructed[0], reconstructed[1], reconstructed[2]),
@@ -3766,12 +3837,20 @@ mod tests {
 
         let usage = map_upper_layer_usage(&source, 4, &bg_a);
         assert_eq!(usage.len(), 1, "empty source tile is omitted");
-        assert_eq!((usage[0].x, usage[0].y, usage[0].source_tile_id), (0, 0, 10002));
+        assert_eq!(
+            (usage[0].x, usage[0].y, usage[0].source_tile_id),
+            (0, 0, 10002)
+        );
         assert_eq!(
             usage[0].compiled_quadrants.map(|cell| cell.tile_index),
             [11, 12, 13, 14]
         );
-        assert!(usage[0].compiled_quadrants.iter().all(|cell| cell.high_priority));
+        assert!(
+            usage[0]
+                .compiled_quadrants
+                .iter()
+                .all(|cell| cell.high_priority)
+        );
         assert!(usage[0].compiled_quadrants[1].h_flip);
         assert!(usage[0].compiled_quadrants[2].v_flip);
     }
@@ -3788,23 +3867,33 @@ mod tests {
             lower_layer: vec![5000; 20 * 15],
             upper_layer: vec![10000; 20 * 15],
         };
-        let maps = BTreeMap::from([(2, make_map(2, "Brian's House")), (3, make_map(3, "World Map"))]);
+        let maps = BTreeMap::from([
+            (2, make_map(2, "Brian's House")),
+            (3, make_map(3, "World Map")),
+        ]);
 
         let (map, x, y) = resolve_map_selection(&maps, 2, 10, 6, None, None, None).unwrap();
         assert_eq!((map.id, x, y), (2, 10, 6));
 
-        let (map, x, y) = resolve_map_selection(&maps, 2, 10, 6, Some(3), Some(9), Some(6)).unwrap();
+        let (map, x, y) =
+            resolve_map_selection(&maps, 2, 10, 6, Some(3), Some(9), Some(6)).unwrap();
         assert_eq!((map.id, x, y), (3, 9, 6));
 
-        assert!(resolve_map_selection(&maps, 2, 10, 6, Some(3), None, None)
-            .unwrap_err()
-            .contains("--start-x and --start-y are required"));
-        assert!(resolve_map_selection(&maps, 2, 10, 6, Some(3), Some(20), Some(6))
-            .unwrap_err()
-            .contains("outside map 3"));
-        assert!(resolve_map_selection(&maps, 2, 10, 6, None, Some(9), None)
-            .unwrap_err()
-            .contains("provided together"));
+        assert!(
+            resolve_map_selection(&maps, 2, 10, 6, Some(3), None, None)
+                .unwrap_err()
+                .contains("--start-x and --start-y are required")
+        );
+        assert!(
+            resolve_map_selection(&maps, 2, 10, 6, Some(3), Some(20), Some(6))
+                .unwrap_err()
+                .contains("outside map 3")
+        );
+        assert!(
+            resolve_map_selection(&maps, 2, 10, 6, None, Some(9), None)
+                .unwrap_err()
+                .contains("provided together")
+        );
     }
 
     #[test]

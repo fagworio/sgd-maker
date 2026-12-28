@@ -209,6 +209,48 @@ fn parse_raw_command(code: i32, indent: i32, text: String, params: Vec<i32>) -> 
         },
         5001 => IrEventCommand::OpenLoadMenu,
         11910 => IrEventCommand::OpenSaveMenu,
+        10130 => IrEventCommand::ChangeFaceGraphic {
+            face_name: text,
+            face_index: p(0).clamp(0, 255) as u8,
+            position: p(1).clamp(0, 255) as u8,
+            flipped: p(2) != 0,
+        },
+        10150 => IrEventCommand::InputNumber {
+            digits: p(0).clamp(1, 7) as u8,
+            variable_id: p(1).max(1) as u32,
+        },
+        11030 => IrEventCommand::TintScreen {
+            red: p(0).clamp(0, 200) as u8,
+            green: p(1).clamp(0, 200) as u8,
+            blue: p(2).clamp(0, 200) as u8,
+            saturation: p(3).clamp(0, 200) as u8,
+            frames: (p(4).max(0) as u32).saturating_mul(6),
+            wait: p(5) != 0,
+        },
+        11110 => IrEventCommand::ShowPicture {
+            picture_id: p(0).clamp(1, 255) as u8,
+            name: text,
+            x: p(2),
+            y: p(3),
+        },
+        11120 => IrEventCommand::MovePicture {
+            picture_id: p(0).clamp(1, 255) as u8,
+            x: p(2),
+            y: p(3),
+            frames: (p(14).max(0) as u32).saturating_mul(6),
+            wait: p(15) != 0,
+        },
+        11130 => IrEventCommand::ErasePicture {
+            picture_id: p(0).clamp(1, 255) as u8,
+        },
+        11330 => IrEventCommand::MoveEvent {
+            target_id: p(0).max(0) as u32,
+            step_count: params.len().saturating_sub(4).min(255) as u8,
+        },
+        11960 => IrEventCommand::ChangeMenuAccess { allow: p(0) != 0 },
+        12330 if p(0) == 0 => IrEventCommand::CallCommonEvent {
+            common_event_id: p(1).max(1) as u32,
+        },
         12110 => IrEventCommand::Label {
             id: p(0).max(0) as u32,
         },
