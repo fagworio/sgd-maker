@@ -107,8 +107,8 @@ pub fn extract_chipset_sheets(img: &DecodedAssetImage) -> Result<ChipsetSheets, 
                 for py in 0..8 {
                     for px in 0..4 {
                         let i = (y + py) * img.width + x + px * 2;
-                        tile[py * 4 + px] = ((img.indices[i] & 0x0f) << 4)
-                            | (img.indices[i + 1] & 0x0f);
+                        tile[py * 4 + px] =
+                            ((img.indices[i] & 0x0f) << 4) | (img.indices[i + 1] & 0x0f);
                     }
                 }
                 c_animation_tiles.push(tile);
@@ -430,6 +430,47 @@ pub fn extract_charset_frames_24x32(
     Ok(frames)
 }
 
+/// Encodes all 12 frames of one RM2K3 event character as 3x4 column-major VDP sprites.
+/// The RM2K3 translucent flag is approximated with a deterministic 50% checkerboard stipple;
+/// Mega Drive sprites do not provide per-sprite alpha blending.
+pub fn encode_event_character_frames(
+    img: &DecodedAssetImage,
+    character_index: usize,
+    translucent: bool,
+) -> Result<Vec<Vec<[u8; 32]>>, String> {
+    let source_frames = extract_charset_frames_24x32(img, character_index)?;
+    let mut encoded_frames = Vec::with_capacity(source_frames.len());
+    for source_frame in source_frames {
+        let mut pixels = source_frame.to_vec();
+        if translucent {
+            for y in 0..32 {
+                for x in 0..24 {
+                    let pixel = &mut pixels[y * 24 + x];
+                    if *pixel != 0 && (x + y) % 2 == 0 {
+                        *pixel = 0;
+                    }
+                }
+            }
+        }
+        if pixels.iter().any(|pixel| *pixel > 15) {
+            return Err(format!(
+                "event CharSet '{}' contains an unquantized pixel index above 15",
+                img.name
+            ));
+        }
+        let tiles = encode_sprite_rect_column_major(&pixels, 24, 0, 0, 3, 4);
+        if tiles.len() != 12 {
+            return Err(format!(
+                "event CharSet '{}' encoded {} tiles for a 3x4 sprite frame",
+                img.name,
+                tiles.len()
+            ));
+        }
+        encoded_frames.push(tiles);
+    }
+    Ok(encoded_frames)
+}
+
 /// Extracts an exact 48x48 pose frame from a BattleCharSet (144x384: 3 frames x 8 poses of 48x48).
 pub fn extract_battlecharset_pose_48x48(
     img: &DecodedAssetImage,
@@ -566,4 +607,46 @@ pub fn extract_system_ui_slices(img: &DecodedAssetImage) -> Result<SystemUiSlice
         gauge_mp_idx: px(24, 62),
         gauge_atb_idx: px(72, 54),
     })
+}
+
+#[cfg(test)]
+mod event_graphic_sprite_tests {
+    use super::encode_event_character_frames;
+    use crate::resolver::{AssetCategory, AssetOrigin, DecodedAssetImage};
+    use std::path::PathBuf;
+
+    fn charset_probe() -> DecodedAssetImage {
+        let mut indices = vec![0; 288 * 256];
+        for y in 0..128 {
+            for x in 0..72 {
+                indices[y * 288 + x] = 5;
+            }
+        }
+        indices[1] = 0; // Keep source color index zero transparent.
+        DecodedAssetImage {
+            category: AssetCategory::CharSet,
+            name: "Npc".to_owned(),
+            width: 288,
+            height: 256,
+            palette_rgb: vec![[0, 0, 0]; 16],
+            indices,
+            origin: AssetOrigin::ProjectLocal,
+            source_path: PathBuf::from("fixture-only"),
+            source_sha256: String::new(),
+        }
+    }
+
+    #[test]
+    fn event_sprite_frames_keep_transparency_and_apply_stable_stipple() {
+        let image = charset_probe();
+
+        let opaque = encode_event_character_frames(&image, 0, false).expect("opaque frames");
+        let translucent = encode_event_character_frames(&image, 0, true).expect("stippled frames");
+
+        assert_eq!(opaque.len(), 12);
+        assert_eq!(opaque[0].len(), 12);
+        assert_eq!(opaque[0][0][0], 0x50);
+        assert_eq!(translucent[0][0][0], 0x00);
+        assert_eq!(translucent[0][0][1], 0x05);
+    }
 }

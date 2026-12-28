@@ -56,8 +56,14 @@ pub struct CompiledMap {
     pub physical_height: u32,
     /// `BG_B` nametable (`physical_width * physical_height`), row-major.
     pub bg_b_cells: Vec<VdpCell>,
+    /// Source tile identity for each `BG_B` quadrant, aligned with `bg_b_cells`.
+    #[serde(default)]
+    pub bg_b_sources: Vec<PaletteTileSource>,
     /// `BG_A` nametable (`physical_width * physical_height`), row-major.
     pub bg_a_cells: Vec<VdpCell>,
+    /// Source identity for each `BG_A` quadrant; `None` denotes an empty upper tile.
+    #[serde(default)]
+    pub bg_a_sources: Vec<Option<PaletteTileSource>>,
     /// Collision matrix (`logical_width * logical_height`) from ChipSet passability.
     pub collision: CollisionMatrix,
     pub high_priority_upper_tiles: usize,
@@ -94,7 +100,7 @@ pub struct TilesetInput<'a> {
     pub palette_ids_by_tile: Option<&'a BTreeMap<PaletteTileSource, u8>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum PaletteTileSource {
     LowerStatic { tile_index: u16 },
     UpperStatic { tile_index: u16 },
@@ -280,7 +286,9 @@ pub fn compile_maps(
         h: u32,
         collision: CollisionMatrix,
         bg_b_raw_indices: Vec<usize>,
+        bg_b_sources: Vec<Option<PaletteTileSource>>,
         bg_a_raw_indices: Vec<(usize, bool)>,
+        bg_a_sources: Vec<Option<PaletteTileSource>>,
         water_animation_raw: Vec<(u16, u16, [[usize; 4]; 3])>,
         high_priority_upper_tiles: usize,
         transparent_upper_cells: usize,
@@ -296,7 +304,9 @@ pub fn compile_maps(
         let pw = (map.width * 2) as usize;
         let ph = (map.height * 2) as usize;
         let mut bg_b_raw_indices = vec![0usize; pw * ph];
+        let mut bg_b_sources = vec![None; pw * ph];
         let mut bg_a_raw_indices = vec![(0usize, false); pw * ph];
+        let mut bg_a_sources = vec![None; pw * ph];
         let mut water_animation_raw = Vec::new();
         let mut high_priority_upper_tiles = 0usize;
         let mut transparent_upper_cells = 0usize;
@@ -385,10 +395,10 @@ pub fn compile_maps(
                                 meta_index,
                             )
                             .map_err(|e| {
-                            format!(
-                                "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
-                                map.id
-                            )
+                                format!(
+                                    "map_id={} layer=lower ({mx},{my}) tile_id={lower_raw}: {e}",
+                                    map.id
+                                )
                             })?,
                             static_tile_sources(meta_index as u16, false),
                         )
@@ -396,7 +406,7 @@ pub fn compile_maps(
                 };
 
                 let base_b = raw_tiles.len();
-                for (sub, source) in lower_subs.into_iter().zip(lower_sources) {
+                for (sub, source) in lower_subs.into_iter().zip(lower_sources.iter().copied()) {
                     raw_tiles.push((sub, palette_id_for_tile(source, tileset)?));
                 }
 
@@ -423,18 +433,14 @@ pub fn compile_maps(
                             )
                         })?;
                         let frame_base = raw_tiles.len();
-                        let frame_quads = resolve_water_quadrants(
-                            water_type,
-                            deep_mask,
-                            pattern,
-                            frame,
-                        )
-                        .ok_or_else(|| {
-                            format!(
-                                "unsupported water animation frame {frame} for map {}",
-                                map.id
-                            )
-                        })?;
+                        let frame_quads =
+                            resolve_water_quadrants(water_type, deep_mask, pattern, frame)
+                                .ok_or_else(|| {
+                                    format!(
+                                        "unsupported water animation frame {frame} for map {}",
+                                        map.id
+                                    )
+                                })?;
                         for (tile, tile_index) in frame_tiles.into_iter().zip(frame_quads) {
                             let source = PaletteTileSource::Water { frame, tile_index };
                             raw_tiles.push((tile, palette_id_for_tile(source, tileset)?));
@@ -451,6 +457,10 @@ pub fn compile_maps(
                 bg_b_raw_indices[py * pw + px + 1] = base_b + 1;
                 bg_b_raw_indices[(py + 1) * pw + px] = base_b + 2;
                 bg_b_raw_indices[(py + 1) * pw + px + 1] = base_b + 3;
+                bg_b_sources[py * pw + px] = Some(lower_sources[0]);
+                bg_b_sources[py * pw + px + 1] = Some(lower_sources[1]);
+                bg_b_sources[(py + 1) * pw + px] = Some(lower_sources[2]);
+                bg_b_sources[(py + 1) * pw + px + 1] = Some(lower_sources[3]);
 
                 let upper_raw = map.upper_layer[cell_idx];
                 let upper = decode_upper_tile(upper_raw).ok_or_else(|| {
@@ -483,13 +493,17 @@ pub fn compile_maps(
                 })?;
                 let upper_sources = static_tile_sources(upper.index, true);
                 let base_a = raw_tiles.len();
-                for (sub, source) in upper_subs.into_iter().zip(upper_sources) {
+                for (sub, source) in upper_subs.into_iter().zip(upper_sources.iter().copied()) {
                     raw_tiles.push((sub, palette_id_for_tile(source, tileset)?));
                 }
                 bg_a_raw_indices[py * pw + px] = (base_a, high_pri);
                 bg_a_raw_indices[py * pw + px + 1] = (base_a + 1, high_pri);
                 bg_a_raw_indices[(py + 1) * pw + px] = (base_a + 2, high_pri);
                 bg_a_raw_indices[(py + 1) * pw + px + 1] = (base_a + 3, high_pri);
+                bg_a_sources[py * pw + px] = Some(upper_sources[0]);
+                bg_a_sources[py * pw + px + 1] = Some(upper_sources[1]);
+                bg_a_sources[(py + 1) * pw + px] = Some(upper_sources[2]);
+                bg_a_sources[(py + 1) * pw + px + 1] = Some(upper_sources[3]);
             }
         }
 
@@ -500,7 +514,9 @@ pub fn compile_maps(
             h: map.height,
             collision,
             bg_b_raw_indices,
+            bg_b_sources,
             bg_a_raw_indices,
+            bg_a_sources,
             water_animation_raw,
             high_priority_upper_tiles,
             transparent_upper_cells,
@@ -527,6 +543,14 @@ pub fn compile_maps(
             .into_iter()
             .map(|raw_idx| to_cell(&dedup.tile_refs[raw_idx], false))
             .collect();
+        let bg_b_sources = p
+            .bg_b_sources
+            .into_iter()
+            .enumerate()
+            .map(|(index, source)| {
+                source.ok_or_else(|| format!("map {} BG_B source missing at cell {index}", p.id))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let bg_a_cells = p
             .bg_a_raw_indices
             .into_iter()
@@ -538,6 +562,7 @@ pub fn compile_maps(
                 }
             })
             .collect();
+        let bg_a_sources = p.bg_a_sources;
         let water_animation_cells = p
             .water_animation_raw
             .into_iter()
@@ -557,7 +582,9 @@ pub fn compile_maps(
             physical_width: p.w * 2,
             physical_height: p.h * 2,
             bg_b_cells,
+            bg_b_sources,
             bg_a_cells,
+            bg_a_sources,
             collision: p.collision,
             high_priority_upper_tiles: p.high_priority_upper_tiles,
             transparent_upper_cells: p.transparent_upper_cells,
@@ -572,12 +599,130 @@ pub fn compile_maps(
     })
 }
 
+/// One logical LCF cell with the exact source identity and compiled VDP cells for both planes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapCellTileTrace {
+    pub x: u32,
+    pub y: u32,
+    pub lower_tile_id: u32,
+    pub lower_kind: LowerTileKind,
+    pub upper_tile_id: u32,
+    pub upper_tile_index: u16,
+    pub lower_sources: [PaletteTileSource; 4],
+    pub upper_sources: [Option<PaletteTileSource>; 4],
+    pub lower_quadrants: [VdpCell; 4],
+    pub upper_quadrants: [VdpCell; 4],
+    pub water_animation_frames: Option<[[VdpCell; 4]; 3]>,
+}
+
+/// Traces every source map cell into the exact four physical `BG_B`/`BG_A` VDP quadrants.
+pub fn trace_map_cells(
+    source: &MapSource,
+    compiled: &CompiledMap,
+) -> Result<Vec<MapCellTileTrace>, String> {
+    if source.width == 0 || source.height == 0 {
+        return Err(format!(
+            "map {} trace requires nonzero dimensions",
+            source.id
+        ));
+    }
+    if source.id != compiled.id
+        || source.width != compiled.logical_width
+        || source.height != compiled.logical_height
+        || compiled.physical_width != compiled.logical_width * 2
+        || compiled.physical_height != compiled.logical_height * 2
+    {
+        return Err(format!(
+            "map trace identity/dimensions mismatch: source {} {}x{}, compiled {} {}x{}",
+            source.id,
+            source.width,
+            source.height,
+            compiled.id,
+            compiled.logical_width,
+            compiled.logical_height
+        ));
+    }
+    let physical_len = (compiled.physical_width as usize)
+        .checked_mul(compiled.physical_height as usize)
+        .ok_or_else(|| "compiled physical map dimensions overflow".to_owned())?;
+    if compiled.bg_b_cells.len() != physical_len
+        || compiled.bg_a_cells.len() != physical_len
+        || compiled.bg_b_sources.len() != physical_len
+        || compiled.bg_a_sources.len() != physical_len
+    {
+        return Err(format!(
+            "map {} trace requires complete cell/source arrays of {physical_len} quadrants",
+            source.id
+        ));
+    }
+    let logical_len = (source.width as usize)
+        .checked_mul(source.height as usize)
+        .ok_or_else(|| "source logical map dimensions overflow".to_owned())?;
+    if source.lower_layer.len() != logical_len || source.upper_layer.len() != logical_len {
+        return Err(format!(
+            "map {} source layer length does not match {} logical cells",
+            source.id, logical_len
+        ));
+    }
+
+    let mut traces = Vec::with_capacity(logical_len);
+    for index in 0..logical_len {
+        let x = (index % source.width as usize) as u32;
+        let y = (index / source.width as usize) as u32;
+        let lower_tile_id = source.lower_layer[index];
+        let lower_kind = decode_lower_tile(lower_tile_id).ok_or_else(|| {
+            format!(
+                "map {} trace found unsupported lower tile {lower_tile_id} at ({x},{y})",
+                source.id
+            )
+        })?;
+        let upper_tile_id = source.upper_layer[index];
+        let upper_tile_index = decode_upper_tile(upper_tile_id)
+            .ok_or_else(|| {
+                format!(
+                    "map {} trace found unsupported upper tile {upper_tile_id} at ({x},{y})",
+                    source.id
+                )
+            })?
+            .index;
+        let px = (x * 2) as usize;
+        let py = (y * 2) as usize;
+        let row0 = py * compiled.physical_width as usize;
+        let row1 = row0 + compiled.physical_width as usize;
+        let indices = [row0 + px, row0 + px + 1, row1 + px, row1 + px + 1];
+        let lower_sources = indices.map(|cell_index| compiled.bg_b_sources[cell_index]);
+        let upper_sources = indices.map(|cell_index| compiled.bg_a_sources[cell_index]);
+        let lower_quadrants = indices.map(|cell_index| compiled.bg_b_cells[cell_index]);
+        let upper_quadrants = indices.map(|cell_index| compiled.bg_a_cells[cell_index]);
+        let water_animation_frames = compiled
+            .water_animation_cells
+            .iter()
+            .find(|cell| u32::from(cell.x) == x && u32::from(cell.y) == y)
+            .map(|cell| cell.frames);
+
+        traces.push(MapCellTileTrace {
+            x,
+            y,
+            lower_tile_id,
+            lower_kind,
+            upper_tile_id,
+            upper_tile_index,
+            lower_sources,
+            upper_sources,
+            lower_quadrants,
+            upper_quadrants,
+            water_animation_frames,
+        });
+    }
+    Ok(traces)
+}
+
 #[cfg(test)]
 mod water_tests {
     use super::{PaletteTileSource, TilesetInput, compile_maps, water_subtiles};
     use crate::audit::{ChipsetSpec, MapSource};
-    use std::collections::BTreeMap;
     use sgd_maker_md_gfx::MdPalette;
+    use std::collections::BTreeMap;
 
     #[test]
     fn map_compiler_preserves_optional_per_tile_palette_assignments() {
@@ -635,6 +780,20 @@ mod water_tests {
                 .collect::<Vec<_>>(),
             vec![0, 1, 2, 3]
         );
+        let trace = super::trace_map_cells(&map, &compiled.maps[0])
+            .expect("trace preserves source identity for each physical quadrant");
+        assert_eq!(trace.len(), 1);
+        assert_eq!(
+            trace[0].lower_sources,
+            [
+                PaletteTileSource::LowerStatic { tile_index: 0 },
+                PaletteTileSource::LowerStatic { tile_index: 1 },
+                PaletteTileSource::LowerStatic { tile_index: 2 },
+                PaletteTileSource::LowerStatic { tile_index: 3 },
+            ]
+        );
+        assert_eq!(trace[0].upper_sources, [None; 4]);
+        assert_eq!(trace[0].upper_quadrants, [super::VdpCell::EMPTY; 4]);
         assert_eq!(
             compiled.maps[0]
                 .bg_b_cells
@@ -664,10 +823,7 @@ mod water_tests {
             lower_layer: vec![5000],
             upper_layer: vec![10000],
         };
-        let assignments = BTreeMap::from([(
-            PaletteTileSource::LowerStatic { tile_index: 0 },
-            4,
-        )]);
+        let assignments = BTreeMap::from([(PaletteTileSource::LowerStatic { tile_index: 0 }, 4)]);
         let lower = vec![1u8; 16 * 16];
         let upper = vec![0u8; 16 * 16];
         let empty_tiles = BTreeMap::new();
@@ -761,7 +917,11 @@ mod water_tests {
             let compiled = compile_maps(&[&map], &BTreeMap::from([(1, chipset.clone())]), &tileset)
                 .expect("water map compiles");
             let map = &compiled.maps[0];
-            assert_eq!(map.water_animation_cells.len(), 1, "water type {water_type}");
+            assert_eq!(
+                map.water_animation_cells.len(),
+                1,
+                "water type {water_type}"
+            );
             let cell = &map.water_animation_cells[0];
             assert_eq!((cell.x, cell.y), (0, 0));
             for q in 0..4 {

@@ -1,6 +1,8 @@
 pub mod optimizer;
 pub mod project_battle;
 pub mod project_exploration;
+pub mod project_map_events;
+pub mod map_trace;
 pub mod resolver;
 pub mod scene_palette;
 pub mod sheets;
@@ -18,14 +20,20 @@ pub use resolver::{
 pub use project_exploration::{
     ProjectExplorationCharacter, resolve_project_exploration_character,
 };
+pub use project_map_events::{find_project_ir_map, select_event_map_for_asset_mode};
+pub use map_trace::{
+    MapCellTraceRecord, MapQuadrantTrace, MapTileTraceInput, MapTileTraceReport,
+    MapWaterAnimationFrameTrace, build_map_tile_trace,
+};
 pub use scene_palette::{
     AppliedScenePaletteRegionsV3, AppliedScenePaletteV2, ScenePaletteCollectionV1,
     ScenePaletteImageRegionV1, adapt_scene_palette_plan_v3, apply_scene_palette_plan,
     apply_scene_palette_plan_to_image_regions_v3, collect_scene_palette_image_regions,
-    collect_scene_palette_request, render_scene_palette_preview_rgb,
+    collect_scene_palette_request, render_scene_palette_preview_rgb, source_tile_regions,
 };
 pub use sheets::{
-    ChipsetSheets, SystemUiSlices, adapt_image_nearest, encode_sprite_rect_column_major,
+    ChipsetSheets, SystemUiSlices, adapt_image_nearest, encode_event_character_frames,
+    encode_sprite_rect_column_major,
     extract_battlecharset_pose_32x32, extract_battlecharset_pose_48x48,
     extract_charset_frames_16x16, extract_charset_frames_24x32, extract_chipset_sheets,
     extract_system_ui_slices, pad_center_image,

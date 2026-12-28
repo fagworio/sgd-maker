@@ -1,24 +1,28 @@
 use serde::Serialize;
 use sgd_maker_md_assets::{
-    AssetCategory, DecodedAssetImage, ResourceResolver, ScenePaletteImageRegionV1, SpriteRectSpec,
-    VdpSceneBudget, adapt_image_nearest, adapt_scene_palette_plan_v3, apply_scene_palette_plan,
-    apply_scene_palette_plan_to_image_regions_v3, collect_scene_palette_image_regions,
-    collect_scene_palette_request, encode_sprite_rect_column_major, evaluate_scene_budget,
+    AssetCategory, DecodedAssetImage, MapTileTraceInput, MapTileTraceReport, ResourceResolver,
+    ScenePaletteImageRegionV1, SpriteRectSpec, VdpSceneBudget, adapt_image_nearest,
+    adapt_scene_palette_plan_v3, apply_scene_palette_plan,
+    apply_scene_palette_plan_to_image_regions_v3, build_map_tile_trace,
+    collect_scene_palette_image_regions, collect_scene_palette_request,
+    encode_event_character_frames, encode_sprite_rect_column_major, evaluate_scene_budget,
     extract_battlecharset_pose_48x48, extract_charset_frames_24x32, extract_chipset_sheets,
-    extract_system_ui_slices, pad_center_image, project_battle::ProjectBattleData,
-    project_battle::select_project_battle_data, quantize_to_md_palette15,
-    quantize_to_md_palette15_local_contrast, render_scene_palette_preview_rgb,
-    resolve_project_exploration_character,
+    extract_system_ui_slices, find_project_ir_map, pad_center_image,
+    project_battle::ProjectBattleData, project_battle::select_project_battle_data,
+    quantize_to_md_palette15, quantize_to_md_palette15_local_contrast,
+    render_scene_palette_preview_rgb, resolve_project_exploration_character,
+    select_event_map_for_asset_mode,
 };
 use sgd_maker_md_battle::{
     UnsupportedBattlePolicy, compile_battle_database, emit_sgdk_battle_header,
 };
-use sgd_maker_md_event::{UnsupportedOpcodePolicy, compile_events, emit_sgdk_events_header};
+use sgd_maker_md_event::{
+    EventDiagnostic, MAX_ACTIVE_NPCS, NO_EVENT_GRAPHIC, UnsupportedOpcodePolicy, compile_events,
+    emit_sgdk_events_header,
+};
 use sgd_maker_md_gfx::{
     MdPalette, PaletteAssetCategoryV1, PaletteAssetIdentityV1, PaletteAssignmentPlanV3,
-    PaletteDiagnosticV1,
-    PaletteTileRegionV1,
-    ScenePaletteRequestV3, Tile8x8,
+    PaletteDiagnosticV1, PaletteTileRegionV1, ScenePaletteRequestV3, Tile8x8,
     bgr9_weighted_distance_sq, deduplicate_tiles_with_flips, plan_scene_palettes,
     plan_scene_palettes_v3_with_baseline, rgb_to_md_bgr9,
 };
@@ -43,6 +47,7 @@ const MD08_BATTLE_BACKDROP_HEIGHT: usize = 160;
 const MD08_BATTLE_VIEWPORT_HEIGHT: i32 = 144;
 const MD08_BATTLE_BACKDROP_MAP_WIDTH: usize = MD08_BATTLE_BACKDROP_WIDTH / 8;
 const MD08_BATTLE_BACKDROP_MAP_HEIGHT: usize = MD08_BATTLE_BACKDROP_HEIGHT / 8;
+const MD08_TILE_USER_INDEX: u16 = 16;
 const MD08_ASSET_DMA_TILES_PER_FRAME: usize = 220;
 
 #[derive(Serialize)]
@@ -324,8 +329,38 @@ fn map_autotile_usage(lower_layer: &[u32], map_width: u32) -> Vec<MapAutotileUsa
 }
 
 #[derive(Serialize)]
+struct EventGraphicAssetBuildReport {
+    asset_id: u8,
+    name: String,
+    character_index: u8,
+    translucent: bool,
+    source_sha256: String,
+    frame_count: usize,
+    tiles_per_frame: usize,
+    rom_bytes: usize,
+}
+
+#[derive(Serialize)]
 struct Md08AssetBuildReport {
+    project_id: String,
+    project_revision: String,
     real_assets_required: bool,
+    event_source_map_id: u32,
+    event_source_map_name: String,
+    event_skip_unsupported_commands: bool,
+    compiled_event_count: usize,
+    compiled_event_page_count: usize,
+    compiled_event_graphic_page_count: usize,
+    compiled_event_graphic_event_count: usize,
+    compiled_event_graphic_asset_count: usize,
+    event_graphic_assets: Vec<EventGraphicAssetBuildReport>,
+    event_sprite_vram_slot_count: usize,
+    event_sprite_vram_tiles_reserved: usize,
+    event_sprite_vram_bytes_reserved: usize,
+    event_graphic_rom_bytes: usize,
+    event_graphic_sprite_dma_bytes_per_frame: usize,
+    unsupported_event_command_count: usize,
+    event_diagnostics: Vec<EventDiagnostic>,
     selected_map_id: u32,
     selected_map_name: String,
     selected_map_start_x: u32,
@@ -334,6 +369,7 @@ struct Md08AssetBuildReport {
     selected_map_height: u32,
     selected_map_chipset_id: u32,
     selected_map_chipset_name: String,
+    map_tile_trace: MapTileTraceReport,
     selected_exploration_actor_id: u32,
     selected_exploration_charset: String,
     selected_exploration_character_index: u8,
@@ -405,6 +441,7 @@ struct CliConfig {
     project_dir: Option<PathBuf>,
     rtp_dirs: Vec<PathBuf>,
     require_real_assets: bool,
+    skip_unsupported_event_commands: bool,
     use_scene_palette_v2: bool,
     comparison_dir: Option<PathBuf>,
     troop_id: Option<u32>,
@@ -513,8 +550,13 @@ fn merge_scene_palette_requests(
     Ok(())
 }
 
+fn has_event_skip_unsupported_flag(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == "--event-skip-unsupported")
+}
+
 fn parse_cli() -> Result<CliConfig, String> {
     let args: Vec<String> = env::args().collect();
+    let skip_unsupported_event_commands = has_event_skip_unsupported_flag(&args);
     let mut positional = Vec::new();
     let mut project_dir = env::var("MD06_PROJECT_DIR").ok().map(PathBuf::from);
     let mut rtp_dirs: Vec<PathBuf> = env::var("MD06_RTP_DIR")
@@ -545,6 +587,7 @@ fn parse_cli() -> Result<CliConfig, String> {
             "--require-real-assets" => {
                 require_real_assets = true;
             }
+            "--event-skip-unsupported" => {}
             "--scene-palette-v2" => {
                 use_scene_palette_v2 = true;
             }
@@ -638,6 +681,7 @@ fn parse_cli() -> Result<CliConfig, String> {
         project_dir,
         rtp_dirs,
         require_real_assets,
+        skip_unsupported_event_commands,
         use_scene_palette_v2,
         comparison_dir,
         troop_id,
@@ -1370,6 +1414,100 @@ fn write_tiles_c(out: &mut String, name: &str, tiles: &[[u8; 32]]) {
     out.push_str("};\n\n");
 }
 
+fn write_event_graphic_tiles_c(
+    out: &mut String,
+    graphics: &[Vec<Vec<[u8; 32]>>],
+) -> Result<(), String> {
+    out.push_str("#define MD08_EVENT_GRAPHIC_FRAME_COUNT 12\n");
+    out.push_str("#define MD08_EVENT_GRAPHIC_TILES_PER_FRAME 12\n");
+    // The outer table index is the dense asset_id stored in the MD04 page/asset tables.
+    out.push_str(
+        "static const u32 md08_event_graphic_tiles[MD04_EVENT_GRAPHIC_STORAGE_COUNT][12][12][8] = {\n",
+    );
+    if graphics.is_empty() {
+        out.push_str("    { { { 0 } } },\n");
+    } else {
+        for (asset_index, frames) in graphics.iter().enumerate() {
+            if frames.len() != 12 || frames.iter().any(|tiles| tiles.len() != 12) {
+                return Err(format!(
+                    "event graphic asset {asset_index} has invalid shape; expected 12 frames × 12 tiles"
+                ));
+            }
+            out.push_str("    {\n");
+            for frame in frames {
+                out.push_str("        {\n");
+                for tile in frame {
+                    out.push_str("            {");
+                    for word in 0..8 {
+                        let value = u32::from_be_bytes([
+                            tile[word * 4],
+                            tile[word * 4 + 1],
+                            tile[word * 4 + 2],
+                            tile[word * 4 + 3],
+                        ]);
+                        out.push_str(&format!("0x{value:08X}"));
+                        if word < 7 {
+                            out.push(',');
+                        }
+                    }
+                    out.push_str("},\n");
+                }
+                out.push_str("        },\n");
+            }
+            out.push_str("    },\n");
+        }
+    }
+    out.push_str("};\n\n");
+    Ok(())
+}
+
+fn validate_event_graphic_asset_ids(asset_ids: impl IntoIterator<Item = u8>) -> Result<(), String> {
+    for (table_index, asset_id) in asset_ids.into_iter().enumerate() {
+        if usize::from(asset_id) != table_index {
+            return Err(format!(
+                "event graphic asset id {asset_id} does not match C table index {table_index}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+type MapCAnimationCellBuild = (u16, u16, u8, u8, [u16; 4]);
+
+fn write_map_c_animation_table_c(
+    out: &mut String,
+    cells: &[MapCAnimationCellBuild],
+    block_mask: u8,
+) {
+    out.push_str(
+        "typedef struct { u16 x; u16 y; u8 block; u8 source_variant; u16 attributes[4]; } Md08MapAnimCell;\n",
+    );
+    out.push_str(&format!(
+        "#define MD08_MAP_ANIM_CELL_COUNT {}\n#define MD08_MAP_ANIM_BLOCK_MASK {}\n",
+        cells.len(),
+        block_mask
+    ));
+    out.push_str(&format!(
+        "static const Md08MapAnimCell md08_map_anim_cells[{}] = {{\n",
+        cells.len().max(1)
+    ));
+    if cells.is_empty() {
+        out.push_str("    { 0, 0, 0, 0, { 0, 0, 0, 0 } },\n");
+    } else {
+        for (x, y, block, source_variant, attributes) in cells {
+            let attrs = attributes
+                .iter()
+                .map(|word| format!("0x{word:04X}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.push_str(&format!(
+                "    {{ {x}, {y}, {block}, {source_variant}, {{ {attrs} }} }},\n"
+            ));
+        }
+    }
+    out.push_str("};\n\n");
+}
+
 fn write_u16_array_c(out: &mut String, name: &str, data: &[u16]) {
     out.push_str(&format!("static const u16 {name}[{}] = {{\n", data.len()));
     for (i, &v) in data.iter().enumerate() {
@@ -1490,6 +1628,109 @@ fn main() -> Result<(), String> {
         cfg.start_x,
         cfg.start_y,
     )?;
+    let source_ir_map = find_project_ir_map(&ir_document.maps, source_map.id)?;
+    let demo_ir_map = IrMap {
+        id: 1,
+        name: "Village".to_owned(),
+        parent_id: None,
+        kind: IrMapKind::Map,
+        width: Some(24),
+        height: Some(18),
+        events: vec![IrMapEvent {
+            id: 1,
+            name: "Elder".to_owned(),
+            x: 5,
+            y: 6,
+            pages: vec![IrEventPage {
+                id: 1,
+                condition: IrPageCondition::default(),
+                graphic: IrNpcGraphic {
+                    character_name: "Actor1".to_owned(),
+                    character_index: 4,
+                    direction: 2,
+                    pattern: 1,
+                    translucent: false,
+                },
+                trigger: IrEventTrigger::ActionKey,
+                layer: IrEventLayer::SameLevel,
+                overlap_forbidden: true,
+                commands: vec![
+                    IrEventCommand::ShowMessage {
+                        lines: vec!["ELDER: Real RM2K3 graphics!".to_owned()],
+                    },
+                    IrEventCommand::ShowChoices {
+                        options: vec!["Enter Battle".to_owned(), "Keep Exploring".to_owned()],
+                        cancel_mode: IrChoiceCancelMode::Disallow,
+                    },
+                    IrEventCommand::ChoiceOption {
+                        option_index: 0,
+                        label: "Enter Battle".to_owned(),
+                    },
+                    IrEventCommand::ControlSwitch {
+                        switch_id: 1,
+                        op: IrSwitchOp::SetOn,
+                    },
+                    IrEventCommand::ControlVariable {
+                        variable_id: 1,
+                        op: IrVariableOp::Add,
+                        operand: IrVariableOperand::Constant(1),
+                    },
+                    IrEventCommand::ChoiceOption {
+                        option_index: 1,
+                        label: "Keep Exploring".to_owned(),
+                    },
+                    IrEventCommand::ShowMessage {
+                        lines: vec!["ELDER: Enjoy the village.".to_owned()],
+                    },
+                    IrEventCommand::ChoiceEnd,
+                ],
+            }],
+        }],
+    };
+    let event_source_map =
+        select_event_map_for_asset_mode(source_ir_map, &demo_ir_map, cfg.require_real_assets);
+    let event_opcode_policy = if cfg.skip_unsupported_event_commands {
+        UnsupportedOpcodePolicy::SkipWithDiagnostic
+    } else {
+        UnsupportedOpcodePolicy::Reject
+    };
+    let compiled_events = compile_events(&[event_source_map], event_opcode_policy)?;
+    if compiled_events.events.len() > MAX_ACTIVE_NPCS {
+        return Err(format!(
+            "selected event map id={} has {} events; MD08 runtime supports at most {} active event slots",
+            event_source_map.id,
+            compiled_events.events.len(),
+            MAX_ACTIVE_NPCS
+        ));
+    }
+    let compiled_event_graphic_page_count = compiled_events
+        .pages
+        .iter()
+        .filter(|page| page.has_graphic)
+        .count();
+    let compiled_event_graphic_event_count = event_source_map
+        .events
+        .iter()
+        .filter(|event| {
+            event
+                .pages
+                .iter()
+                .any(|page| !page.graphic.character_name.is_empty())
+        })
+        .count();
+    // The runtime loads one map at a time, and graphic slots are reused per map.
+    let event_sprite_vram_slot_count = compiled_events
+        .events
+        .iter()
+        .filter_map(|event| {
+            (event.sprite_vram_slot != NO_EVENT_GRAPHIC)
+                .then_some(usize::from(event.sprite_vram_slot) + 1)
+        })
+        .max()
+        .unwrap_or(0);
+    let event_sprite_vram_tiles_reserved = event_sprite_vram_slot_count * 12;
+    let event_sprite_vram_bytes_reserved = event_sprite_vram_tiles_reserved * 32;
+    let event_graphic_sprite_dma_bytes_per_frame = event_sprite_vram_bytes_reserved;
     let source_chipset = map_audit
         .chipsets
         .get(&source_map.chipset_id)
@@ -1525,9 +1766,19 @@ fn main() -> Result<(), String> {
     let scene_palette_plan = plan_scene_palettes(&scene_palette_collection.request);
     let charset =
         resolver.load_indexed_image(AssetCategory::CharSet, &exploration_character.charset_name)?;
-    // The legacy runtime NPC profile still uses Actor1 slot 4; event-page sprite selection is a
-    // separate pending structural gate and must not be confused with the party-leader graphic.
-    let npc_charset = resolver.load_indexed_image(AssetCategory::CharSet, "Actor1")?;
+    let event_charset_names = compiled_events
+        .graphic_assets
+        .iter()
+        .map(|asset| asset.name.clone())
+        .collect::<BTreeSet<_>>();
+    let event_charset_images = event_charset_names
+        .into_iter()
+        .map(|name| {
+            resolver
+                .load_indexed_image(AssetCategory::CharSet, &name)
+                .map(|image| (name, image))
+        })
+        .collect::<Result<BTreeMap<_, _>, _>>()?;
     let mut actor_pose_images = Vec::with_capacity(project_battle.actor_assets.len() * 4);
     for actor in &project_battle.actor_assets {
         for pose in [&actor.idle, &actor.attack, &actor.skill, &actor.victory] {
@@ -1570,8 +1821,18 @@ fn main() -> Result<(), String> {
 
     let leader_char_index = usize::from(exploration_character.character_index);
     let mut exploration_sprite_groups = vec![(&charset, leader_char_index)];
-    if charset != npc_charset || leader_char_index != 4 {
-        exploration_sprite_groups.push((&npc_charset, 4));
+    let mut included_event_sprite_keys = BTreeSet::from([(
+        exploration_character.charset_name.clone(),
+        leader_char_index,
+    )]);
+    for asset in &compiled_events.graphic_assets {
+        let character_index = usize::from(asset.character_index);
+        if included_event_sprite_keys.insert((asset.name.clone(), character_index)) {
+            let image = event_charset_images
+                .get(&asset.name)
+                .ok_or_else(|| format!("event CharSet '{}' was not resolved", asset.name))?;
+            exploration_sprite_groups.push((image, character_index));
+        }
     }
     let mut exploration_regions = Vec::new();
     for (sprite_sheet, char_index) in exploration_sprite_groups {
@@ -1697,8 +1958,12 @@ fn main() -> Result<(), String> {
     )?;
 
     let mut provenance_sources = vec![&chipset, &charset, &backdrop, &system, &system2];
-    if charset != npc_charset {
-        provenance_sources.push(&npc_charset);
+    for image in event_charset_images.values() {
+        if !provenance_sources.iter().any(|source| {
+            source.source_path == image.source_path && source.source_sha256 == image.source_sha256
+        }) {
+            provenance_sources.push(image);
+        }
     }
     provenance_sources.extend(actor_pose_images.iter());
     provenance_sources.extend(enemy_images.values());
@@ -1897,22 +2162,36 @@ fn main() -> Result<(), String> {
         .iter()
         .enumerate()
         .filter_map(|(index, raw)| match decode_lower_tile(*raw) {
-            Some(LowerTileKind::Animated { block, .. }) => Some((
-                (index % source_map.width as usize) as u16,
-                (index / source_map.width as usize) as u16,
-                block,
-            )),
+            Some(LowerTileKind::Animated { block, frame }) => {
+                let x = index % source_map.width as usize;
+                let y = index / source_map.width as usize;
+                let px = x * 2;
+                let py = y * 2;
+                let row0 = py * compiled_start_map.physical_width as usize;
+                let row1 = row0 + compiled_start_map.physical_width as usize;
+                let attributes = [
+                    compiled_start_map.bg_b_cells[row0 + px].to_vdp_word(),
+                    compiled_start_map.bg_b_cells[row0 + px + 1].to_vdp_word(),
+                    compiled_start_map.bg_b_cells[row1 + px].to_vdp_word(),
+                    compiled_start_map.bg_b_cells[row1 + px + 1].to_vdp_word(),
+                ];
+                Some((x as u16, y as u16, block, frame, attributes))
+            }
             _ => None,
         })
         .collect::<Vec<_>>();
     let c_animation_block_mask = map_c_animation_cells
         .iter()
-        .fold(0u8, |mask, (_, _, block)| mask | (1 << block));
+        .fold(0u8, |mask, (_, _, block, _, _)| mask | (1 << block));
 
-    // 2. Selected party-leader CharSet plus the legacy NPC profile share Explore PAL2.
+    // 2. The party leader and every selected-map event CharSet share Explore PAL2.
     let mut exploration_charsets = vec![&charset];
-    if charset != npc_charset {
-        exploration_charsets.push(&npc_charset);
+    for image in event_charset_images.values() {
+        if !exploration_charsets.iter().any(|source| {
+            source.source_path == image.source_path && source.source_sha256 == image.source_sha256
+        }) {
+            exploration_charsets.push(image);
+        }
     }
     let (mut exp_pal2, char_remapped_list) = quantize_shared_palette15(&exploration_charsets);
     let legacy_exp_pal2 = exp_pal2.clone();
@@ -1920,29 +2199,35 @@ fn main() -> Result<(), String> {
         indices: char_remapped_list[0].clone(),
         ..charset.clone()
     };
-    let mut npc_charset_q = if charset == npc_charset {
-        charset_q.clone()
-    } else {
-        DecodedAssetImage {
-            indices: char_remapped_list[1].clone(),
-            ..npc_charset.clone()
-        }
-    };
+    let mut event_charset_q_by_name = BTreeMap::<String, DecodedAssetImage>::new();
+    for (name, image) in &event_charset_images {
+        let source_index = exploration_charsets
+            .iter()
+            .position(|source| {
+                source.source_path == image.source_path
+                    && source.source_sha256 == image.source_sha256
+            })
+            .ok_or_else(|| format!("event CharSet '{}' is absent from PAL2 quantization", name))?;
+        event_charset_q_by_name.insert(
+            name.clone(),
+            DecodedAssetImage {
+                indices: char_remapped_list[source_index].clone(),
+                ..image.clone()
+            },
+        );
+    }
     if cfg.use_scene_palette_v2 {
         let applied = applied_exploration_assets
             .as_ref()
             .ok_or("scene palette v3 assets were not applied")?;
         exp_pal2 = scene_palette_plan_v3.palettes[2].clone();
         charset_q = applied.image_for(&charset)?.clone();
-        npc_charset_q = applied.image_for(&npc_charset)?.clone();
+        for (name, image) in &event_charset_images {
+            event_charset_q_by_name.insert(name.clone(), applied.image_for(image)?.clone());
+        }
     }
     let hero_frames = extract_charset_frames_24x32(&charset_q, leader_char_index)?;
-    let npc_frames = extract_charset_frames_24x32(&npc_charset_q, 4)?;
     let hero_frames_cm: Vec<Vec<[u8; 32]>> = hero_frames
-        .iter()
-        .map(|f| encode_sprite_rect_column_major(f, 24, 0, 0, 3, 4))
-        .collect();
-    let npc_frames_cm: Vec<Vec<[u8; 32]>> = npc_frames
         .iter()
         .map(|f| encode_sprite_rect_column_major(f, 24, 0, 0, 3, 4))
         .collect();
@@ -1953,10 +2238,34 @@ fn main() -> Result<(), String> {
         ),
         &hero_frames_cm[6],
     )?;
-    assert_non_trivial_tiles(
-        &format!("CharSet/{}/slot-4/runtime-npc-profile", npc_charset.name),
-        &npc_frames_cm[6],
+    validate_event_graphic_asset_ids(
+        compiled_events
+            .graphic_assets
+            .iter()
+            .map(|asset| asset.asset_id),
     )?;
+    // Preserve compiler order; pages use each asset_id as the matching frame-array index.
+    let event_graphic_frames = compiled_events
+        .graphic_assets
+        .iter()
+        .map(|asset| {
+            let image = event_charset_q_by_name.get(&asset.name).ok_or_else(|| {
+                format!(
+                    "event graphic '{}' has no quantized CharSet image",
+                    asset.name
+                )
+            })?;
+            encode_event_character_frames(
+                image,
+                usize::from(asset.character_index),
+                asset.translucent,
+            )
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let event_graphic_rom_bytes = event_graphic_frames
+        .iter()
+        .map(|frames| frames.iter().map(|tiles| tiles.len() * 32).sum::<usize>())
+        .sum::<usize>();
 
     // 3. Project-selected actor pose sheets share Battle PAL1.
     let (mut bat_pal1, actor_pose_remapped) = quantize_shared_palette15(&actor_pose_refs);
@@ -2430,14 +2739,45 @@ fn main() -> Result<(), String> {
         )?;
     }
 
-    // Evaluate VDP scene budgets (per-frame DMA: active sprite frame swap + SAT)
+    // Evaluate the initial exploration sprite layout plus worst-case event-frame uploads.
+    let map_width_px = source_map.width as i32 * 16;
+    let map_height_px = source_map.height as i32 * 16;
+    let camera_x = (selected_start_x as i32 * 16 + 8 - 160)
+        .clamp(0, (map_width_px - 320).max(0));
+    let camera_y = (selected_start_y as i32 * 16 + 8 - 112)
+        .clamp(0, (map_height_px - 224).max(0));
+    let mut explore_sprites = vec![SpriteRectSpec {
+        x: selected_start_x as i32 * 16 - camera_x - 4,
+        y: selected_start_y as i32 * 16 - camera_y - 16,
+        width_px: 24,
+        height_px: 32,
+    }];
+    for event in &compiled_events.events {
+        if event.sprite_vram_slot == NO_EVENT_GRAPHIC {
+            continue;
+        }
+        let x = event.x as i32 * 16 - camera_x - 4;
+        let y = event.y as i32 * 16 - camera_y - 16;
+        if !(-24..320).contains(&x) || !(-32..224).contains(&y) {
+            continue;
+        }
+        explore_sprites.push(SpriteRectSpec {
+            x,
+            y,
+            width_px: 24,
+            height_px: 32,
+        });
+    }
     let explore_budget = evaluate_scene_budget(
         "exploration",
         map_tiles_raw.len() + 12,
-        24 + ui_tiles.len() + system2_tiles.len(),
+        12 + event_sprite_vram_tiles_reserved + ui_tiles.len() + system2_tiles.len(),
         128,
-        12 * 32 + 640 + c_animation_block_mask.count_ones() as usize * 4 * 32,
-        &[],
+        12 * 32
+            + event_sprite_vram_bytes_reserved
+            + 640
+            + c_animation_block_mask.count_ones() as usize * 4 * 32,
+        &explore_sprites,
     )?;
     let battle_upload_tile_groups = [
         bg_dedup.unique_tiles.len(),
@@ -2473,66 +2813,6 @@ fn main() -> Result<(), String> {
     )?;
 
     validate_portals(&compiled_maps, &[])?;
-
-    let ir_map = IrMap {
-        id: 1,
-        name: "Village".to_owned(),
-        parent_id: None,
-        kind: IrMapKind::Map,
-        width: Some(24),
-        height: Some(18),
-        events: vec![IrMapEvent {
-            id: 1,
-            name: "Elder".to_owned(),
-            x: 5,
-            y: 6,
-            pages: vec![IrEventPage {
-                id: 1,
-                condition: IrPageCondition::default(),
-                graphic: IrNpcGraphic {
-                    character_name: "Actor1".to_owned(),
-                    character_index: 4,
-                    direction: 2,
-                    pattern: 1,
-                    translucent: false,
-                },
-                trigger: IrEventTrigger::ActionKey,
-                layer: IrEventLayer::SameLevel,
-                overlap_forbidden: true,
-                commands: vec![
-                    IrEventCommand::ShowMessage {
-                        lines: vec!["ELDER: Real RM2K3 graphics!".to_owned()],
-                    },
-                    IrEventCommand::ShowChoices {
-                        options: vec!["Enter Battle".to_owned(), "Keep Exploring".to_owned()],
-                        cancel_mode: IrChoiceCancelMode::Disallow,
-                    },
-                    IrEventCommand::ChoiceOption {
-                        option_index: 0,
-                        label: "Enter Battle".to_owned(),
-                    },
-                    IrEventCommand::ControlSwitch {
-                        switch_id: 1,
-                        op: IrSwitchOp::SetOn,
-                    },
-                    IrEventCommand::ControlVariable {
-                        variable_id: 1,
-                        op: IrVariableOp::Add,
-                        operand: IrVariableOperand::Constant(1),
-                    },
-                    IrEventCommand::ChoiceOption {
-                        option_index: 1,
-                        label: "Keep Exploring".to_owned(),
-                    },
-                    IrEventCommand::ShowMessage {
-                        lines: vec!["ELDER: Enjoy the village.".to_owned()],
-                    },
-                    IrEventCommand::ChoiceEnd,
-                ],
-            }],
-        }],
-    };
-    let compiled_events = compile_events(&[&ir_map], UnsupportedOpcodePolicy::Reject)?;
 
     let mut battle_doc = project_battle.document.clone();
     let unsupported_skill_ids = battle_doc
@@ -2641,25 +2921,15 @@ fn main() -> Result<(), String> {
         "#define MD08_START_LOGICAL_X {}\n#define MD08_START_LOGICAL_Y {}\n",
         selected_start_x, selected_start_y
     ));
+    out.push_str(&format!(
+        "#define MD08_EVENT_SPRITE_SLOT_COUNT {}\n#define MD08_EVENT_SPRITE_STORAGE_SLOT_COUNT {}\n#define MD08_EVENT_SPRITE_VRAM_TILES {}\n",
+        event_sprite_vram_slot_count,
+        event_sprite_vram_slot_count.max(1),
+        event_sprite_vram_tiles_reserved
+    ));
     write_tiles_c(&mut out, "md08_map_tiles_data", &map_tiles_raw);
 
-    out.push_str("typedef struct { u16 x; u16 y; u8 block; } Md08MapAnimCell;\n");
-    out.push_str(&format!(
-        "#define MD08_MAP_ANIM_CELL_COUNT {}\n#define MD08_MAP_ANIM_BLOCK_MASK {}\n",
-        map_c_animation_cells.len(), c_animation_block_mask
-    ));
-    out.push_str(&format!(
-        "static const Md08MapAnimCell md08_map_anim_cells[{}] = {{\n",
-        map_c_animation_cells.len().max(1)
-    ));
-    if map_c_animation_cells.is_empty() {
-        out.push_str("    { 0, 0, 0 },\n");
-    } else {
-        for (x, y, block) in &map_c_animation_cells {
-            out.push_str(&format!("    {{ {x}, {y}, {block} }},\n"));
-        }
-    }
-    out.push_str("};\n\n");
+    write_map_c_animation_table_c(&mut out, &map_c_animation_cells, c_animation_block_mask);
     write_tiles_c(
         &mut out,
         "md08_c_animation_tiles",
@@ -2687,24 +2957,7 @@ fn main() -> Result<(), String> {
         out.push_str("    },\n");
     }
     out.push_str("};\n\n");
-
-    out.push_str("static const u32 md08_npc_anim_tiles[12][12][8] = {\n");
-    for f in &npc_frames_cm {
-        out.push_str("    {\n");
-        for t in f {
-            out.push_str("        {");
-            for w in 0..8 {
-                let v = u32::from_be_bytes([t[w * 4], t[w * 4 + 1], t[w * 4 + 2], t[w * 4 + 3]]);
-                out.push_str(&format!("0x{v:08X}"));
-                if w + 1 < 8 {
-                    out.push(',');
-                }
-            }
-            out.push_str("},\n");
-        }
-        out.push_str("    },\n");
-    }
-    out.push_str("};\n\n");
+    write_event_graphic_tiles_c(&mut out, &event_graphic_frames)?;
 
     out.push_str(
         "static const u32 md08_battle_hero_poses[MD08_BATTLE_ACTOR_COUNT][4][36][8] = {\n",
@@ -2833,9 +3086,74 @@ fn main() -> Result<(), String> {
         };
         battle_baseline_palettes.insert(asset.clone(), palette.clone());
     }
+    let event_graphic_assets = compiled_events
+        .graphic_assets
+        .iter()
+        .map(|asset| {
+            let image = event_charset_images.get(&asset.name).ok_or_else(|| {
+                format!(
+                    "event graphic '{}' has no source image for the build report",
+                    asset.name
+                )
+            })?;
+            let frames = event_graphic_frames
+                .get(usize::from(asset.asset_id))
+                .ok_or_else(|| {
+                    format!(
+                        "event graphic asset {} has no encoded frames",
+                        asset.asset_id
+                    )
+                })?;
+            Ok(EventGraphicAssetBuildReport {
+                asset_id: asset.asset_id,
+                name: asset.name.clone(),
+                character_index: asset.character_index,
+                translucent: asset.translucent,
+                source_sha256: image.source_sha256.clone(),
+                frame_count: frames.len(),
+                tiles_per_frame: frames.first().map_or(0, Vec::len),
+                rom_bytes: frames.iter().map(|tiles| tiles.len() * 32).sum(),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let map_tile_trace = build_map_tile_trace(MapTileTraceInput {
+        project_id: &ir_document.source.project_id,
+        project_revision: &ir_document.source.project_revision,
+        source: source_map,
+        compiled: compiled_start_map,
+        chipset_id: source_map.chipset_id,
+        chipset_name: &source_chipset.chipset_name,
+        chipset_hash: &chipset.source_sha256,
+        original_chipset: &chipset,
+        compiled_tiles: &map_tiles_raw,
+        c_animation_tiles: if cfg.use_scene_palette_v2 {
+            &scene_palette_v2_sheets.c_animation_tiles
+        } else {
+            &chipset_sheets.c_animation_tiles
+        },
+        tile_user_index: MD08_TILE_USER_INDEX,
+    })?;
 
     let report = Md08AssetBuildReport {
+        project_id: ir_document.source.project_id.clone(),
+        project_revision: ir_document.source.project_revision.clone(),
         real_assets_required: cfg.require_real_assets,
+        event_source_map_id: event_source_map.id,
+        event_source_map_name: event_source_map.name.clone(),
+        event_skip_unsupported_commands: cfg.skip_unsupported_event_commands,
+        compiled_event_count: compiled_events.events.len(),
+        compiled_event_page_count: compiled_events.pages.len(),
+        compiled_event_graphic_page_count,
+        compiled_event_graphic_event_count,
+        compiled_event_graphic_asset_count: compiled_events.graphic_assets.len(),
+        event_graphic_assets,
+        event_sprite_vram_slot_count,
+        event_sprite_vram_tiles_reserved,
+        event_sprite_vram_bytes_reserved,
+        event_graphic_rom_bytes,
+        event_graphic_sprite_dma_bytes_per_frame,
+        unsupported_event_command_count: compiled_events.diagnostics.len(),
+        event_diagnostics: compiled_events.diagnostics.clone(),
         selected_map_id: source_map.id,
         selected_map_name: source_map.name.clone(),
         selected_map_start_x: selected_start_x,
@@ -2844,6 +3162,7 @@ fn main() -> Result<(), String> {
         selected_map_height: source_map.height,
         selected_map_chipset_id: source_chipset.id,
         selected_map_chipset_name: source_chipset.chipset_name.clone(),
+        map_tile_trace,
         selected_exploration_actor_id: exploration_character.actor_id,
         selected_exploration_charset: exploration_character.charset_name.clone(),
         selected_exploration_character_index: exploration_character.character_index,
@@ -3011,13 +3330,14 @@ fn main() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        bgr9_to_rgb8, rgb_to_md_bgr9, EncodedBattleSprite, EncodedBattleSpriteChunk, MD08_BATTLE_BACKDROP_HEIGHT,
-        MD08_BATTLE_BACKDROP_MAP_HEIGHT, MD08_BATTLE_BACKDROP_MAP_WIDTH,
-        MD08_BATTLE_BACKDROP_WIDTH, adapt_battle_backdrop, assert_non_trivial_tiles,
+        adapt_battle_backdrop, assert_non_trivial_tiles, bgr9_to_rgb8,
         evaluate_project_battle_budget, layout_enemy_rectangles, layout_party_rectangles,
-        map_autotile_usage, map_upper_layer_usage, resolve_map_selection,
-        preserve_scene_palette_bank_baseline, scene_palette_v3_group_metrics,
-        write_battle_sprite_tables_c, MapSource, VdpCell,
+        map_autotile_usage, map_upper_layer_usage, preserve_scene_palette_bank_baseline,
+        resolve_map_selection, rgb_to_md_bgr9, scene_palette_v3_group_metrics,
+        validate_event_graphic_asset_ids, write_battle_sprite_tables_c, EncodedBattleSprite,
+        EncodedBattleSpriteChunk, MapSource, VdpCell, MD08_BATTLE_BACKDROP_HEIGHT,
+        MD08_BATTLE_BACKDROP_MAP_HEIGHT, MD08_BATTLE_BACKDROP_MAP_WIDTH,
+        MD08_BATTLE_BACKDROP_WIDTH,
     };
     use sgd_maker_md_assets::project_battle::{ActorBattleAssets, BattlePoseAsset};
     use sgd_maker_md_assets::{AssetCategory, AssetOrigin, DecodedAssetImage, SpriteRectSpec};
@@ -3703,5 +4023,76 @@ mod tests {
         assert!(header.contains("66, 70, 0, 1 }, /* Mantis */"));
         assert!(header.contains("85, 82, 1, 1 }, /* Horse */"));
         assert!(header.contains("md08_enemy_asset_for_enemy[3] = { 0, 1, 0 }"));
+    }
+
+    #[test]
+    fn event_skip_unsupported_requires_explicit_cli_flag() {
+        let explicit = vec![
+            "md06_compile".to_owned(),
+            "--event-skip-unsupported".to_owned(),
+        ];
+        let default = vec!["md06_compile".to_owned()];
+
+        assert!(super::has_event_skip_unsupported_flag(&explicit));
+        assert!(!super::has_event_skip_unsupported_flag(&default));
+    }
+
+    #[test]
+    fn md08_event_graphic_tiles_keep_asset_frame_tile_order() {
+        let mut frame = vec![[0u8; 32]; 12];
+        frame[0][..4].copy_from_slice(&[0x12, 0x34, 0x56, 0x78]);
+        let graphics = vec![vec![frame; 12]];
+        let mut header = String::new();
+
+        super::write_event_graphic_tiles_c(&mut header, &graphics)
+            .expect("12 frames with 12 tiles each are serializable");
+
+        assert!(header.contains(
+            "static const u32 md08_event_graphic_tiles[MD04_EVENT_GRAPHIC_STORAGE_COUNT][12][12][8]"
+        ));
+        assert_eq!(header.matches("0x12345678").count(), 12);
+        assert!(header.contains("#define MD08_EVENT_GRAPHIC_FRAME_COUNT 12"));
+        assert!(header.contains("#define MD08_EVENT_GRAPHIC_TILES_PER_FRAME 12"));
+    }
+
+    #[test]
+    fn md08_event_asset_ids_are_dense_tile_table_indices() {
+        validate_event_graphic_asset_ids([0, 1]).expect("dense ids index the frame table");
+        let error = validate_event_graphic_asset_ids([0, 2])
+            .expect_err("non-dense ids would index the wrong frame resource");
+        assert!(error.contains("C table index 1"));
+    }
+
+    #[test]
+    fn md08_event_graphic_tiles_emit_zero_storage_when_no_assets_exist() {
+        let mut header = String::new();
+
+        super::write_event_graphic_tiles_c(&mut header, &[])
+            .expect("empty asset table still has valid C storage");
+
+        assert!(header.contains("    { { { 0 } } },"));
+    }
+
+    #[test]
+    fn md08_event_graphic_tiles_reject_incomplete_frame_sets() {
+        let graphics = vec![vec![vec![[0u8; 32]; 12]; 11]];
+        let mut header = String::new();
+
+        let error = super::write_event_graphic_tiles_c(&mut header, &graphics)
+            .expect_err("incomplete frame sets must not be emitted");
+
+        assert!(error.contains("expected 12 frames × 12 tiles"));
+    }
+
+    #[test]
+    fn md08_c_animation_table_preserves_source_vdp_attributes_per_quadrant() {
+        let cells = vec![(2, 3, 1, 7, [0xF800, 0x2800, 0x5000, 0x7800])];
+        let mut header = String::new();
+
+        super::write_map_c_animation_table_c(&mut header, &cells, 0b010);
+
+        assert!(header.contains("u16 attributes[4];"));
+        assert!(header.contains("{ 2, 3, 1, 7, { 0xF800, 0x2800, 0x5000, 0x7800 } }"));
+        assert!(header.contains("#define MD08_MAP_ANIM_BLOCK_MASK 2"));
     }
 }

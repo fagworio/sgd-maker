@@ -5,6 +5,7 @@
 #include "../build/md07_inventory.h"
 #include "../res/resources.h"
 #include "event_vm.h"
+#include "event_sprite.h"
 #include "battle_fsm.h"
 #include "battle_layout.h"
 #include "save_sram.h"
@@ -85,6 +86,7 @@ static u16 prev_joy = 0;
 static MenuPage menu_page = MENU_NONE;
 static u8 menu_cursor = 0;
 static u8 menu_dirty = 0;
+static u8 event_menu_active = 0;
 static char menu_msg[34] = "";
 
 static u16 hero_vram_tile;
@@ -92,7 +94,9 @@ static u16 map_c_anim_vram_tile;
 static u8 map_c_anim_frame;
 static u8 map_c_anim_tick;
 static u8 map_water_anim_frame;
-static u16 npc_vram_tile;
+static u16 event_sprite_vram_tile;
+static u8 last_event_graphic_asset[MD08_EVENT_SPRITE_STORAGE_SLOT_COUNT];
+static u8 last_event_graphic_frame[MD08_EVENT_SPRITE_STORAGE_SLOT_COUNT];
 static u16 ui_vram_tile;
 static u16 system2_vram_tile;
 static u16 battle_hero_vram_tile[MD05_MAX_PARTY];
@@ -237,6 +241,61 @@ static void update_camera(void) {
     VDP_setVerticalScroll(BG_A, cam_y);
 }
 
+static u8 event_page_is_in_front_of_hero(const Md04EventSpec *event, const Md04PageSpec *page) {
+    if (page->layer == 2) return 1;
+    if (page->layer == 0) return 0;
+    return (u16)(event->y * METATILE_PX) > (u16)pixel_y;
+}
+
+static void append_event_sprites(u8 in_front, u8 *sprite_index) {
+    for (u8 i = 0; i < vm.active_npc_count; i++) {
+        s16 page_index = vm.npcs[i].active_page_index;
+        if (page_index < 0 || (u16)page_index >= MD04_PAGE_COUNT) continue;
+
+        const Md04EventSpec *event = &md04_events[vm.npcs[i].event_index];
+        const Md04PageSpec *page = &md04_pages[page_index];
+        EventSpriteSelection selection;
+        if (!event_sprite_resolve(
+                page, md04_event_graphics, MD04_EVENT_GRAPHIC_COUNT, &selection
+            )) {
+            continue;
+        }
+        if (event_page_is_in_front_of_hero(event, page) != in_front) continue;
+        const u8 sprite_slot = event->sprite_vram_slot;
+        if (sprite_slot >= MD08_EVENT_SPRITE_SLOT_COUNT) continue;
+
+        const s16 screen_x = (s16)(event->x * METATILE_PX) - cam_x - 4;
+        const s16 screen_y = (s16)(event->y * METATILE_PX) - cam_y - 16;
+        if (screen_x < -24 || screen_x >= VIEW_W_PX || screen_y < -32 || screen_y >= VIEW_H_PX) {
+            continue;
+        }
+
+        if (last_event_graphic_asset[sprite_slot] != selection.asset_id
+            || last_event_graphic_frame[sprite_slot] != selection.frame_index) {
+            const u16 tile = (u16)(event_sprite_vram_tile + (u16)sprite_slot * 12);
+            /* Translucency is baked as deterministic checkerboard pixels; VDP sprites have no alpha. */
+            VDP_loadTileData(
+                (const u32 *)md08_event_graphic_tiles[selection.asset_id][selection.frame_index],
+                tile, 12, DMA
+            );
+            last_event_graphic_asset[sprite_slot] = selection.asset_id;
+            last_event_graphic_frame[sprite_slot] = selection.frame_index;
+        }
+
+        if (*sprite_index >= 80) continue;
+
+        const u16 attr = TILE_ATTR_FULL(
+            PAL2, selection.vdp_priority, FALSE, FALSE,
+            (u16)(event_sprite_vram_tile + (u16)sprite_slot * 12)
+        );
+        VDP_setSpriteFull(
+            *sprite_index, screen_x, screen_y, SPRITE_SIZE(3, 4), attr,
+            (u8)(*sprite_index + 1)
+        );
+        (*sprite_index)++;
+    }
+}
+
 static void update_explore_sprites_and_hud(void) {
     static const u8 walk_seq[4] = { 0, 1, 2, 1 };
     u8 pat = moving ? walk_seq[(walk_tick >> 2) & 3] : 1;
@@ -247,30 +306,17 @@ static void update_explore_sprites_and_hud(void) {
     }
 
     u8 spr_idx = 0;
+    append_event_sprites(1, &spr_idx);
     VDP_setSpriteFull(
-        0,
+        spr_idx,
         pixel_x - cam_x - 4,
         pixel_y - cam_y - 16,
         SPRITE_SIZE(3, 4),
         TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, hero_vram_tile),
-        1
+        (u8)(spr_idx + 1)
     );
-    spr_idx = 1;
-
-    for (u8 i = 0; i < vm.active_npc_count; i++) {
-        s16 p_idx = vm.npcs[i].active_page_index;
-        if (p_idx < 0 || !md04_pages[p_idx].has_graphic) continue;
-        const Md04EventSpec *ev = &md04_events[vm.npcs[i].event_index];
-        VDP_setSpriteFull(
-            spr_idx,
-            (s16)(ev->x * METATILE_PX) - cam_x - 4,
-            (s16)(ev->y * METATILE_PX) - cam_y - 16,
-            SPRITE_SIZE(3, 4),
-            TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, npc_vram_tile),
-            spr_idx + 1
-        );
-        spr_idx++;
-    }
+    spr_idx++;
+    append_event_sprites(0, &spr_idx);
     VDP_setSpriteLink(spr_idx - 1, 0);
     VDP_updateSprites(spr_idx, DMA);
 
@@ -334,10 +380,13 @@ static void enter_explore_scene(void) {
     map_water_anim_frame = 0;
     load_map_c_animation_frame();
     hero_vram_tile = map_c_anim_vram_tile + 12;
-    npc_vram_tile = hero_vram_tile + 12;
-    ui_vram_tile = npc_vram_tile + 12;
+    event_sprite_vram_tile = hero_vram_tile + 12;
+    ui_vram_tile = event_sprite_vram_tile + MD08_EVENT_SPRITE_VRAM_TILES;
     last_hero_frame = 255;
-    VDP_loadTileData((const u32 *)md08_npc_anim_tiles[2 * 3 + 1], npc_vram_tile, 12, DMA);
+    for (u8 i = 0; i < MD08_EVENT_SPRITE_SLOT_COUNT; i++) {
+        last_event_graphic_asset[i] = MD04_NO_EVENT_GRAPHIC;
+        last_event_graphic_frame[i] = 255;
+    }
     VDP_loadTileData((const u32 *)md08_ui_tiles, ui_vram_tile, MD08_UI_TILE_COUNT, DMA);
     system2_vram_tile = ui_vram_tile + MD08_UI_TILE_COUNT;
     VDP_loadTileData((const u32 *)md08_system2_tiles, system2_vram_tile, MD08_SYSTEM2_TILE_COUNT, DMA);
@@ -363,10 +412,13 @@ static void enter_explore_scene(void) {
         u16 px = cell->x * 2;
         u16 py = cell->y * 2;
         u16 tile = map_c_anim_vram_tile + cell->block * 4;
-        VDP_setTileMapXY(BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, tile), px, py);
-        VDP_setTileMapXY(BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, tile + 1), px + 1, py);
-        VDP_setTileMapXY(BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, tile + 2), px, py + 1);
-        VDP_setTileMapXY(BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, tile + 3), px + 1, py + 1);
+        for (u8 quadrant = 0; quadrant < 4; quadrant++) {
+            u16 qx = px + (quadrant & 1);
+            u16 qy = py + (quadrant >> 1);
+            u16 attributes = cell->attributes[quadrant] & 0xF800;
+            u16 tile_index = (tile + quadrant) & 0x07FF;
+            VDP_setTileMapXY(BG_B, attributes | tile_index, qx, qy);
+        }
     }
     apply_map_water_animation_frame();
 
@@ -408,7 +460,7 @@ static void render_dialog_window(void) {
         if (vm.dialog_needs_redraw) {
             VDP_clearTextAreaBG(WINDOW, 0, 20, 40, 7);
             draw_ui_box(2, 20, 36, 6);
-            for (u8 i = 0; i < vm.choice_count && i < 4; i++) {
+            for (u8 i = 0; i < vm.choice_count && i < MD04_MAX_CHOICES_PER_PROMPT; i++) {
                 const char *lbl = (vm.choice_str_ids[i] < MD04_STRING_COUNT)
                     ? (const char *)&md04_string_blob[md04_string_offsets[vm.choice_str_ids[i]]]
                     : "";
@@ -601,8 +653,28 @@ static void set_menu_backdrop(u8 enable) {
     }
 }
 
+static void open_event_menu_page(MenuPage initial_page) {
+    if (dialog_open) {
+        dialog_open = 0;
+        VDP_setWindowVPos(FALSE, 6);
+    }
+    menu_page = initial_page;
+    menu_cursor = 0;
+    menu_msg[0] = '\0';
+    menu_dirty = 1;
+    event_menu_active = 1;
+    set_menu_backdrop(1);
+    VDP_setWindowVPos(TRUE, 12);
+    play_sfx(BSFX_CONFIRM);
+    render_menu_window();
+}
+
 static void close_menu(void) {
     menu_page = MENU_NONE;
+    if (event_menu_active) {
+        event_menu_active = 0;
+        vm_resume_after_menu(&vm);
+    }
     VDP_clearTextAreaBG(WINDOW, 0, 13, 40, 15);
     set_menu_backdrop(0);
     apply_map_water_animation_frame();
@@ -657,10 +729,14 @@ static void step_menu_input(u16 edge) {
     } else {
         if (cancel) {
             play_sfx(BSFX_CANCEL);
-            menu_page = MENU_ROOT;
-            menu_cursor = 0;
-            menu_msg[0] = '\0';
-            menu_dirty = 1;
+            if (event_menu_active) {
+                close_menu();
+            } else {
+                menu_page = MENU_ROOT;
+                menu_cursor = 0;
+                menu_msg[0] = '\0';
+                menu_dirty = 1;
+            }
             return;
         }
         u8 max_cur = (menu_page == MENU_SAVE || menu_page == MENU_LOAD) ? 1 : (menu_page == MENU_SKILL ? 0 : 2);
@@ -1155,8 +1231,20 @@ int main(bool hardReset) {
                 step_menu_input(edge);
             } else {
                 vm_step_frame(&vm, joy, prev_joy);
+                if (vm.state_dirty) {
+                    vm_refresh_map_npcs(&vm, map_index);
+                    update_explore_sprites_and_hud();
+                }
 
-                if (vm_get_switch(&vm, 1)) {
+                if (vm.state == VM_STATE_OPEN_SAVE_MENU) {
+                    vm.state = VM_STATE_WAIT_MENU;
+                    open_event_menu_page(MENU_SAVE);
+                } else if (vm.state == VM_STATE_OPEN_LOAD_MENU) {
+                    vm.state = VM_STATE_WAIT_MENU;
+                    open_event_menu_page(MENU_LOAD);
+                } else if (vm.state == VM_STATE_WAIT_MENU) {
+                    // The menu owns input until close_menu resumes the event VM.
+                } else if (vm_get_switch(&vm, 1)) {
                     vm_set_switch(&vm, 1, 0);
                     enter_battle_scene();
                 } else if (vm.state == VM_STATE_IDLE) {

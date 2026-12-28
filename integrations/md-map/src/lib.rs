@@ -19,7 +19,8 @@ pub use budget::{
 pub use codegen::{MapPortalSpec, emit_sgdk_maps_header, validate_portals};
 pub use collision::{CollisionMatrix, build_collision_matrix};
 pub use compiler::{
-    CompiledMap, CompiledMapSet, PaletteTileSource, TilesetInput, VdpCell, compile_maps,
+    CompiledMap, CompiledMapSet, MapCellTileTrace, PaletteTileSource, TilesetInput, VdpCell,
+    compile_maps, trace_map_cells,
 };
 
 #[cfg(test)]
@@ -171,11 +172,16 @@ mod tests {
         // Cell (3,0) upper tile (10002) marks all four 8x8 BG_A quadrants
         // high priority, matching its single 16x16 RM2K3 upper tile.
         let high_priority_quadrants = [6, 7, 14, 15];
-        assert!(high_priority_quadrants
-            .iter()
-            .all(|&index| cm.bg_a_cells[index].high_priority));
+        assert!(
+            high_priority_quadrants
+                .iter()
+                .all(|&index| cm.bg_a_cells[index].high_priority)
+        );
         assert_eq!(
-            cm.bg_a_cells.iter().filter(|cell| cell.high_priority).count(),
+            cm.bg_a_cells
+                .iter()
+                .filter(|cell| cell.high_priority)
+                .count(),
             4
         );
         // Cell (2,0) upper tile (10003) has high_priority=false in BG_A
@@ -186,7 +192,10 @@ mod tests {
         // Pattern 46 is fully surrounded by other terrain and selects all four
         // outer corners; the plain center is pattern 0 (also used by 47–48).
         assert_eq!(resolve_autotile_quadrants(46), [12, 17, 42, 47]);
-        assert_ne!(resolve_autotile_quadrants(0), resolve_autotile_quadrants(46));
+        assert_ne!(
+            resolve_autotile_quadrants(0),
+            resolve_autotile_quadrants(46)
+        );
 
         let budget = evaluate_map_budget(&compiled, 4);
         assert!(budget.vram_fits);

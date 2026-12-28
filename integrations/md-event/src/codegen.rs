@@ -1,6 +1,7 @@
 use crate::bytecode::{
-    MAX_SWITCHES, MAX_VARIABLES, OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END, OP_JUMP, OP_JUMP_IF_NOT,
-    OP_NOP, OP_SHOW_CHOICES, OP_SHOW_MSG, OP_TRANSFER, OP_WAIT,
+    MAX_ACTIVE_NPCS, MAX_CHOICES_PER_PROMPT, MAX_SWITCHES, MAX_VARIABLES, NO_EVENT_GRAPHIC,
+    OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END, OP_JUMP, OP_JUMP_IF_NOT, OP_NOP, OP_OPEN_LOAD_MENU,
+    OP_OPEN_SAVE_MENU, OP_SHOW_CHOICES, OP_SHOW_MSG, OP_TRANSFER, OP_WAIT,
 };
 use crate::compiler::CompiledEventSet;
 use std::fmt::Write as _;
@@ -14,6 +15,22 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
 
     let _ = writeln!(out, "#define MD04_MAX_SWITCHES {MAX_SWITCHES}");
     let _ = writeln!(out, "#define MD04_MAX_VARIABLES {MAX_VARIABLES}");
+    let _ = writeln!(out, "#define MD04_MAX_ACTIVE_NPCS {MAX_ACTIVE_NPCS}");
+    let _ = writeln!(
+        out,
+        "#define MD04_MAX_CHOICES_PER_PROMPT {MAX_CHOICES_PER_PROMPT}"
+    );
+    let _ = writeln!(
+        out,
+        "#define MD04_EVENT_GRAPHIC_COUNT {}",
+        compiled.graphic_assets.len()
+    );
+    let _ = writeln!(
+        out,
+        "#define MD04_EVENT_GRAPHIC_STORAGE_COUNT {}",
+        compiled.graphic_assets.len().max(1)
+    );
+    let _ = writeln!(out, "#define MD04_NO_EVENT_GRAPHIC {NO_EVENT_GRAPHIC}");
     let _ = writeln!(out, "#define MD04_EVENT_COUNT {}", compiled.events.len());
     let _ = writeln!(out, "#define MD04_PAGE_COUNT {}", compiled.pages.len());
     let _ = writeln!(
@@ -41,6 +58,8 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
     let _ = writeln!(out, "#define OP_CTRL_VAR     0x{OP_CTRL_VAR:02X}");
     let _ = writeln!(out, "#define OP_JUMP_IF_NOT  0x{OP_JUMP_IF_NOT:02X}");
     let _ = writeln!(out, "#define OP_WAIT         0x{OP_WAIT:02X}");
+    let _ = writeln!(out, "#define OP_OPEN_SAVE_MENU 0x{OP_OPEN_SAVE_MENU:02X}");
+    let _ = writeln!(out, "#define OP_OPEN_LOAD_MENU 0x{OP_OPEN_LOAD_MENU:02X}");
     let _ = writeln!(out, "#define OP_TRANSFER     0x{OP_TRANSFER:02X}\n");
 
     out.push_str("typedef struct {\n");
@@ -50,6 +69,7 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
     out.push_str("    u16 y;\n");
     out.push_str("    u16 first_page_index;\n");
     out.push_str("    u8 page_count;\n");
+    out.push_str("    u8 sprite_vram_slot;\n");
     out.push_str("} Md04EventSpec;\n\n");
 
     out.push_str("typedef struct {\n");
@@ -63,11 +83,40 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
     out.push_str("    u8 layer;\n");
     out.push_str("    u8 overlap_forbidden;\n");
     out.push_str("    u8 has_graphic;\n");
+    out.push_str("    u8 graphic_asset_id;\n");
     out.push_str("    u8 graphic_index;\n");
     out.push_str("    u8 direction;\n");
+    out.push_str("    u8 pattern;\n");
+    out.push_str("    u8 translucent;\n");
     out.push_str("    u32 bytecode_offset;\n");
     out.push_str("    u16 bytecode_len;\n");
     out.push_str("} Md04PageSpec;\n\n");
+
+    out.push_str("typedef struct {\n");
+    out.push_str("    u8 asset_id;\n");
+    out.push_str("    u8 character_index;\n");
+    out.push_str("    u8 translucent;\n");
+    out.push_str("} Md04EventGraphicSpec;\n\n");
+
+    let _ = writeln!(
+        out,
+        "static const Md04EventGraphicSpec md04_event_graphics[{}] = {{",
+        compiled.graphic_assets.len().max(1)
+    );
+    if compiled.graphic_assets.is_empty() {
+        out.push_str("    { 0, 0, 0 }\n");
+    } else {
+        for asset in &compiled.graphic_assets {
+            let _ = writeln!(
+                out,
+                "    {{ {}, {}, {} }},",
+                asset.asset_id,
+                asset.character_index,
+                u8::from(asset.translucent)
+            );
+        }
+    }
+    out.push_str("};\n\n");
 
     let _ = writeln!(
         out,
@@ -75,13 +124,19 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
         compiled.events.len().max(1)
     );
     if compiled.events.is_empty() {
-        out.push_str("    { 0, 0, 0, 0, 0, 0 }\n");
+        out.push_str("    { 0, 0, 0, 0, 0, 0, 255 }\n");
     } else {
         for ev in &compiled.events {
             let _ = writeln!(
                 out,
-                "    {{ {}, {}, {}, {}, {}, {} }},",
-                ev.map_index, ev.event_id, ev.x, ev.y, ev.first_page_index, ev.page_count
+                "    {{ {}, {}, {}, {}, {}, {}, {} }},",
+                ev.map_index,
+                ev.event_id,
+                ev.x,
+                ev.y,
+                ev.first_page_index,
+                ev.page_count,
+                ev.sprite_vram_slot
             );
         }
     }
@@ -93,12 +148,12 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
         compiled.pages.len().max(1)
     );
     if compiled.pages.is_empty() {
-        out.push_str("    { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }\n");
+        out.push_str("    { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }\n");
     } else {
         for p in &compiled.pages {
             let _ = writeln!(
                 out,
-                "    {{ {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {} }},",
+                "    {{ {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {} }},",
                 p.page_id,
                 p.switch_a_id,
                 p.switch_b_id,
@@ -109,8 +164,11 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
                 p.layer,
                 u8::from(p.overlap_forbidden),
                 u8::from(p.has_graphic),
+                p.graphic_asset_id,
                 p.graphic_index,
                 p.direction,
+                p.pattern,
+                u8::from(p.translucent),
                 p.bytecode_offset,
                 p.bytecode_len
             );

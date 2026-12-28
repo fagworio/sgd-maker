@@ -1,21 +1,31 @@
 SGDK_IMAGE := ghcr.io/stephane-d/sgdk@sha256:b0bb8a7171f8dcbf1625685b3a839d23c5c32000019a2023d0e039dd6eadcf31
 EMU_IMAGE  := md00-blastem-emu
 QA_AUTODEMO ?= 0
+TEST_OUT_DIR ?= out
 EXTRA_CFLAGS := $(if $(filter 1,$(QA_AUTODEMO)),-DQA_AUTODEMO,)
 MD08_SCENE_PALETTE_V2 ?= 0
 SCENE_PALETTE_FLAG := $(if $(filter 1,$(MD08_SCENE_PALETTE_V2)),--scene-palette-v2,)
+MD08_EVENT_SKIP_UNSUPPORTED ?= 0
+EVENT_POLICY_FLAG := $(if $(filter 1,$(MD08_EVENT_SKIP_UNSUPPORTED)),--event-skip-unsupported,)
 RM2K3_PROJECT_DIR ?= $(HOME)/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture
 RM2K3_RTP_DIR ?= $(HOME)/.local/share/Steam/steamapps/common/RPG Maker 2003/RTP
+REPO_ROOT := $(abspath ../..)
+MD_ASSETS_MANIFEST := $(REPO_ROOT)/integrations/md-assets/Cargo.toml
+PROJECT_CORE_MANIFEST := $(REPO_ROOT)/crates/project-core/Cargo.toml
 
-.PHONY: all assets build palette-audit clean test-layout test-battle-fsm test
+.PHONY: all assets build palette-audit clean test-layout test-battle-fsm test-event-vm test check-repo-deps
 
 all: assets build
 
-assets:
+check-repo-deps:
+	@test -f "$(PROJECT_CORE_MANIFEST)" || { echo "missing $(PROJECT_CORE_MANIFEST); run from a complete repository worktree, not a copied experiment directory" >&2; exit 2; }
+
+assets: check-repo-deps
 	mkdir -p build/comparison res
-	cargo run --quiet --manifest-path ../../integrations/md-assets/Cargo.toml --bin md06_compile -- \
+	cargo run --quiet --manifest-path "$(MD_ASSETS_MANIFEST)" --bin md06_compile -- \
 		--require-real-assets \
 		$(SCENE_PALETTE_FLAG) \
+		$(EVENT_POLICY_FLAG) \
 		--project-dir "$(RM2K3_PROJECT_DIR)" \
 		--rtp-dir "$(RM2K3_RTP_DIR)" \
 		--out-h build/md06_assets.h \
@@ -34,16 +44,21 @@ build:
 	sha256sum out/rom.bin
 
 test-layout:
-	mkdir -p out
-	cc -std=c11 -Wall -Wextra -Werror -pedantic tests/battle_layout_test.c src/battle_layout.c -o out/battle_layout_test
-	./out/battle_layout_test
+	mkdir -p "$(TEST_OUT_DIR)"
+	cc -std=c11 -Wall -Wextra -Werror -pedantic tests/battle_layout_test.c src/battle_layout.c -o "$(TEST_OUT_DIR)/battle_layout_test"
+	"$(TEST_OUT_DIR)/battle_layout_test"
 
 test-battle-fsm:
-	mkdir -p out
-	cc -std=gnu11 -Wall -Wextra -Werror -DMD08_BATTLE_FSM_TEST_DB -Itests/stubs -Ibuild tests/battle_fsm_test.c src/battle_fsm.c -o out/battle_fsm_test
-	./out/battle_fsm_test
+	mkdir -p "$(TEST_OUT_DIR)"
+	cc -std=gnu11 -Wall -Wextra -Werror -DMD08_BATTLE_FSM_TEST_DB -Itests/stubs -Ibuild tests/battle_fsm_test.c src/battle_fsm.c -o "$(TEST_OUT_DIR)/battle_fsm_test"
+	"$(TEST_OUT_DIR)/battle_fsm_test"
 
-test: test-layout test-battle-fsm
+test-event-vm:
+	mkdir -p "$(TEST_OUT_DIR)"
+	cc -std=gnu11 -Wall -Wextra -Werror -include tests/stubs/md06_assets_test.h -Itests/stubs -Isrc tests/event_vm_menu_test.c src/event_vm.c src/event_sprite.c -o "$(TEST_OUT_DIR)/event_vm_menu_test"
+	"$(TEST_OUT_DIR)/event_vm_menu_test"
+
+test: test-layout test-battle-fsm test-event-vm
 
 clean:
 	rm -rf out build

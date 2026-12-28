@@ -907,6 +907,12 @@ fn source_regions(source: PaletteTileSource) -> Vec<(usize, usize)> {
     }
 }
 
+/// Returns the source ChipSet 8x8 pixel regions for one normalized map tile identity.
+/// C-animation identities return one region per source frame in runtime order.
+pub fn source_tile_regions(source: PaletteTileSource) -> Vec<(usize, usize)> {
+    source_regions(source)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

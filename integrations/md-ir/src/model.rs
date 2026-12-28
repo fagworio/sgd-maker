@@ -280,6 +280,8 @@ pub enum IrEventCommand {
         y: u32,
         direction: u8,
     },
+    OpenSaveMenu,
+    OpenLoadMenu,
     End,
     Unsupported {
         opcode: i32,

@@ -362,14 +362,14 @@ fn scenario_04_nonexistent_switch_rejected_with_location() {
 fn scenario_05_variable_out_of_bounds_rejected_with_location() {
     let map = base_map(
         vec![IrEventCommand::ControlVariable {
-            variable_id: 65,
+            variable_id: 129,
             op: IrVariableOp::Add,
             operand: IrVariableOperand::Constant(1),
         }],
         IrEventTrigger::ActionKey,
     );
     let err = compile_events(&[&map], UnsupportedOpcodePolicy::Reject).unwrap_err();
-    assert!(err.contains("variable_id 65 out of supported range"));
+    assert!(err.contains("variable_id 129 out of supported range"));
 }
 
 #[test]

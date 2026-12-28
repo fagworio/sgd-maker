@@ -207,6 +207,8 @@ fn parse_raw_command(code: i32, indent: i32, text: String, params: Vec<i32>) -> 
             y: p(2).max(0) as u32,
             direction: p(3).max(0) as u8,
         },
+        5001 => IrEventCommand::OpenLoadMenu,
+        11910 => IrEventCommand::OpenSaveMenu,
         _ => IrEventCommand::Unsupported {
             opcode: code,
             indent,
@@ -250,7 +252,61 @@ fn parse_event_commands(bytes: &[u8]) -> Result<Vec<IrEventCommand>, String> {
         }
         commands.push(cmd);
     }
+    normalize_choice_options(&mut commands)?;
     Ok(commands)
+}
+
+fn normalize_choice_options(commands: &mut [IrEventCommand]) -> Result<(), String> {
+    let mut stack: Vec<(usize, Vec<(u8, String)>)> = Vec::new();
+    for command_index in 0..commands.len() {
+        match commands[command_index].clone() {
+            IrEventCommand::ShowChoices { .. } => stack.push((command_index, Vec::new())),
+            IrEventCommand::ChoiceOption {
+                option_index,
+                label,
+            } => {
+                if let Some((_, branch_options)) = stack.last_mut() {
+                    branch_options.push((option_index, label));
+                }
+            }
+            IrEventCommand::ChoiceEnd => {
+                let Some((show_choices_index, branch_options)) = stack.pop() else {
+                    continue;
+                };
+                if branch_options.is_empty() {
+                    continue;
+                }
+                let option_count = branch_options
+                    .iter()
+                    .map(|(index, _)| usize::from(*index) + 1)
+                    .max()
+                    .expect("non-empty branch options");
+                let mut options = vec![None; option_count];
+                for (option_index, label) in branch_options {
+                    let slot = &mut options[usize::from(option_index)];
+                    if slot.replace(label).is_some() {
+                        return Err(format!(
+                            "duplicate RM2K3 choice option index {option_index} at command {command_index}"
+                        ));
+                    }
+                }
+                if options.iter().any(Option::is_none) {
+                    return Err(format!(
+                        "non-contiguous RM2K3 choice option indexes at command {command_index}"
+                    ));
+                }
+                if let IrEventCommand::ShowChoices {
+                    options: source_options,
+                    ..
+                } = &mut commands[show_choices_index]
+                {
+                    *source_options = options.into_iter().flatten().collect();
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn parse_event_page(id: u32, bytes: &[u8]) -> Result<IrEventPage, String> {
@@ -342,4 +398,67 @@ pub fn parse_lmu_events(lmu_bytes: &[u8]) -> Result<Vec<IrMapEvent>, String> {
 
     events.sort_by_key(|e| e.id);
     Ok(events)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_event_commands, parse_raw_command};
+    use serde_json::json;
+
+    fn encode_varint(value: u32, bytes: &mut Vec<u8>) {
+        let mut groups = vec![(value & 0x7f) as u8];
+        let mut remaining = value >> 7;
+        while remaining != 0 {
+            groups.push((remaining & 0x7f) as u8);
+            remaining >>= 7;
+        }
+        for index in (0..groups.len()).rev() {
+            let continuation = if index > 0 { 0x80 } else { 0 };
+            bytes.push(groups[index] | continuation);
+        }
+    }
+
+    fn append_command(code: u32, indent: u32, text: &str, params: &[u32], bytes: &mut Vec<u8>) {
+        encode_varint(code, bytes);
+        encode_varint(indent, bytes);
+        encode_varint(text.len() as u32, bytes);
+        bytes.extend_from_slice(text.as_bytes());
+        encode_varint(params.len() as u32, bytes);
+        for param in params {
+            encode_varint(*param, bytes);
+        }
+    }
+
+    #[test]
+    fn opcode_11910_imports_as_open_save_menu_not_unsupported() {
+        let command = parse_raw_command(11910, 0, String::new(), Vec::new());
+        let serialized = serde_json::to_value(command).expect("serialized command");
+
+        assert_eq!(serialized["kind"], json!("open_save_menu"));
+    }
+
+    #[test]
+    fn opcode_5001_imports_as_open_load_menu_not_unsupported() {
+        let command = parse_raw_command(5001, 0, String::new(), Vec::new());
+        let serialized = serde_json::to_value(command).expect("serialized command");
+
+        assert_eq!(serialized["kind"], json!("open_load_menu"));
+    }
+
+    #[test]
+    fn show_choices_uses_following_branch_labels_and_count() {
+        let mut bytes = Vec::new();
+        append_command(10140, 0, "Choice prompt", &[0], &mut bytes);
+        append_command(20140, 1, "First", &[0], &mut bytes);
+        append_command(20140, 1, "Second", &[1], &mut bytes);
+        append_command(20141, 0, "", &[], &mut bytes);
+        append_command(0, 0, "", &[], &mut bytes);
+
+        let commands = parse_event_commands(&bytes).expect("parsed event choices");
+
+        let super::IrEventCommand::ShowChoices { options, .. } = &commands[0] else {
+            panic!("first command should be ShowChoices");
+        };
+        assert_eq!(options, &["First", "Second"]);
+    }
 }

@@ -123,6 +123,12 @@ void vm_start_page(EventVm *vm, u16 page_index) {
     vm->dialog_needs_redraw = 0;
 }
 
+void vm_resume_after_menu(EventVm *vm) {
+    if (vm->state == VM_STATE_WAIT_MENU) {
+        vm->state = VM_STATE_RUNNING;
+    }
+}
+
 static const char *get_str_by_id(u16 str_id) {
     if (str_id >= MD04_STRING_COUNT) return "";
     return (const char *)&md04_string_blob[md04_string_offsets[str_id]];
@@ -160,7 +166,10 @@ static void execute_bytecode_slice(EventVm *vm) {
             case OP_SHOW_CHOICES: {
                 u8 count = bc[vm->pc++];
                 u8 cancel = bc[vm->pc++];
-                if (count > 4) count = 4;
+                if (count == 0 || count > MD04_MAX_CHOICES_PER_PROMPT) {
+                    vm->state = VM_STATE_IDLE;
+                    break;
+                }
                 vm->choice_count = count;
                 vm->choice_cancel_mode = cancel;
                 vm->choice_cursor = 0;
@@ -253,6 +262,12 @@ static void execute_bytecode_slice(EventVm *vm) {
                 vm->state = VM_STATE_MAP_TRANSFER;
                 break;
             }
+            case OP_OPEN_SAVE_MENU:
+                vm->state = VM_STATE_OPEN_SAVE_MENU;
+                break;
+            case OP_OPEN_LOAD_MENU:
+                vm->state = VM_STATE_OPEN_LOAD_MENU;
+                break;
             default:
                 vm->state = VM_STATE_IDLE;
                 break;
@@ -268,6 +283,9 @@ void vm_step_frame(EventVm *vm, u16 joy_pressed, u16 joy_prev) {
     switch (vm->state) {
         case VM_STATE_IDLE:
         case VM_STATE_MAP_TRANSFER:
+        case VM_STATE_OPEN_SAVE_MENU:
+        case VM_STATE_OPEN_LOAD_MENU:
+        case VM_STATE_WAIT_MENU:
             return;
 
         case VM_STATE_WAIT_FRAMES:

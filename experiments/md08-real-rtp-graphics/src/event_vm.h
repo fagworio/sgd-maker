@@ -10,10 +10,13 @@ typedef enum {
     VM_STATE_WAIT_FRAMES = 2,
     VM_STATE_WAIT_DIALOG = 3,
     VM_STATE_WAIT_CHOICE = 4,
-    VM_STATE_MAP_TRANSFER = 5
+    VM_STATE_MAP_TRANSFER = 5,
+    VM_STATE_OPEN_SAVE_MENU = 6,
+    VM_STATE_OPEN_LOAD_MENU = 7,
+    VM_STATE_WAIT_MENU = 8
 } EventVmState;
 
-#define MAX_ACTIVE_NPCS 16
+#define MAX_ACTIVE_NPCS MD04_MAX_ACTIVE_NPCS
 #define DIALOG_MAX_LINES 3
 #define DIALOG_MAX_COLS  34
 
@@ -35,8 +38,8 @@ typedef struct {
     u8 choice_count;
     u8 choice_cancel_mode;
     u8 choice_cursor;
-    u16 choice_str_ids[4];
-    u16 choice_targets[4];
+    u16 choice_str_ids[MD04_MAX_CHOICES_PER_PROMPT];
+    u16 choice_targets[MD04_MAX_CHOICES_PER_PROMPT];
 
     // Map transfer deferred payload (applied cleanly outside opcode loop)
     u8 pending_map_index;
@@ -64,6 +67,7 @@ void vm_refresh_map_npcs(EventVm *vm, u8 map_index);
 u8 vm_npc_blocks_tile(const EventVm *vm, u16 tx, u16 ty);
 s16 vm_find_triggered_event(const EventVm *vm, u16 tx, u16 ty, u8 trigger_type);
 void vm_start_page(EventVm *vm, u16 page_index);
+void vm_resume_after_menu(EventVm *vm);
 
 // Executes at most 1 non-blocking cooperative tick per frame.
 void vm_step_frame(EventVm *vm, u16 joy_pressed, u16 joy_prev);

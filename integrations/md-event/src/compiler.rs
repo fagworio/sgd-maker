@@ -1,14 +1,20 @@
 use crate::bytecode::{
-    MAX_BYTECODE_PER_PAGE, MAX_CHOICES_PER_PROMPT, MAX_STRING_BYTES, MAX_SWITCHES, MAX_VARIABLES,
-    OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END, OP_JUMP, OP_JUMP_IF_NOT, OP_NOP, OP_SHOW_CHOICES,
-    OP_SHOW_MSG, OP_TRANSFER, OP_WAIT,
+    MAX_ACTIVE_NPCS, MAX_BYTECODE_PER_PAGE, MAX_CHOICES_PER_PROMPT, MAX_STRING_BYTES, MAX_SWITCHES,
+    MAX_VARIABLES, NO_EVENT_GRAPHIC, OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END, OP_JUMP, OP_JUMP_IF_NOT,
+    OP_NOP, OP_OPEN_LOAD_MENU, OP_OPEN_SAVE_MENU, OP_SHOW_CHOICES, OP_SHOW_MSG, OP_TRANSFER,
+    OP_WAIT,
 };
+use serde::de::Error as DeError;
 use serde::{Deserialize, Serialize};
 use sgd_maker_md_ir::{
     IrChoiceCancelMode, IrCompareOp, IrConditionKind, IrEventCommand, IrEventLayer, IrEventPage,
     IrEventTrigger, IrMap, IrSwitchOp, IrVariableOp, IrVariableOperand,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+fn default_no_event_graphic() -> u8 {
+    NO_EVENT_GRAPHIC
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -43,11 +49,25 @@ pub struct CompiledPage {
     pub layer: u8,
     pub overlap_forbidden: bool,
     pub has_graphic: bool,
+    #[serde(default = "default_no_event_graphic")]
+    pub graphic_asset_id: u8,
     pub graphic_name: String,
     pub graphic_index: u8,
     pub direction: u8,
+    #[serde(default)]
+    pub pattern: u8,
+    #[serde(default)]
+    pub translucent: bool,
     pub bytecode_offset: u32,
     pub bytecode_len: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledEventGraphicAsset {
+    pub asset_id: u8,
+    pub name: String,
+    pub character_index: u8,
+    pub translucent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +80,8 @@ pub struct CompiledEvent {
     pub y: u16,
     pub first_page_index: u16,
     pub page_count: u8,
+    #[serde(default = "default_no_event_graphic")]
+    pub sprite_vram_slot: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,15 +102,130 @@ pub struct EventBudgetReport {
     pub ram_fits: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CompiledEventSet {
     pub events: Vec<CompiledEvent>,
     pub pages: Vec<CompiledPage>,
+    #[serde(default)]
+    pub graphic_assets: Vec<CompiledEventGraphicAsset>,
     pub bytecode: Vec<u8>,
     pub string_blob: Vec<u8>,
     pub string_offsets: Vec<u16>,
     pub diagnostics: Vec<EventDiagnostic>,
     pub budget: EventBudgetReport,
+}
+
+#[derive(Deserialize)]
+struct CompiledEventSetSerde {
+    events: Vec<CompiledEvent>,
+    pages: Vec<CompiledPage>,
+    #[serde(default)]
+    graphic_assets: Vec<CompiledEventGraphicAsset>,
+    bytecode: Vec<u8>,
+    string_blob: Vec<u8>,
+    string_offsets: Vec<u16>,
+    diagnostics: Vec<EventDiagnostic>,
+    budget: EventBudgetReport,
+}
+
+impl<'de> Deserialize<'de> for CompiledEventSet {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let wire = CompiledEventSetSerde::deserialize(deserializer)?;
+        let compiled = Self {
+            events: wire.events,
+            pages: wire.pages,
+            graphic_assets: wire.graphic_assets,
+            bytecode: wire.bytecode,
+            string_blob: wire.string_blob,
+            string_offsets: wire.string_offsets,
+            diagnostics: wire.diagnostics,
+            budget: wire.budget,
+        };
+        compiled
+            .validate_graphic_metadata()
+            .map_err(D::Error::custom)?;
+        Ok(compiled)
+    }
+}
+
+impl CompiledEventSet {
+    fn validate_graphic_metadata(&self) -> Result<(), String> {
+        for (index, asset) in self.graphic_assets.iter().enumerate() {
+            if usize::from(asset.asset_id) != index {
+                return Err(format!(
+                    "event graphic asset id {} does not match table index {index}",
+                    asset.asset_id
+                ));
+            }
+        }
+
+        for (page_index, page) in self.pages.iter().enumerate() {
+            if !page.has_graphic {
+                if page.graphic_asset_id != NO_EVENT_GRAPHIC {
+                    return Err(format!(
+                        "compiled page {page_index} has an asset id but no graphic"
+                    ));
+                }
+                continue;
+            }
+            if page.graphic_asset_id == NO_EVENT_GRAPHIC {
+                return Err(format!(
+                    "compiled page {page_index} has a graphic but is missing graphic asset metadata; recompile this event set"
+                ));
+            }
+            let asset = self
+                .graphic_assets
+                .get(usize::from(page.graphic_asset_id))
+                .ok_or_else(|| {
+                    format!(
+                        "compiled page {page_index} references missing graphic asset {}",
+                        page.graphic_asset_id
+                    )
+                })?;
+            if asset.name != page.graphic_name
+                || asset.character_index != page.graphic_index
+                || asset.translucent != page.translucent
+            {
+                return Err(format!(
+                    "compiled page {page_index} graphic metadata disagrees with asset {}",
+                    page.graphic_asset_id
+                ));
+            }
+        }
+
+        for event in &self.events {
+            let first = usize::from(event.first_page_index);
+            let end = first
+                .checked_add(usize::from(event.page_count))
+                .ok_or_else(|| format!("event {} page range overflows", event.event_id))?;
+            let pages = self.pages.get(first..end).ok_or_else(|| {
+                format!(
+                    "event {} page range is outside the compiled page table",
+                    event.event_id
+                )
+            })?;
+            let has_graphic = pages.iter().any(|page| page.has_graphic);
+            if has_graphic
+                && (event.sprite_vram_slot == NO_EVENT_GRAPHIC
+                    || usize::from(event.sprite_vram_slot) >= MAX_ACTIVE_NPCS)
+            {
+                return Err(format!(
+                    "event {} has a graphic but no valid runtime sprite slot",
+                    event.event_id
+                ));
+            }
+            if !has_graphic && event.sprite_vram_slot != NO_EVENT_GRAPHIC {
+                return Err(format!(
+                    "event {} has a sprite slot without any graphic page",
+                    event.event_id
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -186,6 +323,28 @@ fn validate_variable_id(id: u32) -> Result<u16, String> {
         ));
     }
     Ok((id - 1) as u16)
+}
+
+fn validate_graphic_name(
+    name: &str,
+    map_id: u32,
+    event_id: u32,
+    page_id: u32,
+) -> Result<(), String> {
+    if name.trim().is_empty()
+        || name.trim() != name
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+        || name.chars().any(char::is_control)
+        || name == "."
+        || name == ".."
+    {
+        return Err(format!(
+            "map_id={map_id} event_id={event_id} page_id={page_id}: invalid path-like event graphic name"
+        ));
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -453,10 +612,27 @@ fn compile_page_bytecode(
                 direction,
             } => {
                 let Some(&(target_idx, mw, mh)) = map_index_by_id.get(target_id) else {
-                    return Err(format!(
+                    let msg = format!(
                         "{}: TransferPlayer references unknown target map_id={target_id}",
                         loc(cmd_idx)
-                    ));
+                    );
+                    match policy {
+                        UnsupportedOpcodePolicy::Reject => return Err(msg),
+                        UnsupportedOpcodePolicy::SkipWithDiagnostic => {
+                            diagnostics.push(EventDiagnostic {
+                                map_id,
+                                event_id,
+                                x,
+                                y,
+                                page_id: page.id,
+                                command_index: cmd_idx,
+                                opcode: 10810,
+                                message: msg,
+                            });
+                            bc.push(OP_NOP);
+                        }
+                    }
+                    continue;
                 };
                 if *tx >= mw || *ty >= mh {
                     return Err(format!(
@@ -469,6 +645,12 @@ fn compile_page_bytecode(
                 push_u16_be(&mut bc, *tx as u16);
                 push_u16_be(&mut bc, *ty as u16);
                 bc.push(*direction);
+            }
+            IrEventCommand::OpenSaveMenu => {
+                bc.push(OP_OPEN_SAVE_MENU);
+            }
+            IrEventCommand::OpenLoadMenu => {
+                bc.push(OP_OPEN_LOAD_MENU);
             }
             IrEventCommand::Unsupported { opcode, .. } => {
                 let msg = format!("{}: unsupported RM2K3 event opcode {opcode}", loc(cmd_idx));
@@ -520,6 +702,64 @@ pub fn compile_events(
     maps: &[&IrMap],
     policy: UnsupportedOpcodePolicy,
 ) -> Result<CompiledEventSet, String> {
+    let mut graphic_keys = BTreeSet::new();
+    for map in maps {
+        for event in &map.events {
+            for page in &event.pages {
+                let graphic = &page.graphic;
+                if graphic.character_name.is_empty() {
+                    continue;
+                }
+                validate_graphic_name(&graphic.character_name, map.id, event.id, page.id)?;
+                if graphic.character_index >= 8 {
+                    return Err(format!(
+                        "map_id={} event_id={} page_id={}: CharSet character_index {} out of range 0..7",
+                        map.id, event.id, page.id, graphic.character_index
+                    ));
+                }
+                if graphic.direction > 3 || graphic.pattern > 2 {
+                    return Err(format!(
+                        "map_id={} event_id={} page_id={}: graphic direction/pattern out of range (direction 0..3, pattern 0..2)",
+                        map.id, event.id, page.id
+                    ));
+                }
+                graphic_keys.insert((
+                    graphic.character_name.clone(),
+                    graphic.character_index as u8,
+                    graphic.translucent,
+                ));
+            }
+        }
+    }
+    if graphic_keys.len() > usize::from(NO_EVENT_GRAPHIC) {
+        return Err(format!(
+            "event graphic asset count {} exceeds supported maximum {}",
+            graphic_keys.len(),
+            NO_EVENT_GRAPHIC
+        ));
+    }
+    let graphic_assets = graphic_keys
+        .into_iter()
+        .enumerate()
+        .map(
+            |(index, (name, character_index, translucent))| CompiledEventGraphicAsset {
+                asset_id: index as u8,
+                name,
+                character_index,
+                translucent,
+            },
+        )
+        .collect::<Vec<_>>();
+    let graphic_asset_id_by_key = graphic_assets
+        .iter()
+        .map(|asset| {
+            (
+                (asset.name.clone(), asset.character_index, asset.translucent),
+                asset.asset_id,
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+
     let mut map_index_by_id = BTreeMap::new();
     for (idx, m) in maps.iter().enumerate() {
         let map_idx = u8::try_from(idx).map_err(|_| "map count exceeds u8::MAX".to_owned())?;
@@ -538,10 +778,35 @@ pub fn compile_events(
     for (map_idx, map) in maps.iter().enumerate() {
         let mut sorted_events = map.events.clone();
         sorted_events.sort_by_key(|e| e.id);
+        if sorted_events.len() > MAX_ACTIVE_NPCS {
+            return Err(format!(
+                "map_id={} has {} events; runtime active-event capacity is {}",
+                map.id,
+                sorted_events.len(),
+                MAX_ACTIVE_NPCS
+            ));
+        }
+        let mut next_sprite_vram_slot = 0usize;
 
         for ev in sorted_events {
             let mut sorted_pages = ev.pages.clone();
             sorted_pages.sort_by_key(|p| p.id);
+            let has_graphic_page = sorted_pages
+                .iter()
+                .any(|page| !page.graphic.character_name.is_empty());
+            let sprite_vram_slot = if has_graphic_page {
+                if next_sprite_vram_slot >= MAX_ACTIVE_NPCS {
+                    return Err(format!(
+                        "map_id={} event graphic sprite slots exceed runtime capacity {}",
+                        map.id, MAX_ACTIVE_NPCS
+                    ));
+                }
+                let slot = next_sprite_vram_slot as u8;
+                next_sprite_vram_slot += 1;
+                slot
+            } else {
+                NO_EVENT_GRAPHIC
+            };
 
             let first_page_index = u16::try_from(compiled_pages.len())
                 .map_err(|_| "total page count exceeds u16::MAX".to_owned())?;
@@ -549,6 +814,28 @@ pub fn compile_events(
                 .map_err(|_| format!("event {} page count exceeds u8::MAX", ev.id))?;
 
             for page in sorted_pages {
+                let has_graphic = !page.graphic.character_name.is_empty();
+                let graphic_index = if has_graphic {
+                    page.graphic.character_index as u8
+                } else {
+                    0
+                };
+                let graphic_asset_id = if has_graphic {
+                    *graphic_asset_id_by_key
+                        .get(&(
+                            page.graphic.character_name.clone(),
+                            graphic_index,
+                            page.graphic.translucent,
+                        ))
+                        .ok_or_else(|| {
+                            format!(
+                                "map_id={} event_id={} page_id={}: event graphic asset was not indexed",
+                                map.id, ev.id, page.id
+                            )
+                        })?
+                } else {
+                    NO_EVENT_GRAPHIC
+                };
                 let sw_a = match page.condition.switch_a_id {
                     Some(id) => validate_switch_id(id)? + 1,
                     None => 0,
@@ -602,10 +889,13 @@ pub fn compile_events(
                         IrEventLayer::AbovePlayer => 2,
                     },
                     overlap_forbidden: page.overlap_forbidden,
-                    has_graphic: !page.graphic.character_name.is_empty(),
+                    has_graphic,
+                    graphic_asset_id,
                     graphic_name: page.graphic.character_name,
-                    graphic_index: page.graphic.character_index as u8,
+                    graphic_index,
                     direction: page.graphic.direction,
+                    pattern: page.graphic.pattern,
+                    translucent: page.graphic.translucent,
                     bytecode_offset: bc_offset,
                     bytecode_len: bc_len,
                 });
@@ -620,17 +910,20 @@ pub fn compile_events(
                 y: ev.y as u16,
                 first_page_index,
                 page_count,
+                sprite_vram_slot,
             });
         }
     }
 
-    let metadata_rom_bytes =
-        compiled_events.len() * 12 + compiled_pages.len() * 24 + strings.offsets.len() * 2;
+    let metadata_rom_bytes = compiled_events.len() * 12
+        + compiled_pages.len() * 32
+        + graphic_assets.len() * 3
+        + strings.offsets.len() * 2;
     let total_rom_bytes = bytecode.len() + strings.blob.len() + metadata_rom_bytes;
     let switch_ram_bytes = MAX_SWITCHES / 8; // 32 bytes bitset
-    let variable_ram_bytes = MAX_VARIABLES * 4; // 256 bytes (s32[64])
+    let variable_ram_bytes = MAX_VARIABLES * 4; // 512 bytes (s32[128])
     let vm_state_ram_bytes = 64;
-    let npc_runtime_ram_bytes = 32 * 8; // up to 32 active NPC slots per map
+    let npc_runtime_ram_bytes = 1 + MAX_ACTIVE_NPCS * 4; // count + (u16 event, s16 page) slots
     let total_ram_bytes =
         switch_ram_bytes + variable_ram_bytes + vm_state_ram_bytes + npc_runtime_ram_bytes;
 
@@ -654,6 +947,7 @@ pub fn compile_events(
     Ok(CompiledEventSet {
         events: compiled_events,
         pages: compiled_pages,
+        graphic_assets,
         bytecode,
         string_blob: strings.blob,
         string_offsets: strings.offsets,
