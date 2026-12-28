@@ -352,6 +352,7 @@ static void update_explore_sprites_and_hud(void) {
     VDP_setSpriteLink(spr_idx - 1, 0);
     VDP_updateSprites(spr_idx, DMA);
 
+#ifndef QA_HIDE_HUD
     char hud[38];
     // NTSC safe area: keep the full 9-slice HUD 16 px inside each edge.
     draw_ui_box(2, 2, 36, 4);
@@ -361,6 +362,7 @@ static void update_explore_sprites_and_hud(void) {
     VDP_drawTextBG(WINDOW, hud, 4, 3);
     draw_ui_bar(4, 4, 9, (u16)(party.hp > 0 ? party.hp : 0), party.max_hp, UI_TILE_BAR_HP);
     draw_ui_bar(15, 4, 7, (u16)(party.mp > 0 ? party.mp : 0), party.max_mp, UI_TILE_BAR_MP);
+#endif
 }
 
 static void load_map_c_animation_frame(void) {
@@ -396,9 +398,13 @@ static void enter_explore_scene(void) {
     VDP_clearPlane(BG_B, TRUE);
     VDP_clearPlane(BG_A, TRUE);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
+#ifdef QA_HIDE_HUD
+    VDP_setWindowVPos(FALSE, 0);
+#else
     VDP_setWindowVPos(FALSE, 6);
+#endif
     VDP_setTextPalette(PAL3);
-    VDP_setTextPriority(FALSE);
+    VDP_setTextPriority(TRUE);
 
     PAL_setPalette(PAL0, md08_explore_pal0, DMA);
     PAL_setPalette(PAL1, md08_explore_pal1, DMA);

@@ -649,4 +649,59 @@ mod event_graphic_sprite_tests {
         assert_eq!(translucent[0][0][0], 0x00);
         assert_eq!(translucent[0][0][1], 0x05);
     }
+
+    #[test]
+    fn synthetic_3x4_sprite_orders_12_distinct_tiles_column_major_for_all_12_frames() {
+        let mut indices = vec![0u8; 288 * 256];
+        for dir in 0..4usize {
+            for pat in 0..3usize {
+                let fx = pat * 24;
+                let fy = dir * 32;
+                for ty in 0..4usize {
+                    for tx in 0..3usize {
+                        let tile_val = (tx * 4 + ty + 1) as u8;
+                        for py in 0..8usize {
+                            for px in 0..8usize {
+                                indices[(fy + ty * 8 + py) * 288 + (fx + tx * 8 + px)] = tile_val;
+                            }
+                        }
+                    }
+                }
+                let frame_marker = ((dir * 3 + pat) % 15 + 1) as u8;
+                indices[fy * 288 + fx] = frame_marker;
+            }
+        }
+        let img = DecodedAssetImage {
+            category: AssetCategory::CharSet,
+            name: "Synthetic3x4".to_owned(),
+            width: 288,
+            height: 256,
+            palette_rgb: vec![[0, 0, 0]; 16],
+            indices,
+            origin: AssetOrigin::ProjectLocal,
+            source_path: PathBuf::from("synthetic-3x4"),
+            source_sha256: String::new(),
+        };
+
+        let frames = encode_event_character_frames(&img, 0, false).expect("12 synthetic frames");
+        assert_eq!(frames.len(), 12);
+        for (frame_idx, tiles) in frames.iter().enumerate() {
+            assert_eq!(tiles.len(), 12);
+            let expected_marker = ((frame_idx % 15) + 1) as u8;
+            for (t, tile) in tiles.iter().enumerate() {
+                let expected = (t + 1) as u8;
+                for (byte_idx, &byte) in tile.iter().enumerate() {
+                    let hi = (byte >> 4) & 0x0F;
+                    let lo = byte & 0x0F;
+                    if t == 0 && byte_idx == 0 {
+                        assert_eq!(hi, expected_marker);
+                        assert_eq!(lo, expected);
+                    } else {
+                        assert_eq!(hi, expected);
+                        assert_eq!(lo, expected);
+                    }
+                }
+            }
+        }
+    }
 }

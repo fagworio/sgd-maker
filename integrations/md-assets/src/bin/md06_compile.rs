@@ -3128,45 +3128,80 @@ fn main() -> Result<(), String> {
     };
     let mut event_tile_graphics = Vec::with_capacity(compiled_events.tile_graphic_assets.len());
     let mut event_tile_palettes = Vec::with_capacity(compiled_events.tile_graphic_assets.len());
+    let candidate_tile_pals: [(&MdPalette, u8); 2] = [(&exp_pal0, 0), (&exp_pal1, 1)];
     for asset in &compiled_events.tile_graphic_assets {
         let col = usize::from(asset.upper_tile_index) % 6;
         let row = usize::from(asset.upper_tile_index) / 6;
         let px0 = col * 16;
         let py0 = row * 16;
         let mut pixels = vec![0u8; 16 * 16];
-        for dy in 0..16 {
-            let row_start = (py0 + dy) * active_upper_sheet.upper_sheet_width + px0;
-            for dx in 0..16 {
-                let mut px = active_upper_sheet.upper_sheet_indices[row_start + dx];
-                if asset.translucent && px != 0 && (dx + dy) % 2 == 0 {
-                    px = 0;
-                }
-                pixels[dy * 16 + dx] = px;
-            }
-        }
-        let tiles = encode_sprite_rect_column_major(&pixels, 16, 0, 0, 2, 2);
-        let bank =
-            if cfg.use_scene_palette_v2 {
-                let mut bank_counts = [0usize; 4];
-                for q in 0u16..4 {
-                    if let Some(&b) = applied_scene_palette.palette_ids_by_tile.get(
-                        &PaletteTileSource::UpperStatic {
-                            tile_index: u16::from(asset.upper_tile_index) * 4 + q,
-                        },
-                    ) && usize::from(b) < 4
-                    {
-                        bank_counts[usize::from(b)] += 1;
+        let bank = if cfg.use_scene_palette_v2 {
+            // A 2x2 VDP hardware sprite uses a single palette bank across all 4 quadrants.
+            // Score PAL0 vs PAL1 in OKLab over all opaque pixels of the source 16x16 tile,
+            // then remap all 4 quadrants coherently against the winning palette.
+            let mut best_bank = 0u8;
+            let mut best_err = u64::MAX;
+            let mut best_pixels = vec![0u8; 16 * 16];
+            for &(pal, bank_id) in &candidate_tile_pals {
+                let mut err_sum = 0u64;
+                let mut remapped = vec![0u8; 16 * 16];
+                for dy in 0..16 {
+                    let row_start = (py0 + dy) * raw_chipset_sheets.upper_sheet_width + px0;
+                    for dx in 0..16 {
+                        let raw_idx = raw_chipset_sheets.upper_sheet_indices[row_start + dx];
+                        if raw_idx == 0 {
+                            continue;
+                        }
+                        let [r, g, b] = chipset
+                            .palette_rgb
+                            .get(usize::from(raw_idx))
+                            .copied()
+                            .unwrap_or([0, 0, 0]);
+                        let src_bgr9 = rgb_to_md_bgr9(r, g, b);
+                        let (best_idx, best_d) = pal
+                            .colors
+                            .iter()
+                            .enumerate()
+                            .skip(1)
+                            .take(pal.used_colors.saturating_sub(1))
+                            .map(|(i, &c)| {
+                                let d = (sgd_maker_md_gfx::oklab_distance_sq(src_bgr9, c)
+                                    * 1_000_000.0)
+                                    .round() as u64;
+                                (i as u8, d)
+                            })
+                            .min_by_key(|&(i, d)| (d, i))
+                            .unwrap_or((1, 0));
+                        err_sum = err_sum.saturating_add(best_d);
+                        let mut out_idx = best_idx;
+                        if asset.translucent && (dx + dy) % 2 == 0 {
+                            out_idx = 0;
+                        }
+                        remapped[dy * 16 + dx] = out_idx;
                     }
                 }
-                bank_counts
-                    .iter()
-                    .enumerate()
-                    .max_by_key(|&(_, count)| count)
-                    .map(|(idx, _)| idx as u8)
-                    .unwrap_or(0)
-            } else {
-                0
-            };
+                if err_sum < best_err {
+                    best_err = err_sum;
+                    best_bank = bank_id;
+                    best_pixels = remapped;
+                }
+            }
+            pixels = best_pixels;
+            best_bank
+        } else {
+            for dy in 0..16 {
+                let row_start = (py0 + dy) * active_upper_sheet.upper_sheet_width + px0;
+                for dx in 0..16 {
+                    let mut px = active_upper_sheet.upper_sheet_indices[row_start + dx];
+                    if asset.translucent && px != 0 && (dx + dy) % 2 == 0 {
+                        px = 0;
+                    }
+                    pixels[dy * 16 + dx] = px;
+                }
+            }
+            0
+        };
+        let tiles = encode_sprite_rect_column_major(&pixels, 16, 0, 0, 2, 2);
         event_tile_graphics.push(tiles);
         event_tile_palettes.push(bank);
     }

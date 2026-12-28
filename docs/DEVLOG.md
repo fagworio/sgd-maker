@@ -1,3 +1,22 @@
+## 2026-12-28 — MD08 / PAL.02 (Auditoria visual `sgd-maker04.md`: sprites 3×4, banco único 2×2 em OKLab, captura sem HUD `QA_HIDE_HUD=1`) — DONE
+
+- **Baseline de entrada:** `main@a50166c` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-pal02-07af-fix-20261228`).
+- **Auditoria estrutural de sprites 3×4 (`Actor4`, `Actor1`, `Object1`):**
+  - Confirmado em `integrations/md-assets/src/sheets.rs` que `encode_sprite_rect_column_major` já emite tiles em ordem **column-major do VDP** (`for tx in 0..3 { for ty in 0..4 }`) e `extract_charset_frames_24x32` preserva as 4 direções (`0=Up, 1=Right, 2=Down, 3=Left`) × 3 padrões.
+  - Teste sintético adicionado (`synthetic_3x4_sprite_orders_12_distinct_tiles_column_major_for_all_12_frames`) validando 12 tiles visualmente distintos em todos os 12 frames.
+  - Auditoria pixel-a-pixel dos 3 CharSets compilados contra os PNGs originais do RTP: `Hero Actor4[0]` (`2970` px opacos, `lost_opaque=0`, `gained_opaque=0`), `Event0 Actor1[0]` (`translucent=true`, `1471` px esperados, `lost_opaque=0`, `gained_opaque=0`), `Event1 Object1[0]` (`2835` px opacos, `lost_opaque=0`, `gained_opaque=0`). O aspecto pontilhado do NPC próximo à lareira (`ev 11` em `(10,5)`) decorre do flag `translucent=true` do projeto RM2K3 (50% alpha no `rpg-rt-testplay.png`), aproximado por checkerboard 50% no VDP.
+- **Bug real corrigido — banco único de paleta nos tile-events 2×2 (`md06_compile.rs`):**
+  - `diary79` (livro vermelho em `(15,4)`) exibia cor verde porque `SPRITE_SIZE(2,2)` herdava quadrantes misturados sob `PAL1`. Corrigido para pontuar `PAL0` vs `PAL1` em OKLab sobre todos os pixels opacos do tile 16×16 original e remapear todos os 4 quadrantes coerentemente no banco vencedor: `md08_event_tile_palettes` passou de `1,1,1,1,1` para `1,1,1,1,0`, restaurando o livro em **vermelho** (`PAL0` `0x022C`) mantendo copas e escada em `PAL1`.
+- **Auditoria cromática da parede lilás (`D11`):**
+  - Originais RGB de `D11` em `Interior.png` incluem `rgb(187,173,200) → bgr9 0xaaa`; sob orçamento de 15 cores em `PAL0`, a competição entre lilases (`0x866`, `0xa88`, `0xcaa`) e tons claros do piso/tijolos (`0x8aa`, `0x8cc`) constitui perda inevitável do espaço BGR9 de 3 bits/canal (documentada sem criar algoritmo paralelo).
+- **Captura equivalente sem HUD (`QA_HIDE_HUD=1`) e prioridade de texto:**
+  - Adicionado `QA_HIDE_HUD ?= 0` no `Makefile` / `main.c` (`-DQA_HIDE_HUD`) para captura 100% sem HUD sobreposto (`exploration_nohud.png` `08555fa2…`), usada na prancha de 5 estágios (`comparison.png` `d272dfe4…`) contra `rpg-rt-testplay.png`.
+  - Corrigido `VDP_setTextPriority(TRUE)` na exploração em `main.c` (no VDP do Mega Drive, sprites `priority=1` seguem acima de `WINDOW` por ordem fixa do hardware).
+- **Determinismo e evidências finais:**
+  - Duas builds limpas independentes (`make clean && make QA_AUTODEMO=0`): ROM padrão byte-idêntica de 262.144 bytes SHA-256 `d93c0f6883154417b06ef1d8c19b725005280ef2c54c46e1dd31d7769a7dce45`; ROM QA sem HUD (`QA_HIDE_HUD=1`) SHA-256 `50d9f054105d145cc635d11ec4308f9861e50327e0434298f367bff54e1125b0`.
+  - Capturas BlastEm: exploração sem HUD (`08555fa2…`), exploração com HUD (`daa19458…`), menu (`16f62024…`), batalha (`12f83b0e…`), prancha 5 estágios (`d272dfe4…`), gameplay MP4 com movimento nas 4 direções + áudio XGM2 (`ae957b2b…`, `mean_volume=-24.1 dB`, `max_volume=-12.9 dB`).
+- **Verificações:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `clippy`+`test` em `md-assets` (67 testes, incluindo teste sintético 3×4), `make test` C e `git diff --check` passaram. Evidências atualizadas no Google Drive.
+
 ## 2026-12-28 — PAL.02.08 (Consolidação da conciliação gráfica, reconciliação dos consumidores da VM e ativação padrão PAL.02) — DONE
 
 - **Baseline de entrada:** `main@bf0aad9` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-pal02-08-20261228`), após auditoria `sgd-maker03.md`.

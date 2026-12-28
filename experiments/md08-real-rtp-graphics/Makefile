@@ -1,8 +1,9 @@
 SGDK_IMAGE := ghcr.io/stephane-d/sgdk@sha256:b0bb8a7171f8dcbf1625685b3a839d23c5c32000019a2023d0e039dd6eadcf31
 EMU_IMAGE  := md00-blastem-emu
 QA_AUTODEMO ?= 0
+QA_HIDE_HUD ?= 0
 TEST_OUT_DIR ?= out
-EXTRA_CFLAGS := $(if $(filter 1,$(QA_AUTODEMO)),-DQA_AUTODEMO,)
+EXTRA_CFLAGS := $(strip $(if $(filter 1,$(QA_AUTODEMO)),-DQA_AUTODEMO,) $(if $(filter 1,$(QA_HIDE_HUD)),-DQA_HIDE_HUD,))
 MD08_SCENE_PALETTE_V2 ?= 1
 SCENE_PALETTE_FLAG := $(if $(filter 1,$(MD08_SCENE_PALETTE_V2)),--scene-palette-v2,)
 MD08_EVENT_SKIP_UNSUPPORTED ?= 0
