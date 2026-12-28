@@ -12,13 +12,13 @@
 | --- | --- | --- | --- |
 | P0 | Auditoria arquitetural | `DONE` — inventário, ADR 0029 e verificações passaram | Mapa de módulos, contratos, dependências, ADRs, divergências e evidência publicados. |
 | P0 | Continuidade multiagente | `DONE` — AGENTS, padrão, checkpoint e CI publicados | `AGENTS.md`, padrão, checkpoint e CI permitem retomar por checkout/contratos/evidência sem histórico de modelo. |
-| P0 | MD08.00-A | `IN_PROGRESS` | Aceitar o checkpoint MD08 no lock da trilha: cinco estágios gráficos, assets reais e hashes, testes anti-placeholder, execução BlastEm, áudio XGM2 e ROM reproduzível. |
+| P0 | MD08.00-A | `DONE` (`PASS` fixture QA) | Encerrado com PAL.02 padrão (`6cf5d379…`), 5 estágios + prancha diferencial 4 painéis (`e51c238c…` / `b6a86641…`), 92/92 frames sem flicker na FSM de batalha, áudio XGM2, SRAM cold boot, VRAM/DMA reconciliados e matriz `docs/RM2K3_COMPATIBILITY_MATRIX.json`. Paridade integral RM2K3 segue rastreada na matriz (não presumida). |
 | P1 | R10.12 — AI Studio | `IN_PROGRESS` | Fechar `database.class.create` e expansão retrocompatível de Actor em todas as camadas, inclusive Editor e runtime; manter os gates pendentes em DEVLOG. |
-| P1 | Consolidação do parser | `PLANNED` | Centralizar interpretação semântica e diagnósticos; migrar parsers duplicados somente com testes diferenciais. |
+| P1 | Consolidação do parser | `READY` (próxima etapa) | Inventário e plano incremental publicados em `docs/PARSER_CONSOLIDATION_INVENTORY.md` (desacoplar `md-map` de `project-core`, unificar LDB/LMT/LMU e testes diferenciais). |
 | P1 | Consolidação da IR | `PLANNED` | Versionar a IR neutra, completar campos/diagnósticos e separar origem de destino. |
 | P2 | Refatoração do compilador | `PLANNED` | Backends com contratos versionados e artefatos reproduzíveis; SGDK continua sendo um backend explícito. |
 | P2 | Refatoração do runtime | `PLANNED` | Isolar o runtime Mega Drive e definir interfaces de evento, batalha, assets, memória e áudio sem presumir outro destino. |
-| P2 | Matriz de compatibilidade RM2K3 | `PLANNED` | Cobertura rastreável por comando, dado, parser, IR, backend e runtime, com diagnóstico para suporte parcial/ausente. |
+| P2 | Matriz de compatibilidade RM2K3 | `IN_PROGRESS` (v1 publicada) | Schema `sgd.rm2k3_compatibility_matrix.v1` publicado em `docs/RM2K3_COMPATIBILITY_MATRIX.json` e `.md` (19 recursos rastreados com status, evidências e lacunas). |
 | P3 | Validação multiplataforma | `PLANNED` | Adaptadores e evidências separados para EasyRPG, BlastEm, RetroArch/Genesis Plus GX, MiSTer e hardware físico. |
 
 
@@ -74,7 +74,7 @@ Consulte [ADR 0029](adr/0029-architecture-boundaries-and-multiagent-continuity.m
 
 **Atualização desta seção:** 2026-12-28
 
-### PAL.02 — planejamento multiasset, aplicação opt-in e gates atuais — IN_PROGRESS (2026-12-28)
+### PAL.02 — planejamento multiasset, aplicação opt-in e gates atuais — HISTÓRICO (reconciliado em 2026-12-28: ver tabela `PAL.02.07-A..F / PAL.02.08` abaixo como fonte única de verdade)
 
 O commit `2fd2ce47fc1f259b28b5fe2818b79ee79fe6bace` aplica as atribuições v3 em cópias de assets de exploração e batalha, mantendo a saída PAL.01 como padrão. Build estrito com assets reais planejou/aplicou 759/759 tiles de exploração `[241,93,288,137]` e 1.283/1.283 tiles de batalha `[800,144,202,137]`, sem diagnósticos. Duas builds limpas da revisão geraram ROMs idênticas de 262.144 bytes, SHA-256 `466b09c5abf5aed41ad3c5ead7811399180d13b5da2a6650455e1edd8c39dcf8`; header `97adb54a51dff9c09a9012dfa69055fed6f497c11731ef08d5fd8bb7a8c640a8`; relatório `d99ba60381f4f8547b34d61f88019828493fbeee37f646c293180f0ddd596c30`.
 

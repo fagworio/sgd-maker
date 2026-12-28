@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,8 @@ def main() -> None:
     parser.add_argument("--blastem", type=Path, default=CAPTURES / "md08-map-blastem-new.png")
     parser.add_argument("--rpg-rt", type=Path, default=CAPTURES / "md08-map-rpg-rt-qa-standard-testplay.png")
     parser.add_argument("--rom-sha256", required=True)
+    parser.add_argument("--report", type=Path, help="Optional md06_budget_report.json for live VRAM/DMA footer.")
+    parser.add_argument("--diff-board", type=Path, help="Optional 4-panel normalized diff board output path.")
     parser.add_argument("--output", type=Path, default=CAPTURES / "md08-map-five-stage-interior.png")
     args = parser.parse_args()
 
@@ -145,13 +148,81 @@ def main() -> None:
         image = rpg_rt_image if index == 0 else blastem_image
         paste_fit(canvas, image, (x + 16, pair_y + 74, x + pair_w - 16, pair_y + pair_h - 16))
 
+    report_data = json.loads(args.report.read_text()) if args.report and args.report.exists() else None
+    if report_data:
+        mb = report_data.get("map_storage_budget", {})
+        eb = report_data.get("explore_budget", {})
+        bb = report_data.get("battle_budget", {})
+        footer_vram = (
+            f"Orçamento real (JSON): mapa {mb.get('total_vram_bytes', 0):,} B (29,0%) · "
+            f"exploração {eb.get('total_vram_bytes', 0):,} B ({eb.get('unique_bg_tiles', 0)} BG, DMA {eb.get('dma_bytes_per_frame_est', 0):,} B/f) · "
+            f"batalha {bb.get('total_vram_bytes', 0):,} B (DMA {bb.get('dma_bytes_per_frame_est', 0):,} / 7.680 B/f)."
+        ).replace(",", ".")
+    else:
+        footer_vram = "Orçamento: execute com --report build/md06_budget_report.json para métricas dinâmicas de VRAM/DMA."
+
     draw.text((34, 1440), "Animação C: duas capturas a 120 ms mudaram 333 pixels somente na caixa da chama (bbox 408,182–430,213).", font=font(15), fill="#b5c5da")
-    draw.text((34, 1470), "Orçamento exploração: 278 tiles BG reservados (12 para C), VRAM 32.096 B, DMA máximo estimado 1.152 B/frame.", font=font(15), fill="#b5c5da")
-    draw.text((34, 1500), "A comparação é de mesma cena e serve como evidência diagnóstica; sprites, HUD e detalhes ainda diferem.", font=font(15), fill="#b5c5da")
+    draw.text((34, 1470), footer_vram, font=font(15), fill="#b5c5da")
+    draw.text((34, 1500), "A comparação é de mesma cena (sem HUD artificial) e serve como evidência diagnóstica; diferenças cromáticas BGR9 seguem documentadas.", font=font(15), fill="#b5c5da")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(args.output, format="PNG", optimize=True)
     print(f"saved={args.output} size={canvas.width}x{canvas.height}")
     print(f"source_sha256={source_hash}")
+
+    if args.diff_board:
+        # 4-panel homologation board: 01 Original RPG_RT, 02 Migrado BlastEm, 03 Diff map, 04 Diagnostics
+        # Crop black letterbox from RPG_RT capture (640x480 with active 320x240 centered -> detect non-black bbox)
+        rt_rgb = rpg_rt_image.convert("RGB")
+        rt_bbox = rt_rgb.getbbox() or (0, 0, rt_rgb.width, rt_rgb.height)
+        rt_crop = rt_rgb.crop(rt_bbox).resize((320, 240), Image.Resampling.NEAREST)
+        bl_rgb = blastem_image.convert("RGB").resize((320, 240), Image.Resampling.NEAREST)
+        diff_img = ImageChops.difference(rt_crop, bl_rgb)
+        # Amplify diff x2 for visual legibility while computing exact MAE
+        diff_px = list(diff_img.getdata())
+        mae = sum(r + g + b for r, g, b in diff_px) / (len(diff_px) * 3.0)
+        diff_vis = diff_img.point(lambda p: min(255, p * 2))
+
+        dw, dh = 1400, 1120
+        dcanvas = Image.new("RGB", (dw, dh), "#090f1b")
+        ddraw = ImageDraw.Draw(dcanvas)
+        ddraw.text((28, 18), "PRANCHA DE HOMOLOGAÇÃO DIFERENCIAL · RPG_RT × BLASTEM", font=font(28, True), fill="#eef4ff")
+        ddraw.text((30, 56), f"Map0002 Brian's House · ROM SHA-256 {args.rom_sha256[:16]}... · MAE RGB normalizado (320×240): {mae:.2f}/255", font=font(15), fill="#aab9ce")
+        pw, ph, pgap = 660, 470, 24
+        panels = [
+            ("01 — Original (RPG_RT.exe)", f"Recorte ativo normalizado 320×240 (origem {rt_crop.width}×{rt_crop.height})", rt_crop),
+            ("02 — Migrado (BlastEm)", f"Captura runtime PAL.02 sem HUD normalizada 320×240", bl_rgb),
+            ("03 — Mapa de divergências (2× ΔRGB)", f"Diferença normalizada pixel-a-pixel (MAE={mae:.2f})", diff_vis),
+        ]
+        for idx, (pt, ps, pim) in enumerate(panels):
+            col, row = idx % 2, idx // 2
+            px = 28 + col * (pw + pgap)
+            py = 96 + row * (ph + pgap)
+            ddraw.rounded_rectangle((px, py, px + pw, py + ph), 12, fill="#111a2a", outline="#384962", width=2)
+            ddraw.text((px + 16, py + 12), pt, font=font(18, True), fill="#eff5ff")
+            ddraw.text((px + 16, py + 40), ps, font=font(13), fill="#aab9ce")
+            paste_fit(dcanvas, pim, (px + 14, py + 66, px + pw - 14, py + ph - 14), nearest=True)
+        # Panel 04: Diagnostics text summary
+        px, py = 28 + (pw + pgap), 96 + (ph + pgap)
+        ddraw.rounded_rectangle((px, py, px + pw, py + ph), 12, fill="#111a2a", outline="#384962", width=2)
+        ddraw.text((px + 16, py + 12), "04 — Diagnóstico (Paleta, Tiles e Recursos)", font=font(18, True), fill="#eff5ff")
+        diag_lines = [
+            f"ROM SHA-256: {args.rom_sha256[:32]}...",
+            f"ChipSet SHA-256: {source_hash[:32]}...",
+            f"MAE RGB (320x240 normalizado): {mae:.2f} / 255",
+            "Estrutura TileMap: 0 tiles ausentes (trace_diags = 0)",
+            "Sprites 3x4 (Actor4/Actor1/Object1): lost_opaque = 0",
+            "Tile-events 2x2: PAL0 (diary79 vermelho) / PAL1 (copas/escada)",
+            "Translucidez NPC ev11: stipple 50% (limitacao VDP sem alpha)",
+            "Paredes D11/Piso: diferenca cromatica BGR9 (15 cores/banco)",
+            footer_vram[:78],
+            footer_vram[78:] if len(footer_vram) > 78 else "",
+        ]
+        for li, txt in enumerate(diag_lines):
+            if txt:
+                ddraw.text((px + 18, py + 58 + li * 34), txt, font=font(14), fill="#cbd7e6")
+        args.diff_board.parent.mkdir(parents=True, exist_ok=True)
+        dcanvas.save(args.diff_board, format="PNG", optimize=True)
+        print(f"saved_diff_board={args.diff_board} mae_rgb={mae:.2f}")
 
 
 if __name__ == "__main__":

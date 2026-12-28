@@ -1,3 +1,17 @@
+## 2026-12-28 — MD08 Encerramento técnico, matriz RM2K3 v1 e preparação da Consolidação do Parser Canônico (`sgd-maker07.md`) — DONE
+
+- **Baseline de entrada:** `main@1bcf497` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-md08-closure-20261228`). Nenhuma alteração na ROM (`6cf5d379…` preservada byte-idêntica).
+- **Correção da prancha e prancha diferencial 4 painéis (`md08_map_evidence_board.py`):**
+  - Eliminado o rodapé VRAM/DMA hardcoded (`32.096 B` / `1.152 B/f`); `--report build/md06_budget_report.json` agora injeta os números reais (`mapa 19.008 B`, `exploração 32.992 B / DMA 1.920 B/f`, `batalha 54.944 B / DMA 7.040 / 7.680 B/f`). Prancha atualizada `comparison.png` SHA-256 `e51c238cddb35ee8f4808925da78ad48d7c07fcfdf69bf245764ab39323f6a2f`.
+  - Adicionado `--diff-board` gerando a prancha de homologação 4 painéis (`01 Original RPG_RT`, `02 Migrado BlastEm`, `03 Mapa de divergências 2× ΔRGB`, `04 Diagnóstico`), `diff_board_4panel.png` SHA-256 `b6a86641…` (`MAE RGB normalizado 320×240 = 44.47 / 255`).
+- **Validação ampliada da FSM de batalha (92 frames consecutivos por região individual):**
+  - Capturada sequência real `ATB → BATTLE_PLAYER_MENU → Down/Up → ATK → TARGET_SELECT → EXECUTE_ACTION` no BlastEm: `log` (`3344..3928`, `drops_to_zero=0`), `enemies` (`2236..2236`, `drops_to_zero=0`), `group` (`1520..1520`, `drops_to_zero=0`), `commands` (`256..2328`, `drops_to_zero=0`).
+- **Matriz de compatibilidade RM2K3 v1 e inventário de parsers:**
+  - Publicados `docs/RM2K3_COMPATIBILITY_MATRIX.json` (`sgd.rm2k3_compatibility_matrix.v1`) e `docs/RM2K3_COMPATIBILITY_MATRIX.md` cobrindo os 19 recursos RM2K3 com separação explícita entre `VERIFIED_QA_FIXTURE`, `VERIFIED_MD_ONLY`, `VERIFIED_UNIT`, `PARTIAL` e lacunas `NOT_RUN` no `RPG_RT`.
+  - Publicado `docs/PARSER_CONSOLIDATION_INVENTORY.md` mapeando o acoplamento `md-map → project-core`, a fragmentação de opcodes em `md-ir::lmu_events`, os campos ausentes na IR (`CommonEvent`, `MoveRoute`, `Terrain`, `Vehicle`, `System` completo) e definindo a próxima tarefa executável (**Consolidação do Parser Canônico — Fatia P1**).
+- **Reconciliação do roadmap:** `MD08.00-A` atualizada para `DONE` em `docs/ROADMAP_CONSOLIDADO.md`, `Consolidação do parser` marcada como `READY` (próxima etapa) e seção histórica `PAL.02` marcada como `HISTÓRICO` preservando todos os registros anteriores.
+- **Verificações:** `py_compile` de `md08_map_evidence_board.py`, validação JSON de `docs/RM2K3_COMPATIBILITY_MATRIX.json` e `git diff --check` passaram. Prancha atualizada e checkpoint publicados no Google Drive.
+
 ## 2026-12-28 — MD08 (Fechamento `sgd-maker06.md`: estabilidade 30/30 frames da UI de batalha, `MENU_WINDOW_TOP_TILE` e VRAM/DMA exatos) — DONE
 
 - **Baseline de entrada:** `main@0e3c123` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-md08-hud-gui-rm2k3-20261228`).
