@@ -5,6 +5,36 @@
 #include "resource_mgr.h"
 #include "ui_renderer.h"
 
+u8 explore_opposite_dir_bit(u8 dir_bit) {
+    if (dir_bit == PASS_DOWN) return PASS_UP;
+    if (dir_bit == PASS_UP) return PASS_DOWN;
+    if (dir_bit == PASS_LEFT) return PASS_RIGHT;
+    if (dir_bit == PASS_RIGHT) return PASS_LEFT;
+    return 0;
+}
+
+u8 explore_can_step_collision(
+    const u8 *collision,
+    u16 map_logical_w,
+    u16 map_logical_h,
+    u16 lx,
+    u16 ly,
+    s8 dx,
+    s8 dy,
+    u8 out_bit
+) {
+    if (lx >= map_logical_w || ly >= map_logical_h) return 0;
+    s16 nx = (s16)lx + dx;
+    s16 ny = (s16)ly + dy;
+    if (nx < 0 || ny < 0 || nx >= (s16)map_logical_w || ny >= (s16)map_logical_h) return 0;
+    u8 in_bit = explore_opposite_dir_bit(out_bit);
+    if (in_bit == 0) return 0;
+    /* RM2K3 bidirectional rule: origin must allow leaving (out_bit) AND destination must allow entering (in_bit). */
+    u8 src_mask = collision[ly * map_logical_w + lx];
+    u8 dst_mask = collision[(u16)ny * map_logical_w + (u16)nx];
+    return (u8)(((src_mask & out_bit) != 0) && ((dst_mask & in_bit) != 0));
+}
+
 void explore_calc_camera(
     s16 pixel_x,
     s16 pixel_y,
@@ -55,7 +85,7 @@ static u8 explore_can_move(const RuntimeState *rt, u16 lx, u16 ly, s8 dx, s8 dy,
     s16 ny = (s16)ly + dy;
     if (nx < 0 || ny < 0 || nx >= (s16)m->logical_w || ny >= (s16)m->logical_h) return 0;
     if (vm_npc_blocks_tile(&rt->vm, (u16)nx, (u16)ny)) return 0;
-    return (m->collision[(u16)ny * m->logical_w + (u16)nx] & dir_bit) != 0;
+    return explore_can_step_collision(m->collision, m->logical_w, m->logical_h, lx, ly, dx, dy, dir_bit);
 }
 
 static void apply_map_water_animation_frame(const RuntimeState *rt) {
@@ -313,21 +343,22 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
             rt->menu.cursor--;
             audio_play_sfx(BSFX_CURSOR);
             rt->menu.dirty = 1;
-        } else if (down && rt->menu.cursor < 6) {
+        } else if (down && rt->menu.cursor < 7) {
             rt->menu.cursor++;
             audio_play_sfx(BSFX_CURSOR);
             rt->menu.dirty = 1;
         } else if (confirm) {
-            if (rt->menu.cursor <= 4) {
-                static const MenuPage subpages[5] = {
-                    MENU_ITEM, MENU_EQUIP, MENU_SKILL, MENU_SAVE, MENU_LOAD
+            if (rt->menu.cursor <= 5) {
+                static const MenuPage subpages[6] = {
+                    MENU_ITEM, MENU_SKILL, MENU_EQUIP, MENU_STATUS, MENU_SAVE, MENU_LOAD
                 };
                 rt->menu.page = subpages[rt->menu.cursor];
                 rt->menu.cursor = 0;
+                rt->menu.scroll = 0;
                 rt->menu.msg[0] = '\0';
                 audio_play_sfx(BSFX_CONFIRM);
                 rt->menu.dirty = 1;
-            } else if (rt->menu.cursor == 5) {
+            } else if (rt->menu.cursor == 6) {
                 audio_play_sfx(BSFX_CONFIRM);
                 close_menu(rt);
                 return 1; /* Request transition to battle scene. */
@@ -337,23 +368,27 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
                 return 0;
             }
         }
-    } else {
+    } else if (rt->menu.page == MENU_STATUS) {
+        if (cancel || confirm) {
+            audio_play_sfx(BSFX_CANCEL);
+            rt->menu.page = MENU_ROOT;
+            rt->menu.cursor = 3;
+            rt->menu.scroll = 0;
+            rt->menu.msg[0] = '\0';
+            rt->menu.dirty = 1;
+        }
+    } else if (rt->menu.page == MENU_EQUIP_PICK) {
+        u8 cand[MD07_MAX_INV_SLOTS];
+        u8 count = runtime_party_collect_slot_items(&rt->party, rt->menu.equip_slot, cand, MD07_MAX_INV_SLOTS);
+        u8 max_cur = count; /* 0=[UNEQUIP], 1..count=items */
         if (cancel) {
             audio_play_sfx(BSFX_CANCEL);
-            if (rt->menu.event_menu_active) {
-                close_menu(rt);
-            } else {
-                rt->menu.page = MENU_ROOT;
-                rt->menu.cursor = 0;
-                rt->menu.msg[0] = '\0';
-                rt->menu.dirty = 1;
-            }
-            return 0;
-        }
-        u8 max_cur = (rt->menu.page == MENU_SAVE || rt->menu.page == MENU_LOAD)
-            ? 1
-            : (rt->menu.page == MENU_SKILL ? 0 : 2);
-        if (up && rt->menu.cursor > 0) {
+            rt->menu.page = MENU_EQUIP;
+            rt->menu.cursor = rt->menu.equip_slot;
+            rt->menu.scroll = 0;
+            rt->menu.msg[0] = '\0';
+            rt->menu.dirty = 1;
+        } else if (up && rt->menu.cursor > 0) {
             rt->menu.cursor--;
             audio_play_sfx(BSFX_CURSOR);
             rt->menu.dirty = 1;
@@ -362,22 +397,83 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
             audio_play_sfx(BSFX_CURSOR);
             rt->menu.dirty = 1;
         } else if (confirm) {
+            u8 item_idx = (rt->menu.cursor == 0) ? 0xFF : cand[rt->menu.cursor - 1u];
+            if (runtime_party_equip_in_slot(&rt->party, rt->menu.equip_slot, item_idx, rt->menu.msg)) {
+                audio_play_sfx(BSFX_CONFIRM);
+            } else {
+                audio_play_sfx(BSFX_ERROR);
+            }
+            rt->menu.page = MENU_EQUIP;
+            rt->menu.cursor = rt->menu.equip_slot;
+            rt->menu.scroll = 0;
+            rt->menu.dirty = 1;
+        }
+    } else {
+        if (cancel) {
+            audio_play_sfx(BSFX_CANCEL);
+            if (rt->menu.event_menu_active) {
+                close_menu(rt);
+            } else {
+                rt->menu.page = MENU_ROOT;
+                rt->menu.cursor = 0;
+                rt->menu.scroll = 0;
+                rt->menu.msg[0] = '\0';
+                rt->menu.dirty = 1;
+            }
+            return 0;
+        }
+        u8 max_cur = 0;
+        u8 items[MD07_MAX_INV_SLOTS];
+        u8 inv_count = 0;
+        if (rt->menu.page == MENU_ITEM) {
+            inv_count = runtime_party_collect_inventory_items(&rt->party, items, MD07_MAX_INV_SLOTS);
+            max_cur = (inv_count > 0) ? (u8)(inv_count - 1u) : 0u;
+        } else if (rt->menu.page == MENU_SKILL) {
+            u8 sc = md05_actors[0].skill_count;
+            max_cur = (sc > 0) ? (u8)(sc - 1u) : 0u;
+        } else if (rt->menu.page == MENU_EQUIP) {
+            max_cur = MD07_EQUIP_SLOT_COUNT - 1u;
+        } else if (rt->menu.page == MENU_SAVE || rt->menu.page == MENU_LOAD) {
+            max_cur = MD07_SRAM_SLOTS - 1u;
+        }
+
+        if (up && rt->menu.cursor > 0) {
+            rt->menu.cursor--;
+            rt->menu.msg[0] = '\0';
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (down && rt->menu.cursor < max_cur) {
+            rt->menu.cursor++;
+            rt->menu.msg[0] = '\0';
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (confirm) {
             if (rt->menu.page == MENU_ITEM) {
-                if (runtime_party_use_item(&rt->party, rt->menu.cursor, rt->menu.msg)) {
-                    audio_play_sfx(BSFX_HEAL);
-                    explore_scene_update_sprites_and_hud(rt);
-                } else {
-                    audio_play_sfx(BSFX_ERROR);
+                if (inv_count > 0 && rt->menu.cursor < inv_count) {
+                    if (runtime_party_use_item(&rt->party, items[rt->menu.cursor], rt->menu.msg)) {
+                        audio_play_sfx(BSFX_HEAL);
+                        explore_scene_update_sprites_and_hud(rt);
+                    } else {
+                        audio_play_sfx(BSFX_ERROR);
+                    }
                 }
             } else if (rt->menu.page == MENU_EQUIP) {
-                runtime_party_toggle_equip(&rt->party, (u8)(3 + rt->menu.cursor), rt->menu.msg);
+                rt->menu.equip_slot = rt->menu.cursor;
+                rt->menu.page = MENU_EQUIP_PICK;
+                rt->menu.cursor = 0;
+                rt->menu.scroll = 0;
+                rt->menu.msg[0] = '\0';
                 audio_play_sfx(BSFX_CONFIRM);
             } else if (rt->menu.page == MENU_SKILL) {
-                if (runtime_party_cast_field_heal(&rt->party, rt->menu.msg)) {
-                    audio_play_sfx(BSFX_HEAL);
-                    explore_scene_update_sprites_and_hud(rt);
-                } else {
-                    audio_play_sfx(BSFX_ERROR);
+                const Md05ActorSpec *actor = &md05_actors[0];
+                if (rt->menu.cursor < actor->skill_count) {
+                    u16 sk_id = actor->skill_indices[rt->menu.cursor];
+                    if (runtime_party_cast_field_skill(&rt->party, &md05_skills[sk_id], rt->menu.msg)) {
+                        audio_play_sfx(BSFX_HEAL);
+                        explore_scene_update_sprites_and_hud(rt);
+                    } else {
+                        audio_play_sfx(BSFX_ERROR);
+                    }
                 }
             } else if (rt->menu.page == MENU_SAVE) {
                 persistence_save_slot(rt, rt->menu.cursor);

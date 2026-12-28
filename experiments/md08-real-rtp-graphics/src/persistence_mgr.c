@@ -48,6 +48,8 @@ void persistence_unpack_save_data(RuntimeState *rt, const Md07SaveData *in_sd) {
     rt->party.gold = in_sd->gold;
     rt->party.equipped_weapon_idx = in_sd->equipped_weapon_idx;
     rt->party.equipped_shield_idx = in_sd->equipped_shield_idx;
+    rt->party.equipped_slots[EQUIP_SLOT_WEAPON] = in_sd->equipped_weapon_idx;
+    rt->party.equipped_slots[EQUIP_SLOT_SHIELD] = in_sd->equipped_shield_idx;
     rt->party.save_seq = in_sd->save_seq;
     for (u8 i = 0; i < MD07_MAX_INV_SLOTS; i++) {
         rt->party.inv_qty[i] = in_sd->inv_qty[i];

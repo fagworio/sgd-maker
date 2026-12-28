@@ -54,21 +54,55 @@ static void test_party_domain(void) {
     assert(runtime_party_use_item(&party, 0, msg) == 0);
     assert(strstr(msg, "empty") != NULL);
 
-    /* Equip weapon and toggle shield. */
-    assert(runtime_party_toggle_equip(&party, 4, msg) == 1);
-    assert(runtime_party_atk_bonus(&party) == 10); /* SteelBlade */
-    assert(runtime_party_toggle_equip(&party, 5, msg) == 1);
-    assert(runtime_party_def_bonus(&party) == 5); /* OakShield */
-    assert(runtime_party_toggle_equip(&party, 5, msg) == 1);
-    assert(runtime_party_def_bonus(&party) == 0);
+    /* Non-medicine item cannot be used via ITEM screen. */
+    assert(runtime_party_use_item(&party, 3, msg) == 0);
 
-    /* Field heal consumes 5 MP and restores +50 HP clamped. */
-    party.hp = 40;
-    party.mp = 5;
-    assert(runtime_party_cast_field_heal(&party, msg) == 1);
-    assert(party.hp == 90);
+    /* Generic inventory collection returns all items with qty > 0. */
+    u8 inv_list[MD07_MAX_INV_SLOTS];
+    u8 inv_n = runtime_party_collect_inventory_items(&party, inv_list, MD07_MAX_INV_SLOTS);
+    assert(inv_n == MD07_ITEM_COUNT - 1); /* Potion qty is 0 */
+
+    /* All 5 RM2K3 equipment slots driven strictly by item.kind (zero hardcoded indices). */
+    assert(runtime_item_kind_to_equip_slot(ITEM_KIND_WEAPON) == EQUIP_SLOT_WEAPON);
+    assert(runtime_item_kind_to_equip_slot(ITEM_KIND_SHIELD) == EQUIP_SLOT_SHIELD);
+    assert(runtime_item_kind_to_equip_slot(ITEM_KIND_ARMOR) == EQUIP_SLOT_ARMOR);
+    assert(runtime_item_kind_to_equip_slot(ITEM_KIND_HELMET) == EQUIP_SLOT_HELMET);
+    assert(runtime_item_kind_to_equip_slot(ITEM_KIND_ACCESSORY) == EQUIP_SLOT_ACCESSORY);
+    assert(runtime_item_kind_to_equip_slot(ITEM_KIND_MEDICINE) == 0xFF);
+
+    /* Preview equip delta before equipping SteelBlade (+10 ATK vs BronzeSword +4 ATK => dA=+6). */
+    s16 da = 0, dd = 0, ds = 0, dg = 0;
+    runtime_party_preview_equip_delta(&party, EQUIP_SLOT_WEAPON, 4, &da, &dd, &ds, &dg);
+    assert(da == 6 && dd == 0 && ds == 0 && dg == 0);
+
+    /* Equip across all 5 slots and verify cumulative ATK/DEF/SPI/AGI bonuses. */
+    assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_WEAPON, 4, msg) == 1);    /* SteelBlade +10 ATK */
+    assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_SHIELD, 5, msg) == 1);    /* OakShield +5 DEF */
+    assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_ARMOR, 6, msg) == 1);     /* LeatherArmor +6 DEF */
+    assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_HELMET, 7, msg) == 1);    /* IronHelm +3 DEF +2 SPI */
+    assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_ACCESSORY, 8, msg) == 1); /* SpeedRing +2 SPI +4 AGI */
+    assert(runtime_party_atk_bonus(&party) == 10);
+    assert(runtime_party_def_bonus(&party) == 14);
+    assert(runtime_party_spi_bonus(&party) == 4);
+    assert(runtime_party_agi_bonus(&party) == 4);
+
+    /* Wrong slot must be rejected fail-closed. */
+    assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_HELMET, 4, msg) == 0);
+
+    /* Unequip shield (0xFF) updates DEF bonus cleanly. */
+    assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_SHIELD, 0xFF, msg) == 1);
+    assert(runtime_party_def_bonus(&party) == 9);
+
+    /* Database-driven field skill casting (zero hardcoded MP/HP constants). */
+    Md05SkillSpec heal_sk = { .name = "Cure", .mp_cost = 6, .power = 40, .is_heal = 1 };
+    Md05SkillSpec atk_sk = { .name = "Slash", .mp_cost = 4, .power = 25, .is_heal = 0 };
+    party.hp = 30;
+    party.mp = 6;
+    assert(runtime_party_cast_field_skill(&party, &atk_sk, msg) == 0);
+    assert(runtime_party_cast_field_skill(&party, &heal_sk, msg) == 1);
     assert(party.mp == 0);
-    assert(runtime_party_cast_field_heal(&party, msg) == 0);
+    assert(party.hp > 70);
+    assert(runtime_party_cast_field_skill(&party, &heal_sk, msg) == 0);
 
     /* Battle rewards + level up. */
     BattleContext bc;
@@ -236,6 +270,31 @@ static void test_explore_camera_priority_and_movement(void) {
     assert(explore_event_layer_is_in_front(2, 1, 64) == 1);
     assert(explore_event_layer_is_in_front(1, 5, 64) == 1);
     assert(explore_event_layer_is_in_front(1, 4, 64) == 0);
+
+    /* RM2K3 bidirectional passability: origin exit AND destination opposite entry. */
+    assert(explore_opposite_dir_bit(PASS_DOWN) == PASS_UP);
+    assert(explore_opposite_dir_bit(PASS_UP) == PASS_DOWN);
+    assert(explore_opposite_dir_bit(PASS_LEFT) == PASS_RIGHT);
+    assert(explore_opposite_dir_bit(PASS_RIGHT) == PASS_LEFT);
+
+    /* 3x2 grid:
+     * (0,0)=0x0F (all), (1,0)=PASS_LEFT (can enter from left, cannot leave right), (2,0)=0x00 (solid wall)
+     * (0,1)=PASS_DOWN (cannot enter from UP!), (1,1)=PASS_UP (can enter from UP, cannot leave DOWN)
+     */
+    const u8 grid[6] = {
+        0x0F, PASS_LEFT, 0x00,
+        PASS_DOWN, PASS_UP, 0x0F
+    };
+    /* Moving right (0,0)->(1,0): origin has PASS_RIGHT, dest has PASS_LEFT => ALLOWED. */
+    assert(explore_can_step_collision(grid, 3, 2, 0, 0, 1, 0, PASS_RIGHT) == 1);
+    /* Moving right (1,0)->(2,0): origin lacks PASS_RIGHT and dest is solid wall => BLOCKED. */
+    assert(explore_can_step_collision(grid, 3, 2, 1, 0, 1, 0, PASS_RIGHT) == 0);
+    /* Moving down (0,0)->(0,1): origin has PASS_DOWN, but dest only has PASS_DOWN (lacks PASS_UP!) => BLOCKED. */
+    assert(explore_can_step_collision(grid, 3, 2, 0, 0, 0, 1, PASS_DOWN) == 0);
+    /* Moving down (1,0)->(1,1): dest has PASS_UP, but origin (1,0) lacks PASS_DOWN => BLOCKED. */
+    assert(explore_can_step_collision(grid, 3, 2, 1, 0, 0, 1, PASS_DOWN) == 0);
+    /* Out of bounds => BLOCKED. */
+    assert(explore_can_step_collision(grid, 3, 2, 0, 0, -1, 0, PASS_LEFT) == 0);
 
     /* Step-by-step tile movement (8 frames * 2 px = 16 px). */
     ExploreState exp;

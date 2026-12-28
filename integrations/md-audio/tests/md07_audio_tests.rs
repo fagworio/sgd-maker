@@ -76,7 +76,11 @@ fn md07_inventory_and_sram_budget_validation() {
     let sram = SramLayoutSpec::md07_default();
     assert!(sram.fits_64k_cart);
     let hdr = compile_inventory_header(&items, &sram).unwrap();
-    assert!(hdr.contains("#define MD07_ITEM_COUNT 6"));
+    assert!(hdr.contains("#define MD07_ITEM_COUNT 9"));
+    assert!(hdr.contains("#define MD07_EQUIP_SLOT_COUNT 5"));
+    assert!(hdr.contains("#define ITEM_KIND_ARMOR 3"));
+    assert!(hdr.contains("#define ITEM_KIND_HELMET 4"));
+    assert!(hdr.contains("#define ITEM_KIND_ACCESSORY 5"));
     assert!(hdr.contains("Potion"));
     assert!(hdr.contains("SteelBlade"));
 

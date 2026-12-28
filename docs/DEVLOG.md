@@ -1,3 +1,18 @@
+## 2026-12-28 — P2 Fidelidade RM2K3: Passabilidade Bidirecional, Auditoria NPC 7 Estágios e Menus/5 Slots/Skills/Status Orientados a Dados (`sgd-maker14.md`) — DONE
+
+- **Baseline de entrada:** `main@4a07cb1` (`feat/md08-pal02-actor-graphics-selection`), ROM `b65fb0f100b5cf771887d9e08851cd7aab176aecaf8162063724b185413d81e6`, locks `megadrive` e `shared-architecture` (`agy-menus-collision-npc-p2-20261228`).
+- **Passabilidade bidirecional RM2K3 (zero hardcode de mapa/tile):**
+  - Corrigido `explore_can_move()` em `experiments/md08-real-rtp-graphics/src/explore_scene.c` via `explore_opposite_dir_bit()` + `explore_can_step_collision()`: agora exige saída permitida na origem (`src & out_bit`) **e** entrada permitida pela direção oposta no destino (`dst & opp(out_bit)`), eliminando a verificação unilateral anterior.
+  - Adicionado `CollisionMatrix::can_step` + teste unitário em `integrations/md-map/src/collision.rs` e bateria de testes C em `tests/runtime_modules_test.c`.
+- **Auditoria de fidelidade do NPC em 7 estágios (`p2_npc_7stage_fidelity_board.png`, ampliação 6× *nearest neighbor*):**
+  - Confirmado que a página ativa do NPC `Actor1[0]` em `Map0002.lmu` possui `translucent = true` (não é erro de importação).
+  - Estágios `01 CharSet → 03 BGR9 → 04 PAL2` mantêm nitidez, contorno e matiz mesmo no banco `PAL2` compartilhado; a fragmentação percebida surge em `04 → 05` (stipple quadriculado 50% substituindo alpha 50% do RM2K3 por limitação física do VDP).
+- **Menus, navegação, inventário, 5 slots de equipamento, habilidades e estatísticas 100% orientados a dados:**
+  - `integrations/md-audio/src/inventory.rs`: adicionados `ITEM_KIND_ARMOR`, `ITEM_KIND_HELMET`, `ITEM_KIND_ACCESSORY`, `MD07_EQUIP_SLOT_COUNT = 5`, `spi_bonus`, `agi_bonus` e `description` em `Md07ItemDef` (9 itens cobrindo todos os 5 slots + 3 consumíveis).
+  - `runtime_state.h/.c`: eliminados todos os hardcodes (`item_idx == 3 || item_idx == 4`, `5 MP / +50 HP`); `PartyRuntime.equipped_slots[5]` (preservando espelhos `equipped_weapon_idx`/`equipped_shield_idx` para ABI SRAM `"SGD7"` v1), `runtime_item_kind_to_equip_slot`, `runtime_party_collect_inventory_items`, `runtime_party_collect_slot_items`, `runtime_party_preview_equip_delta` (`dA/dD/dS/dG`), `runtime_party_equip_in_slot` e `runtime_party_cast_field_skill`.
+  - `ui_renderer.c` e `explore_scene.c`: menu principal limpo (`ITEM`, `SKILL`, `EQUIP`, `STATUS`, `SAVE`, `LOAD`, `BATTLE`, `CLOSE`) com scroll; inventário genérico com descrições; habilidades derivadas de `md05_actors[0].skill_indices[]`; sub-tela `EQUIP` dos 5 slots + `EQUIP_PICK` com preview em tempo real de deltas de atributos; tela `STATUS` completa (`ATK/DEF/SPI/AGI`, `EXP/NEXT` e os 5 equipamentos).
+  - Homologado visualmente no BlastEm (`p2_menus_data_driven_board.png`), 2 builds limpas determinísticas e todos os gates Rust/Python/C verdes.
+
 ## 2026-12-28 — P2 Consolidação da Matriz de Compatibilidade RM2K3 e correções pontuais de VRAM/DMA (`sgd-maker12.md`) — DONE
 
 - **Baseline de entrada:** `main@eb15c0e` (`feat/md08-pal02-actor-graphics-selection`), ROM `dc9c57e2a20ade0be0086e0bfc37d7e95213f472305a13e5d36d48a3d00889da`, locks `megadrive` e `shared-architecture` (`agy-rm2k3-matrix-p2-20261228`).

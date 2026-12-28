@@ -3,7 +3,18 @@
 
 #include "runtime_state.h"
 
-/* Pure exploration geometry & priority helpers (host-testable). */
+/* Pure exploration geometry, collision & priority helpers (host-testable). */
+u8 explore_opposite_dir_bit(u8 dir_bit);
+u8 explore_can_step_collision(
+    const u8 *collision,
+    u16 map_logical_w,
+    u16 map_logical_h,
+    u16 lx,
+    u16 ly,
+    s8 dx,
+    s8 dy,
+    u8 out_bit
+);
 void explore_calc_camera(
     s16 pixel_x,
     s16 pixel_y,

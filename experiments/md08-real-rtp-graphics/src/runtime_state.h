@@ -70,7 +70,9 @@ typedef enum {
     MENU_EQUIP = 3,
     MENU_SKILL = 4,
     MENU_SAVE = 5,
-    MENU_LOAD = 6
+    MENU_LOAD = 6,
+    MENU_STATUS = 7,
+    MENU_EQUIP_PICK = 8
 } MenuPage;
 
 typedef struct {
@@ -85,8 +87,9 @@ typedef struct {
     u16 level;
     u32 exp;
     u32 gold;
-    u8 equipped_weapon_idx; /* item index in md07_items or 0xFF */
-    u8 equipped_shield_idx; /* item index in md07_items or 0xFF */
+    u8 equipped_weapon_idx; /* legacy mirror of equipped_slots[EQUIP_SLOT_WEAPON] for SRAM v1 ABI */
+    u8 equipped_shield_idx; /* legacy mirror of equipped_slots[EQUIP_SLOT_SHIELD] for SRAM v1 ABI */
+    u8 equipped_slots[MD07_EQUIP_SLOT_COUNT]; /* 0=Weapon, 1=Shield, 2=Armor, 3=Helmet, 4=Accessory */
     u8 inv_qty[MD07_MAX_INV_SLOTS];
     u16 save_seq;
 } PartyRuntime;
@@ -113,6 +116,8 @@ typedef struct {
 typedef struct {
     MenuPage page;
     u8 cursor;
+    u8 scroll;
+    u8 equip_slot;
     u8 dirty;
     u8 event_menu_active;
     char msg[34];
@@ -170,13 +175,29 @@ typedef struct {
     u16 prev_joy;
 } RuntimeState;
 
-/* Pure party domain helpers (host-testable, zero VDP dependency). */
+/* Pure party & database-driven menu domain helpers (host-testable, zero VDP dependency). */
 void runtime_party_init(PartyRuntime *party, const Md05ActorSpec *lead_actor);
+u8 runtime_item_kind_to_equip_slot(u8 kind);
+const char *runtime_equip_slot_label(u8 slot);
 u16 runtime_party_atk_bonus(const PartyRuntime *party);
 u16 runtime_party_def_bonus(const PartyRuntime *party);
+u16 runtime_party_spi_bonus(const PartyRuntime *party);
+u16 runtime_party_agi_bonus(const PartyRuntime *party);
+u32 runtime_party_next_level_exp(const PartyRuntime *party);
+u8 runtime_party_collect_inventory_items(const PartyRuntime *party, u8 *out_indices, u8 max_out);
+u8 runtime_party_collect_slot_items(const PartyRuntime *party, u8 slot, u8 *out_indices, u8 max_out);
+void runtime_party_preview_equip_delta(
+    const PartyRuntime *party,
+    u8 slot,
+    u8 candidate_item_idx,
+    s16 *d_atk,
+    s16 *d_def,
+    s16 *d_spi,
+    s16 *d_agi
+);
 u8 runtime_party_use_item(PartyRuntime *party, u8 item_idx, char *out_msg);
-u8 runtime_party_toggle_equip(PartyRuntime *party, u8 item_idx, char *out_msg);
-u8 runtime_party_cast_field_heal(PartyRuntime *party, char *out_msg);
+u8 runtime_party_equip_in_slot(PartyRuntime *party, u8 slot, u8 item_idx, char *out_msg);
+u8 runtime_party_cast_field_skill(PartyRuntime *party, const Md05SkillSpec *sk, char *out_msg);
 void runtime_party_commit_battle_rewards(PartyRuntime *party, const BattleContext *battle);
 
 /* Central runtime state initialization. */

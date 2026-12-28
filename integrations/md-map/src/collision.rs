@@ -19,13 +19,44 @@ pub struct CollisionMatrix {
 }
 
 impl CollisionMatrix {
-    /// Returns `true` if entering/leaving cell `(x, y)` in `dir_bit` (`PASS_DOWN`..`PASS_UP`) is allowed.
+    /// Returns the opposite RM2K3 directional passability bit (`DOWN<->UP`, `LEFT<->RIGHT`).
+    pub const fn opposite_direction(dir_bit: u8) -> u8 {
+        match dir_bit {
+            PASS_DOWN => PASS_UP,
+            PASS_UP => PASS_DOWN,
+            PASS_LEFT => PASS_RIGHT,
+            PASS_RIGHT => PASS_LEFT,
+            _ => 0,
+        }
+    }
+
+    /// Returns `true` if cell `(x, y)` allows `dir_bit` (`PASS_DOWN`..`PASS_UP`).
     pub fn allows_direction(&self, x: u32, y: u32, dir_bit: u8) -> bool {
         if x >= self.width || y >= self.height {
             return false;
         }
         let idx = (y as usize) * (self.width as usize) + (x as usize);
         (self.cell_masks[idx] & dir_bit) != 0
+    }
+
+    /// RM2K3 bidirectional passability rule:
+    /// 1. Leaving origin `(x, y)` in `dir_bit` must be allowed.
+    /// 2. Entering destination `(x + dx, y + dy)` from `opposite_direction(dir_bit)` must be allowed.
+    pub fn can_step(&self, x: u32, y: u32, dx: i32, dy: i32) -> bool {
+        let dir_bit = match (dx, dy) {
+            (0, 1) => PASS_DOWN,
+            (-1, 0) => PASS_LEFT,
+            (1, 0) => PASS_RIGHT,
+            (0, -1) => PASS_UP,
+            _ => return false,
+        };
+        let nx = x as i64 + dx as i64;
+        let ny = y as i64 + dy as i64;
+        if nx < 0 || ny < 0 || nx >= self.width as i64 || ny >= self.height as i64 {
+            return false;
+        }
+        let in_bit = Self::opposite_direction(dir_bit);
+        self.allows_direction(x, y, dir_bit) && self.allows_direction(nx as u32, ny as u32, in_bit)
     }
 }
 
@@ -104,4 +135,27 @@ pub fn build_collision_matrix(
         height: map.height,
         cell_masks,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn can_step_enforces_bidirectional_origin_exit_and_destination_entry() {
+        let matrix = CollisionMatrix {
+            map_id: 2,
+            width: 3,
+            height: 2,
+            cell_masks: vec![
+                0x0F, PASS_LEFT, 0x00,
+                PASS_DOWN, PASS_UP, 0x0F,
+            ],
+        };
+        assert!(matrix.can_step(0, 0, 1, 0));
+        assert!(!matrix.can_step(1, 0, 1, 0));
+        assert!(!matrix.can_step(0, 0, 0, 1));
+        assert!(!matrix.can_step(1, 0, 0, 1));
+        assert!(!matrix.can_step(0, 0, -1, 0));
+    }
 }

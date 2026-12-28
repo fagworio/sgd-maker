@@ -24,8 +24,14 @@ pub struct InventoryEntrySpec {
     pub cures_poison: bool,
     pub atk_bonus: i16,
     pub def_bonus: i16,
+    #[serde(default)]
+    pub spi_bonus: i16,
+    #[serde(default)]
+    pub agi_bonus: i16,
     pub price: u16,
     pub initial_qty: u8,
+    #[serde(default)]
+    pub description: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,8 +82,11 @@ pub fn default_md07_items() -> Vec<InventoryEntrySpec> {
             cures_poison: false,
             atk_bonus: 0,
             def_bonus: 0,
+            spi_bonus: 0,
+            agi_bonus: 0,
             price: 20,
             initial_qty: 3,
+            description: "Restores 45 HP".to_string(),
         },
         InventoryEntrySpec {
             id: 2,
@@ -88,8 +97,11 @@ pub fn default_md07_items() -> Vec<InventoryEntrySpec> {
             cures_poison: false,
             atk_bonus: 0,
             def_bonus: 0,
+            spi_bonus: 0,
+            agi_bonus: 0,
             price: 45,
             initial_qty: 2,
+            description: "Restores 12 MP".to_string(),
         },
         InventoryEntrySpec {
             id: 3,
@@ -100,8 +112,11 @@ pub fn default_md07_items() -> Vec<InventoryEntrySpec> {
             cures_poison: true,
             atk_bonus: 0,
             def_bonus: 0,
+            spi_bonus: 0,
+            agi_bonus: 0,
             price: 15,
             initial_qty: 2,
+            description: "Cures Poison state".to_string(),
         },
         InventoryEntrySpec {
             id: 4,
@@ -112,8 +127,11 @@ pub fn default_md07_items() -> Vec<InventoryEntrySpec> {
             cures_poison: false,
             atk_bonus: 4,
             def_bonus: 0,
+            spi_bonus: 0,
+            agi_bonus: 0,
             price: 60,
             initial_qty: 1,
+            description: "Weapon ATK+4".to_string(),
         },
         InventoryEntrySpec {
             id: 5,
@@ -124,8 +142,11 @@ pub fn default_md07_items() -> Vec<InventoryEntrySpec> {
             cures_poison: false,
             atk_bonus: 10,
             def_bonus: 0,
+            spi_bonus: 0,
+            agi_bonus: 0,
             price: 140,
             initial_qty: 1,
+            description: "Weapon ATK+10".to_string(),
         },
         InventoryEntrySpec {
             id: 6,
@@ -136,8 +157,56 @@ pub fn default_md07_items() -> Vec<InventoryEntrySpec> {
             cures_poison: false,
             atk_bonus: 0,
             def_bonus: 5,
+            spi_bonus: 0,
+            agi_bonus: 0,
             price: 80,
             initial_qty: 1,
+            description: "Shield DEF+5".to_string(),
+        },
+        InventoryEntrySpec {
+            id: 7,
+            name: "LeatherArmor".to_string(),
+            kind: IrItemKind::Armor,
+            hp_restore: 0,
+            mp_restore: 0,
+            cures_poison: false,
+            atk_bonus: 0,
+            def_bonus: 6,
+            spi_bonus: 0,
+            agi_bonus: 0,
+            price: 110,
+            initial_qty: 1,
+            description: "Armor DEF+6".to_string(),
+        },
+        InventoryEntrySpec {
+            id: 8,
+            name: "IronHelm".to_string(),
+            kind: IrItemKind::Helmet,
+            hp_restore: 0,
+            mp_restore: 0,
+            cures_poison: false,
+            atk_bonus: 0,
+            def_bonus: 3,
+            spi_bonus: 2,
+            agi_bonus: 0,
+            price: 95,
+            initial_qty: 1,
+            description: "Helmet DEF+3 SPI+2".to_string(),
+        },
+        InventoryEntrySpec {
+            id: 9,
+            name: "SpeedRing".to_string(),
+            kind: IrItemKind::Accessory,
+            hp_restore: 0,
+            mp_restore: 0,
+            cures_poison: false,
+            atk_bonus: 0,
+            def_bonus: 0,
+            spi_bonus: 2,
+            agi_bonus: 4,
+            price: 130,
+            initial_qty: 1,
+            description: "Accessory SPI+2 AGI+4".to_string(),
         },
     ]
 }
@@ -204,7 +273,20 @@ pub fn compile_inventory_header(
         "#define MD07_SRAM_SLOT_BYTES {}",
         sram.slot_payload_bytes
     );
-    out.push_str("\n#define ITEM_KIND_WEAPON 1\n#define ITEM_KIND_SHIELD 2\n#define ITEM_KIND_MEDICINE 6\n\n");
+    out.push_str(
+        "\n#define ITEM_KIND_WEAPON 1\n\
+         #define ITEM_KIND_SHIELD 2\n\
+         #define ITEM_KIND_ARMOR 3\n\
+         #define ITEM_KIND_HELMET 4\n\
+         #define ITEM_KIND_ACCESSORY 5\n\
+         #define ITEM_KIND_MEDICINE 6\n\
+         #define EQUIP_SLOT_WEAPON 0\n\
+         #define EQUIP_SLOT_SHIELD 1\n\
+         #define EQUIP_SLOT_ARMOR 2\n\
+         #define EQUIP_SLOT_HELMET 3\n\
+         #define EQUIP_SLOT_ACCESSORY 4\n\
+         #define MD07_EQUIP_SLOT_COUNT 5\n\n",
+    );
     out.push_str(
         "typedef struct {\n\
          \tu16 id;\n\
@@ -215,8 +297,11 @@ pub fn compile_inventory_header(
          \tu8 cures_poison;\n\
          \ts16 atk_bonus;\n\
          \ts16 def_bonus;\n\
+         \ts16 spi_bonus;\n\
+         \ts16 agi_bonus;\n\
          \tu16 price;\n\
          \tu8 initial_qty;\n\
+         \tconst char *description;\n\
          } Md07ItemDef;\n\n",
     );
     let _ = writeln!(
@@ -224,9 +309,14 @@ pub fn compile_inventory_header(
         "static const Md07ItemDef md07_items[MD07_ITEM_COUNT] = {{"
     );
     for item in items {
+        let desc = if item.description.is_ascii() {
+            item.description.as_str()
+        } else {
+            ""
+        };
         let _ = writeln!(
             out,
-            "\t{{ {}, \"{}\", {}, {}, {}, {}, {}, {}, {}, {} }},",
+            "\t{{ {}, \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, \"{}\" }},",
             item.id,
             item.name,
             item_kind_code(item.kind),
@@ -235,8 +325,11 @@ pub fn compile_inventory_header(
             u8::from(item.cures_poison),
             item.atk_bonus,
             item.def_bonus,
+            item.spi_bonus,
+            item.agi_bonus,
             item.price,
-            item.initial_qty
+            item.initial_qty,
+            desc
         );
     }
     out.push_str("};\n\n#endif\n");
