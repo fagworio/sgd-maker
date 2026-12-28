@@ -460,10 +460,106 @@ mod tests {
         let sel_a = plan_scene_palettes_v3_candidates(&request, None).expect("candidates");
         let sel_b = plan_scene_palettes_v3_candidates(&request, None).expect("candidates");
         assert_eq!(sel_a, sel_b);
-        assert_eq!(sel_a.candidates.len(), 2);
+        assert_eq!(sel_a.candidates.len(), 3);
+        assert!(
+            sel_a
+                .candidates
+                .iter()
+                .any(|c| c.strategy == "oklab_chromatic_ramps")
+        );
         let cont = evaluate_group_continuity(&sel_a.plan);
         assert_eq!(cont.total_groups, 2);
         assert_eq!(cont.split_bank_groups, 0);
         assert_eq!(cont.coherence_ppm, 1_000_000);
+    }
+
+    #[test]
+    fn pal02_chromatic_ramps_preserves_cool_ramp_and_recycles_neutrals() {
+        let asset = PaletteAssetIdentityV1 {
+            category: PaletteAssetCategoryV1::ChipSet,
+            logical_name: "RampTest".to_owned(),
+            source_sha256: "ramp".to_owned(),
+            origin: PaletteAssetOriginV1::Project,
+        };
+        let mut tiles = Vec::new();
+        // Warm yellow/brown floor competing for the same single bank (bank 0) with 12 distinct colors
+        let warm_colors = [
+            rgb_to_md_bgr9(230, 210, 120),
+            rgb_to_md_bgr9(220, 190, 90),
+            rgb_to_md_bgr9(200, 170, 80),
+            rgb_to_md_bgr9(180, 145, 70),
+            rgb_to_md_bgr9(160, 120, 60),
+            rgb_to_md_bgr9(140, 100, 50),
+            rgb_to_md_bgr9(120, 80, 40),
+            rgb_to_md_bgr9(90, 60, 30),
+            rgb_to_md_bgr9(240, 225, 160),
+            rgb_to_md_bgr9(210, 180, 110),
+            rgb_to_md_bgr9(170, 130, 60),
+            rgb_to_md_bgr9(100, 70, 35),
+        ];
+        for (i, &c) in warm_colors.iter().enumerate() {
+            tiles.push(TilePaletteRequestV3 {
+                identity: PaletteTileIdentityV1 {
+                    asset: asset.clone(),
+                    region: PaletteTileRegionV1::LowerStatic,
+                    source_tile_index: i as u16,
+                },
+                color_histogram: vec![(c, 40), (rgb_to_md_bgr9(72, 72, 72), 10)],
+                constraints: PaletteConstraintsV1 {
+                    allowed_bank_mask: 0b0001,
+                    transparent_index: None,
+                    priority: 1,
+                },
+            });
+        }
+        // Lilac wall ramp (shadow, base, light) + neutral gray highlight
+        let lilac_dark = rgb_to_md_bgr9(109, 72, 109);
+        let lilac_base = rgb_to_md_bgr9(109, 109, 145);
+        let lilac_light = rgb_to_md_bgr9(145, 145, 182);
+        let neutral_light = rgb_to_md_bgr9(182, 182, 182);
+        for sub in 0..4u16 {
+            tiles.push(TilePaletteRequestV3 {
+                identity: PaletteTileIdentityV1 {
+                    asset: asset.clone(),
+                    region: PaletteTileRegionV1::Autotile { block: 10 },
+                    source_tile_index: sub,
+                },
+                color_histogram: vec![
+                    (lilac_base, 30),
+                    (lilac_dark, 12),
+                    (lilac_light, 12),
+                    (neutral_light, 10),
+                ],
+                constraints: PaletteConstraintsV1 {
+                    allowed_bank_mask: 0b0001,
+                    transparent_index: None,
+                    priority: 1,
+                },
+            });
+        }
+
+        let request = ScenePaletteRequestV3 {
+            schema: SCENE_PALETTE_REQUEST_V3_SCHEMA.to_owned(),
+            scene_id: "ramp-protection".to_owned(),
+            assets: vec![asset],
+            tiles,
+        };
+        let sel = plan_scene_palettes_v3_candidates(&request, None).expect("candidates");
+        let ramps = sel
+            .candidates
+            .iter()
+            .find(|c| c.strategy == "oklab_chromatic_ramps")
+            .expect("oklab_chromatic_ramps candidate");
+        let oklab_legacy = sel
+            .candidates
+            .iter()
+            .find(|c| c.strategy == "oklab_group_continuity")
+            .expect("oklab_group_continuity candidate");
+        assert!(
+            ramps.mean_hue_penalty_x1000 <= oklab_legacy.mean_hue_penalty_x1000,
+            "chromatic ramps should not worsen hue penalty: {} vs {}",
+            ramps.mean_hue_penalty_x1000,
+            oklab_legacy.mean_hue_penalty_x1000
+        );
     }
 }

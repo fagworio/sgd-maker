@@ -1,3 +1,21 @@
+## 2026-12-28 — PAL.02 Evolução pontual de coerência cromática contextual (`oklab_chromatic_ramps` em `md-gfx`) — DONE
+
+- **Baseline de entrada:** `main@53de99a` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-pal02-chromatic-ramps-20261228`), sem reabrir MD08 nem adicionar custo em CRAM/RAM/CPU/DMA do Mega Drive.
+- **Diagnóstico medido no código e na fixture QA (`Interior.png` `D11`):**
+  - O `D11` original possui apenas 6 cores BGR9 únicas (`0x866`, `0x444`, `0x868`, `0xaaa`, `0x646`, `0xa88`). Embora `PAL0` já contivesse `0xcaa` (`rgb(182,182,218)`, lilás claro), `nearest_palette_color_oklab` mapeava o brilho neutro `0xaaa` (`L=0.777, a=0, b=0`) para o amarelo-oliva `0x8aa` (`d_oklab=0.0507`) em vez de `0xcaa` (`d_oklab=0.0528`) por uma diferença de `0.0021`, ignorando o contexto cromático lilás do próprio tile/grupo.
+- **Implementação generalista em `integrations/md-gfx/src/scene_palette.rs` (zero hardcode para `D11`):**
+  - Adicionada distância cromática com proteção de matiz (`chromatic_hue_penalty_sq`) + alinhamento contextual de neutros à rampa cromática dominante do tile (`tile_chromatic_context_ab` + `contextual_chromatic_distance_sq`), mantendo neutros livremente recicláveis entre materiais.
+  - Adicionado 4º candidato determinístico `oklab_chromatic_ramps` em `plan_scene_palettes_v3_candidates` com coesão por `SceneGraphicGroupId` e novas métricas retrocompatíveis em `PaletteCandidateReportV3` (`mean_hue_penalty_x1000`, `worst_group_hue_penalty_x1000`, `worst_group_oklab_delta_x1000`, `chromatic_cost_x1000`).
+  - Adicionado teste unitário sintético `pal02_chromatic_ramps_preserves_cool_ramp_and_recycles_neutrals` em `integrations/md-gfx/src/lib.rs`.
+- **Experimento controlado em 3 cenários reais (`Map0002`, `Map0003` e Batalha):**
+  - **`Map0002`:** `oklab_chromatic_ramps` venceu `oklab_group_continuity`: `worst_group_hue_penalty_x1000` caiu de **`33 → 27` (`-18,2%`)**, `split_bank_groups` caiu de **`10 → 9`**, `coherence_ppm` subiu de **`982.436 → 983.534`**, `mean_oklab` mantido em `22`, `total_weighted_distance` melhorou (`3.214.994 → 3.199.910`, `Object1 -15.300`), com **0 bytes extras de VRAM** (`map_vram = 19.008 B`, `explore_vram = 32.992 B`, `unique_tiles = 282`).
+  - **`Map0003`:** `oklab_chromatic_ramps` venceu (`mean_oklab = 24`, `p95 = 113`, `worst_group_oklab = 50`, `dist 4.312.555 → 4.292.155`, `Monster1 -20.400`, `map_vram = 16.096 B`).
+  - **Batalha:** zero regressão nos 7 assets (`Man2 A`, `Man2 B`, `Horse`, `Mantis`, `Grassland`, `System`, `System2A`, `battle_vram = 54.944 B`).
+- **Determinismo, validação visual e gates:**
+  - Duas builds limpas independentes (`make clean && make QA_AUTODEMO=0`): ROM byte-idêntica SHA-256 `ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49`.
+  - Captura real no BlastEm (`exploration_chromatic.png` SHA-256 `1bc8cf05a47ce2be72f460e7bf0eb8a0b1d1f381bb2ab24f3d7dffc3dbf76c3f`): confirmou visualmente **zero** pixels amarelos na parede lilás `D11` (`0xaaa → 0xcaa` `rgb(174,174,206)` no BlastEm) e preservação integral de móveis, livro vermelho, porta, herói, NPC e vegetação.
+  - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `clippy`+`test` em `md-gfx` (16), `md-map` (22), `md-assets` (67), `verify_architecture_contracts.py`, `make test` C e `make palette-audit` (`PAL.01`, `0` mismatches) passaram.
+
 ## 2026-12-28 — P1 Consolidação do Parser Canônico RM2K3 e desacoplamento `md-map → md-ir` (`sgd-maker08.md`) — DONE
 
 - **Baseline de entrada:** `main@8004c3a` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-parser-p1-20261228`). Escopo estritamente focado na consolidação do parser LCF e fronteira `project-core → md-ir → md-map`, sem reabrir PAL.02 nem antecipar P2.
