@@ -1,3 +1,25 @@
+## 2026-12-28 — P2.15 RM2K3 Menu Reference Laboratory, Menus Jogáveis em Tela Cheia no Mega Drive e Persistência SRAM v2 dos 5 Slots (`sgd-maker15.md` / `sgd-maker16.md`) — DONE
+
+- **Baseline de entrada:** `main@1bb204a` (`feat/md08-pal02-actor-graphics-selection`), ROM anterior `825c34141c9e82e099d280d6ce2b91fe7fd9aaab0eae1cf3260abdc341c4a856`, locks `megadrive` e `shared-architecture` (`agy-p215-menu-lab-20261228`).
+- **Correção urgente de persistência SRAM (`save_sram.h`, `persistence_mgr.c`, `tests/runtime_modules_test.c`):**
+  - Expandido `Md07SaveData` (`MD07_SAVE_VERSION = 2`, mantendo `sizeof(Md07SaveData) <= 96` bytes dentro do slot SRAM) com `equipped_armor_idx`, `equipped_helmet_idx` e `equipped_accessory_idx`, garantindo persistência integral dos **5 slots de equipamento** (`Weapon`, `Shield`, `Armor`, `Helmet`, `Accessory`) e restauração consistente dos bônus `ATK/DEF/SPI/AGI`, validada por teste unitário C de round-trip.
+- **Menus jogáveis em tela cheia no Mega Drive (`runtime_state.h`, `explore_scene.c`, `ui_renderer.c`):**
+  - `MENU_WINDOW_TOP_TILE = 0` (tela cheia 40×28 tiles = 320×224 no plano `WINDOW`, ocultando sprites do mapa durante o menu e restaurando mapa/sprites limpos ao fechar com `B` ou `START`).
+  - Layout RPG clássico em 3 painéis para `MENU_ROOT` (todos os 8 comandos visíveis com espaçamento de 2 linhas para o cursor `System2` 16×16 sem sobreposição, painel `GOLD` + controles, e cartão completo do herói com barras `HP`/`MP`, `EXP/NEXT`, `ATK/DEF/SPI/AGI` e os 5 equipamentos).
+  - Submenus jogáveis em tela cheia: `ITEM` (tags `[HP]`/`[MP]`/`[CR]`/`[WP]`/`[SH]`/`[AR]`/`[HL]`/`[AC]`, descrição dinâmica no topo e barras `HP`/`MP` ao vivo no rodapé), `SKILL` (`[FLD]`/`[BTL]` + custo `MP`), `EQUIP` + `EQUIP_PICK` (5 slots à esquerda, preview ao vivo `atual > novo` à direita, lista compatível + `[UNEQUIP SLOT]` na base), `STATUS` (ficha completa) e `SAVE`/`LOAD` (cartões `FILE 1..2` SRAM v2).
+  - Memória de cursor ao retornar dos submenus para `MENU_ROOT` e atalho `START` para fechamento rápido.
+  - Validado visualmente no BlastEm (`p2_menus_data_driven_board.png` e `RM2K3_MD_UI_GAPS_BOARD.png`).
+- **Laboratório jogável de referência no `RPG_RT.exe` original (`~/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Menu Laboratory P2.15`):**
+  - Cópia descartável autorizada da `SGD Maker QA Fixture` (hashes SHA-256 da fixture-base verificados antes e depois, `0` bytes alterados na origem) com **4 personagens** (`Brian`, `Elena`, `Clara`, `Lucas`, `FaceSet Actor1[0..3]`), `500G`, inventário completo e 6 estações jogáveis em `Map0002` (`LabMenu`, `LabShop`, `LabInn`, `LabBattle`, `LabEventUI`, `LabSave`).
+  - Capturadas **13 telas nativas originais** no `RPG_RT.exe` (Wine/Xvfb) e geradas as pranchas oficiais verificadas visualmente: `RM2K3_MENU_REFERENCE_BOARD.png`, `RM2K3_BATTLE_MENU_REFERENCE_BOARD.png`, `RM2K3_SHOP_REFERENCE_BOARD.png`, `RM2K3_SAVE_REFERENCE_BOARD.png`, `p2_menus_data_driven_board.png` e `RM2K3_MD_UI_GAPS_BOARD.png`.
+  - Nota honesta de captura: `LabInn` (`MENU.08`/`MENU.18`) e `LabEventUI` (`MENU.14–17`/`MENU.20`) estão configurados e jogáveis na cópia descartável; a captura automatizada direcional via `xdotool` no Wine não virou o herói para os NPCs laterais, portanto nenhuma prancha de Event UI inválida foi publicada.
+- **Artefatos documentais e estruturados publicados em `docs/`:**
+  - `docs/RM2K3_MENU_CATALOG.md`, `docs/RM2K3_MENU_COMPATIBILITY_MATRIX.json`/`.md`, `docs/RM2K3_UI_ARCHITECTURE.md`, `docs/RM2K3_MENU_NAVIGATION.json`, `docs/RM2K3_MENU_CAPTURE_MANIFEST.json` e `docs/RM2K3_MENU_LAB_README.md`.
+  - Roadmap atualizado com a sequência `P2.15 (DONE) → P2.16 (READY) → P2.17..P2.25 (PLANNED) → P3 (PLANNED)`.
+- **Determinismo e gates completos (100% PASS):**
+  - 2 builds limpas determinísticas (`make clean && make QA_AUTODEMO=0`): ROM byte-idêntica `812866bb1b602eede485b029de93ceeda2490cf98ecc7680fcc1f7cc6a59eaf8` (`262.144 B`).
+  - Workspace raiz (`fmt` + `clippy` + `test`), 7 crates MD (`clippy` + `test`), `verify_architecture_contracts.py` (`PASS`), `verify_ir_differential.py --include-qa-fixture --require-qa-fixture` (`765` valores, `0` divergências), 4 testes host C (`PASS`) e `git diff --check` (`PASS`).
+
 ## 2026-12-28 — P2 Fidelidade RM2K3: Passabilidade Bidirecional, Auditoria NPC 7 Estágios e Menus/5 Slots/Skills/Status Orientados a Dados (`sgd-maker14.md`) — DONE
 
 - **Baseline de entrada:** `main@4a07cb1` (`feat/md08-pal02-actor-graphics-selection`), ROM `b65fb0f100b5cf771887d9e08851cd7aab176aecaf8162063724b185413d81e6`, locks `megadrive` e `shared-architecture` (`agy-menus-collision-npc-p2-20261228`).

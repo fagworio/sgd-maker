@@ -1,0 +1,33 @@
+{
+  "schema": "sgd.rm2k3_menu_capture_manifest.v1",
+  "captured_at": "2026-12-28",
+  "source_fixture": "SGD Maker QA Fixture (disposable lab copy; original untouched)",
+  "rpgrt_exe_bytes": 1032704,
+  "party_actors": [
+    "1:Brian",
+    "2:Elena",
+    "3:Clara",
+    "4:Lucas"
+  ],
+  "frames": {
+    "00_title.png": "2a87f4e9d838bf2cf4256ad230a673703649a0a28d469a93141ef659bdb6755e",
+    "01_explore_lab.png": "d7c088a64f29cbfa83f7cec3d5ae1a4d3f042ce821103a5a25c46a41d604ff71",
+    "02_menu_main_4party.png": "1dc0c00e78e7304fc081414d7fa15d180edebfe3b43ca22c55c05cd2d5aeda05",
+    "03_menu_item.png": "97418c7f4d26c8ceebdd561f84c0c9e096ddd0d1b8eea929ab745b9fdfa5d399",
+    "04_menu_skill.png": "9dc39da3df3f91c535061e6fd7b720b7063e00530a2774de9c6b95a6b2c5ad92",
+    "05_menu_equip.png": "a886a0e9059481191fc2ea07e74e433c7e0c0f5b9ba97108db6fd90bf2eee478",
+    "06_menu_status.png": "8d1288a60355aca17df2f0bcf20d2bf8f8d7f2e0c5b56dc9ca677458a5800f46",
+    "07_menu_save.png": "16d80a572c6d0aa2687fd21a9c6b1eefb2500a85a7ff5c8fd8bcc6696bdf9fcd",
+    "08_shop_main.png": "df07c01780e49b2acf05b1c725c34e913eabed350ff5be45b4a17447b5e04248",
+    "09_shop_buy.png": "149d8bf080eb1d16bd7fc6a6feb19305edbb6405614f259c77896319766b61d8",
+    "10_battle_4party_init.png": "65b2a23a077d6ef794d3fd889693726be92a352acf7fef939ae5379f8a5670d1",
+    "11_battle_command.png": "7d73f5fc869a65071456acf38480c88ee8fdeb5f32dab39730c1b63a1ab3ee29",
+    "12_battle_target.png": "bc4eff3aadf501e5923d259bc0fb3023d35ebe731d2059cd79fcf225e2214bb2"
+  },
+  "boards": {
+    "RM2K3_BATTLE_MENU_REFERENCE_BOARD.png": "94f55f4d75ea84b06b46dabc2baa69588ad9b5a095aafabfc146d85742297373",
+    "RM2K3_MENU_REFERENCE_BOARD.png": "6b96497b47a8617f7142f75ff2d5f2fdd4b3b32515609cbf6e8ac7bda6a8c920",
+    "RM2K3_SAVE_REFERENCE_BOARD.png": "46353e78876761d9bbd7379d22d5749c340d5e1a453d71b4e97ba0cdfc72100a",
+    "RM2K3_SHOP_REFERENCE_BOARD.png": "89b406cad250f61d949ea76bbb9fbf3b7dbec96619477533ab652350c2d782a3"
+  }
+}

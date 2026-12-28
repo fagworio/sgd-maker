@@ -157,32 +157,56 @@ void ui_render_dialog_window(RuntimeState *rt) {
     }
 }
 
+static const char *ui_item_kind_tag(const Md07ItemDef *it) {
+    switch (it->kind) {
+        case ITEM_KIND_MEDICINE:
+            if (it->hp_restore > 0) return "[HP]";
+            if (it->mp_restore > 0) return "[MP]";
+            if (it->cures_poison)   return "[CR]";
+            return "[MD]";
+        case ITEM_KIND_WEAPON:    return "[WP]";
+        case ITEM_KIND_SHIELD:    return "[SH]";
+        case ITEM_KIND_ARMOR:     return "[AR]";
+        case ITEM_KIND_HELMET:    return "[HL]";
+        case ITEM_KIND_ACCESSORY: return "[AC]";
+        default:                  return "[IT]";
+    }
+}
+
+static void ui_draw_party_footer(u16 ui_tile, const PartyRuntime *party, const char *msg) {
+    char line[38];
+    const Md05ActorSpec *actor = &md05_actors[0];
+    ui_draw_box(ui_tile, 1, 21, 38, 6);
+    sprintf(
+        line,
+        "%-8.8s LV%u HP:%3d/%3u MP:%2d/%2u",
+        actor->name,
+        (unsigned)party->level,
+        (int)party->hp,
+        (unsigned)party->max_hp,
+        (int)party->mp,
+        (unsigned)party->max_mp
+    );
+    VDP_drawTextBG(WINDOW, line, 3, 22);
+    ui_draw_bar(ui_tile, 3, 23, 14, (u16)(party->hp > 0 ? party->hp : 0), party->max_hp, UI_TILE_BAR_HP);
+    ui_draw_bar(ui_tile, 20, 23, 10, (u16)(party->mp > 0 ? party->mp : 0), party->max_mp, UI_TILE_BAR_MP);
+    if (msg && msg[0] != '\0') {
+        sprintf(line, "%-34.34s", msg);
+        VDP_drawTextBG(WINDOW, line, 3, 25);
+    }
+}
+
 void ui_render_menu_window(RuntimeState *rt) {
     if (!rt->menu.dirty) return;
     rt->menu.dirty = 0;
-    char line[36];
+    char line[38];
     u16 ui_tile = rt->resources.ui_vram_tile;
     u16 sys2_tile = rt->resources.system2_vram_tile;
     const PartyRuntime *party = &rt->party;
+    const Md05ActorSpec *actor = &md05_actors[0];
 
-    VDP_clearTextAreaBG(WINDOW, 0, 12, 40, 15);
-    ui_draw_box(ui_tile, 2, 12, 36, 14);
-    sprintf(line, "HP:%03d/%03u", (int)party->hp, (unsigned)party->max_hp);
-    VDP_drawTextBG(WINDOW, line, 4, 13);
-    ui_draw_bar(ui_tile, 15, 13, 8, (u16)(party->hp > 0 ? party->hp : 0), party->max_hp, UI_TILE_BAR_HP);
-    sprintf(line, "MP:%02d/%02u", (int)party->mp, (unsigned)party->max_mp);
-    VDP_drawTextBG(WINDOW, line, 24, 13);
-    ui_draw_bar(ui_tile, 32, 13, 5, (u16)(party->mp > 0 ? party->mp : 0), party->max_mp, UI_TILE_BAR_MP);
-    sprintf(
-        line,
-        "LV:%u EXP:%03lu GOLD:%03lu ATK:%u DEF:%u",
-        (unsigned)party->level,
-        (unsigned long)party->exp,
-        (unsigned long)party->gold,
-        (unsigned)(party->atk_base + runtime_party_atk_bonus(party)),
-        (unsigned)(party->def_base + runtime_party_def_bonus(party))
-    );
-    VDP_drawTextBG(WINDOW, line, 4, 14);
+    /* Full-screen classic RPG menu on WINDOW plane (40x28 tiles = 320x224). */
+    VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
 
     if (rt->menu.page == MENU_ROOT) {
         static const char *opts[8] = {
@@ -195,177 +219,336 @@ void ui_render_menu_window(RuntimeState *rt) {
             "BATTLE",
             "CLOSE"
         };
-        u8 first = rt->menu.scroll;
-        if (rt->menu.cursor < first) first = rt->menu.cursor;
-        if (rt->menu.cursor >= (u8)(first + 6u)) first = (u8)(rt->menu.cursor - 5u);
-        rt->menu.scroll = first;
-        for (u8 row = 0; row < 6 && (u8)(first + row) < 8u; row++) {
-            u8 idx = (u8)(first + row);
-            VDP_drawTextBG(WINDOW, opts[idx], 5, 16 + row);
-            if (rt->menu.cursor == idx) ui_draw_system2_menu_cursor(sys2_tile, 3, 16 + row);
+        /* Left-top: Command list (all 8 commands visible, 2-tile row pitch for 16x16 System2 cursor). */
+        ui_draw_box(ui_tile, 1, 1, 12, 18);
+        for (u8 idx = 0; idx < 8u; idx++) {
+            u8 ry = (u8)(2u + idx * 2u);
+            VDP_drawTextBG(WINDOW, opts[idx], 5, ry);
+            if (rt->menu.cursor == idx) ui_draw_system2_menu_cursor(sys2_tile, 2, ry);
         }
-        if (first > 0) VDP_drawTextBG(WINDOW, "^", 35, 16);
-        if ((u8)(first + 6u) < 8u) VDP_drawTextBG(WINDOW, "v", 35, 21);
-    } else if (rt->menu.page == MENU_ITEM) {
-        u8 items[MD07_MAX_INV_SLOTS];
-        u8 count = runtime_party_collect_inventory_items(party, items, MD07_MAX_INV_SLOTS);
-        VDP_drawTextBG(WINDOW, "ITEM  [A:Use  B:Back]", 4, 16);
-        if (count == 0) {
-            VDP_drawTextBG(WINDOW, "(Bag is empty)", 5, 17);
-        } else {
-            u8 first = rt->menu.scroll;
-            if (rt->menu.cursor < first) first = rt->menu.cursor;
-            if (rt->menu.cursor >= (u8)(first + 5u)) first = (u8)(rt->menu.cursor - 4u);
-            rt->menu.scroll = first;
-            for (u8 row = 0; row < 5 && (u8)(first + row) < count; row++) {
-                u8 list_i = (u8)(first + row);
-                u8 idx = items[list_i];
-                const Md07ItemDef *it = &md07_items[idx];
-                sprintf(line, "%-15.15s x%u", it->name, (unsigned)party->inv_qty[idx]);
-                VDP_drawTextBG(WINDOW, line, 5, 17 + row);
-                if (rt->menu.cursor == list_i) ui_draw_system2_menu_cursor(sys2_tile, 3, 17 + row);
-            }
-            if (rt->menu.msg[0] == '\0' && rt->menu.cursor < count) {
-                sprintf(line, "%-32.32s", md07_items[items[rt->menu.cursor]].description);
-                VDP_drawTextBG(WINDOW, line, 4, 24);
-                return;
-            }
-        }
-    } else if (rt->menu.page == MENU_SKILL) {
-        const Md05ActorSpec *actor = &md05_actors[0];
-        VDP_drawTextBG(WINDOW, "SKILL [A:Cast B:Back]", 4, 16);
-        if (actor->skill_count == 0) {
-            VDP_drawTextBG(WINDOW, "(No skills learned)", 5, 17);
-        } else {
-            u8 first = rt->menu.scroll;
-            if (rt->menu.cursor < first) first = rt->menu.cursor;
-            if (rt->menu.cursor >= (u8)(first + 5u)) first = (u8)(rt->menu.cursor - 4u);
-            rt->menu.scroll = first;
-            for (u8 row = 0; row < 5 && (u8)(first + row) < actor->skill_count; row++) {
-                u8 list_i = (u8)(first + row);
-                u16 sk_id = actor->skill_indices[list_i];
-                const Md05SkillSpec *sk = &md05_skills[sk_id];
-                sprintf(
-                    line,
-                    "%-12.12s %2uMP %s",
-                    sk->name,
-                    (unsigned)sk->mp_cost,
-                    sk->is_heal ? "[FLD]" : "[BTL]"
-                );
-                VDP_drawTextBG(WINDOW, line, 5, 17 + row);
-                if (rt->menu.cursor == list_i) ui_draw_system2_menu_cursor(sys2_tile, 3, 17 + row);
-            }
-        }
-    } else if (rt->menu.page == MENU_EQUIP) {
-        VDP_drawTextBG(WINDOW, "EQUIP [A:Slot B:Back]", 4, 16);
+
+        /* Left-bottom: Gold + controls legend. */
+        ui_draw_box(ui_tile, 1, 19, 12, 8);
+        VDP_drawTextBG(WINDOW, "GOLD", 3, 20);
+        sprintf(line, "%6lu G", (unsigned long)party->gold);
+        VDP_drawTextBG(WINDOW, line, 3, 21);
+        VDP_drawTextBG(WINDOW, "A:Select", 3, 23);
+        VDP_drawTextBG(WINDOW, "B:Return", 3, 24);
+        VDP_drawTextBG(WINDOW, "ST:Close", 3, 25);
+
+        /* Right: Party hero card (RM2K3-style summary: identity, HP/MP bars, stats, 5-slot gear). */
+        ui_draw_box(ui_tile, 13, 1, 26, 26);
+        sprintf(line, "%-12.12s  LV:%2u", actor->name, (unsigned)party->level);
+        VDP_drawTextBG(WINDOW, line, 15, 3);
+        VDP_drawTextBG(WINDOW, (party->hp > 0) ? "STATUS: NORMAL" : "STATUS: KO", 15, 5);
+
+        sprintf(line, "HP %3d / %3u", (int)party->hp, (unsigned)party->max_hp);
+        VDP_drawTextBG(WINDOW, line, 15, 7);
+        ui_draw_bar(ui_tile, 15, 8, 22, (u16)(party->hp > 0 ? party->hp : 0), party->max_hp, UI_TILE_BAR_HP);
+
+        sprintf(line, "MP %3d / %3u", (int)party->mp, (unsigned)party->max_mp);
+        VDP_drawTextBG(WINDOW, line, 15, 10);
+        ui_draw_bar(ui_tile, 15, 11, 22, (u16)(party->mp > 0 ? party->mp : 0), party->max_mp, UI_TILE_BAR_MP);
+
+        sprintf(line, "EXP %4lu / %4lu", (unsigned long)party->exp, (unsigned long)runtime_party_next_level_exp(party));
+        VDP_drawTextBG(WINDOW, line, 15, 13);
+
+        sprintf(
+            line,
+            "ATK:%3u    DEF:%3u",
+            (unsigned)(party->atk_base + runtime_party_atk_bonus(party)),
+            (unsigned)(party->def_base + runtime_party_def_bonus(party))
+        );
+        VDP_drawTextBG(WINDOW, line, 15, 15);
+        sprintf(
+            line,
+            "SPI:%3u    AGI:%3u",
+            (unsigned)(party->spi_base + runtime_party_spi_bonus(party)),
+            (unsigned)(party->agi_base + runtime_party_agi_bonus(party))
+        );
+        VDP_drawTextBG(WINDOW, line, 15, 16);
+
+        VDP_drawTextBG(WINDOW, "-- EQUIPMENT (5) --", 15, 18);
         for (u8 s = 0; s < MD07_EQUIP_SLOT_COUNT; s++) {
             u8 idx = party->equipped_slots[s];
             const char *eq_name = (idx < MD07_ITEM_COUNT) ? md07_items[idx].name : "(None)";
             sprintf(line, "%s: %-16.16s", runtime_equip_slot_label(s), eq_name);
-            VDP_drawTextBG(WINDOW, line, 5, 17 + s);
-            if (rt->menu.cursor == s) ui_draw_system2_menu_cursor(sys2_tile, 3, 17 + s);
+            VDP_drawTextBG(WINDOW, line, 15, 19 + s);
         }
-    } else if (rt->menu.page == MENU_EQUIP_PICK) {
-        u8 cand[MD07_MAX_INV_SLOTS];
-        u8 count = runtime_party_collect_slot_items(party, rt->menu.equip_slot, cand, MD07_MAX_INV_SLOTS);
-        u8 total = (u8)(count + 1u); /* row 0 = [UNEQUIP], rows 1..count = compatible items */
-        sprintf(line, "SLOT %s [A:Set B:Back]", runtime_equip_slot_label(rt->menu.equip_slot));
-        VDP_drawTextBG(WINDOW, line, 4, 16);
-        u8 first = rt->menu.scroll;
-        if (rt->menu.cursor < first) first = rt->menu.cursor;
-        if (rt->menu.cursor >= (u8)(first + 5u)) first = (u8)(rt->menu.cursor - 4u);
-        rt->menu.scroll = first;
-        for (u8 row = 0; row < 5 && (u8)(first + row) < total; row++) {
-            u8 list_i = (u8)(first + row);
-            if (list_i == 0) {
-                VDP_drawTextBG(WINDOW, "[UNEQUIP]", 5, 17 + row);
-            } else {
-                u8 idx = cand[list_i - 1u];
-                u8 is_eq = (u8)(party->equipped_slots[rt->menu.equip_slot] == idx);
-                sprintf(line, "%-15.15s %s", md07_items[idx].name, is_eq ? "[EQ]" : "    ");
-                VDP_drawTextBG(WINDOW, line, 5, 17 + row);
-            }
-            if (rt->menu.cursor == list_i) ui_draw_system2_menu_cursor(sys2_tile, 3, 17 + row);
+        if (rt->menu.msg[0] != '\0') {
+            sprintf(line, "%-22.22s", rt->menu.msg);
+            VDP_drawTextBG(WINDOW, line, 15, 25);
         }
-        /* Live stat delta preview on bottom status line. */
-        u8 preview_idx = (rt->menu.cursor == 0) ? 0xFF : cand[rt->menu.cursor - 1u];
-        s16 da = 0, dd = 0, ds = 0, dg = 0;
-        runtime_party_preview_equip_delta(party, rt->menu.equip_slot, preview_idx, &da, &dd, &ds, &dg);
-        sprintf(line, "dA:%+d dD:%+d dS:%+d dG:%+d", (int)da, (int)dd, (int)ds, (int)dg);
-        VDP_drawTextBG(WINDOW, line, 4, 24);
         return;
-    } else if (rt->menu.page == MENU_STATUS) {
-        const Md05ActorSpec *actor = &md05_actors[0];
-        sprintf(line, "STATUS: %-12.12s [B:Back]", actor->name);
-        VDP_drawTextBG(WINDOW, line, 4, 16);
+    }
+
+    if (rt->menu.page == MENU_ITEM) {
+        u8 items[MD07_MAX_INV_SLOTS];
+        u8 count = runtime_party_collect_inventory_items(party, items, MD07_MAX_INV_SLOTS);
+        ui_draw_box(ui_tile, 1, 1, 38, 4);
+        VDP_drawTextBG(WINDOW, "ITEM   [A:Use  B:Back]", 3, 2);
+        if (count > 0 && rt->menu.cursor < count) {
+            sprintf(line, "%-34.34s", md07_items[items[rt->menu.cursor]].description);
+            VDP_drawTextBG(WINDOW, line, 3, 3);
+        } else {
+            VDP_drawTextBG(WINDOW, "No items in bag.", 3, 3);
+        }
+
+        ui_draw_box(ui_tile, 1, 5, 38, 16);
+        if (count == 0) {
+            VDP_drawTextBG(WINDOW, "(Bag is empty)", 5, 7);
+        } else {
+            u8 first = rt->menu.scroll;
+            if (rt->menu.cursor < first) first = rt->menu.cursor;
+            if (rt->menu.cursor >= (u8)(first + 7u)) first = (u8)(rt->menu.cursor - 6u);
+            rt->menu.scroll = first;
+            for (u8 row = 0; row < 7u && (u8)(first + row) < count; row++) {
+                u8 list_i = (u8)(first + row);
+                u8 idx = items[list_i];
+                const Md07ItemDef *it = &md07_items[idx];
+                u8 ry = (u8)(6u + row * 2u);
+                sprintf(
+                    line,
+                    "%-18.18s %s x%2u",
+                    it->name,
+                    ui_item_kind_tag(it),
+                    (unsigned)party->inv_qty[idx]
+                );
+                VDP_drawTextBG(WINDOW, line, 6, ry);
+                if (rt->menu.cursor == list_i) ui_draw_system2_menu_cursor(sys2_tile, 3, ry);
+            }
+            if (first > 0) VDP_drawTextBG(WINDOW, "^", 36, 6);
+            if ((u8)(first + 7u) < count) VDP_drawTextBG(WINDOW, "v", 36, 19);
+        }
+        ui_draw_party_footer(ui_tile, party, rt->menu.msg);
+        return;
+    }
+
+    if (rt->menu.page == MENU_SKILL) {
+        ui_draw_box(ui_tile, 1, 1, 38, 4);
+        sprintf(line, "SKILL: %-12.12s [A:Cast B:Back]", actor->name);
+        VDP_drawTextBG(WINDOW, line, 3, 2);
+        VDP_drawTextBG(WINDOW, "[FLD]=Field usable  [BTL]=Battle", 3, 3);
+
+        ui_draw_box(ui_tile, 1, 5, 38, 16);
+        if (actor->skill_count == 0) {
+            VDP_drawTextBG(WINDOW, "(No skills learned)", 5, 7);
+        } else {
+            u8 first = rt->menu.scroll;
+            if (rt->menu.cursor < first) first = rt->menu.cursor;
+            if (rt->menu.cursor >= (u8)(first + 7u)) first = (u8)(rt->menu.cursor - 6u);
+            rt->menu.scroll = first;
+            for (u8 row = 0; row < 7u && (u8)(first + row) < actor->skill_count; row++) {
+                u8 list_i = (u8)(first + row);
+                u16 sk_id = actor->skill_indices[list_i];
+                const Md05SkillSpec *sk = &md05_skills[sk_id];
+                u8 ry = (u8)(6u + row * 2u);
+                sprintf(
+                    line,
+                    "%-16.16s %2u MP  %s",
+                    sk->name,
+                    (unsigned)sk->mp_cost,
+                    sk->is_heal ? "[FLD]" : "[BTL]"
+                );
+                VDP_drawTextBG(WINDOW, line, 6, ry);
+                if (rt->menu.cursor == list_i) ui_draw_system2_menu_cursor(sys2_tile, 3, ry);
+            }
+            if (first > 0) VDP_drawTextBG(WINDOW, "^", 36, 6);
+            if ((u8)(first + 7u) < actor->skill_count) VDP_drawTextBG(WINDOW, "v", 36, 19);
+        }
+        ui_draw_party_footer(ui_tile, party, rt->menu.msg);
+        return;
+    }
+
+    if (rt->menu.page == MENU_EQUIP || rt->menu.page == MENU_EQUIP_PICK) {
+        u8 picking = (u8)(rt->menu.page == MENU_EQUIP_PICK);
+        u8 cand[MD07_MAX_INV_SLOTS];
+        u8 count = picking
+            ? runtime_party_collect_slot_items(party, rt->menu.equip_slot, cand, MD07_MAX_INV_SLOTS)
+            : 0u;
+        u8 preview_idx = 0xFF;
+        s16 da = 0, dd = 0, ds = 0, dg = 0;
+        if (picking && rt->menu.cursor > 0 && (u8)(rt->menu.cursor - 1u) < count) {
+            preview_idx = cand[rt->menu.cursor - 1u];
+        }
+        if (picking) {
+            runtime_party_preview_equip_delta(party, rt->menu.equip_slot, preview_idx, &da, &dd, &ds, &dg);
+        }
+
+        /* Header */
+        ui_draw_box(ui_tile, 1, 1, 38, 3);
+        if (!picking) {
+            sprintf(line, "EQUIP: %-10.10s [A:Slot B:Back]", actor->name);
+        } else {
+            sprintf(line, "SLOT %-3s [A:Equip  B:Cancel]", runtime_equip_slot_label(rt->menu.equip_slot));
+        }
+        VDP_drawTextBG(WINDOW, line, 3, 2);
+
+        /* Mid-left: 5 Equipment slots (2-tile row pitch). */
+        ui_draw_box(ui_tile, 1, 4, 21, 12);
+        for (u8 s = 0; s < MD07_EQUIP_SLOT_COUNT; s++) {
+            u8 idx = party->equipped_slots[s];
+            const char *eq_name = (idx < MD07_ITEM_COUNT) ? md07_items[idx].name : "(None)";
+            u8 ry = (u8)(5u + s * 2u);
+            sprintf(line, "%s:%-11.11s", runtime_equip_slot_label(s), eq_name);
+            VDP_drawTextBG(WINDOW, line, 5, ry);
+            if (!picking && rt->menu.cursor == s) {
+                ui_draw_system2_menu_cursor(sys2_tile, 2, ry);
+            } else if (picking && rt->menu.equip_slot == s) {
+                ui_draw_cursor(ui_tile, 3, ry);
+            }
+        }
+
+        /* Mid-right: Live Stats + delta preview. */
+        ui_draw_box(ui_tile, 22, 4, 17, 12);
+        u16 cur_atk = (u16)(party->atk_base + runtime_party_atk_bonus(party));
+        u16 cur_def = (u16)(party->def_base + runtime_party_def_bonus(party));
+        u16 cur_spi = (u16)(party->spi_base + runtime_party_spi_bonus(party));
+        u16 cur_agi = (u16)(party->agi_base + runtime_party_agi_bonus(party));
+        if (picking) {
+            sprintf(line, "ATK:%3u>%3d", (unsigned)cur_atk, (int)cur_atk + (int)da);
+            VDP_drawTextBG(WINDOW, line, 24, 6);
+            sprintf(line, "DEF:%3u>%3d", (unsigned)cur_def, (int)cur_def + (int)dd);
+            VDP_drawTextBG(WINDOW, line, 24, 8);
+            sprintf(line, "SPI:%3u>%3d", (unsigned)cur_spi, (int)cur_spi + (int)ds);
+            VDP_drawTextBG(WINDOW, line, 24, 10);
+            sprintf(line, "AGI:%3u>%3d", (unsigned)cur_agi, (int)cur_agi + (int)dg);
+            VDP_drawTextBG(WINDOW, line, 24, 12);
+        } else {
+            sprintf(line, "ATK:%3u (+%u)", (unsigned)cur_atk, (unsigned)runtime_party_atk_bonus(party));
+            VDP_drawTextBG(WINDOW, line, 24, 6);
+            sprintf(line, "DEF:%3u (+%u)", (unsigned)cur_def, (unsigned)runtime_party_def_bonus(party));
+            VDP_drawTextBG(WINDOW, line, 24, 8);
+            sprintf(line, "SPI:%3u (+%u)", (unsigned)cur_spi, (unsigned)runtime_party_spi_bonus(party));
+            VDP_drawTextBG(WINDOW, line, 24, 10);
+            sprintf(line, "AGI:%3u (+%u)", (unsigned)cur_agi, (unsigned)runtime_party_agi_bonus(party));
+            VDP_drawTextBG(WINDOW, line, 24, 12);
+        }
+
+        /* Bottom: Compatible gear picker or slot help/feedback. */
+        ui_draw_box(ui_tile, 1, 16, 38, 11);
+        if (!picking) {
+            u8 sel_idx = party->equipped_slots[rt->menu.cursor];
+            if (sel_idx < MD07_ITEM_COUNT) {
+                sprintf(line, "%-34.34s", md07_items[sel_idx].description);
+                VDP_drawTextBG(WINDOW, line, 3, 18);
+            } else {
+                VDP_drawTextBG(WINDOW, "Slot empty. Press A to equip.", 3, 18);
+            }
+            VDP_drawTextBG(WINDOW, "D-Pad: Choose Slot   A: Change", 3, 21);
+            if (rt->menu.msg[0] != '\0') {
+                sprintf(line, "%-34.34s", rt->menu.msg);
+                VDP_drawTextBG(WINDOW, line, 3, 24);
+            }
+        } else {
+            u8 total = (u8)(count + 1u);
+            u8 first = rt->menu.scroll;
+            if (rt->menu.cursor < first) first = rt->menu.cursor;
+            if (rt->menu.cursor >= (u8)(first + 4u)) first = (u8)(rt->menu.cursor - 3u);
+            rt->menu.scroll = first;
+            for (u8 row = 0; row < 4u && (u8)(first + row) < total; row++) {
+                u8 list_i = (u8)(first + row);
+                u8 ry = (u8)(17u + row * 2u);
+                if (list_i == 0) {
+                    VDP_drawTextBG(WINDOW, "[UNEQUIP SLOT]", 6, ry);
+                } else {
+                    u8 idx = cand[list_i - 1u];
+                    u8 is_eq = (u8)(party->equipped_slots[rt->menu.equip_slot] == idx);
+                    sprintf(line, "%-20.20s %s", md07_items[idx].name, is_eq ? "[EQ]" : "    ");
+                    VDP_drawTextBG(WINDOW, line, 6, ry);
+                }
+                if (rt->menu.cursor == list_i) ui_draw_system2_menu_cursor(sys2_tile, 3, ry);
+            }
+            if (first > 0) VDP_drawTextBG(WINDOW, "^", 36, 17);
+            if ((u8)(first + 4u) < total) VDP_drawTextBG(WINDOW, "v", 36, 24);
+            if (preview_idx < MD07_ITEM_COUNT) {
+                sprintf(line, "%-34.34s", md07_items[preview_idx].description);
+                VDP_drawTextBG(WINDOW, line, 3, 25);
+            }
+        }
+        return;
+    }
+
+    if (rt->menu.page == MENU_STATUS) {
+        ui_draw_box(ui_tile, 1, 1, 38, 26);
+        sprintf(line, "STATUS: %-14.14s  [B:Back]", actor->name);
+        VDP_drawTextBG(WINDOW, line, 3, 2);
+
+        sprintf(line, "LEVEL: %2u   GOLD: %lu G", (unsigned)party->level, (unsigned long)party->gold);
+        VDP_drawTextBG(WINDOW, line, 3, 4);
+        sprintf(line, "EXP  : %lu / NEXT: %lu", (unsigned long)party->exp, (unsigned long)runtime_party_next_level_exp(party));
+        VDP_drawTextBG(WINDOW, line, 3, 5);
+
+        sprintf(line, "HP: %3d / %3u", (int)party->hp, (unsigned)party->max_hp);
+        VDP_drawTextBG(WINDOW, line, 3, 7);
+        ui_draw_bar(ui_tile, 18, 7, 18, (u16)(party->hp > 0 ? party->hp : 0), party->max_hp, UI_TILE_BAR_HP);
+
+        sprintf(line, "MP: %3d / %3u", (int)party->mp, (unsigned)party->max_mp);
+        VDP_drawTextBG(WINDOW, line, 3, 9);
+        ui_draw_bar(ui_tile, 18, 9, 18, (u16)(party->mp > 0 ? party->mp : 0), party->max_mp, UI_TILE_BAR_MP);
+
+        VDP_drawTextBG(WINDOW, "-- ATTRIBUTES --", 3, 11);
         sprintf(
             line,
-            "ATK:%3u(+%2u) DEF:%3u(+%2u)",
+            "ATK: %3u (+%2u)   DEF: %3u (+%2u)",
             (unsigned)(party->atk_base + runtime_party_atk_bonus(party)),
             (unsigned)runtime_party_atk_bonus(party),
             (unsigned)(party->def_base + runtime_party_def_bonus(party)),
             (unsigned)runtime_party_def_bonus(party)
         );
-        VDP_drawTextBG(WINDOW, line, 4, 17);
+        VDP_drawTextBG(WINDOW, line, 3, 13);
         sprintf(
             line,
-            "SPI:%3u(+%2u) AGI:%3u(+%2u)",
+            "SPI: %3u (+%2u)   AGI: %3u (+%2u)",
             (unsigned)(party->spi_base + runtime_party_spi_bonus(party)),
             (unsigned)runtime_party_spi_bonus(party),
             (unsigned)(party->agi_base + runtime_party_agi_bonus(party)),
             (unsigned)runtime_party_agi_bonus(party)
         );
-        VDP_drawTextBG(WINDOW, line, 4, 18);
-        sprintf(
-            line,
-            "EXP:%lu / NEXT:%lu",
-            (unsigned long)party->exp,
-            (unsigned long)runtime_party_next_level_exp(party)
-        );
-        VDP_drawTextBG(WINDOW, line, 4, 19);
-        for (u8 s = 0; s < 3; s++) {
+        VDP_drawTextBG(WINDOW, line, 3, 15);
+
+        VDP_drawTextBG(WINDOW, "-- EQUIPPED GEAR (5 SLOTS) --", 3, 17);
+        for (u8 s = 0; s < MD07_EQUIP_SLOT_COUNT; s++) {
             u8 idx = party->equipped_slots[s];
-            const char *n1 = (idx < MD07_ITEM_COUNT) ? md07_items[idx].name : "-";
-            if (s + 3u < MD07_EQUIP_SLOT_COUNT) {
-                u8 idx2 = party->equipped_slots[s + 3u];
-                const char *n2 = (idx2 < MD07_ITEM_COUNT) ? md07_items[idx2].name : "-";
-                sprintf(line, "%s:%-11.11s %s:%-11.11s",
-                    runtime_equip_slot_label(s), n1,
-                    runtime_equip_slot_label((u8)(s + 3u)), n2);
-            } else {
-                sprintf(line, "%s:%-11.11s", runtime_equip_slot_label(s), n1);
-            }
-            VDP_drawTextBG(WINDOW, line, 4, 20 + s);
+            const char *eq_name = (idx < MD07_ITEM_COUNT) ? md07_items[idx].name : "(None)";
+            sprintf(line, "%s: %-26.26s", runtime_equip_slot_label(s), eq_name);
+            VDP_drawTextBG(WINDOW, line, 3, 19 + s);
         }
-    } else if (rt->menu.page == MENU_SAVE || rt->menu.page == MENU_LOAD) {
+        return;
+    }
+
+    if (rt->menu.page == MENU_SAVE || rt->menu.page == MENU_LOAD) {
+        ui_draw_box(ui_tile, 1, 1, 38, 4);
         VDP_drawTextBG(
             WINDOW,
-            (rt->menu.page == MENU_SAVE) ? "SAVE SRAM [A:Write B:Back]" : "LOAD SRAM [A:Read B:Back]",
-            4,
-            16
+            (rt->menu.page == MENU_SAVE) ? "SAVE GAME (SRAM v2) [A:Save B:Back]" : "LOAD GAME (SRAM v2) [A:Load B:Back]",
+            3,
+            2
         );
+        VDP_drawTextBG(WINDOW, "Persists party + all 5 equip slots.", 3, 3);
+
         for (u8 s = 0; s < MD07_SRAM_SLOTS; s++) {
+            u8 by = (u8)(6u + s * 7u);
+            ui_draw_box(ui_tile, 1, by, 38, 6);
             SramSlotSummary sum = md07_sram_peek(s);
             if (sum.status == SRAM_OK) {
                 sprintf(
                     line,
-                    "Slot %u: LV%u HP:%d #%u",
+                    "FILE %u  LV:%2u  HP:%3d  #%u",
                     (unsigned)(s + 1),
                     (unsigned)sum.level,
                     (int)sum.hp,
                     (unsigned)sum.save_seq
                 );
             } else if (sum.status == SRAM_EMPTY) {
-                sprintf(line, "Slot %u: [EMPTY]", (unsigned)(s + 1));
+                sprintf(line, "FILE %u   [EMPTY SLOT]", (unsigned)(s + 1));
             } else {
-                sprintf(line, "Slot %u: [CORRUPT]", (unsigned)(s + 1));
+                sprintf(line, "FILE %u   [CORRUPT DATA]", (unsigned)(s + 1));
             }
-            VDP_drawTextBG(WINDOW, line, 5, 17 + s);
-            if (rt->menu.cursor == s) ui_draw_system2_menu_cursor(sys2_tile, 3, 17 + s);
+            VDP_drawTextBG(WINDOW, line, 6, by + 2);
+            if (rt->menu.cursor == s) ui_draw_system2_menu_cursor(sys2_tile, 3, by + 2);
         }
+        ui_draw_party_footer(ui_tile, party, rt->menu.msg);
     }
-
-    sprintf(line, "%-32s", rt->menu.msg);
-    VDP_drawTextBG(WINDOW, line, 4, 24);
 }
 #endif

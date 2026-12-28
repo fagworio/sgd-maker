@@ -1,0 +1,41 @@
+{
+  "schema": "sgd.rm2k3_menu_navigation.v1",
+  "source_reference": "RPG_RT.exe (SGD Maker QA Fixture P2.15 Menu Lab)",
+  "screens": [
+    { "id": "TITLE", "transitions": [{ "action": "New Game", "to": "EXPLORE" }, { "action": "Continue", "to": "LOAD" }] },
+    { "id": "EXPLORE", "transitions": [{ "action": "Cancel/Menu or OpenMenu(11950)", "to": "MENU_MAIN" }, { "action": "Shop NPC (10720)", "to": "SHOP_ROOT" }, { "action": "Inn NPC (10730)", "to": "INN_CONFIRM" }, { "action": "Encounter (10710)", "to": "BATTLE_ATB" }] },
+    {
+      "id": "MENU_MAIN",
+      "commands_from_ldb": [1, 2, 3, 4, 5, 6, 7, 8],
+      "transitions": [
+        { "action": "Items (1)", "to": "MENU_ITEM" },
+        { "action": "Skills (2)", "to": "MENU_SKILL_ACTOR" },
+        { "action": "Equipment (3)", "to": "MENU_EQUIP_ACTOR" },
+        { "action": "Save (4)", "to": "MENU_SAVE" },
+        { "action": "Status (5)", "to": "MENU_STATUS_ACTOR" },
+        { "action": "Row (6)", "to": "MENU_ROW_ACTOR" },
+        { "action": "Formation (7)", "to": "MENU_FORMATION" },
+        { "action": "Active/Wait (8)", "to": "MENU_MAIN" },
+        { "action": "To Title", "to": "MENU_QUIT_CONFIRM" },
+        { "action": "Cancel", "to": "EXPLORE" }
+      ]
+    },
+    { "id": "MENU_ITEM", "transitions": [{ "action": "Confirm medicine", "to": "MENU_ITEM_TARGET" }, { "action": "Cancel", "to": "MENU_MAIN" }] },
+    { "id": "MENU_ITEM_TARGET", "transitions": [{ "action": "Confirm actor", "to": "MENU_ITEM" }, { "action": "Cancel", "to": "MENU_ITEM" }] },
+    { "id": "MENU_SKILL_ACTOR", "transitions": [{ "action": "Confirm actor", "to": "MENU_SKILL" }, { "action": "Cancel", "to": "MENU_MAIN" }] },
+    { "id": "MENU_SKILL", "transitions": [{ "action": "Confirm field skill", "to": "MENU_SKILL_TARGET" }, { "action": "Cancel", "to": "MENU_SKILL_ACTOR" }] },
+    { "id": "MENU_SKILL_TARGET", "transitions": [{ "action": "Confirm actor", "to": "MENU_SKILL" }, { "action": "Cancel", "to": "MENU_SKILL" }] },
+    { "id": "MENU_EQUIP_ACTOR", "transitions": [{ "action": "Confirm actor", "to": "MENU_EQUIP" }, { "action": "Cancel", "to": "MENU_MAIN" }] },
+    { "id": "MENU_EQUIP", "transitions": [{ "action": "Confirm slot (0..4)", "to": "MENU_EQUIP_PICK" }, { "action": "Cancel", "to": "MENU_EQUIP_ACTOR" }] },
+    { "id": "MENU_EQUIP_PICK", "transitions": [{ "action": "Confirm item/unequip", "to": "MENU_EQUIP" }, { "action": "Cancel", "to": "MENU_EQUIP" }] },
+    { "id": "MENU_STATUS_ACTOR", "transitions": [{ "action": "Confirm actor", "to": "MENU_STATUS" }, { "action": "Cancel", "to": "MENU_MAIN" }] },
+    { "id": "MENU_STATUS", "transitions": [{ "action": "Left/Right switch actor", "to": "MENU_STATUS" }, { "action": "Cancel", "to": "MENU_MAIN" }] },
+    { "id": "MENU_SAVE", "transitions": [{ "action": "Confirm slot", "to": "MENU_MAIN" }, { "action": "Cancel", "to": "MENU_MAIN" }] },
+    { "id": "SHOP_ROOT", "transitions": [{ "action": "Buy", "to": "SHOP_BUY" }, { "action": "Sell", "to": "SHOP_SELL" }, { "action": "Cancel", "to": "EXPLORE" }] },
+    { "id": "SHOP_BUY", "transitions": [{ "action": "Confirm qty", "to": "SHOP_BUY" }, { "action": "Cancel", "to": "SHOP_ROOT" }] },
+    { "id": "SHOP_SELL", "transitions": [{ "action": "Confirm qty", "to": "SHOP_SELL" }, { "action": "Cancel", "to": "SHOP_ROOT" }] },
+    { "id": "BATTLE_ATB", "transitions": [{ "action": "Actor ready", "to": "BATTLE_CMD" }, { "action": "Victory", "to": "EXPLORE" }, { "action": "Defeat", "to": "GAMEOVER" }] },
+    { "id": "BATTLE_CMD", "transitions": [{ "action": "Attack/Skill/Item", "to": "BATTLE_TARGET" }, { "action": "Defend", "to": "BATTLE_ATB" }] },
+    { "id": "BATTLE_TARGET", "transitions": [{ "action": "Confirm target", "to": "BATTLE_ATB" }, { "action": "Cancel", "to": "BATTLE_CMD" }] }
+  ]
+}

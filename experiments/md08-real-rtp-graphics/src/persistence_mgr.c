@@ -20,8 +20,11 @@ void persistence_pack_save_data(RuntimeState *rt, Md07SaveData *out_sd) {
     out_sd->level = rt->party.level;
     out_sd->exp = rt->party.exp;
     out_sd->gold = rt->party.gold;
-    out_sd->equipped_weapon_idx = rt->party.equipped_weapon_idx;
-    out_sd->equipped_shield_idx = rt->party.equipped_shield_idx;
+    out_sd->equipped_weapon_idx = rt->party.equipped_slots[EQUIP_SLOT_WEAPON];
+    out_sd->equipped_shield_idx = rt->party.equipped_slots[EQUIP_SLOT_SHIELD];
+    out_sd->equipped_armor_idx = rt->party.equipped_slots[EQUIP_SLOT_ARMOR];
+    out_sd->equipped_helmet_idx = rt->party.equipped_slots[EQUIP_SLOT_HELMET];
+    out_sd->equipped_accessory_idx = rt->party.equipped_slots[EQUIP_SLOT_ACCESSORY];
     for (u8 i = 0; i < MD07_MAX_INV_SLOTS; i++) {
         out_sd->inv_qty[i] = rt->party.inv_qty[i];
     }
@@ -50,6 +53,9 @@ void persistence_unpack_save_data(RuntimeState *rt, const Md07SaveData *in_sd) {
     rt->party.equipped_shield_idx = in_sd->equipped_shield_idx;
     rt->party.equipped_slots[EQUIP_SLOT_WEAPON] = in_sd->equipped_weapon_idx;
     rt->party.equipped_slots[EQUIP_SLOT_SHIELD] = in_sd->equipped_shield_idx;
+    rt->party.equipped_slots[EQUIP_SLOT_ARMOR] = in_sd->equipped_armor_idx;
+    rt->party.equipped_slots[EQUIP_SLOT_HELMET] = in_sd->equipped_helmet_idx;
+    rt->party.equipped_slots[EQUIP_SLOT_ACCESSORY] = in_sd->equipped_accessory_idx;
     rt->party.save_seq = in_sd->save_seq;
     for (u8 i = 0; i < MD07_MAX_INV_SLOTS; i++) {
         rt->party.inv_qty[i] = in_sd->inv_qty[i];

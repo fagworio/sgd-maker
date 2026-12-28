@@ -55,7 +55,7 @@
 #define PASS_RIGHT 0x04u
 #define PASS_UP    0x08u
 
-#define MENU_WINDOW_TOP_TILE 12
+#define MENU_WINDOW_TOP_TILE 0
 #define MENU_WINDOW_TOP_PX   (MENU_WINDOW_TOP_TILE * 8)
 
 typedef enum {

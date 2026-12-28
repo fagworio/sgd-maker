@@ -224,6 +224,11 @@ static void test_persistence_pack_unpack_abi(void) {
     src.party.level = 3;
     src.party.exp = 42;
     src.party.gold = 321;
+    src.party.equipped_slots[EQUIP_SLOT_WEAPON] = 4;
+    src.party.equipped_slots[EQUIP_SLOT_SHIELD] = 5;
+    src.party.equipped_slots[EQUIP_SLOT_ARMOR] = 6;
+    src.party.equipped_slots[EQUIP_SLOT_HELMET] = 7;
+    src.party.equipped_slots[EQUIP_SLOT_ACCESSORY] = 8;
     src.party.equipped_weapon_idx = 4;
     src.party.equipped_shield_idx = 5;
     src.party.inv_qty[0] = 7;
@@ -247,6 +252,15 @@ static void test_persistence_pack_unpack_abi(void) {
     assert(dst.party.gold == 321);
     assert(dst.party.equipped_weapon_idx == 4);
     assert(dst.party.equipped_shield_idx == 5);
+    assert(dst.party.equipped_slots[EQUIP_SLOT_WEAPON] == 4);
+    assert(dst.party.equipped_slots[EQUIP_SLOT_SHIELD] == 5);
+    assert(dst.party.equipped_slots[EQUIP_SLOT_ARMOR] == 6);
+    assert(dst.party.equipped_slots[EQUIP_SLOT_HELMET] == 7);
+    assert(dst.party.equipped_slots[EQUIP_SLOT_ACCESSORY] == 8);
+    assert(runtime_party_atk_bonus(&dst.party) == 10);
+    assert(runtime_party_def_bonus(&dst.party) == 14);
+    assert(runtime_party_spi_bonus(&dst.party) == 4);
+    assert(runtime_party_agi_bonus(&dst.party) == 4);
     assert(dst.party.inv_qty[0] == 7);
     assert(dst.party.save_seq == 1);
     assert(vm_get_switch(&dst.vm, 1) == 1);

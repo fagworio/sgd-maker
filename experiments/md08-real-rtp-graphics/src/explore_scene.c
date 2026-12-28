@@ -316,7 +316,7 @@ static void close_menu(RuntimeState *rt) {
         rt->menu.event_menu_active = 0;
         vm_resume_after_menu(&rt->vm);
     }
-    VDP_clearTextAreaBG(WINDOW, 0, 13, 40, 15);
+    VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
     set_menu_backdrop(rt, 0);
     apply_map_water_animation_frame(rt);
 #ifdef QA_SHOW_EXPLORE_HUD
@@ -332,6 +332,13 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
     u8 down = (edge & BUTTON_DOWN) != 0;
     u8 confirm = (edge & (BUTTON_A | BUTTON_C)) != 0;
     u8 cancel = (edge & BUTTON_B) != 0;
+    u8 start_btn = (edge & BUTTON_START) != 0;
+
+    if (start_btn && !rt->menu.event_menu_active) {
+        audio_play_sfx(BSFX_CANCEL);
+        close_menu(rt);
+        return 0;
+    }
 
     if (rt->menu.page == MENU_ROOT) {
         if (cancel) {
@@ -414,8 +421,13 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
             if (rt->menu.event_menu_active) {
                 close_menu(rt);
             } else {
+                u8 ret_cur = 0;
+                if (rt->menu.page == MENU_SKILL) ret_cur = 1;
+                else if (rt->menu.page == MENU_EQUIP) ret_cur = 2;
+                else if (rt->menu.page == MENU_SAVE) ret_cur = 4;
+                else if (rt->menu.page == MENU_LOAD) ret_cur = 5;
                 rt->menu.page = MENU_ROOT;
-                rt->menu.cursor = 0;
+                rt->menu.cursor = ret_cur;
                 rt->menu.scroll = 0;
                 rt->menu.msg[0] = '\0';
                 rt->menu.dirty = 1;

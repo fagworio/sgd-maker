@@ -4,7 +4,7 @@
 #include <genesis.h>
 #include "../build/md07_inventory.h"
 
-#define MD07_SAVE_VERSION 1
+#define MD07_SAVE_VERSION 2
 
 typedef enum {
     SRAM_OK = 0,
@@ -32,8 +32,11 @@ typedef struct {
     u16 level;
     u32 exp;
     u32 gold;
-    u8 equipped_weapon_idx; // 0xFF = none, else index in md07_items
-    u8 equipped_shield_idx; // 0xFF = none
+    u8 equipped_weapon_idx;    // 0xFF = none, else index in md07_items
+    u8 equipped_shield_idx;    // 0xFF = none
+    u8 equipped_armor_idx;     // 0xFF = none (v2: full 5-slot persistence)
+    u8 equipped_helmet_idx;    // 0xFF = none
+    u8 equipped_accessory_idx; // 0xFF = none
     u8 inv_qty[MD07_MAX_INV_SLOTS];
     u8 switches_mask;
     s16 var1;
