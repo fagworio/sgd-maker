@@ -1,3 +1,18 @@
+## 2026-12-28 — MD08 (Fechamento `sgd-maker06.md`: estabilidade 30/30 frames da UI de batalha, `MENU_WINDOW_TOP_TILE` e VRAM/DMA exatos) — DONE
+
+- **Baseline de entrada:** `main@0e3c123` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-md08-hud-gui-rm2k3-20261228`).
+- **Estabilidade definitiva da interface de batalha (P0):**
+  - Causa raiz: `render_battle_ui()` redesenhava os 4 `draw_ui_box()` (~380 tiles) a cada tick do ATB (`battle.ui_dirty`), sobrescrevendo os textos antes de reescrevê-los.
+  - Correção em `experiments/md08-real-rtp-graphics/src/main.c`: molduras e cabeçalhos estáticos movidos para `draw_battle_ui_frame()` (executado 1× em `enter_battle_scene()` com `VDP_setEnable(FALSE)`); `render_battle_ui()` atualiza apenas os textos dinâmicos in-place (`%-36.36s`, `%-7.7s`, etc.) e barras `draw_ui_bar()`.
+  - Prova em 30 frames consecutivos extraídos de `gameplay.mp4` (`t=4.2s..5.2s`): `BATTLE_UI_STABILITY_30_FRAMES: count=30 min_white=4454 max_white=4454 zero_frames=0` (**zero flicker**).
+- **Geometria do menu e reconciliação exata de VRAM/DMA (`md06_budget_report.json` `20fab1b2…`):**
+  - Substituído `96` hardcoded por `MENU_WINDOW_TOP_TILE` (`12`) e `MENU_WINDOW_TOP_PX` (`96`).
+  - Números exatos reconciliados com o JSON publicado: `map_storage_budget = 19.008 B` (`29,0%`); `explore_budget = 32.992 B` (`50,3%`, `32.544 B` livres, DMA `1.920 / 7.680 B`); `battle_budget = 54.944 B` (`83,8%`, `10.592 B` livres, DMA `7.040 / 7.680 B` = `91,7%`, margem `640 B/frame`).
+- **Determinismo, validação e evidências finais:**
+  - Duas builds limpas independentes (`make clean && make QA_AUTODEMO=0`): ROM byte-idêntica de 262.144 bytes SHA-256 `6cf5d37949a463b6f2aa1c4dfa603a027d62969c144ab54c1281887dc9ddaa22`.
+  - Capturas BlastEm: exploração (`08555fa2…`), menu (`0957888c…`), batalha (`7c5a64ec…`), prancha 5 estágios (`ac05c71a…`), gameplay MP4 (`369c2777…`, `5.80 s`, áudio XGM2 `mean_volume=-24.1 dB`, `max_volume=-13.4 dB`).
+  - `make test` C, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` e `git diff --check` passaram. Todos os artefatos atualizados in-place no Google Drive; gates gráficos do MD08 encerrados.
+
 ## 2026-12-28 — MD08 (Auditoria `sgd-maker05.md`: herói na batalha, cursor `→`, transição VBlank limpa, menu preservando cenário e exploração fiel ao RM2K3) — DONE
 
 - **Baseline de entrada:** `main@26200e7` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-md08-battle-hud-fix-20261228`).
