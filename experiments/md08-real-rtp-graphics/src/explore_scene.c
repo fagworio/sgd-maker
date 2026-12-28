@@ -1,0 +1,549 @@
+#include "explore_scene.h"
+#include "audio_mgr.h"
+#include "event_sprite.h"
+#include "persistence_mgr.h"
+#include "resource_mgr.h"
+#include "ui_renderer.h"
+
+void explore_calc_camera(
+    s16 pixel_x,
+    s16 pixel_y,
+    u16 map_logical_w,
+    u16 map_logical_h,
+    s16 *out_cam_x,
+    s16 *out_cam_y
+) {
+    s16 max_cx = (s16)(map_logical_w * MD_METATILE_PX) - MD_VIEW_W_PX;
+    s16 max_cy = (s16)(map_logical_h * MD_METATILE_PX) - MD_VIEW_H_PX;
+    if (max_cx < 0) max_cx = 0;
+    if (max_cy < 0) max_cy = 0;
+
+    s16 cx = pixel_x + 8 - (MD_VIEW_W_PX / 2);
+    s16 cy = pixel_y + 8 - (MD_VIEW_H_PX / 2);
+    if (cx < 0) cx = 0;
+    if (cy < 0) cy = 0;
+    if (cx > max_cx) cx = max_cx;
+    if (cy > max_cy) cy = max_cy;
+    *out_cam_x = cx;
+    *out_cam_y = cy;
+}
+
+u8 explore_event_layer_is_in_front(u8 page_layer, u16 event_y, s16 hero_pixel_y) {
+    if (page_layer == 2) return 1;
+    if (page_layer == 0) return 0;
+    return (u16)(event_y * MD_METATILE_PX) > (u16)hero_pixel_y;
+}
+
+u8 explore_step_tile_movement(ExploreState *explore) {
+    if (!explore->moving) return 0;
+    explore->pixel_x += explore->dir_x * MD_MOVE_SPEED_PX;
+    explore->pixel_y += explore->dir_y * MD_MOVE_SPEED_PX;
+    explore->walk_tick++;
+    explore->move_px_rem -= MD_MOVE_SPEED_PX;
+    if (explore->move_px_rem == 0) {
+        explore->logical_x = (u16)((s16)explore->logical_x + explore->dir_x);
+        explore->logical_y = (u16)((s16)explore->logical_y + explore->dir_y);
+        explore->moving = 0;
+    }
+    return 1;
+}
+
+#if !defined(MD08_RUNTIME_HOST_TEST)
+static u8 explore_can_move(const RuntimeState *rt, u16 lx, u16 ly, s8 dx, s8 dy, u8 dir_bit) {
+    const Md03MapAsset *m = &md03_maps[rt->explore.map_index];
+    s16 nx = (s16)lx + dx;
+    s16 ny = (s16)ly + dy;
+    if (nx < 0 || ny < 0 || nx >= (s16)m->logical_w || ny >= (s16)m->logical_h) return 0;
+    if (vm_npc_blocks_tile(&rt->vm, (u16)nx, (u16)ny)) return 0;
+    return (m->collision[(u16)ny * m->logical_w + (u16)nx] & dir_bit) != 0;
+}
+
+static void apply_map_water_animation_frame(const RuntimeState *rt) {
+    const Md03MapAsset *m = &md03_maps[rt->explore.map_index];
+    for (u16 i = 0; i < m->water_anim_count; i++) {
+        const Md03WaterAnimCell *cell = &m->water_anim[i];
+        u16 px = cell->x * 2;
+        u16 py = cell->y * 2;
+        for (u16 q = 0; q < 4; q++) {
+            u16 word = cell->frames[rt->resources.map_water_anim_frame][q];
+            u16 attr = (word & 0xF800) | ((word & 0x07FF) + TILE_USER_INDEX);
+            VDP_setTileMapXY(BG_B, attr, px + (q & 1), py + (q >> 1));
+        }
+    }
+}
+
+void explore_scene_update_camera(RuntimeState *rt) {
+    const Md03MapAsset *m = &md03_maps[rt->explore.map_index];
+    explore_calc_camera(
+        rt->explore.pixel_x,
+        rt->explore.pixel_y,
+        m->logical_w,
+        m->logical_h,
+        &rt->explore.cam_x,
+        &rt->explore.cam_y
+    );
+
+    VDP_setHorizontalScroll(BG_B, -rt->explore.cam_x);
+    VDP_setVerticalScroll(BG_B, rt->explore.cam_y);
+    VDP_setHorizontalScroll(BG_A, -rt->explore.cam_x);
+    VDP_setVerticalScroll(BG_A, rt->explore.cam_y);
+}
+
+static void append_event_sprites(RuntimeState *rt, u8 in_front, u8 *sprite_index) {
+    for (u8 i = 0; i < rt->vm.active_npc_count; i++) {
+        s16 page_index = rt->vm.npcs[i].active_page_index;
+        if (page_index < 0 || (u16)page_index >= MD04_PAGE_COUNT) continue;
+
+        const Md04EventSpec *event = &md04_events[rt->vm.npcs[i].event_index];
+        const Md04PageSpec *page = &md04_pages[page_index];
+        EventSpriteSelection selection;
+        if (event_sprite_resolve(
+                page, md04_event_graphics, MD04_EVENT_GRAPHIC_COUNT, &selection
+            )) {
+            if (explore_event_layer_is_in_front(page->layer, event->y, rt->explore.pixel_y) != in_front) {
+                continue;
+            }
+            const u8 sprite_slot = event->sprite_vram_slot;
+            if (sprite_slot >= MD08_EVENT_SPRITE_SLOT_COUNT) continue;
+
+            const s16 screen_x = (s16)(event->x * MD_METATILE_PX) - rt->explore.cam_x - 4;
+            const s16 screen_y = (s16)(event->y * MD_METATILE_PX) - rt->explore.cam_y - 16;
+            if (screen_x < -24 || screen_x >= MD_VIEW_W_PX || screen_y < -32 || screen_y >= MD_VIEW_H_PX) {
+                continue;
+            }
+            if (rt->menu.page != MENU_NONE && screen_y + 32 > MENU_WINDOW_TOP_PX) {
+                continue;
+            }
+
+            if (rt->resources.last_event_graphic_asset[sprite_slot] != selection.asset_id
+                || rt->resources.last_event_graphic_frame[sprite_slot] != selection.frame_index) {
+                const u16 tile = (u16)(rt->resources.event_sprite_vram_tile + (u16)sprite_slot * 12);
+                /* Translucency is baked as deterministic checkerboard pixels; VDP sprites have no alpha. */
+                VDP_loadTileData(
+                    (const u32 *)md08_event_graphic_tiles[selection.asset_id][selection.frame_index],
+                    tile, 12, DMA
+                );
+                resource_telemetry_record_dma(&rt->resources.telemetry, (u16)(12u * MD_VRAM_TILE_BYTES));
+                rt->resources.last_event_graphic_asset[sprite_slot] = selection.asset_id;
+                rt->resources.last_event_graphic_frame[sprite_slot] = selection.frame_index;
+            }
+
+            if (*sprite_index >= MD_MAX_HARDWARE_SPRITES) continue;
+
+            const u16 attr = TILE_ATTR_FULL(
+                PAL2, selection.vdp_priority, FALSE, FALSE,
+                (u16)(rt->resources.event_sprite_vram_tile + (u16)sprite_slot * 12)
+            );
+            VDP_setSpriteFull(
+                *sprite_index, screen_x, screen_y, SPRITE_SIZE(3, 4), attr,
+                (u8)(*sprite_index + 1)
+            );
+            (*sprite_index)++;
+            continue;
+        }
+
+        EventTileSpriteSelection tile_sel;
+        if (!event_tile_sprite_resolve(
+                page, md04_event_tile_graphics, MD04_EVENT_TILE_GRAPHIC_COUNT, &tile_sel
+            )) {
+            continue;
+        }
+        if (explore_event_layer_is_in_front(page->layer, event->y, rt->explore.pixel_y) != in_front) {
+            continue;
+        }
+
+        const s16 screen_x = (s16)(event->x * MD_METATILE_PX) - rt->explore.cam_x;
+        const s16 screen_y = (s16)(event->y * MD_METATILE_PX) - rt->explore.cam_y;
+        if (screen_x < -16 || screen_x >= MD_VIEW_W_PX || screen_y < -16 || screen_y >= MD_VIEW_H_PX) {
+            continue;
+        }
+        if (rt->menu.page != MENU_NONE && screen_y + 16 > MENU_WINDOW_TOP_PX) {
+            continue;
+        }
+        if (*sprite_index >= MD_MAX_HARDWARE_SPRITES) continue;
+
+        const u8 tile_pal = md08_event_tile_palettes[tile_sel.tile_asset_id] & 0x03;
+        const u16 attr = TILE_ATTR_FULL(
+            tile_pal, tile_sel.vdp_priority, FALSE, FALSE,
+            (u16)(rt->resources.event_tile_vram_tile + (u16)tile_sel.tile_asset_id * 4)
+        );
+        VDP_setSpriteFull(
+            *sprite_index, screen_x, screen_y, SPRITE_SIZE(2, 2), attr,
+            (u8)(*sprite_index + 1)
+        );
+        (*sprite_index)++;
+    }
+}
+
+void explore_scene_update_sprites_and_hud(RuntimeState *rt) {
+    static const u8 walk_seq[4] = { 0, 1, 2, 1 };
+    u8 pat = rt->explore.moving ? walk_seq[(rt->explore.walk_tick >> 2) & 3] : 1;
+    u8 frame_idx = (u8)(rt->explore.facing_dir * 3 + pat);
+    if (frame_idx != rt->resources.last_hero_frame) {
+        VDP_loadTileData((const u32 *)md08_hero_anim_tiles[frame_idx], rt->resources.hero_vram_tile, 12, DMA);
+        resource_telemetry_record_dma(&rt->resources.telemetry, (u16)(12u * MD_VRAM_TILE_BYTES));
+        rt->resources.last_hero_frame = frame_idx;
+    }
+
+    u8 spr_idx = 0;
+    append_event_sprites(rt, 1, &spr_idx);
+    s16 hero_sy = rt->explore.pixel_y - rt->explore.cam_y - 16;
+    if (rt->menu.page == MENU_NONE || hero_sy + 32 <= MENU_WINDOW_TOP_PX) {
+        VDP_setSpriteFull(
+            spr_idx,
+            rt->explore.pixel_x - rt->explore.cam_x - 4,
+            hero_sy,
+            SPRITE_SIZE(3, 4),
+            TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, rt->resources.hero_vram_tile),
+            (u8)(spr_idx + 1)
+        );
+        spr_idx++;
+    }
+    append_event_sprites(rt, 0, &spr_idx);
+    resource_telemetry_record_sprites(&rt->resources.telemetry, spr_idx);
+    if (spr_idx > 0) {
+        VDP_setSpriteLink(spr_idx - 1, 0);
+        VDP_updateSprites(spr_idx, DMA);
+    } else {
+        VDP_clearSprites();
+        VDP_updateSprites(0, DMA);
+    }
+
+    ui_render_explore_hud(rt);
+}
+
+static void apply_explore_screen_tint(RuntimeState *rt) {
+    if (!rt->vm.tint_dirty) return;
+    rt->vm.tint_dirty = 0;
+    if (rt->vm.tint_r == 100 && rt->vm.tint_g == 100 && rt->vm.tint_b == 100) {
+        PAL_setPalette(PAL0, md08_explore_pal0, DMA);
+        PAL_setPalette(PAL1, md08_explore_pal1, DMA);
+        PAL_setPalette(PAL2, md08_explore_pal2, DMA);
+        return;
+    }
+    const u16 *src_pals[3] = { md08_explore_pal0, md08_explore_pal1, md08_explore_pal2 };
+    u16 tinted[16];
+    for (u8 p = 0; p < 3; p++) {
+        tinted[0] = src_pals[p][0];
+        for (u8 i = 1; i < 16; i++) {
+            tinted[i] = vm_apply_bgr9_tint(src_pals[p][i], rt->vm.tint_r, rt->vm.tint_g, rt->vm.tint_b);
+        }
+        PAL_setPalette(p, tinted, DMA);
+    }
+}
+
+static void set_menu_backdrop(const RuntimeState *rt, u8 enable) {
+    const Md03MapAsset *m = &md03_maps[rt->explore.map_index];
+    const u16 *bg_b_src = m->bg_b;
+    u16 sx = (u16)(rt->explore.cam_x >> 3);
+    u16 sy = (u16)(rt->explore.cam_y >> 3);
+    u16 bg_attr = TILE_ATTR_FULL(PAL3, 0, FALSE, FALSE, rt->resources.ui_vram_tile + UI_TILE_BG);
+    for (u16 row = MENU_WINDOW_TOP_TILE; row < 28; row++) {
+        u16 py = sy + row;
+        if (py >= m->phys_h) break;
+        for (u16 col = 0; col < 41; col++) {
+            u16 px = sx + col;
+            if (px >= m->phys_w) break;
+            if (enable) {
+                VDP_setTileMapXY(BG_B, bg_attr, px, py);
+            } else {
+                u16 wb = bg_b_src[py * m->phys_w + px];
+                u16 attr = (wb != 0) ? ((wb & 0xF800) | ((wb & 0x07FF) + TILE_USER_INDEX)) : 0;
+                VDP_setTileMapXY(BG_B, attr, px, py);
+            }
+        }
+    }
+}
+
+static void open_menu_page(RuntimeState *rt, MenuPage initial_page, u8 from_event) {
+    if (rt->explore.dialog_open) {
+        rt->explore.dialog_open = 0;
+#ifdef QA_SHOW_EXPLORE_HUD
+        VDP_setWindowVPos(FALSE, 6);
+#else
+        VDP_setWindowVPos(FALSE, 0);
+#endif
+    }
+    rt->menu.page = initial_page;
+    rt->menu.cursor = 0;
+    rt->menu.msg[0] = '\0';
+    rt->menu.dirty = 1;
+    rt->menu.event_menu_active = from_event;
+    set_menu_backdrop(rt, 1);
+    VDP_setWindowVPos(TRUE, MENU_WINDOW_TOP_TILE);
+    explore_scene_update_sprites_and_hud(rt);
+    audio_play_sfx(BSFX_CONFIRM);
+    ui_render_menu_window(rt);
+}
+
+static void close_menu(RuntimeState *rt) {
+    rt->menu.page = MENU_NONE;
+    if (rt->menu.event_menu_active) {
+        rt->menu.event_menu_active = 0;
+        vm_resume_after_menu(&rt->vm);
+    }
+    VDP_clearTextAreaBG(WINDOW, 0, 13, 40, 15);
+    set_menu_backdrop(rt, 0);
+    apply_map_water_animation_frame(rt);
+#ifdef QA_SHOW_EXPLORE_HUD
+    VDP_setWindowVPos(FALSE, 6);
+#else
+    VDP_setWindowVPos(FALSE, 0);
+#endif
+    explore_scene_update_sprites_and_hud(rt);
+}
+
+static u8 step_menu_input(RuntimeState *rt, u16 edge) {
+    u8 up = (edge & BUTTON_UP) != 0;
+    u8 down = (edge & BUTTON_DOWN) != 0;
+    u8 confirm = (edge & (BUTTON_A | BUTTON_C)) != 0;
+    u8 cancel = (edge & BUTTON_B) != 0;
+
+    if (rt->menu.page == MENU_ROOT) {
+        if (cancel) {
+            audio_play_sfx(BSFX_CANCEL);
+            close_menu(rt);
+            return 0;
+        }
+        if (up && rt->menu.cursor > 0) {
+            rt->menu.cursor--;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (down && rt->menu.cursor < 6) {
+            rt->menu.cursor++;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (confirm) {
+            if (rt->menu.cursor <= 4) {
+                static const MenuPage subpages[5] = {
+                    MENU_ITEM, MENU_EQUIP, MENU_SKILL, MENU_SAVE, MENU_LOAD
+                };
+                rt->menu.page = subpages[rt->menu.cursor];
+                rt->menu.cursor = 0;
+                rt->menu.msg[0] = '\0';
+                audio_play_sfx(BSFX_CONFIRM);
+                rt->menu.dirty = 1;
+            } else if (rt->menu.cursor == 5) {
+                audio_play_sfx(BSFX_CONFIRM);
+                close_menu(rt);
+                return 1; /* Request transition to battle scene. */
+            } else {
+                audio_play_sfx(BSFX_CANCEL);
+                close_menu(rt);
+                return 0;
+            }
+        }
+    } else {
+        if (cancel) {
+            audio_play_sfx(BSFX_CANCEL);
+            if (rt->menu.event_menu_active) {
+                close_menu(rt);
+            } else {
+                rt->menu.page = MENU_ROOT;
+                rt->menu.cursor = 0;
+                rt->menu.msg[0] = '\0';
+                rt->menu.dirty = 1;
+            }
+            return 0;
+        }
+        u8 max_cur = (rt->menu.page == MENU_SAVE || rt->menu.page == MENU_LOAD)
+            ? 1
+            : (rt->menu.page == MENU_SKILL ? 0 : 2);
+        if (up && rt->menu.cursor > 0) {
+            rt->menu.cursor--;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (down && rt->menu.cursor < max_cur) {
+            rt->menu.cursor++;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (confirm) {
+            if (rt->menu.page == MENU_ITEM) {
+                if (runtime_party_use_item(&rt->party, rt->menu.cursor, rt->menu.msg)) {
+                    audio_play_sfx(BSFX_HEAL);
+                    explore_scene_update_sprites_and_hud(rt);
+                } else {
+                    audio_play_sfx(BSFX_ERROR);
+                }
+            } else if (rt->menu.page == MENU_EQUIP) {
+                runtime_party_toggle_equip(&rt->party, (u8)(3 + rt->menu.cursor), rt->menu.msg);
+                audio_play_sfx(BSFX_CONFIRM);
+            } else if (rt->menu.page == MENU_SKILL) {
+                if (runtime_party_cast_field_heal(&rt->party, rt->menu.msg)) {
+                    audio_play_sfx(BSFX_HEAL);
+                    explore_scene_update_sprites_and_hud(rt);
+                } else {
+                    audio_play_sfx(BSFX_ERROR);
+                }
+            } else if (rt->menu.page == MENU_SAVE) {
+                persistence_save_slot(rt, rt->menu.cursor);
+            } else if (rt->menu.page == MENU_LOAD) {
+                if (persistence_load_slot(rt, rt->menu.cursor) == SRAM_OK) {
+                    explore_scene_update_camera(rt);
+                    explore_scene_update_sprites_and_hud(rt);
+                }
+            }
+            rt->menu.dirty = 1;
+        }
+    }
+    ui_render_menu_window(rt);
+    return 0;
+}
+
+void explore_scene_enter(RuntimeState *rt) {
+    rt->scene = SCENE_EXPLORE;
+    audio_play_scene_bgm(&rt->audio, SCENE_EXPLORE);
+
+    SYS_doVBlankProcess();
+    VDP_setEnable(FALSE);
+    VDP_clearSprites();
+    VDP_updateSprites(0, DMA);
+    VDP_clearPlane(BG_B, TRUE);
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
+#ifdef QA_SHOW_EXPLORE_HUD
+    VDP_setWindowVPos(FALSE, 6);
+#else
+    VDP_setWindowVPos(FALSE, 0);
+#endif
+    VDP_setTextPalette(PAL3);
+    VDP_setTextPriority(TRUE);
+
+    resource_load_explore_vram(&rt->resources);
+
+    const Md03MapAsset *m = &md03_maps[rt->explore.map_index];
+    const u16 *bg_b_src = m->bg_b;
+    const u16 *bg_a_src = m->bg_a;
+    for (u16 py = 0; py < m->phys_h; py++) {
+        for (u16 px = 0; px < m->phys_w; px++) {
+            u16 off = py * m->phys_w + px;
+            u16 wb = bg_b_src[off];
+            if (wb != 0) {
+                VDP_setTileMapXY(BG_B, (wb & 0xF800) | ((wb & 0x07FF) + TILE_USER_INDEX), px, py);
+            }
+            u16 wa = bg_a_src[off];
+            if (wa != 0) {
+                VDP_setTileMapXY(BG_A, (wa & 0xF800) | ((wa & 0x07FF) + TILE_USER_INDEX), px, py);
+            }
+        }
+    }
+    for (u16 i = 0; i < MD08_MAP_ANIM_CELL_COUNT; i++) {
+        const Md08MapAnimCell *cell = &md08_map_anim_cells[i];
+        u16 px = cell->x * 2;
+        u16 py = cell->y * 2;
+        u16 tile = rt->resources.map_c_anim_vram_tile + cell->block * 4;
+        for (u8 quadrant = 0; quadrant < 4; quadrant++) {
+            u16 qx = px + (quadrant & 1);
+            u16 qy = py + (quadrant >> 1);
+            u16 attributes = cell->attributes[quadrant] & 0xF800;
+            u16 tile_index = (tile + quadrant) & 0x07FF;
+            VDP_setTileMapXY(BG_B, attributes | tile_index, qx, qy);
+        }
+    }
+    apply_map_water_animation_frame(rt);
+
+    rt->explore.dialog_open = 0;
+    rt->menu.page = MENU_NONE;
+    vm_refresh_map_npcs(&rt->vm, rt->explore.map_index);
+    explore_scene_update_camera(rt);
+    explore_scene_update_sprites_and_hud(rt);
+    SYS_doVBlankProcess();
+    VDP_setEnable(TRUE);
+}
+
+void explore_scene_step_animations(RuntimeState *rt) {
+    if (MD08_MAP_ANIM_BLOCK_MASK == 0 && md03_maps[rt->explore.map_index].water_anim_count == 0) {
+        return;
+    }
+    if (++rt->resources.map_c_anim_tick >= 6) {
+        rt->resources.map_c_anim_tick = 0;
+        rt->resources.map_c_anim_frame = (rt->resources.map_c_anim_frame + 1) & 3;
+        resource_load_map_c_animation_frame(&rt->resources);
+        rt->resources.map_water_anim_frame = (rt->resources.map_water_anim_frame + 1) % 3;
+        apply_map_water_animation_frame(rt);
+    }
+}
+
+u8 explore_scene_step_frame(RuntimeState *rt, u16 joy, u16 edge) {
+    if (rt->menu.page != MENU_NONE) {
+        return step_menu_input(rt, edge);
+    }
+
+    vm_step_frame(&rt->vm, joy, rt->prev_joy);
+    if (rt->vm.state_dirty) {
+        vm_refresh_map_npcs(&rt->vm, rt->explore.map_index);
+        explore_scene_update_sprites_and_hud(rt);
+    }
+    apply_explore_screen_tint(rt);
+
+    if (rt->vm.state == VM_STATE_OPEN_SAVE_MENU) {
+        rt->vm.state = VM_STATE_WAIT_MENU;
+        open_menu_page(rt, MENU_SAVE, 1);
+        return 0;
+    }
+    if (rt->vm.state == VM_STATE_OPEN_LOAD_MENU) {
+        rt->vm.state = VM_STATE_WAIT_MENU;
+        open_menu_page(rt, MENU_LOAD, 1);
+        return 0;
+    }
+    if (rt->vm.state == VM_STATE_WAIT_MENU) {
+        /* The menu owns input until close_menu resumes the event VM. */
+        return 0;
+    }
+    if (vm_get_switch(&rt->vm, 1)) {
+        vm_set_switch(&rt->vm, 1, 0);
+        return 1;
+    }
+
+    if (rt->vm.state == VM_STATE_IDLE) {
+        if (rt->explore.dialog_open) ui_render_dialog_window(rt);
+
+        if (explore_step_tile_movement(&rt->explore)) {
+            explore_scene_update_camera(rt);
+            explore_scene_update_sprites_and_hud(rt);
+        } else {
+            s8 dx = 0, dy = 0;
+            u8 bit = 0;
+            if (joy & BUTTON_RIGHT) { dx = 1; bit = PASS_RIGHT; rt->explore.facing_dir = 1; }
+            else if (joy & BUTTON_LEFT) { dx = -1; bit = PASS_LEFT; rt->explore.facing_dir = 3; }
+            else if (joy & BUTTON_DOWN) { dy = 1; bit = PASS_DOWN; rt->explore.facing_dir = 2; }
+            else if (joy & BUTTON_UP) { dy = -1; bit = PASS_UP; rt->explore.facing_dir = 0; }
+
+            if (bit != 0) {
+                rt->explore.facing_dx = dx;
+                rt->explore.facing_dy = dy;
+                if (explore_can_move(rt, rt->explore.logical_x, rt->explore.logical_y, dx, dy, bit)) {
+                    rt->explore.moving = 1;
+                    rt->explore.dir_x = dx;
+                    rt->explore.dir_y = dy;
+                    rt->explore.move_px_rem = MD_METATILE_PX;
+                }
+                explore_scene_update_sprites_and_hud(rt);
+            } else if (edge & BUTTON_B) {
+                if (!rt->vm.menu_allowed) {
+                    audio_play_sfx(BSFX_ERROR);
+                } else {
+                    open_menu_page(rt, MENU_ROOT, 0);
+                }
+            } else if (edge & (BUTTON_A | BUTTON_C)) {
+                s16 tx = (s16)rt->explore.logical_x + rt->explore.facing_dx;
+                s16 ty = (s16)rt->explore.logical_y + rt->explore.facing_dy;
+                if (tx >= 0 && ty >= 0) {
+                    s16 act = vm_find_triggered_event(&rt->vm, (u16)tx, (u16)ty, 0);
+                    if (act >= 0) {
+                        audio_play_sfx(BSFX_CONFIRM);
+                        vm_start_page(&rt->vm, (u16)act);
+                    }
+                }
+            } else if (edge & BUTTON_START) {
+                audio_play_sfx(BSFX_CONFIRM);
+                return 1;
+            }
+        }
+    } else {
+        ui_render_dialog_window(rt);
+        explore_scene_update_sprites_and_hud(rt);
+    }
+    return 0;
+}
+#endif

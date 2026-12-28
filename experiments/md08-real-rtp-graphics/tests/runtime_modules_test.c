@@ -1,0 +1,283 @@
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "audio_mgr.h"
+#include "battle_scene.h"
+#include "explore_scene.h"
+#include "persistence_mgr.h"
+#include "resource_mgr.h"
+#include "runtime_state.h"
+#include "save_sram.h"
+#include "ui_renderer.h"
+
+/* Minimal symbol stubs for event_vm.c when linking persistence/event_vm in host tests. */
+const Md04EventSpec md04_events[MD04_EVENT_COUNT] = {
+    { 0, 1, 5, 5, 0, 1, 0 }
+};
+const Md04PageSpec md04_pages[MD04_PAGE_COUNT] = {
+    { 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, MD04_NO_EVENT_GRAPHIC, 0, MD04_NO_EVENT_GRAPHIC, 2, 1, 0, 0, 1 },
+    { 2, 0, 0, 0, 0, 0, 0, 1, 0, 0, MD04_NO_EVENT_GRAPHIC, 0, MD04_NO_EVENT_GRAPHIC, 2, 1, 0, 0, 1 },
+    { 3, 0, 0, 0, 0, 0, 0, 1, 0, 0, MD04_NO_EVENT_GRAPHIC, 0, MD04_NO_EVENT_GRAPHIC, 2, 1, 0, 0, 1 },
+    { 4, 0, 0, 0, 0, 0, 0, 1, 0, 0, MD04_NO_EVENT_GRAPHIC, 0, MD04_NO_EVENT_GRAPHIC, 2, 1, 0, 0, 1 }
+};
+const Md04EventGraphicSpec md04_event_graphics[MD04_EVENT_GRAPHIC_STORAGE_COUNT] = {
+    { 0, 0, 0 }
+};
+const Md04EventTileGraphicSpec md04_event_tile_graphics[MD04_EVENT_TILE_GRAPHIC_STORAGE_COUNT] = {
+    { 0, 0, 0 }
+};
+const u8 md04_bytecode[MD04_BYTECODE_LEN] = { OP_END };
+const u16 md04_string_offsets[MD04_STRING_COUNT] = { 0 };
+const u8 md04_string_blob[MD04_STRING_BLOB_LEN] = { 0 };
+
+static void test_party_domain(void) {
+    PartyRuntime party;
+    char msg[34] = "";
+    runtime_party_init(&party, &md05_actors[0]);
+
+    assert(party.level == 1);
+    assert(party.hp == (s16)md05_actors[0].max_hp);
+    assert(party.mp == (s16)md05_actors[0].max_mp);
+    assert(party.gold == 50);
+    assert(runtime_party_atk_bonus(&party) == 4); /* BronzeSword */
+    assert(runtime_party_def_bonus(&party) == 0);
+
+    /* Use potion to recover HP without exceeding max_hp. */
+    party.hp = 50;
+    assert(runtime_party_use_item(&party, 0, msg) == 1);
+    assert(party.hp == 95);
+    assert(party.inv_qty[0] == 2);
+
+    /* Exhaust potions and verify error path. */
+    party.inv_qty[0] = 0;
+    assert(runtime_party_use_item(&party, 0, msg) == 0);
+    assert(strstr(msg, "empty") != NULL);
+
+    /* Equip weapon and toggle shield. */
+    assert(runtime_party_toggle_equip(&party, 4, msg) == 1);
+    assert(runtime_party_atk_bonus(&party) == 10); /* SteelBlade */
+    assert(runtime_party_toggle_equip(&party, 5, msg) == 1);
+    assert(runtime_party_def_bonus(&party) == 5); /* OakShield */
+    assert(runtime_party_toggle_equip(&party, 5, msg) == 1);
+    assert(runtime_party_def_bonus(&party) == 0);
+
+    /* Field heal consumes 5 MP and restores +50 HP clamped. */
+    party.hp = 40;
+    party.mp = 5;
+    assert(runtime_party_cast_field_heal(&party, msg) == 1);
+    assert(party.hp == 90);
+    assert(party.mp == 0);
+    assert(runtime_party_cast_field_heal(&party, msg) == 0);
+
+    /* Battle rewards + level up. */
+    BattleContext bc;
+    memset(&bc, 0, sizeof(bc));
+    bc.party[0].hp = 70;
+    bc.party[0].mp = 10;
+    bc.total_exp = 60;
+    bc.total_gold = 35;
+    runtime_party_commit_battle_rewards(&party, &bc);
+    assert(party.level == 2);
+    assert(party.exp == 10);
+    assert(party.gold == 85);
+    assert(party.hp == (s16)party.max_hp);
+
+    /* Defeat recovers cleanly in town. */
+    bc.party[0].hp = 0;
+    runtime_party_commit_battle_rewards(&party, &bc);
+    assert(party.hp == (s16)party.max_hp);
+    assert(party.mp == (s16)party.max_mp);
+}
+
+static void test_resource_budgets_and_telemetry(void) {
+    ExploreVramLayout exp_layout;
+    /* Baseline Map0002 explore VRAM budget (32,992 B = 1,031 tiles <= 2,048). */
+    assert(resource_plan_explore_vram(16, 594, 24, 15, 17, 20, &exp_layout) == 1);
+    assert(exp_layout.map_vram_tile == 16);
+    assert(exp_layout.map_c_anim_vram_tile == 610);
+    assert(exp_layout.hero_vram_tile == 622);
+    assert(exp_layout.event_sprite_vram_tile == 634);
+    assert(exp_layout.event_tile_vram_tile == 658);
+    assert(exp_layout.ui_vram_tile == 718);
+    assert(exp_layout.system2_vram_tile == 735);
+    assert(exp_layout.end_vram_tile == 755);
+
+    /* Overflow detection must fail closed. */
+    ExploreVramLayout overflow_exp;
+    assert(resource_plan_explore_vram(16, 2040, 24, 0, 17, 20, &overflow_exp) == 0);
+    assert(overflow_exp.fits_vram == 0);
+
+    BattleVramLayout bat_layout;
+    /* Baseline battle VRAM budget (<= 2,048 tiles). */
+    assert(resource_plan_battle_vram(16, 720, MD05_MAX_PARTY, 480, 17, 20, &bat_layout) == 1);
+    assert(bat_layout.battle_hero_vram_tile[0] == 736);
+    assert(bat_layout.battle_hero_vram_tile[1] == 772);
+    assert(bat_layout.battle_enemy_vram_tile == 880);
+    assert(bat_layout.fits_vram == 1);
+
+    BattleVramLayout overflow_bat;
+    assert(resource_plan_battle_vram(16, 1800, MD05_MAX_PARTY, 400, 17, 20, &overflow_bat) == 0);
+
+    /* Telemetry tracks frame DMA/sprite peaks and detects budget breach. */
+    ResourceTelemetry t;
+    resource_telemetry_reset(&t);
+    resource_telemetry_set_vram_usage(&t, 1717);
+    assert(t.vram_tiles_peak == 1717);
+    assert(t.vram_budget_exceeded == 0);
+
+    resource_telemetry_frame_begin(&t);
+    resource_telemetry_record_dma(&t, 7040);
+    resource_telemetry_record_sprites(&t, 28);
+    assert(t.dma_bytes_peak_frame == 7040);
+    assert(t.sprites_peak_frame == 28);
+    assert(t.dma_budget_exceeded == 0);
+
+    resource_telemetry_record_dma(&t, 700);
+    assert(t.dma_budget_exceeded == 1);
+}
+
+static void test_audio_state_transitions(void) {
+    AudioState audio;
+    audio_state_init(&audio);
+    assert(audio_transition_scene_bgm(&audio, SCENE_EXPLORE) == 1);
+    assert(audio_transition_scene_bgm(&audio, SCENE_EXPLORE) == 0);
+    assert(audio_transition_scene_bgm(&audio, SCENE_BATTLE) == 1);
+    assert(audio_transition_victory_bgm(&audio) == 1);
+    assert(audio_transition_victory_bgm(&audio) == 0);
+    /* Returning to explore after victory restarts explore BGM. */
+    assert(audio_transition_scene_bgm(&audio, SCENE_EXPLORE) == 1);
+}
+
+static void test_persistence_pack_unpack_abi(void) {
+    assert(sizeof(Md07SaveData) <= MD07_SRAM_SLOT_BYTES);
+
+    RuntimeState src;
+    RuntimeState dst;
+    runtime_state_init(&src);
+    runtime_state_init(&dst);
+    runtime_party_init(&src.party, &md05_actors[0]);
+    vm_init(&src.vm);
+    vm_init(&dst.vm);
+
+    src.explore.logical_x = 12;
+    src.explore.logical_y = 8;
+    src.explore.facing_dir = 3;
+    src.party.hp = 88;
+    src.party.mp = 14;
+    src.party.level = 3;
+    src.party.exp = 42;
+    src.party.gold = 321;
+    src.party.equipped_weapon_idx = 4;
+    src.party.equipped_shield_idx = 5;
+    src.party.inv_qty[0] = 7;
+    vm_set_switch(&src.vm, 1, 1);
+    vm_set_variable(&src.vm, 1, 777);
+
+    Md07SaveData sd;
+    persistence_pack_save_data(&src, &sd);
+    assert(sd.save_seq == 1);
+
+    persistence_unpack_save_data(&dst, &sd);
+    assert(dst.explore.logical_x == 12);
+    assert(dst.explore.logical_y == 8);
+    assert(dst.explore.pixel_x == 192);
+    assert(dst.explore.pixel_y == 128);
+    assert(dst.explore.facing_dir == 3);
+    assert(dst.party.hp == 88);
+    assert(dst.party.mp == 14);
+    assert(dst.party.level == 3);
+    assert(dst.party.exp == 42);
+    assert(dst.party.gold == 321);
+    assert(dst.party.equipped_weapon_idx == 4);
+    assert(dst.party.equipped_shield_idx == 5);
+    assert(dst.party.inv_qty[0] == 7);
+    assert(dst.party.save_seq == 1);
+    assert(vm_get_switch(&dst.vm, 1) == 1);
+    assert(vm_get_variable(&dst.vm, 1) == 777);
+}
+
+static void test_explore_camera_priority_and_movement(void) {
+    s16 cx = 0, cy = 0;
+    /* Map 20x15 (320x240) clamps to [0..0, 0..16]. */
+    explore_calc_camera(0, 0, 20, 15, &cx, &cy);
+    assert(cx == 0 && cy == 0);
+    explore_calc_camera(300, 224, 20, 15, &cx, &cy);
+    assert(cx == 0 && cy == 16);
+
+    /* Larger map 40x30 (640x480) centers around hero. */
+    explore_calc_camera(320, 240, 40, 30, &cx, &cy);
+    assert(cx == 168 && cy == 136);
+
+    /* Layer priority: below=0, above=1, same-as-hero depends on Y. */
+    assert(explore_event_layer_is_in_front(0, 10, 64) == 0);
+    assert(explore_event_layer_is_in_front(2, 1, 64) == 1);
+    assert(explore_event_layer_is_in_front(1, 5, 64) == 1);
+    assert(explore_event_layer_is_in_front(1, 4, 64) == 0);
+
+    /* Step-by-step tile movement (8 frames * 2 px = 16 px). */
+    ExploreState exp;
+    runtime_explore_init(&exp, 10, 6);
+    exp.moving = 1;
+    exp.dir_x = 1;
+    exp.dir_y = 0;
+    exp.move_px_rem = MD_METATILE_PX;
+    for (int f = 0; f < 7; f++) {
+        assert(explore_step_tile_movement(&exp) == 1);
+        assert(exp.moving == 1);
+    }
+    assert(explore_step_tile_movement(&exp) == 1);
+    assert(exp.moving == 0);
+    assert(exp.logical_x == 11);
+    assert(exp.pixel_x == 11 * MD_METATILE_PX);
+}
+
+static void test_ui_and_battle_pose_helpers(void) {
+    assert(ui_calc_bar_filled(8, 0, 100) == 0);
+    assert(ui_calc_bar_filled(8, 1, 100) == 1);
+    assert(ui_calc_bar_filled(8, 50, 100) == 4);
+    assert(ui_calc_bar_filled(8, 100, 100) == 8);
+    assert(ui_calc_bar_filled(8, 150, 100) == 8);
+    assert(ui_calc_bar_filled(8, 10, 0) == 0);
+
+    BattlerSlot slot;
+    memset(&slot, 0, sizeof(slot));
+    assert(strcmp(ui_battle_state_code(&slot), " ") == 0);
+    slot.defending = 1;
+    assert(strcmp(ui_battle_state_code(&slot), "D") == 0);
+    slot.poison_turns = 2;
+    assert(strcmp(ui_battle_state_code(&slot), "P") == 0);
+    slot.dead = 1;
+    assert(strcmp(ui_battle_state_code(&slot), "X") == 0);
+
+    BattleContext bc;
+    memset(&bc, 0, sizeof(bc));
+    bc.state = BATTLE_ATB_TICK;
+    assert(battle_scene_select_hero_pose(&bc, 0) == 0);
+    bc.state = BATTLE_VICTORY;
+    assert(battle_scene_select_hero_pose(&bc, 0) == 3);
+    bc.state = BATTLE_EXECUTE_ACTION;
+    bc.active_slot = 0;
+    bc.chosen_action = ACT_ATTACK;
+    bc.timer_frames = 35;
+    assert(battle_scene_select_hero_pose(&bc, 0) == 1);
+    bc.timer_frames = 25;
+    assert(battle_scene_select_hero_pose(&bc, 0) == 2);
+    bc.timer_frames = 10;
+    assert(battle_scene_select_hero_pose(&bc, 0) == 0);
+    bc.chosen_action = ACT_SKILL;
+    bc.timer_frames = 15;
+    assert(battle_scene_select_hero_pose(&bc, 0) == 2);
+    assert(battle_scene_select_hero_pose(&bc, 1) == 0);
+}
+
+int main(void) {
+    test_party_domain();
+    test_resource_budgets_and_telemetry();
+    test_audio_state_transitions();
+    test_persistence_pack_unpack_abi();
+    test_explore_camera_priority_and_movement();
+    test_ui_and_battle_pose_helpers();
+    printf("runtime modules: state, resource_mgr, audio_mgr, persistence_mgr, ui_renderer, explore_scene and battle_scene passed\n");
+    return 0;
+}

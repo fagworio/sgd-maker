@@ -1,3 +1,28 @@
+## 2026-12-28 — P2 Refatoração do Runtime Mega Drive (arquitetura modular, recursos físicos, manifesto unificado e homologação BlastEm) (`sgd-maker11.md`) — DONE
+
+- **Baseline de entrada:** `main@db91f70` (`feat/md08-pal02-actor-graphics-selection`), ROM baseline `ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49`, locks `megadrive` e `shared-architecture` (`agy-runtime-refactor-p2-20261228`).
+- **Modularização do runtime em `experiments/md08-real-rtp-graphics/src/`:**
+  - `main.c` reduzido de **1.492 para 49 linhas (`-96,7%`)**, mantendo apenas inicialização VDP, instância estática única `RuntimeState g_runtime` (zero heap) e ciclo principal de execução.
+  - Extraídos 7 módulos com interfaces explícitas, estado com proprietário definido e funções puras testáveis no host (`-DMD08_RUNTIME_HOST_TEST`): `runtime_state.h/.c`, `resource_mgr.h/.c`, `audio_mgr.h/.c`, `persistence_mgr.h/.c`, `ui_renderer.h/.c`, `explore_scene.h/.c` e `battle_scene.h/.c`.
+  - Preservados integralmente `event_vm.c`, `event_sprite.c`, `battle_fsm.c`, `battle_layout.c`, `save_sram.c` (ABI SRAM `"SGD7"` v1 intacta) e todos os algoritmos gráficos (`PAL.02` `oklab_chromatic_ramps`, `PAL.01` fallback, correção `D11`, C-anim/água, UI de batalha sem flicker).
+- **Vínculo de manifesto `md06` + `md07` e integração na CI:**
+  - Criado `scripts/link_build_manifest.py` e integrado ao alvo `assets` do `Makefile`, emitindo `build/md08_build_manifest.json` (`sgd.md_unified_build_manifest.v1`) com hashes SHA-256 e orçamentos unificados de `md06_compile` e `md07_compile`.
+  - Criada suíte de testes C `experiments/md08-real-rtp-graphics/tests/runtime_modules_test.c` (integrada em `make test`: 4 binários C com `-Wall -Wextra -Werror`).
+  - Atualizado `.github/workflows/ci.yml` com `clippy`+`test` dos 7 crates MD, `verify_ir_differential.py` e `make -C experiments/md08-real-rtp-graphics test`.
+  - Documentação de arquitetura e contratos publicada em `docs/MD_RUNTIME_ARCHITECTURE.md`.
+- **Determinismo e preservação dos artefatos do compilador (2 builds limpas `make clean && make QA_AUTODEMO=0`):**
+  - **ROM Build 1 == Build 2 (262.144 B):** `dc9c57e2a20ade0be0086e0bfc37d7e95213f472305a13e5d36d48a3d00889da` (alteração legítima em relação a `ba2973a5…` devida exclusivamente à organização modular do código m68k em C).
+  - `build/md06_assets.h`: `4d3f381ddef9969c86d35c6ec34d3005ee9eebe1e9ea27fe38ce927d8718b920` (idêntico entre Build 1 e Build 2; `PAL.02` `oklab_chromatic_ramps`, VRAM mapa `19.008 B`, exploração `32.992 B`, batalha `54.944 B`, DMA exploração `1.920 B/f`, batalha `7.040 / 7.680 B/f`).
+  - `build/md07_inventory.h`: `e0da3588fb74188ffe5f067c7ff98e297813063a7c4060a2f2d692cc2578a1d5` (100% inalterado).
+  - `build/md08_build_manifest.json`: `dfd3545d1d31f731eb8c6e74f20a23273795b40fd58c52a12b4f92a40a886e19` (idêntico entre Build 1 e Build 2).
+- **Homologação funcional no BlastEm (`p2_runtime_blastem_qa.py`):**
+  - Exploração `Map0002` + parede lilás `D11` sem pixels amarelos + movimentação (`210.046` px diff) + menu + save (`SAVED SLOT 1 (SEQ #1)`).
+  - **Estabilidade UI de batalha (`110/110` frames, `0` flicker):** `min_ui_white=1.528`, `min_ui_nonblack=12.558`, `min_border_nonblack=1.315`, `min_field_nonblack=40.359`, transições reais `BATTLE_ATB_TICK → BATTLE_PLAYER_MENU → BATTLE_TARGET_SELECT → BATTLE_EXECUTE_ACTION`.
+  - **Áudio XGM2 / YM2612 (`-y`):** 6 canais WAV gravados, pico `-23.21 dBFS` (`ym_channel_0.wav`), `-29.07 dBFS` (`ch1`), `-29.10 dBFS` (`ch2`), `-35.60 dBFS` (`ch5`).
+  - **SRAM em cold boot (2 containers independentes):** `save.sram` (`32.768 B`, magic `"SGD7"` confirmado) recarregado visualmente em sessão 2 (`LOADED SLOT 1 (LV1 50G)`).
+- **Gates executados (100% PASS):** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `clippy`+`test` nos 7 crates MD, `verify_architecture_contracts.py`, `verify_ir_differential.py --include-qa-fixture --require-qa-fixture` (765 valores / 0 div. estruturais), `make palette-audit` (`PAL.01` 0 mismatches), `make test` (4 testes C), 2 builds limpas determinísticas, homologação BlastEm e `git diff --check`.
+- **Próxima etapa do roadmap:** `P2 — Refatoração do runtime` marcada como `DONE`; **`P2 — Matriz de compatibilidade RM2K3`** segue como próxima etapa ativa (`IN_PROGRESS`), sem antecipar P3.
+
 ## 2026-12-28 — P2 Refatoração do Compilador (contratos versionados, modularização de `md06_compile.rs`, orçamento explícito e emissor SGDK) (`sgd-maker10.md`) — DONE
 
 - **Baseline de entrada:** `main@316e069` (`feat/md08-pal02-actor-graphics-selection`), ROM `ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49`, locks `megadrive` e `shared-architecture` (`agy-compiler-refactor-p2-20261228`).

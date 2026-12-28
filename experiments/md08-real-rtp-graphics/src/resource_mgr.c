@@ -1,0 +1,213 @@
+#include "resource_mgr.h"
+#include <string.h>
+
+u8 resource_plan_explore_vram(
+    u16 tile_user_index,
+    u16 map_tile_count,
+    u16 event_sprite_vram_tiles,
+    u16 event_tile_graphic_count,
+    u16 ui_tile_count,
+    u16 system2_tile_count,
+    ExploreVramLayout *out
+) {
+    u32 cursor = tile_user_index;
+    memset(out, 0, sizeof(*out));
+    out->map_vram_tile = (u16)cursor;
+    cursor += map_tile_count;
+    out->map_c_anim_vram_tile = (u16)cursor;
+    cursor += 12u;
+    out->hero_vram_tile = (u16)cursor;
+    cursor += 12u;
+    out->event_sprite_vram_tile = (u16)cursor;
+    cursor += event_sprite_vram_tiles;
+    out->event_tile_vram_tile = (u16)cursor;
+    cursor += (u32)event_tile_graphic_count * 4u;
+    out->ui_vram_tile = (u16)cursor;
+    cursor += ui_tile_count;
+    out->system2_vram_tile = (u16)cursor;
+    cursor += system2_tile_count;
+
+    out->end_vram_tile = (cursor <= 0xFFFFu) ? (u16)cursor : 0xFFFFu;
+    out->fits_vram = (u8)(cursor <= MD_VRAM_MAX_TILES);
+    return out->fits_vram;
+}
+
+u8 resource_plan_battle_vram(
+    u16 tile_user_index,
+    u16 bg_tile_count,
+    u8 max_party,
+    u16 enemy_tile_count,
+    u16 ui_tile_count,
+    u16 system2_tile_count,
+    BattleVramLayout *out
+) {
+    u32 cursor = tile_user_index;
+    memset(out, 0, sizeof(*out));
+    out->bg_vram_tile = (u16)cursor;
+    cursor += bg_tile_count;
+
+    u8 party_slots = (max_party <= MD05_MAX_PARTY) ? max_party : MD05_MAX_PARTY;
+    for (u8 i = 0; i < party_slots; i++) {
+        out->battle_hero_vram_tile[i] = (u16)cursor;
+        cursor += 36u;
+    }
+    out->battle_enemy_vram_tile = (u16)cursor;
+    cursor += enemy_tile_count;
+    out->ui_vram_tile = (u16)cursor;
+    cursor += ui_tile_count;
+    out->system2_vram_tile = (u16)cursor;
+    cursor += system2_tile_count;
+
+    out->end_vram_tile = (cursor <= 0xFFFFu) ? (u16)cursor : 0xFFFFu;
+    out->fits_vram = (u8)(cursor <= MD_VRAM_MAX_TILES);
+    return out->fits_vram;
+}
+
+void resource_telemetry_reset(ResourceTelemetry *t) {
+    memset(t, 0, sizeof(*t));
+}
+
+void resource_telemetry_frame_begin(ResourceTelemetry *t) {
+    t->dma_bytes_this_frame = 0;
+    t->sprites_this_frame = 0;
+}
+
+void resource_telemetry_record_dma(ResourceTelemetry *t, u16 bytes) {
+    u32 next = (u32)t->dma_bytes_this_frame + (u32)bytes;
+    t->dma_bytes_this_frame = (next <= 0xFFFFu) ? (u16)next : 0xFFFFu;
+    if (t->dma_bytes_this_frame > t->dma_bytes_peak_frame) {
+        t->dma_bytes_peak_frame = t->dma_bytes_this_frame;
+    }
+    if (next > MD_DMA_MAX_BYTES_PER_FRAME) {
+        t->dma_budget_exceeded = 1;
+    }
+}
+
+void resource_telemetry_record_sprites(ResourceTelemetry *t, u8 sprite_count) {
+    t->sprites_this_frame = sprite_count;
+    if (sprite_count > t->sprites_peak_frame) {
+        t->sprites_peak_frame = sprite_count;
+    }
+}
+
+void resource_telemetry_set_vram_usage(ResourceTelemetry *t, u16 tiles_used) {
+    t->vram_tiles_used = tiles_used;
+    if (tiles_used > t->vram_tiles_peak) {
+        t->vram_tiles_peak = tiles_used;
+    }
+    if (tiles_used > MD_VRAM_MAX_TILES) {
+        t->vram_budget_exceeded = 1;
+    }
+}
+
+#if !defined(MD08_RUNTIME_HOST_TEST)
+void resource_load_tiles_staggered(
+    VdpResourceState *res,
+    const u32 tiles[][8],
+    u16 tile_base,
+    u16 tile_count
+) {
+    for (u16 offset = 0; offset < tile_count; offset += MD_ASSET_DMA_TILES_PER_FRAME) {
+        u16 count = (u16)(tile_count - offset);
+        if (count > MD_ASSET_DMA_TILES_PER_FRAME) count = MD_ASSET_DMA_TILES_PER_FRAME;
+        resource_telemetry_frame_begin(&res->telemetry);
+        VDP_loadTileData((const u32 *)tiles[offset], (u16)(tile_base + offset), count, DMA);
+        resource_telemetry_record_dma(&res->telemetry, (u16)(count * MD_VRAM_TILE_BYTES));
+        VDP_waitVSync();
+    }
+}
+
+void resource_load_map_c_animation_frame(VdpResourceState *res) {
+    for (u8 block = 0; block < 3; block++) {
+        if ((MD08_MAP_ANIM_BLOCK_MASK & (1 << block)) == 0) continue;
+        u16 first_tile = (u16)((block * 4 + res->map_c_anim_frame) * 4);
+        VDP_loadTileData(
+            (const u32 *)&md08_c_animation_tiles[first_tile],
+            (u16)(res->map_c_anim_vram_tile + block * 4),
+            4,
+            DMA
+        );
+        resource_telemetry_record_dma(&res->telemetry, (u16)(4u * MD_VRAM_TILE_BYTES));
+    }
+}
+
+void resource_load_explore_vram(VdpResourceState *res) {
+    ExploreVramLayout layout;
+    resource_plan_explore_vram(
+        TILE_USER_INDEX,
+        MD08_MAP_TILE_COUNT,
+        MD08_EVENT_SPRITE_VRAM_TILES,
+        MD04_EVENT_TILE_GRAPHIC_COUNT,
+        MD08_UI_TILE_COUNT,
+        MD08_SYSTEM2_TILE_COUNT,
+        &layout
+    );
+
+    res->map_c_anim_vram_tile = layout.map_c_anim_vram_tile;
+    res->hero_vram_tile = layout.hero_vram_tile;
+    res->event_sprite_vram_tile = layout.event_sprite_vram_tile;
+    res->event_tile_vram_tile = layout.event_tile_vram_tile;
+    res->ui_vram_tile = layout.ui_vram_tile;
+    res->system2_vram_tile = layout.system2_vram_tile;
+
+    res->map_c_anim_frame = 0;
+    res->map_c_anim_tick = 0;
+    res->map_water_anim_frame = 0;
+    res->last_hero_frame = 255;
+    for (u8 i = 0; i < MD08_EVENT_SPRITE_SLOT_COUNT; i++) {
+        res->last_event_graphic_asset[i] = MD04_NO_EVENT_GRAPHIC;
+        res->last_event_graphic_frame[i] = 255;
+    }
+
+    PAL_setPalette(PAL0, md08_explore_pal0, DMA);
+    PAL_setPalette(PAL1, md08_explore_pal1, DMA);
+    PAL_setPalette(PAL2, md08_explore_pal2, DMA);
+    PAL_setPalette(PAL3, md08_system_palette, DMA);
+
+    VDP_loadTileData((const u32 *)md08_map_tiles_data, layout.map_vram_tile, MD08_MAP_TILE_COUNT, DMA);
+    resource_load_map_c_animation_frame(res);
+    if (MD04_EVENT_TILE_GRAPHIC_COUNT > 0) {
+        VDP_loadTileData(
+            (const u32 *)md08_event_tile_graphics,
+            res->event_tile_vram_tile,
+            MD04_EVENT_TILE_GRAPHIC_COUNT * 4,
+            DMA
+        );
+    }
+    VDP_loadTileData((const u32 *)md08_ui_tiles, res->ui_vram_tile, MD08_UI_TILE_COUNT, DMA);
+    VDP_loadTileData((const u32 *)md08_system2_tiles, res->system2_vram_tile, MD08_SYSTEM2_TILE_COUNT, DMA);
+    resource_telemetry_set_vram_usage(&res->telemetry, layout.end_vram_tile);
+}
+
+void resource_load_battle_vram(VdpResourceState *res) {
+    BattleVramLayout layout;
+    resource_plan_battle_vram(
+        TILE_USER_INDEX,
+        MD08_BG_TILE_COUNT,
+        MD05_MAX_PARTY,
+        MD08_ENEMY_TILE_COUNT,
+        MD08_UI_TILE_COUNT,
+        MD08_SYSTEM2_TILE_COUNT,
+        &layout
+    );
+
+    for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+        res->battle_hero_vram_tile[i] = layout.battle_hero_vram_tile[i];
+        res->last_battle_pose[i] = 255;
+    }
+    res->battle_enemy_vram_tile = layout.battle_enemy_vram_tile;
+    res->ui_vram_tile = layout.ui_vram_tile;
+    res->system2_vram_tile = layout.system2_vram_tile;
+
+    PAL_setPalette(PAL0, md08_battle_pal0, DMA);
+    PAL_setPalette(PAL1, md08_battle_pal1, DMA);
+    PAL_setPalette(PAL2, md08_battle_pal2, DMA);
+    PAL_setPalette(PAL3, md08_system_palette, DMA);
+
+    resource_load_tiles_staggered(res, md08_bg_tiles, layout.bg_vram_tile, MD08_BG_TILE_COUNT);
+    resource_load_tiles_staggered(res, md08_enemy_tiles, res->battle_enemy_vram_tile, MD08_ENEMY_TILE_COUNT);
+    resource_load_tiles_staggered(res, md08_ui_tiles, res->ui_vram_tile, MD08_UI_TILE_COUNT);
+    resource_load_tiles_staggered(res, md08_system2_tiles, res->system2_vram_tile, MD08_SYSTEM2_TILE_COUNT);
+    resource_telemetry_set_vram_usage(&res->telemetry, layout.end_vram_tile);
+}
+#endif

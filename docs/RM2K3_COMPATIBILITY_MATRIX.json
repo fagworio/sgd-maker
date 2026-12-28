@@ -2,7 +2,7 @@
   "schema": "sgd.rm2k3_compatibility_matrix.v1",
   "generated_at": "2026-12-28",
   "baseline_commit": "316e069d9ace06775d536dfd175dbc3b862f8dca",
-  "rom_sha256": "ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49",
+  "rom_sha256": "dc9c57e2a20ade0be0086e0bfc37d7e95213f472305a13e5d36d48a3d00889da",
   "fixture_scope": "SGD Maker QA Fixture (Map0002 Brian's House, Map0003 World, Troop 1 Grassland 2)",
   "resources": [
     {
@@ -252,5 +252,7 @@
       "known_limitations": "Persists party/position/switches/variables subset; full LSD schema not applicable to MD SRAM",
       "status": "VERIFIED_MD_ONLY"
     }
-  ]
+  ],
+  "previous_rom_sha256": "ba2973a5470cdd07e180a353a3b3a8f2c2c0baeb02260b902d26f622a99a5f49",
+  "p2_runtime_modularized": true
 }

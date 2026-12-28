@@ -52,3 +52,21 @@ jobs:
         run: |
           PATH="$HOME/.local/bin:$PATH" LD_LIBRARY_PATH="$HOME/.local/lib" SGD_MAKER_LCF2XML="$HOME/.local/bin/lcf2xml" \
             python3 scripts/qa_lcf_semantics.py fixtures/ci/minimal-lcf
+      - name: Clippy and test Mega Drive integration crates
+        run: |
+          for crate in md-ir md-gfx md-map md-event md-battle md-audio md-assets; do
+            cargo clippy --manifest-path "integrations/$crate/Cargo.toml" --all-targets -- -D warnings
+            cargo test --manifest-path "integrations/$crate/Cargo.toml"
+          done
+      - name: Run IR differential validation on CI fixture
+        run: |
+          PATH="$HOME/.local/bin:$PATH" LD_LIBRARY_PATH="$HOME/.local/lib" LCF2XML="$HOME/.local/bin/lcf2xml" \
+            python3 scripts/verify_ir_differential.py
+      - name: Run Mega Drive runtime C host tests
+        run: |
+          mkdir -p experiments/md08-real-rtp-graphics/build experiments/md08-real-rtp-graphics/res
+          cargo run --quiet --manifest-path integrations/md-audio/Cargo.toml --bin md07_compile -- \
+            experiments/md08-real-rtp-graphics/res \
+            experiments/md08-real-rtp-graphics/build/md07_inventory.h \
+            experiments/md08-real-rtp-graphics/build/md07_budget_report.json
+          make -C experiments/md08-real-rtp-graphics test

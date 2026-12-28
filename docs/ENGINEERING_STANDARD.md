@@ -68,7 +68,7 @@ Essa separação é o alvo. A auditoria encontrou a base `project-core` e a IR `
 - O codec seletivo LCF preserva bytes fora do escopo aprovado. Campos opacos/unknown não são declarados preservados por inferência.
 - Mudanças que atravessam mais de uma trilha declaram explicitamente cada dono, dependência e gate antes da implementação.
 
-A lista de dependências do workspace raiz é executada por `scripts/verify_architecture_contracts.py`. A integração dos crates MD ao workspace exigirá uma atualização deliberada do contrato e da CI.
+A lista de dependências do workspace raiz é executada por `scripts/verify_architecture_contracts.py`. Os 7 crates MD (`integrations/md-*`), a validação diferencial da IR (`scripts/verify_ir_differential.py`) e os testes C host do runtime modular (`experiments/md08-real-rtp-graphics`, documentado em `docs/MD_RUNTIME_ARCHITECTURE.md`) também são verificados na CI (`.github/workflows/ci.yml`). A futura integração dos crates MD ao workspace raiz exigirá uma atualização deliberada do contrato.
 
 ## Convenções de código e erros
 

@@ -14,7 +14,7 @@ REPO_ROOT := $(abspath ../..)
 MD_ASSETS_MANIFEST := $(REPO_ROOT)/integrations/md-assets/Cargo.toml
 PROJECT_CORE_MANIFEST := $(REPO_ROOT)/crates/project-core/Cargo.toml
 
-.PHONY: all assets build palette-audit clean test-layout test-battle-fsm test-event-vm test check-repo-deps
+.PHONY: all assets build palette-audit clean test-layout test-battle-fsm test-event-vm test-runtime-modules test check-repo-deps
 
 all: assets build
 
@@ -34,6 +34,9 @@ assets: check-repo-deps
 		--comparison-dir build/comparison
 	cargo run --quiet --manifest-path ../../integrations/md-audio/Cargo.toml --bin md07_compile -- \
 		res build/md07_inventory.h build/md07_budget_report.json
+	python3 "$(REPO_ROOT)/scripts/link_build_manifest.py" \
+		--experiment-dir "$(CURDIR)" \
+		--out "$(CURDIR)/build/md08_build_manifest.json"
 
 palette-audit:
 	$(MAKE) MD08_SCENE_PALETTE_V2=0 assets
@@ -60,7 +63,22 @@ test-event-vm:
 	cc -std=gnu11 -Wall -Wextra -Werror -include tests/stubs/md06_assets_test.h -Itests/stubs -Isrc tests/event_vm_menu_test.c src/event_vm.c src/event_sprite.c -o "$(TEST_OUT_DIR)/event_vm_menu_test"
 	"$(TEST_OUT_DIR)/event_vm_menu_test"
 
-test: test-layout test-battle-fsm test-event-vm
+test-runtime-modules:
+	mkdir -p "$(TEST_OUT_DIR)"
+	cc -std=gnu11 -Wall -Wextra -Werror -DMD08_RUNTIME_HOST_TEST -DMD08_BATTLE_FSM_TEST_DB -include tests/stubs/md06_assets_test.h -Itests/stubs -Ibuild -Isrc \
+		tests/runtime_modules_test.c \
+		src/runtime_state.c \
+		src/resource_mgr.c \
+		src/audio_mgr.c \
+		src/persistence_mgr.c \
+		src/ui_renderer.c \
+		src/explore_scene.c \
+		src/battle_scene.c \
+		src/event_vm.c \
+		-o "$(TEST_OUT_DIR)/runtime_modules_test"
+	"$(TEST_OUT_DIR)/runtime_modules_test"
+
+test: test-layout test-battle-fsm test-event-vm test-runtime-modules
 
 clean:
 	rm -rf out build
