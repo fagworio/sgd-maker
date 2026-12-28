@@ -156,11 +156,11 @@ static void draw_ui_cursor(u8 x, u8 y) {
 }
 
 static void draw_system2_menu_cursor(u8 x, u8 y) {
-    // RM2K3 System2A's first 16x16 right arrow in its 10-tile-wide sheet.
-    VDP_setTileMapXY(WINDOW, TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, system2_vram_tile + 0), x, y);
-    VDP_setTileMapXY(WINDOW, TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, system2_vram_tile + 1), x + 1, y);
-    VDP_setTileMapXY(WINDOW, TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, system2_vram_tile + 10), x, y + 1);
-    VDP_setTileMapXY(WINDOW, TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, system2_vram_tile + 11), x + 1, y + 1);
+    // RM2K3 System2A's first 16x16 hand points left; H-flip it so it points right at the menu item.
+    VDP_setTileMapXY(WINDOW, TILE_ATTR_FULL(PAL3, TRUE, FALSE, TRUE, system2_vram_tile + 1), x, y);
+    VDP_setTileMapXY(WINDOW, TILE_ATTR_FULL(PAL3, TRUE, FALSE, TRUE, system2_vram_tile + 0), x + 1, y);
+    VDP_setTileMapXY(WINDOW, TILE_ATTR_FULL(PAL3, TRUE, FALSE, TRUE, system2_vram_tile + 11), x, y + 1);
+    VDP_setTileMapXY(WINDOW, TILE_ATTR_FULL(PAL3, TRUE, FALSE, TRUE, system2_vram_tile + 10), x + 1, y + 1);
 }
 
 static void play_sfx(BattleSfxEvent ev) {
@@ -268,6 +268,9 @@ static void append_event_sprites(u8 in_front, u8 *sprite_index) {
             if (screen_x < -24 || screen_x >= VIEW_W_PX || screen_y < -32 || screen_y >= VIEW_H_PX) {
                 continue;
             }
+            if (menu_page != MENU_NONE && screen_y + 32 > 96) {
+                continue;
+            }
 
             if (last_event_graphic_asset[sprite_slot] != selection.asset_id
                 || last_event_graphic_frame[sprite_slot] != selection.frame_index) {
@@ -308,6 +311,9 @@ static void append_event_sprites(u8 in_front, u8 *sprite_index) {
         if (screen_x < -16 || screen_x >= VIEW_W_PX || screen_y < -16 || screen_y >= VIEW_H_PX) {
             continue;
         }
+        if (menu_page != MENU_NONE && screen_y + 16 > 96) {
+            continue;
+        }
         if (*sprite_index >= 80) continue;
 
         const u8 tile_pal = md08_event_tile_palettes[tile_sel.tile_asset_id] & 0x03;
@@ -324,11 +330,6 @@ static void append_event_sprites(u8 in_front, u8 *sprite_index) {
 }
 
 static void update_explore_sprites_and_hud(void) {
-    if (menu_page != MENU_NONE) {
-        VDP_clearSprites();
-        VDP_updateSprites(0, DMA);
-        return;
-    }
     static const u8 walk_seq[4] = { 0, 1, 2, 1 };
     u8 pat = moving ? walk_seq[(walk_tick >> 2) & 3] : 1;
     u8 frame_idx = (u8)(facing_dir * 3 + pat);
@@ -339,29 +340,39 @@ static void update_explore_sprites_and_hud(void) {
 
     u8 spr_idx = 0;
     append_event_sprites(1, &spr_idx);
-    VDP_setSpriteFull(
-        spr_idx,
-        pixel_x - cam_x - 4,
-        pixel_y - cam_y - 16,
-        SPRITE_SIZE(3, 4),
-        TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, hero_vram_tile),
-        (u8)(spr_idx + 1)
-    );
-    spr_idx++;
+    s16 hero_sy = pixel_y - cam_y - 16;
+    if (menu_page == MENU_NONE || hero_sy + 32 <= 96) {
+        VDP_setSpriteFull(
+            spr_idx,
+            pixel_x - cam_x - 4,
+            hero_sy,
+            SPRITE_SIZE(3, 4),
+            TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, hero_vram_tile),
+            (u8)(spr_idx + 1)
+        );
+        spr_idx++;
+    }
     append_event_sprites(0, &spr_idx);
-    VDP_setSpriteLink(spr_idx - 1, 0);
-    VDP_updateSprites(spr_idx, DMA);
+    if (spr_idx > 0) {
+        VDP_setSpriteLink(spr_idx - 1, 0);
+        VDP_updateSprites(spr_idx, DMA);
+    } else {
+        VDP_clearSprites();
+        VDP_updateSprites(0, DMA);
+    }
 
-#ifndef QA_HIDE_HUD
-    char hud[38];
-    // NTSC safe area: keep the full 9-slice HUD 16 px inside each edge.
-    draw_ui_box(2, 2, 36, 4);
-    sprintf(hud, "LV%u HP:%03d/%03u MP:%02d/%02u G:%03lu",
-        (unsigned)party.level, (int)party.hp, (unsigned)party.max_hp,
-        (int)party.mp, (unsigned)party.max_mp, (unsigned long)party.gold);
-    VDP_drawTextBG(WINDOW, hud, 4, 3);
-    draw_ui_bar(4, 4, 9, (u16)(party.hp > 0 ? party.hp : 0), party.max_hp, UI_TILE_BAR_HP);
-    draw_ui_bar(15, 4, 7, (u16)(party.mp > 0 ? party.mp : 0), party.max_mp, UI_TILE_BAR_MP);
+#ifdef QA_SHOW_EXPLORE_HUD
+    if (menu_page == MENU_NONE) {
+        char hud[38];
+        // Optional debug HUD (disabled by default to match RM2K3 exploration screen).
+        draw_ui_box(2, 2, 36, 4);
+        sprintf(hud, "LV%u HP:%03d/%03u MP:%02d/%02u G:%03lu",
+            (unsigned)party.level, (int)party.hp, (unsigned)party.max_hp,
+            (int)party.mp, (unsigned)party.max_mp, (unsigned long)party.gold);
+        VDP_drawTextBG(WINDOW, hud, 4, 3);
+        draw_ui_bar(4, 4, 9, (u16)(party.hp > 0 ? party.hp : 0), party.max_hp, UI_TILE_BAR_HP);
+        draw_ui_bar(15, 4, 7, (u16)(party.mp > 0 ? party.mp : 0), party.max_mp, UI_TILE_BAR_MP);
+    }
 #endif
 }
 
@@ -395,13 +406,17 @@ static void enter_explore_scene(void) {
         current_bgm = SCENE_EXPLORE;
     }
 
+    SYS_doVBlankProcess();
+    VDP_setEnable(FALSE);
+    VDP_clearSprites();
+    VDP_updateSprites(0, DMA);
     VDP_clearPlane(BG_B, TRUE);
     VDP_clearPlane(BG_A, TRUE);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
-#ifdef QA_HIDE_HUD
-    VDP_setWindowVPos(FALSE, 0);
-#else
+#ifdef QA_SHOW_EXPLORE_HUD
     VDP_setWindowVPos(FALSE, 6);
+#else
+    VDP_setWindowVPos(FALSE, 0);
 #endif
     VDP_setTextPalette(PAL3);
     VDP_setTextPriority(TRUE);
@@ -474,6 +489,8 @@ static void enter_explore_scene(void) {
     vm_refresh_map_npcs(&vm, map_index);
     update_camera();
     update_explore_sprites_and_hud();
+    SYS_doVBlankProcess();
+    VDP_setEnable(TRUE);
 }
 
 static void apply_explore_screen_tint(void) {
@@ -562,7 +579,11 @@ static void render_dialog_window(void) {
         }
     } else if (dialog_open) {
         VDP_clearTextAreaBG(WINDOW, 0, 20, 40, 7);
+#ifdef QA_SHOW_EXPLORE_HUD
         VDP_setWindowVPos(FALSE, 6);
+#else
+        VDP_setWindowVPos(FALSE, 0);
+#endif
         dialog_open = 0;
     }
 }
@@ -747,7 +768,11 @@ static void set_menu_backdrop(u8 enable) {
 static void open_event_menu_page(MenuPage initial_page) {
     if (dialog_open) {
         dialog_open = 0;
+#ifdef QA_SHOW_EXPLORE_HUD
         VDP_setWindowVPos(FALSE, 6);
+#else
+        VDP_setWindowVPos(FALSE, 0);
+#endif
     }
     menu_page = initial_page;
     menu_cursor = 0;
@@ -770,7 +795,11 @@ static void close_menu(void) {
     VDP_clearTextAreaBG(WINDOW, 0, 13, 40, 15);
     set_menu_backdrop(0);
     apply_map_water_animation_frame();
+#ifdef QA_SHOW_EXPLORE_HUD
     VDP_setWindowVPos(FALSE, 6);
+#else
+    VDP_setWindowVPos(FALSE, 0);
+#endif
     update_explore_sprites_and_hud();
 }
 
@@ -929,12 +958,11 @@ static u8 append_battle_monster(u8 spr_idx, u8 asset_index, s16 x, s16 y) {
 }
 
 static u8 append_battle_hero(u8 spr_idx, s16 x, s16 y, u16 hero_tile) {
-    const u16 left_tile = hero_tile;
-    const u16 right_tile = hero_tile;
-    VDP_setSpriteFull(spr_idx, x, y, SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, TRUE, right_tile + 16), spr_idx + 1); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x + 16, y, SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, TRUE, left_tile + 0), spr_idx + 1); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x, y + 32, SPRITE_SIZE(2, 2), TILE_ATTR_FULL(PAL1, 0, FALSE, TRUE, right_tile + 32), spr_idx + 1); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x + 16, y + 32, SPRITE_SIZE(4, 2), TILE_ATTR_FULL(PAL1, 0, FALSE, TRUE, left_tile + 24), spr_idx + 1); spr_idx++;
+    // RM2K3 BattleCharSet poses already face left toward the enemies; do not H-flip them.
+    VDP_setSpriteFull(spr_idx, x,      y,      SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, hero_tile + 0),  spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x + 32, y,      SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, hero_tile + 16), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x,      y + 32, SPRITE_SIZE(4, 2), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, hero_tile + 24), spr_idx + 1); spr_idx++;
+    VDP_setSpriteFull(spr_idx, x + 32, y + 32, SPRITE_SIZE(2, 2), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, hero_tile + 32), spr_idx + 1); spr_idx++;
     return spr_idx;
 }
 
@@ -1109,7 +1137,6 @@ static void render_battle_ui(void) {
     if (!battle.ui_dirty) return;
     battle.ui_dirty = 0;
 
-    VDP_clearTextAreaBG(WINDOW, 0, 18, 40, 10);
     draw_ui_box(1, 18, 38, 4);
     draw_ui_box(1, 22, 13, 6);
     draw_ui_box(14, 22, 16, 6);
@@ -1220,12 +1247,15 @@ static void render_battle_ui(void) {
 }
 
 static void enter_battle_scene(void) {
-    // Event VM choices can enter battle while the dialogue window is open.
-    // Close and clear the old window before positioning the battle UI.
+    // Blank display during VRAM/plane/palette swap to prevent mid-transition corruption.
+    SYS_doVBlankProcess();
+    VDP_setEnable(FALSE);
+    VDP_clearSprites();
+    VDP_updateSprites(0, DMA);
     dialog_open = 0;
     menu_page = MENU_NONE;
     menu_dirty = 0;
-    VDP_setWindowVPos(FALSE, 6);
+    VDP_setWindowVPos(FALSE, 0);
     VDP_clearPlane(WINDOW, TRUE);
     scene = SCENE_BATTLE;
     victory_bgm_started = 0;
@@ -1275,6 +1305,8 @@ static void enter_battle_scene(void) {
     );
     battle.ui_dirty = 1;
     render_battle_ui();
+    SYS_doVBlankProcess();
+    VDP_setEnable(TRUE);
 }
 
 static void commit_battle_rewards(void) {

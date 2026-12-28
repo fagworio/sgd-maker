@@ -1,3 +1,20 @@
+## 2026-12-28 — MD08 (Auditoria `sgd-maker05.md`: herói na batalha, cursor `→`, transição VBlank limpa, menu preservando cenário e exploração fiel ao RM2K3) — DONE
+
+- **Baseline de entrada:** `main@26200e7` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-md08-battle-hud-fix-20261228`).
+- **Correções em `experiments/md08-real-rtp-graphics/src/main.c` e `Makefile`:**
+  - **Herói invertido na batalha (`append_battle_hero`):** removido `hflip = TRUE` indevido — o `BattleCharSet` do RM2K3 (`Man2 A.png`) já olha para a esquerda (de frente para os inimigos). Captura `battle.png` (`5b5dfcb5…`) confirma `Brian` olhando para a esquerda de frente para `Mantis`/`Horse`.
+  - **Ícone de seleção do menu (`draw_system2_menu_cursor`):** `System2A (0,0)` aponta para a esquerda (`←`); aplicado `hflip = TRUE` + troca de colunas para apontar para a direita (`→`) sobre a opção selecionada (`menu.png` `0957888c…`).
+  - **Exploração fiel ao RPG Maker 2003 (sem HUD fixo artificial):** removido o HUD permanente superior da exploração por padrão (`VDP_setWindowVPos(FALSE, 0)`), herdando o comportamento nativo do RM2K3 (status exibido no menu e na batalha); HUD de debug mantido apenas como opt-in `QA_SHOW_EXPLORE_HUD=1`.
+  - **Transição VDP limpa e UI de batalha sem flicker:** `enter_battle_scene()` e `enter_explore_scene()` agora executam `SYS_doVBlankProcess(); VDP_setEnable(FALSE);` antes da carga de VRAM/planos/paletas e reabilitam o display só após tudo carregado, eliminando a corrupção de transição; removido `VDP_clearTextAreaBG` redundante em `render_battle_ui()`.
+  - **Menu preservando objetos do cenário:** sprites cuja faixa Y está acima do menu (`screen_y + h <= 96`, como escada, livro vermelho e NPC) permanecem renderizados quando `menu_page != MENU_NONE`, eliminando o buraco escuro ao lado da lareira (`menu.png` `0957888c…`).
+- **Fail-closed no modo estrito e reconciliação de VRAM:**
+  - Removidos fallbacks silenciosos (`.unwrap_or([0, 0, 0])` e `.unwrap_or((1, 0))`) na seleção de banco OKLab de `event_tile_graphics` em `integrations/md-assets/src/bin/md06_compile.rs`.
+  - Reconciliados os dois escopos de VRAM em `md06_budget_report.json`: `map_storage_budget.total_vram_bytes = 19.008 B` (29,0%, mapa + sprites do mapa) vs `explore_budget.total_vram_bytes = 32.096 B` (49,0%, cena completa incluindo UI/System2/fonte/WINDOW/SAT).
+- **Determinismo, validação e evidências finais:**
+  - Duas builds limpas independentes (`make clean && make QA_AUTODEMO=0`): ROM byte-idêntica de 262.144 bytes SHA-256 `c00be6a9c7b31958f3fb54b31a0da8e2082d4d352cb01e0e544341486920c6f8`; relatório `20fab1b2…`.
+  - Capturas BlastEm: exploração (`254fc59a…`), menu (`0957888c…`), batalha (`5b5dfcb5…`), prancha 5 estágios (`2e426e4a…`), gameplay MP4 com 4 direções + áudio XGM2 (`ec6a4030…`, `mean_volume=-24.1 dB`, `max_volume=-12.6 dB`).
+  - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `clippy`+`test` em `md-assets`, `make test` C e `git diff --check` passaram. Todos os 8 artefatos canônicos (incluindo `budget-report.json`) atualizados no Google Drive.
+
 ## 2026-12-28 — MD08 / PAL.02 (Auditoria visual `sgd-maker04.md`: sprites 3×4, banco único 2×2 em OKLab, captura sem HUD `QA_HIDE_HUD=1`) — DONE
 
 - **Baseline de entrada:** `main@a50166c` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-pal02-07af-fix-20261228`).

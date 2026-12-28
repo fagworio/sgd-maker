@@ -3156,7 +3156,12 @@ fn main() -> Result<(), String> {
                             .palette_rgb
                             .get(usize::from(raw_idx))
                             .copied()
-                            .unwrap_or([0, 0, 0]);
+                            .ok_or_else(|| {
+                                format!(
+                                    "event tile {} references missing ChipSet palette index {}",
+                                    asset.upper_tile_index, raw_idx
+                                )
+                            })?;
                         let src_bgr9 = rgb_to_md_bgr9(r, g, b);
                         let (best_idx, best_d) = pal
                             .colors
@@ -3171,7 +3176,12 @@ fn main() -> Result<(), String> {
                                 (i as u8, d)
                             })
                             .min_by_key(|&(i, d)| (d, i))
-                            .unwrap_or((1, 0));
+                            .ok_or_else(|| {
+                                format!(
+                                    "event tile {} cannot remap against empty palette bank {}",
+                                    asset.upper_tile_index, bank_id
+                                )
+                            })?;
                         err_sum = err_sum.saturating_add(best_d);
                         let mut out_idx = best_idx;
                         if asset.translucent && (dx + dy) % 2 == 0 {
