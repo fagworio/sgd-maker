@@ -17,15 +17,19 @@ pub use palette::{
 };
 pub use scene_palette::{
     PaletteAssignmentPlanV3, PaletteAssetCategoryV1, PaletteAssetIdentityV1,
-    PaletteAssetOriginV1, PaletteConstraintsV1, PaletteDiagnosticCodeV1, PaletteDiagnosticV1,
-    PaletteTileIdentityV1, PaletteTileRegionV1, PlannedTilePaletteV1, PlannedTilePaletteV2,
-    PlannedTilePaletteV3, SCENE_PALETTE_PLAN_SCHEMA, SCENE_PALETTE_PLAN_V2_SCHEMA,
-    SCENE_PALETTE_PLAN_V3_SCHEMA, SCENE_PALETTE_REQUEST_SCHEMA,
-    SCENE_PALETTE_REQUEST_V2_SCHEMA, SCENE_PALETTE_REQUEST_V3_SCHEMA, ScenePalettePlanV1,
-    ScenePalettePlanV2, ScenePaletteRequestV1, ScenePaletteRequestV2, ScenePaletteRequestV3,
-    TilePaletteRequestV1, TilePaletteRequestV2, TilePaletteRequestV3, plan_scene_palettes,
-    plan_scene_palettes_v3, plan_scene_palettes_v3_with_baseline,
+    PaletteAssetOriginV1, PaletteCandidateReportV3, PaletteCandidateSelectionV3,
+    PaletteConstraintsV1, PaletteDiagnosticCodeV1, PaletteDiagnosticV1, PaletteTileIdentityV1,
+    PaletteTileRegionV1, PlannedTilePaletteV1, PlannedTilePaletteV2, PlannedTilePaletteV3,
+    SCENE_PALETTE_PLAN_SCHEMA, SCENE_PALETTE_PLAN_V2_SCHEMA, SCENE_PALETTE_PLAN_V3_SCHEMA,
+    SCENE_PALETTE_REQUEST_SCHEMA, SCENE_PALETTE_REQUEST_V2_SCHEMA,
+    SCENE_PALETTE_REQUEST_V3_SCHEMA, SceneGraphicGroupId, SceneGroupContinuityReport,
+    SceneOklabMetrics, ScenePalettePlanV1, ScenePalettePlanV2, ScenePaletteRequestV1,
+    ScenePaletteRequestV2, ScenePaletteRequestV3, SharedColorEntry, SharedColorRegistry,
+    TilePaletteRequestV1, TilePaletteRequestV2, TilePaletteRequestV3, bgr9_to_oklab,
+    build_shared_color_registry, evaluate_group_continuity, evaluate_oklab_error,
+    graphic_group_for_identity, oklab_distance_sq, plan_scene_palettes,
     plan_scene_palettes_quantized, plan_scene_palettes_quantized_with_baseline,
+    plan_scene_palettes_v3, plan_scene_palettes_v3_candidates, plan_scene_palettes_v3_with_baseline,
 };
 pub use palette::bgr9_weighted_distance_sq;
 pub use tiles::{
@@ -395,5 +399,71 @@ mod tests {
         unknown_asset.assets.clear();
         let diagnostics = plan_scene_palettes_v3(&unknown_asset).expect_err("unknown asset rejected");
         assert_eq!(diagnostics[0].code, PaletteDiagnosticCodeV1::UnknownAssetIdentity);
+    }
+
+    #[test]
+    fn pal02_07b_c_d_continuity_registry_and_candidate_selection_are_deterministic() {
+        let asset = PaletteAssetIdentityV1 {
+            category: PaletteAssetCategoryV1::ChipSet,
+            logical_name: "Interior".to_owned(),
+            source_sha256: "c".repeat(64),
+            origin: PaletteAssetOriginV1::Project,
+        };
+        let mut tiles = Vec::new();
+        // Metatile 0 (4 quadrants) with warm colors + minority lilac accent
+        for q in 0u16..4 {
+            tiles.push(TilePaletteRequestV3 {
+                identity: PaletteTileIdentityV1 {
+                    asset: asset.clone(),
+                    region: PaletteTileRegionV1::LowerStatic,
+                    source_tile_index: q,
+                },
+                color_histogram: if q == 0 {
+                    vec![(0x00E, 20), (0x04E, 20), (0xE2E, 2)]
+                } else {
+                    vec![(0x00E, 20), (0x04E, 20)]
+                },
+                constraints: PaletteConstraintsV1 {
+                    allowed_bank_mask: 0b0011,
+                    transparent_index: None,
+                    priority: 2,
+                },
+            });
+        }
+        // Metatile 1 (4 quadrants) with cool colors
+        for q in 4u16..8 {
+            tiles.push(TilePaletteRequestV3 {
+                identity: PaletteTileIdentityV1 {
+                    asset: asset.clone(),
+                    region: PaletteTileRegionV1::LowerStatic,
+                    source_tile_index: q,
+                },
+                color_histogram: vec![(0xE00, 20), (0xE40, 20), (0xEC0, 12)],
+                constraints: PaletteConstraintsV1 {
+                    allowed_bank_mask: 0b0011,
+                    transparent_index: None,
+                    priority: 2,
+                },
+            });
+        }
+        let request = ScenePaletteRequestV3 {
+            schema: SCENE_PALETTE_REQUEST_V3_SCHEMA.to_owned(),
+            scene_id: "pal02-07bcd".to_owned(),
+            assets: vec![asset],
+            tiles,
+        };
+
+        let registry = build_shared_color_registry(&request);
+        assert_eq!(registry.unique_bgr9_count, 6);
+        assert!(registry.minority_detail_colors >= 1);
+
+        let sel_a = plan_scene_palettes_v3_candidates(&request, None).expect("candidates");
+        let sel_b = plan_scene_palettes_v3_candidates(&request, None).expect("candidates");
+        assert_eq!(sel_a, sel_b);
+        assert_eq!(sel_a.candidates.len(), 2);
+        let cont = evaluate_group_continuity(&sel_a.plan);
+        assert_eq!(cont.total_groups, 2);
+        assert_eq!(cont.split_bank_groups, 0);
+        assert_eq!(cont.coherence_ppm, 1_000_000);
     }
 }

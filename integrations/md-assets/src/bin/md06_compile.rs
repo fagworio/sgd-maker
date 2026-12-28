@@ -4,7 +4,7 @@ use sgd_maker_md_assets::{
     ScenePaletteImageRegionV1, SpriteRectSpec, VdpSceneBudget, adapt_image_nearest,
     adapt_scene_palette_plan_v3, apply_scene_palette_plan,
     apply_scene_palette_plan_to_image_regions_v3, build_map_tile_trace,
-    collect_scene_palette_image_regions, collect_scene_palette_request,
+    collect_scene_palette_image_regions, collect_scene_palette_request_with_event_tiles,
     encode_event_character_frames, encode_sprite_rect_column_major, evaluate_scene_budget,
     extract_battlecharset_pose_48x48, extract_charset_frames_24x32, extract_chipset_sheets,
     extract_system_ui_slices, find_project_ir_map, pad_center_image,
@@ -17,14 +17,16 @@ use sgd_maker_md_battle::{
     UnsupportedBattlePolicy, compile_battle_database, emit_sgdk_battle_header,
 };
 use sgd_maker_md_event::{
-    EventDiagnostic, MAX_ACTIVE_NPCS, NO_EVENT_GRAPHIC, UnsupportedOpcodePolicy, compile_events,
+    EventDiagnostic, MAX_ACTIVE_NPCS, NO_EVENT_GRAPHIC, UnsupportedOpcodePolicy,
+    compile_events_with_options,
     emit_sgdk_events_header,
 };
 use sgd_maker_md_gfx::{
     MdPalette, PaletteAssetCategoryV1, PaletteAssetIdentityV1, PaletteAssignmentPlanV3,
-    PaletteDiagnosticV1, PaletteTileRegionV1, ScenePaletteRequestV3, Tile8x8,
-    bgr9_weighted_distance_sq, deduplicate_tiles_with_flips, plan_scene_palettes,
-    plan_scene_palettes_v3_with_baseline, rgb_to_md_bgr9,
+    PaletteCandidateReportV3, PaletteDiagnosticV1, PaletteTileRegionV1, SceneGroupContinuityReport,
+    ScenePaletteRequestV3, Tile8x8, bgr9_weighted_distance_sq, deduplicate_tiles_with_flips,
+    evaluate_group_continuity, plan_scene_palettes, plan_scene_palettes_v3_candidates,
+    rgb_to_md_bgr9,
 };
 use sgd_maker_md_ir::{
     IrChoiceCancelMode, IrEventCommand, IrEventLayer, IrEventPage, IrEventTrigger, IrMap,
@@ -410,6 +412,12 @@ struct Md08AssetBuildReport {
     scene_palette_v3_applied_asset_count: usize,
     scene_palette_v3_applied_tile_count: usize,
     scene_palette_v3_applied_bank_tile_counts: [usize; 4],
+    scene_palette_v3_selected_strategy: String,
+    scene_palette_v3_continuity: SceneGroupContinuityReport,
+    scene_palette_v3_shared_colors_unique: usize,
+    scene_palette_v3_shared_colors_recycled_pairs: usize,
+    scene_palette_v3_shared_colors_minority: usize,
+    scene_palette_v3_candidates: Vec<PaletteCandidateReportV3>,
     battle_scene_palette_schema: String,
     battle_scene_palette_assets: Vec<PaletteAssetIdentityV1>,
     battle_scene_palette_asset_metrics: Vec<ScenePaletteV3AssetMetric>,
@@ -1461,6 +1469,70 @@ fn write_event_graphic_tiles_c(
     Ok(())
 }
 
+fn write_event_tile_graphic_tiles_c(
+    out: &mut String,
+    tile_graphics: &[Vec<[u8; 32]>],
+    palettes: &[u8],
+) -> Result<(), String> {
+    if tile_graphics.len() != palettes.len() {
+        return Err(format!(
+            "event tile graphic count {} disagrees with palette count {}",
+            tile_graphics.len(),
+            palettes.len()
+        ));
+    }
+    out.push_str("#define MD08_EVENT_TILE_GRAPHIC_TILES_PER_FRAME 4\n");
+    out.push_str(
+        "static const u32 md08_event_tile_graphics[MD04_EVENT_TILE_GRAPHIC_STORAGE_COUNT][4][8] = {\n",
+    );
+    if tile_graphics.is_empty() {
+        out.push_str("    { { 0 } },\n");
+    } else {
+        for (asset_index, tiles) in tile_graphics.iter().enumerate() {
+            if tiles.len() != 4 {
+                return Err(format!(
+                    "event tile graphic asset {asset_index} has {} tiles; expected 4",
+                    tiles.len()
+                ));
+            }
+            out.push_str("    {\n");
+            for tile in tiles {
+                out.push_str("        {");
+                for word in 0..8 {
+                    let value = u32::from_be_bytes([
+                        tile[word * 4],
+                        tile[word * 4 + 1],
+                        tile[word * 4 + 2],
+                        tile[word * 4 + 3],
+                    ]);
+                    out.push_str(&format!("0x{value:08X}"));
+                    if word < 7 {
+                        out.push(',');
+                    }
+                }
+                out.push_str("},\n");
+            }
+            out.push_str("    },\n");
+        }
+    }
+    out.push_str("};\n\n");
+    out.push_str(
+        "static const u8 md08_event_tile_palettes[MD04_EVENT_TILE_GRAPHIC_STORAGE_COUNT] = {\n    ",
+    );
+    if palettes.is_empty() {
+        out.push('0');
+    } else {
+        for (idx, pal) in palettes.iter().enumerate() {
+            if idx > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&pal.to_string());
+        }
+    }
+    out.push_str("\n};\n\n");
+    Ok(())
+}
+
 fn validate_event_graphic_asset_ids(asset_ids: impl IntoIterator<Item = u8>) -> Result<(), String> {
     for (table_index, asset_id) in asset_ids.into_iter().enumerate() {
         if usize::from(asset_id) != table_index {
@@ -1687,14 +1759,60 @@ fn main() -> Result<(), String> {
             }],
         }],
     };
+    let source_chipset = map_audit
+        .chipsets
+        .get(&source_map.chipset_id)
+        .ok_or_else(|| {
+            format!(
+                "map {} references missing ChipSet {}",
+                source_map.id, source_map.chipset_id
+            )
+        })?;
+    let chipset =
+        resolver.load_indexed_image(AssetCategory::ChipSet, &source_chipset.chipset_name)?;
+    let raw_chipset_sheets = extract_chipset_sheets(&chipset)?;
+
     let event_source_map =
         select_event_map_for_asset_mode(source_ir_map, &demo_ir_map, cfg.require_real_assets);
+    let mut opaque_event_upper_tiles = BTreeSet::new();
+    for event in &event_source_map.events {
+        for page in &event.pages {
+            if page.graphic.character_name.is_empty()
+                && page.graphic.character_index > 0
+                && let Ok(tile_idx) = u8::try_from(page.graphic.character_index)
+                && usize::from(tile_idx) < 144
+            {
+                let col = usize::from(tile_idx) % 6;
+                let row = usize::from(tile_idx) / 6;
+                let px0 = col * 16;
+                let py0 = row * 16;
+                let mut has_opaque = false;
+                for dy in 0..16 {
+                    let row_start = (py0 + dy) * raw_chipset_sheets.upper_sheet_width + px0;
+                    if raw_chipset_sheets.upper_sheet_indices[row_start..row_start + 16]
+                        .iter()
+                        .any(|&idx| idx != 0)
+                    {
+                        has_opaque = true;
+                        break;
+                    }
+                }
+                if has_opaque {
+                    opaque_event_upper_tiles.insert(tile_idx);
+                }
+            }
+        }
+    }
     let event_opcode_policy = if cfg.skip_unsupported_event_commands {
         UnsupportedOpcodePolicy::SkipWithDiagnostic
     } else {
         UnsupportedOpcodePolicy::Reject
     };
-    let compiled_events = compile_events(&[event_source_map], event_opcode_policy)?;
+    let compiled_events = compile_events_with_options(
+        &[event_source_map],
+        event_opcode_policy,
+        Some(&opaque_event_upper_tiles),
+    )?;
     if compiled_events.events.len() > MAX_ACTIVE_NPCS {
         return Err(format!(
             "selected event map id={} has {} events; MD08 runtime supports at most {} active event slots",
@@ -1706,16 +1824,18 @@ fn main() -> Result<(), String> {
     let compiled_event_graphic_page_count = compiled_events
         .pages
         .iter()
-        .filter(|page| page.has_graphic)
+        .filter(|page| page.has_graphic || page.tile_graphic_asset_id != NO_EVENT_GRAPHIC)
         .count();
     let compiled_event_graphic_event_count = event_source_map
         .events
         .iter()
         .filter(|event| {
-            event
-                .pages
-                .iter()
-                .any(|page| !page.graphic.character_name.is_empty())
+            event.pages.iter().any(|page| {
+                !page.graphic.character_name.is_empty()
+                    || (page.graphic.character_index > 0
+                        && u8::try_from(page.graphic.character_index)
+                            .is_ok_and(|idx| opaque_event_upper_tiles.contains(&idx)))
+            })
         })
         .count();
     // The runtime loads one map at a time, and graphic slots are reused per map.
@@ -1731,15 +1851,6 @@ fn main() -> Result<(), String> {
     let event_sprite_vram_tiles_reserved = event_sprite_vram_slot_count * 12;
     let event_sprite_vram_bytes_reserved = event_sprite_vram_tiles_reserved * 32;
     let event_graphic_sprite_dma_bytes_per_frame = event_sprite_vram_bytes_reserved;
-    let source_chipset = map_audit
-        .chipsets
-        .get(&source_map.chipset_id)
-        .ok_or_else(|| {
-            format!(
-                "map {} references missing ChipSet {}",
-                source_map.id, source_map.chipset_id
-            )
-        })?;
     let project_battle = select_project_battle_data(ir_document, cfg.troop_id)?;
     let selected_actor = project_battle.actor_assets.first().ok_or_else(|| {
         "project battle database has no actor battler animation; real-asset mode refuses placeholders".to_owned()
@@ -1753,14 +1864,18 @@ fn main() -> Result<(), String> {
     let exploration_character =
         resolve_project_exploration_character(&ir_document.actors, selected_actor.actor_id)?;
 
-    let chipset =
-        resolver.load_indexed_image(AssetCategory::ChipSet, &source_chipset.chipset_name)?;
+    let extra_event_upper_tiles: Vec<u16> = opaque_event_upper_tiles
+        .iter()
+        .copied()
+        .map(u16::from)
+        .collect();
     // PAL2 carries character sprites and PAL3 the System/HUD in this runtime scene,
     // so the map request may use PAL0/PAL1. This is a scene constraint, not a category rule.
-    let mut scene_palette_collection = collect_scene_palette_request(
+    let mut scene_palette_collection = collect_scene_palette_request_with_event_tiles(
         format!("map-{}", source_map.id),
         &chipset,
         source_map,
+        &extra_event_upper_tiles,
         0b0011,
     )?;
     let scene_palette_plan = plan_scene_palettes(&scene_palette_collection.request);
@@ -2003,24 +2118,24 @@ fn main() -> Result<(), String> {
     )?;
     let baseline_exp_pal0 = exp_pal0.clone();
     let mut exp_pal1 = exp_pal0.clone();
-    let mut scene_palette_plan_v3 = plan_scene_palettes_v3_with_baseline(
+    let scene_palette_selection_v3 = plan_scene_palettes_v3_candidates(
         &scene_palette_collection.request_v3,
-        &baseline_exp_pal0,
-        0,
+        Some((&baseline_exp_pal0, 0)),
     )
     .map_err(|diagnostics| format!("scene palette v3 planning failed: {diagnostics:?}"))?;
+    let mut scene_palette_plan_v3 = scene_palette_selection_v3.plan.clone();
     preserve_scene_palette_bank_baseline(
         &scene_palette_collection.request_v3,
         &mut scene_palette_plan_v3,
         3,
         &legacy_sys_pal,
     )?;
-    let mut battle_scene_palette_plan_v3 = plan_scene_palettes_v3_with_baseline(
+    let battle_scene_palette_selection_v3 = plan_scene_palettes_v3_candidates(
         &battle_palette_request,
-        &legacy_bat_pal1,
-        1,
+        Some((&legacy_bat_pal1, 1)),
     )
     .map_err(|diagnostics| format!("battle scene palette v3 planning failed: {diagnostics:?}"))?;
+    let mut battle_scene_palette_plan_v3 = battle_scene_palette_selection_v3.plan.clone();
     preserve_scene_palette_bank_baseline(
         &battle_palette_request,
         &mut battle_scene_palette_plan_v3,
@@ -2959,6 +3074,56 @@ fn main() -> Result<(), String> {
     out.push_str("};\n\n");
     write_event_graphic_tiles_c(&mut out, &event_graphic_frames)?;
 
+    let active_upper_sheet = if cfg.use_scene_palette_v2 {
+        &scene_palette_v2_sheets
+    } else {
+        &chipset_sheets
+    };
+    let mut event_tile_graphics = Vec::with_capacity(compiled_events.tile_graphic_assets.len());
+    let mut event_tile_palettes = Vec::with_capacity(compiled_events.tile_graphic_assets.len());
+    for asset in &compiled_events.tile_graphic_assets {
+        let col = usize::from(asset.upper_tile_index) % 6;
+        let row = usize::from(asset.upper_tile_index) / 6;
+        let px0 = col * 16;
+        let py0 = row * 16;
+        let mut pixels = vec![0u8; 16 * 16];
+        for dy in 0..16 {
+            let row_start = (py0 + dy) * active_upper_sheet.upper_sheet_width + px0;
+            for dx in 0..16 {
+                let mut px = active_upper_sheet.upper_sheet_indices[row_start + dx];
+                if asset.translucent && px != 0 && (dx + dy) % 2 == 0 {
+                    px = 0;
+                }
+                pixels[dy * 16 + dx] = px;
+            }
+        }
+        let tiles = encode_sprite_rect_column_major(&pixels, 16, 0, 0, 2, 2);
+        let bank = if cfg.use_scene_palette_v2 {
+            let mut bank_counts = [0usize; 4];
+            for q in 0u16..4 {
+                if let Some(&b) = applied_scene_palette.palette_ids_by_tile.get(
+                    &PaletteTileSource::UpperStatic {
+                        tile_index: u16::from(asset.upper_tile_index) * 4 + q,
+                    },
+                ) && usize::from(b) < 4
+                {
+                    bank_counts[usize::from(b)] += 1;
+                }
+            }
+            bank_counts
+                .iter()
+                .enumerate()
+                .max_by_key(|&(_, count)| count)
+                .map(|(idx, _)| idx as u8)
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        event_tile_graphics.push(tiles);
+        event_tile_palettes.push(bank);
+    }
+    write_event_tile_graphic_tiles_c(&mut out, &event_tile_graphics, &event_tile_palettes)?;
+
     out.push_str(
         "static const u32 md08_battle_hero_poses[MD08_BATTLE_ACTOR_COUNT][4][36][8] = {\n",
     );
@@ -3260,6 +3425,16 @@ fn main() -> Result<(), String> {
         } else {
             [0; 4]
         },
+        scene_palette_v3_selected_strategy: scene_palette_selection_v3.selected_strategy,
+        scene_palette_v3_continuity: evaluate_group_continuity(&scene_palette_plan_v3),
+        scene_palette_v3_shared_colors_unique: scene_palette_selection_v3.registry.unique_bgr9_count,
+        scene_palette_v3_shared_colors_recycled_pairs: scene_palette_selection_v3
+            .registry
+            .recycled_equivalent_pairs,
+        scene_palette_v3_shared_colors_minority: scene_palette_selection_v3
+            .registry
+            .minority_detail_colors,
+        scene_palette_v3_candidates: scene_palette_selection_v3.candidates,
         battle_scene_palette_schema: battle_palette_request.schema.clone(),
         battle_scene_palette_assets: battle_palette_request.assets.clone(),
         battle_scene_palette_asset_metrics: scene_palette_v3_group_metrics(
@@ -3300,7 +3475,11 @@ fn main() -> Result<(), String> {
         } else {
             [0; 4]
         },
-        map_storage_budget: evaluate_map_budget(&compiled_maps, 0),
+        map_storage_budget: evaluate_map_budget(
+            &compiled_maps,
+            12 + event_sprite_vram_tiles_reserved
+                + compiled_events.tile_graphic_assets.len() * 4,
+        ),
         selected_troop_id: project_battle.selected_troop_id,
         selected_troop_members: project_battle
             .document

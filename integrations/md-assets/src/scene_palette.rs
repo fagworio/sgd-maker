@@ -151,6 +151,17 @@ pub fn collect_scene_palette_request(
     map: &MapSource,
     allowed_banks: u8,
 ) -> Result<ScenePaletteCollectionV1, String> {
+    collect_scene_palette_request_with_event_tiles(scene_id, chipset, map, &[], allowed_banks)
+}
+
+/// Collects unique 8x8 source tiles referenced by map layers, event upper tiles, and animations.
+pub fn collect_scene_palette_request_with_event_tiles(
+    scene_id: impl Into<String>,
+    chipset: &DecodedAssetImage,
+    map: &MapSource,
+    extra_upper_tile_indices: &[u16],
+    allowed_banks: u8,
+) -> Result<ScenePaletteCollectionV1, String> {
     let scene_id = scene_id.into();
     if map.width.checked_mul(map.height).map(|n| n as usize)
         != Some(map.lower_layer.len())
@@ -194,6 +205,11 @@ pub fn collect_scene_palette_request(
             Some(_) => {}
             None if upper == 0 => {}
             None => return Err(format!("unsupported upper tile {upper}")),
+        }
+    }
+    for &index in extra_upper_tile_indices {
+        if index != 0 {
+            add_static_sources(&mut usage, index, true);
         }
     }
 

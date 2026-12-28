@@ -1,5 +1,19 @@
 # Checkpoint MD08 — composição de batalha e formação dinâmica
 
+## Continuação PAL.02.07-A..E — tile-events, continuidade e seleção OKLab (2026-12-28)
+
+- **Baseline/branch/worktree:** `main@6e862bc`, `feat/md08-pal02-actor-graphics-selection`, `/home/joaofagner/workfolder/sgd-maker-md08-pal02-actor-selection`. Locks `megadrive` e `shared-architecture` adquiridos por `agy-pal02-seq-20261228`.
+- **Alterações:**
+  - `md-event` (`compiler.rs`, `codegen.rs`, `lib.rs`, `tests/md04_event_compiler.rs`): suporte a `compile_events_with_options` e `Md04EventTileGraphicSpec` para eventos baseados em tile opaco do ChipSet (`character_name == ""` e `character_index > 0`).
+  - `md-assets` (`scene_palette.rs`, `lib.rs`, `bin/md06_compile.rs`): coleta de `extra_upper_tile_indices` de eventos, emissão de `md08_event_tile_graphics` / `md08_event_tile_palettes`, uso de `plan_scene_palettes_v3_candidates` e correção de `map_storage_budget.sprite_vram_bytes` (`1792` bytes / 56 tiles).
+  - `md-gfx` (`scene_palette.rs`, `lib.rs`): `SceneGraphicGroupId` + `evaluate_group_continuity`, `bgr9_to_oklab`/`oklab_distance_sq`, `SharedColorRegistry`, `evaluate_oklab_error` e `plan_scene_palettes_v3_candidates`.
+  - `experiments/md08-real-rtp-graphics` (`src/event_sprite.h`, `src/event_sprite.c`, `src/main.c`, `tests/stubs/md06_assets_test.h`, `tests/event_vm_menu_test.c`): `facing_dir = 2` (Down) e renderização `SPRITE_SIZE(2,2)` para tile-events.
+- **Evidências:**
+  - Duas builds limpas determinísticas (`QA_AUTODEMO=0 MD08_SCENE_PALETTE_V2=1 MD08_EVENT_SKIP_UNSUPPORTED=1`): ROM `6574de3219e6d56a19a08140beece67dd71c8b3d79fcf149ab9ba5499e86b52e`, header `c5ce6f25ce3364916cc8853509011ad89e0095b7104edcd3aec5eb0a5e738caf`, relatório `644c8e67e2d12a4dab7679c7db3aeffeabd0c6c3bc131cff0ef31a51d7491366`.
+  - Captura BlastEm `cdec2118702fc93ada744e41ed0925ee5dd600e91fcbe94a5f7c5eb3cbc0c2d5`, prancha 5 estágios `b559a031a590f3dc3b2cdcca002ffa3a72636e47e59edd9aeda04287aa463ce`.
+- **Testes:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (391 aprovados, 7 ignorados), `make test` C, `git diff --check`, e clippy+test nos 7 crates MD (`md-ir` 21, `md-assets` 66, `md-gfx` 15, `md-map` 23, `md-event` 25, `md-battle` 10, `md-audio` 4) passaram.
+- **Pendências:** 86 opcodes em modo diagnóstico (`OP_NOP`), `PAL.02.07-F` (homologação gameplay/áudio/batalha/SRAM) e `PAL.02.08` (consolidação/ativação padrão).
+
 ## Continuação PAL.02.07-A — eventos reais e menus (2026-12-22)
 
 - Objetivo desta fatia: deixar `md06_compile` selecionar os eventos do mapa real em `--require-real-assets`, sem substituir por evento sintético, e habilitar só os comandos de menu/choices necessários para compilar Map0002. `graphic_name`/IDs por asset e renderização ainda não foram concluídos.

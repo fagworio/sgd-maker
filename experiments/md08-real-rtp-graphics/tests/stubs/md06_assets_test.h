@@ -11,6 +11,8 @@
 #define MD04_EVENT_COUNT 1
 #define MD04_EVENT_GRAPHIC_COUNT 1
 #define MD04_EVENT_GRAPHIC_STORAGE_COUNT 1
+#define MD04_EVENT_TILE_GRAPHIC_COUNT 1
+#define MD04_EVENT_TILE_GRAPHIC_STORAGE_COUNT 1
 #define MD04_NO_EVENT_GRAPHIC 255
 #define MD04_PAGE_COUNT 3
 #define MD04_STRING_COUNT 1
@@ -53,6 +55,7 @@ typedef struct {
     u8 has_graphic;
     u8 graphic_asset_id;
     u8 graphic_index;
+    u8 tile_graphic_asset_id;
     u8 direction;
     u8 pattern;
     u8 translucent;
@@ -66,9 +69,16 @@ typedef struct {
     u8 translucent;
 } Md04EventGraphicSpec;
 
+typedef struct {
+    u8 tile_asset_id;
+    u8 upper_tile_index;
+    u8 translucent;
+} Md04EventTileGraphicSpec;
+
 extern const Md04EventSpec md04_events[MD04_EVENT_COUNT];
 extern const Md04PageSpec md04_pages[MD04_PAGE_COUNT];
 extern const Md04EventGraphicSpec md04_event_graphics[MD04_EVENT_GRAPHIC_STORAGE_COUNT];
+extern const Md04EventTileGraphicSpec md04_event_tile_graphics[MD04_EVENT_TILE_GRAPHIC_STORAGE_COUNT];
 extern const u8 md04_bytecode[MD04_BYTECODE_LEN];
 extern const u16 md04_string_offsets[MD04_STRING_COUNT];
 extern const u8 md04_string_blob[MD04_STRING_BLOB_LEN];

@@ -10,6 +10,7 @@ pub use bytecode::{
 };
 pub use codegen::emit_sgdk_events_header;
 pub use compiler::{
-    CompiledEvent, CompiledEventGraphicAsset, CompiledEventSet, CompiledPage, EventBudgetReport,
-    EventDiagnostic, UnsupportedOpcodePolicy, compile_events,
+    CompiledEvent, CompiledEventGraphicAsset, CompiledEventSet, CompiledEventTileGraphicAsset,
+    CompiledPage, EventBudgetReport, EventDiagnostic, UnsupportedOpcodePolicy, compile_events,
+    compile_events_with_options,
 };

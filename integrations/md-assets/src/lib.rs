@@ -29,7 +29,8 @@ pub use scene_palette::{
     AppliedScenePaletteRegionsV3, AppliedScenePaletteV2, ScenePaletteCollectionV1,
     ScenePaletteImageRegionV1, adapt_scene_palette_plan_v3, apply_scene_palette_plan,
     apply_scene_palette_plan_to_image_regions_v3, collect_scene_palette_image_regions,
-    collect_scene_palette_request, render_scene_palette_preview_rgb, source_tile_regions,
+    collect_scene_palette_request, collect_scene_palette_request_with_event_tiles,
+    render_scene_palette_preview_rgb, source_tile_regions,
 };
 pub use sheets::{
     ChipsetSheets, SystemUiSlices, adapt_image_nearest, encode_event_character_frames,

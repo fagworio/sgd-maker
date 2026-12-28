@@ -460,3 +460,31 @@ fn md04_rejects_control_characters_in_event_graphic_names() {
 
     assert!(error.contains("invalid path-like event graphic name"));
 }
+
+#[test]
+fn md04_compiles_opaque_tile_event_graphics_and_skips_transparent_tiles() {
+    use sgd_maker_md_event::compile_events_with_options;
+    use std::collections::BTreeSet;
+
+    let mut maps = sample_maps();
+    maps[0].events[0].pages[0].graphic.character_name = String::new();
+    maps[0].events[0].pages[0].graphic.character_index = 46;
+    maps[0].events[0].pages[1].graphic.character_name = String::new();
+    maps[0].events[0].pages[1].graphic.character_index = 2;
+    let refs = maps.iter().collect::<Vec<_>>();
+    let opaque = BTreeSet::from([46u8]);
+
+    let compiled =
+        compile_events_with_options(&refs, UnsupportedOpcodePolicy::Reject, Some(&opaque))
+            .expect("opaque upper tile event compiles");
+    assert_eq!(compiled.tile_graphic_assets.len(), 1);
+    assert_eq!(compiled.tile_graphic_assets[0].upper_tile_index, 46);
+    assert_eq!(compiled.pages[0].tile_graphic_asset_id, 0);
+    assert_eq!(compiled.pages[0].tile_graphic_index, 46);
+    assert!(!compiled.pages[0].has_graphic);
+    assert_eq!(compiled.pages[1].tile_graphic_asset_id, NO_EVENT_GRAPHIC);
+
+    let header = emit_sgdk_events_header(&compiled);
+    assert!(header.contains("#define MD04_EVENT_TILE_GRAPHIC_COUNT 1"));
+    assert!(header.contains("md04_event_tile_graphics[1]"));
+}

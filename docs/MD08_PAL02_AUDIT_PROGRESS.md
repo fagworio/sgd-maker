@@ -1,5 +1,13 @@
 # Auditoria e progresso de tileset — PAL.02
 
+## Atualização 2026-12-28 — PAL.02.07-A..E (tile-events, OKLab e continuidade) — IN_PROGRESS
+
+- **Tile-events e direção inicial (`PAL.02.07-A`):** `md-event::compile_events_with_options` e `md06_compile` agora indexam eventos baseados em tile opaco do ChipSet (`character_name == ""` e `character_index > 0`), cobrindo `ev 18` (`Basement`, `idx=46`, escada), `ev 1` (`DIARY`, `idx=79`, livro) e `ev 3..10, 12..15` (`idx=2,4,5`, copas de árvore `AbovePlayer`). `main.c` corrige `facing_dir = 2` (Down) e renderiza `SPRITE_SIZE(2,2)` com a paleta `PAL0`/`PAL1` do ChipSet via `event_tile_sprite_resolve`.
+- **Agrupamento, registro OKLab e seleção (`PAL.02.07-B/C/D`):** `md-gfx::scene_palette` adicionou `SceneGraphicGroupId` + `evaluate_group_continuity`, `SharedColorRegistry` + `bgr9_to_oklab`/`oklab_distance_sq`, e `plan_scene_palettes_v3_candidates`. Em Map0002, `oklab_group_continuity` venceu `baseline_protected` e `free_bgr9_frequency` (`mean_oklab_delta_x1000` `27→22`, `p95` `124→95`, `max` `262→204`, `coherence_ppm = 982_436`, 71 grupos).
+- **Orçamento físico (`PAL.02.07-E`):** `map_storage_budget.sprite_vram_bytes = 1792` (56 tiles), `total_vram_bytes = 19008 <= 65536` (`vram_fits = true`).
+- **ROM e evidências:** duas builds limpas idênticas `6574de3219e6d56a19a08140beece67dd71c8b3d79fcf149ab9ba5499e86b52e` (262.144 bytes); header `c5ce6f25ce3364916cc8853509011ad89e0095b7104edcd3aec5eb0a5e738caf`; relatório `644c8e67e2d12a4dab7679c7db3aeffeabd0c6c3bc131cff0ef31a51d7491366`. Captura BlastEm `cdec2118702fc93ada744e41ed0925ee5dd600e91fcbe94a5f7c5eb3cbc0c2d5`; prancha 5 estágios `b559a031a590f3dc3b2cdcca002ffa3a72636e47e59edd9aeda04287aa463ce`.
+- **Limites:** PAL.02 segue opt-in; 86 opcodes continuam no-op diagnóstico em `--event-skip-unsupported`; homologação completa `PAL.02.07-F` e `PAL.02.08` seguem pendentes.
+
 ## Estado mais recente — 2026-12-22 — IN_PROGRESS
 
 - Root cause de seleção corrigida: Project Core já expõe `character_index`, mas `IrActor` o descartava e `md06_compile` fixava `Actor1`/slot 0. IR 1.4 preserva o campo opcional; o compilador resolve o primeiro ator da party pelo ID, charset e índice reais. Build QA selecionou ator 1 → `Actor4`, índice 0. Ausências, nomes path-like e índices fora de `0..8` falham fechados.

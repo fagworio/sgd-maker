@@ -53,6 +53,10 @@ pub struct CompiledPage {
     pub graphic_asset_id: u8,
     pub graphic_name: String,
     pub graphic_index: u8,
+    #[serde(default = "default_no_event_graphic")]
+    pub tile_graphic_asset_id: u8,
+    #[serde(default)]
+    pub tile_graphic_index: u8,
     pub direction: u8,
     #[serde(default)]
     pub pattern: u8,
@@ -67,6 +71,13 @@ pub struct CompiledEventGraphicAsset {
     pub asset_id: u8,
     pub name: String,
     pub character_index: u8,
+    pub translucent: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledEventTileGraphicAsset {
+    pub tile_asset_id: u8,
+    pub upper_tile_index: u8,
     pub translucent: bool,
 }
 
@@ -108,6 +119,8 @@ pub struct CompiledEventSet {
     pub pages: Vec<CompiledPage>,
     #[serde(default)]
     pub graphic_assets: Vec<CompiledEventGraphicAsset>,
+    #[serde(default)]
+    pub tile_graphic_assets: Vec<CompiledEventTileGraphicAsset>,
     pub bytecode: Vec<u8>,
     pub string_blob: Vec<u8>,
     pub string_offsets: Vec<u16>,
@@ -121,6 +134,8 @@ struct CompiledEventSetSerde {
     pages: Vec<CompiledPage>,
     #[serde(default)]
     graphic_assets: Vec<CompiledEventGraphicAsset>,
+    #[serde(default)]
+    tile_graphic_assets: Vec<CompiledEventTileGraphicAsset>,
     bytecode: Vec<u8>,
     string_blob: Vec<u8>,
     string_offsets: Vec<u16>,
@@ -138,6 +153,7 @@ impl<'de> Deserialize<'de> for CompiledEventSet {
             events: wire.events,
             pages: wire.pages,
             graphic_assets: wire.graphic_assets,
+            tile_graphic_assets: wire.tile_graphic_assets,
             bytecode: wire.bytecode,
             string_blob: wire.string_blob,
             string_offsets: wire.string_offsets,
@@ -161,8 +177,40 @@ impl CompiledEventSet {
                 ));
             }
         }
+        for (index, tile_asset) in self.tile_graphic_assets.iter().enumerate() {
+            if usize::from(tile_asset.tile_asset_id) != index {
+                return Err(format!(
+                    "event tile graphic asset id {} does not match table index {index}",
+                    tile_asset.tile_asset_id
+                ));
+            }
+        }
 
         for (page_index, page) in self.pages.iter().enumerate() {
+            if page.has_graphic && page.tile_graphic_asset_id != NO_EVENT_GRAPHIC {
+                return Err(format!(
+                    "compiled page {page_index} cannot have both CharSet and tile graphic assets"
+                ));
+            }
+            if page.tile_graphic_asset_id != NO_EVENT_GRAPHIC {
+                let tile_asset = self
+                    .tile_graphic_assets
+                    .get(usize::from(page.tile_graphic_asset_id))
+                    .ok_or_else(|| {
+                        format!(
+                            "compiled page {page_index} references missing tile graphic asset {}",
+                            page.tile_graphic_asset_id
+                        )
+                    })?;
+                if tile_asset.upper_tile_index != page.tile_graphic_index
+                    || tile_asset.translucent != page.translucent
+                {
+                    return Err(format!(
+                        "compiled page {page_index} tile graphic metadata disagrees with asset {}",
+                        page.tile_graphic_asset_id
+                    ));
+                }
+            }
             if !page.has_graphic {
                 if page.graphic_asset_id != NO_EVENT_GRAPHIC {
                     return Err(format!(
@@ -702,12 +750,29 @@ pub fn compile_events(
     maps: &[&IrMap],
     policy: UnsupportedOpcodePolicy,
 ) -> Result<CompiledEventSet, String> {
+    compile_events_with_options(maps, policy, None)
+}
+
+/// Compiles all map events from `maps`, optionally indexing opaque ChipSet upper-tile event graphics.
+pub fn compile_events_with_options(
+    maps: &[&IrMap],
+    policy: UnsupportedOpcodePolicy,
+    opaque_upper_tiles: Option<&BTreeSet<u8>>,
+) -> Result<CompiledEventSet, String> {
     let mut graphic_keys = BTreeSet::new();
+    let mut tile_graphic_keys = BTreeSet::new();
     for map in maps {
         for event in &map.events {
             for page in &event.pages {
                 let graphic = &page.graphic;
                 if graphic.character_name.is_empty() {
+                    if let Some(opaque_tiles) = opaque_upper_tiles
+                        && graphic.character_index > 0
+                        && let Ok(tile_idx) = u8::try_from(graphic.character_index)
+                        && opaque_tiles.contains(&tile_idx)
+                    {
+                        tile_graphic_keys.insert((tile_idx, graphic.translucent));
+                    }
                     continue;
                 }
                 validate_graphic_name(&graphic.character_name, map.id, event.id, page.id)?;
@@ -756,6 +821,34 @@ pub fn compile_events(
             (
                 (asset.name.clone(), asset.character_index, asset.translucent),
                 asset.asset_id,
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+
+    if tile_graphic_keys.len() > usize::from(NO_EVENT_GRAPHIC) {
+        return Err(format!(
+            "event tile graphic asset count {} exceeds supported maximum {}",
+            tile_graphic_keys.len(),
+            NO_EVENT_GRAPHIC
+        ));
+    }
+    let tile_graphic_assets = tile_graphic_keys
+        .into_iter()
+        .enumerate()
+        .map(
+            |(index, (upper_tile_index, translucent))| CompiledEventTileGraphicAsset {
+                tile_asset_id: index as u8,
+                upper_tile_index,
+                translucent,
+            },
+        )
+        .collect::<Vec<_>>();
+    let tile_graphic_asset_id_by_key = tile_graphic_assets
+        .iter()
+        .map(|asset| {
+            (
+                (asset.upper_tile_index, asset.translucent),
+                asset.tile_asset_id,
             )
         })
         .collect::<BTreeMap<_, _>>();
@@ -836,6 +929,28 @@ pub fn compile_events(
                 } else {
                     NO_EVENT_GRAPHIC
                 };
+                let tile_graphic_index = if !has_graphic
+                    && let Some(opaque_tiles) = opaque_upper_tiles
+                    && page.graphic.character_index > 0
+                    && let Ok(tile_idx) = u8::try_from(page.graphic.character_index)
+                    && opaque_tiles.contains(&tile_idx)
+                {
+                    tile_idx
+                } else {
+                    0
+                };
+                let tile_graphic_asset_id = if tile_graphic_index > 0 {
+                    *tile_graphic_asset_id_by_key
+                        .get(&(tile_graphic_index, page.graphic.translucent))
+                        .ok_or_else(|| {
+                            format!(
+                                "map_id={} event_id={} page_id={}: event tile graphic asset was not indexed",
+                                map.id, ev.id, page.id
+                            )
+                        })?
+                } else {
+                    NO_EVENT_GRAPHIC
+                };
                 let sw_a = match page.condition.switch_a_id {
                     Some(id) => validate_switch_id(id)? + 1,
                     None => 0,
@@ -893,6 +1008,8 @@ pub fn compile_events(
                     graphic_asset_id,
                     graphic_name: page.graphic.character_name,
                     graphic_index,
+                    tile_graphic_asset_id,
+                    tile_graphic_index,
                     direction: page.graphic.direction,
                     pattern: page.graphic.pattern,
                     translucent: page.graphic.translucent,
@@ -916,8 +1033,9 @@ pub fn compile_events(
     }
 
     let metadata_rom_bytes = compiled_events.len() * 12
-        + compiled_pages.len() * 32
+        + compiled_pages.len() * 34
         + graphic_assets.len() * 3
+        + tile_graphic_assets.len() * 3
         + strings.offsets.len() * 2;
     let total_rom_bytes = bytecode.len() + strings.blob.len() + metadata_rom_bytes;
     let switch_ram_bytes = MAX_SWITCHES / 8; // 32 bytes bitset
@@ -948,6 +1066,7 @@ pub fn compile_events(
         events: compiled_events,
         pages: compiled_pages,
         graphic_assets,
+        tile_graphic_assets,
         bytecode,
         string_blob: strings.blob,
         string_offsets: strings.offsets,

@@ -731,3 +731,560 @@ fn plan_scene_palettes_quantized_inner(
         total_weighted_distance,
     }
 }
+
+/// Deterministic graphic group identifier for continuity analysis across quadrants, frames, and sheets.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct SceneGraphicGroupId {
+    pub asset_category: PaletteAssetCategoryV1,
+    pub asset_name: String,
+    pub kind: String,
+    pub index: u16,
+}
+
+/// Derives the logical graphic group for a source tile identity without game-specific rules.
+pub fn graphic_group_for_identity(identity: &PaletteTileIdentityV1) -> SceneGraphicGroupId {
+    let (kind, index) = match identity.region {
+        PaletteTileRegionV1::LowerStatic => ("metatile_lower", identity.source_tile_index / 4),
+        PaletteTileRegionV1::UpperStatic => ("metatile_upper", identity.source_tile_index / 4),
+        PaletteTileRegionV1::Autotile { block } => ("autotile", u16::from(block)),
+        PaletteTileRegionV1::Water { .. } => ("water", 0),
+        PaletteTileRegionV1::CAnimation => ("c_animation", 0),
+        PaletteTileRegionV1::SpriteFrame { .. } => ("sprite_sheet", 0),
+        PaletteTileRegionV1::ImageRegion => ("image_region", 0),
+    };
+    SceneGraphicGroupId {
+        asset_category: identity.asset.category,
+        asset_name: identity.asset.logical_name.clone(),
+        kind: kind.to_owned(),
+        index,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceneGroupContinuityReport {
+    pub total_groups: usize,
+    pub split_bank_groups: usize,
+    pub coherence_ppm: u32,
+    pub max_group_weighted_distance: u64,
+}
+
+/// Measures bank coherence and weighted error across logical graphic groups in a v3 plan.
+pub fn evaluate_group_continuity(plan: &PaletteAssignmentPlanV3) -> SceneGroupContinuityReport {
+    let mut by_group: BTreeMap<SceneGraphicGroupId, ([usize; MAX_PALETTES], u64)> = BTreeMap::new();
+    let mut total_tiles = 0usize;
+    for tile in &plan.tiles {
+        let group = graphic_group_for_identity(&tile.identity);
+        let entry = by_group.entry(group).or_insert(([0; MAX_PALETTES], 0));
+        if usize::from(tile.bank) < MAX_PALETTES {
+            entry.0[usize::from(tile.bank)] += 1;
+        }
+        entry.1 = entry.1.saturating_add(tile.weighted_distance);
+        total_tiles += 1;
+    }
+
+    let total_groups = by_group.len();
+    let mut split_bank_groups = 0usize;
+    let mut coherent_tiles = 0usize;
+    let mut max_group_weighted_distance = 0u64;
+
+    for (counts, group_dist) in by_group.values() {
+        let non_empty_banks = counts.iter().filter(|&&c| c > 0).count();
+        if non_empty_banks > 1 {
+            split_bank_groups += 1;
+        }
+        coherent_tiles += counts.iter().copied().max().unwrap_or(0);
+        max_group_weighted_distance = max_group_weighted_distance.max(*group_dist);
+    }
+
+    let coherence_ppm = if total_tiles == 0 {
+        1_000_000
+    } else {
+        ((u64::try_from(coherent_tiles).unwrap_or(0) * 1_000_000)
+            / u64::try_from(total_tiles).unwrap_or(1)) as u32
+    };
+
+    SceneGroupContinuityReport {
+        total_groups,
+        split_bank_groups,
+        coherence_ppm,
+        max_group_weighted_distance,
+    }
+}
+
+/// Converts a Mega Drive BGR9 color (`0x0BBB_0GGG_0RRR` shifted by 1 bit per channel) into OKLab.
+pub fn bgr9_to_oklab(bgr9: u16) -> [f32; 3] {
+    let r3 = ((bgr9 >> 1) & 0x07) as f64;
+    let g3 = ((bgr9 >> 5) & 0x07) as f64;
+    let b3 = ((bgr9 >> 9) & 0x07) as f64;
+
+    let to_linear = |c3: f64| -> f64 {
+        let srgb = (c3 * 255.0 / 7.0) / 255.0;
+        if srgb <= 0.04045 {
+            srgb / 12.92
+        } else {
+            ((srgb + 0.055) / 1.055).powf(2.4)
+        }
+    };
+
+    let r = to_linear(r3);
+    let g = to_linear(g3);
+    let b = to_linear(b3);
+
+    let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
+    let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
+    let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
+
+    [
+        (0.210_454_255_3 * l + 0.793_617_785_0 * m - 0.004_072_046_8 * s) as f32,
+        (1.977_998_495_1 * l - 2.428_592_205_0 * m + 0.450_593_709_9 * s) as f32,
+        (0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766_0 * s) as f32,
+    ]
+}
+
+/// Squared perceptual OKLab distance between two BGR9 colors.
+pub fn oklab_distance_sq(a: u16, b: u16) -> f32 {
+    if a == b {
+        return 0.0;
+    }
+    let la = bgr9_to_oklab(a);
+    let lb = bgr9_to_oklab(b);
+    let dl = la[0] - lb[0];
+    let da = la[1] - lb[1];
+    let db = la[2] - lb[2];
+    dl * dl + da * da + db * db
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedColorEntry {
+    pub bgr9: u16,
+    pub total_pixels: u64,
+    pub tile_count: usize,
+    pub group_count: usize,
+    pub is_minority_detail: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedColorRegistry {
+    pub unique_bgr9_count: usize,
+    pub recycled_equivalent_pairs: usize,
+    pub minority_detail_colors: usize,
+    pub entries: Vec<SharedColorEntry>,
+}
+
+/// Builds a scene-wide registry of BGR9 colors, group support, minority details, and perceptual equivalents.
+pub fn build_shared_color_registry(request: &ScenePaletteRequestV3) -> SharedColorRegistry {
+    let mut stats: BTreeMap<u16, (u64, BTreeSet<usize>, BTreeSet<SceneGraphicGroupId>)> =
+        BTreeMap::new();
+    let mut total_scene_pixels = 0u64;
+
+    for (tile_idx, tile) in request.tiles.iter().enumerate() {
+        let group = graphic_group_for_identity(&tile.identity);
+        for &(color, count) in &tile.color_histogram {
+            let c = u64::from(count);
+            total_scene_pixels = total_scene_pixels.saturating_add(c);
+            let entry = stats.entry(color).or_default();
+            entry.0 = entry.0.saturating_add(c);
+            entry.1.insert(tile_idx);
+            entry.2.insert(group.clone());
+        }
+    }
+
+    let minority_threshold = (total_scene_pixels / 100).max(4);
+    let mut entries = Vec::with_capacity(stats.len());
+    let mut minority_detail_colors = 0usize;
+    for (bgr9, (total_pixels, tile_set, group_set)) in stats {
+        let is_minority_detail = total_pixels <= minority_threshold && !group_set.is_empty();
+        if is_minority_detail {
+            minority_detail_colors += 1;
+        }
+        entries.push(SharedColorEntry {
+            bgr9,
+            total_pixels,
+            tile_count: tile_set.len(),
+            group_count: group_set.len(),
+            is_minority_detail,
+        });
+    }
+
+    let mut recycled_equivalent_pairs = 0usize;
+    let threshold_sq = 0.035_f32 * 0.035_f32;
+    for i in 0..entries.len() {
+        for j in (i + 1)..entries.len() {
+            if oklab_distance_sq(entries[i].bgr9, entries[j].bgr9) <= threshold_sq {
+                recycled_equivalent_pairs += 1;
+            }
+        }
+    }
+
+    SharedColorRegistry {
+        unique_bgr9_count: entries.len(),
+        recycled_equivalent_pairs,
+        minority_detail_colors,
+        entries,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceneOklabMetrics {
+    pub mean_oklab_delta_x1000: u32,
+    pub p95_oklab_delta_x1000: u32,
+    pub max_oklab_delta_x1000: u32,
+}
+
+/// Evaluates pixel-weighted perceptual OKLab error for a v3 plan against the request histograms.
+pub fn evaluate_oklab_error(
+    request: &ScenePaletteRequestV3,
+    plan: &PaletteAssignmentPlanV3,
+) -> SceneOklabMetrics {
+    let mut by_identity = BTreeMap::new();
+    for tile in &plan.tiles {
+        by_identity.insert(&tile.identity, tile);
+    }
+
+    let mut weighted_sum = 0.0_f64;
+    let mut total_pixels = 0u64;
+    let mut max_delta = 0.0_f64;
+    let mut samples: Vec<(u32, u64)> = Vec::new();
+
+    for req_tile in &request.tiles {
+        let Some(planned) = by_identity.get(&req_tile.identity) else {
+            continue;
+        };
+        let palette = &plan.palettes[usize::from(planned.bank)];
+        let index_map: BTreeMap<u16, u8> = planned.color_indices.iter().copied().collect();
+        for &(src_bgr9, count) in &req_tile.color_histogram {
+            let out_idx = index_map.get(&src_bgr9).copied().unwrap_or(1);
+            let out_bgr9 = palette.colors[usize::from(out_idx).min(COLORS_PER_PALETTE - 1)];
+            let delta = oklab_distance_sq(src_bgr9, out_bgr9).sqrt() as f64;
+            let c = u64::from(count);
+            weighted_sum += delta * (c as f64);
+            total_pixels = total_pixels.saturating_add(c);
+            if delta > max_delta {
+                max_delta = delta;
+            }
+            samples.push(((delta * 1000.0).round() as u32, c));
+        }
+    }
+
+    if total_pixels == 0 {
+        return SceneOklabMetrics {
+            mean_oklab_delta_x1000: 0,
+            p95_oklab_delta_x1000: 0,
+            max_oklab_delta_x1000: 0,
+        };
+    }
+
+    samples.sort_by_key(|&(d, _)| d);
+    let p95_target = (total_pixels * 95).div_ceil(100);
+    let mut seen = 0u64;
+    let mut p95_delta = 0u32;
+    for (d, c) in samples {
+        seen = seen.saturating_add(c);
+        p95_delta = d;
+        if seen >= p95_target {
+            break;
+        }
+    }
+
+    SceneOklabMetrics {
+        mean_oklab_delta_x1000: ((weighted_sum / (total_pixels as f64)) * 1000.0).round() as u32,
+        p95_oklab_delta_x1000: p95_delta,
+        max_oklab_delta_x1000: (max_delta * 1000.0).round() as u32,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaletteCandidateReportV3 {
+    pub strategy: String,
+    pub oklab: SceneOklabMetrics,
+    pub continuity: SceneGroupContinuityReport,
+    pub total_weighted_distance: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaletteCandidateSelectionV3 {
+    pub selected_strategy: String,
+    pub plan: PaletteAssignmentPlanV3,
+    pub registry: SharedColorRegistry,
+    pub candidates: Vec<PaletteCandidateReportV3>,
+}
+
+fn nearest_palette_color_oklab(color: u16, palette: &[u16]) -> (usize, f32, u64) {
+    palette
+        .iter()
+        .enumerate()
+        .map(|(idx, &cand)| {
+            (
+                idx,
+                oklab_distance_sq(color, cand),
+                bgr9_weighted_distance_sq(color, cand),
+            )
+        })
+        .min_by(|a, b| {
+            a.1.total_cmp(&b.1)
+                .then_with(|| a.2.cmp(&b.2))
+                .then_with(|| a.0.cmp(&b.0))
+        })
+        .unwrap_or((0, 0.0, 0))
+}
+
+fn fit_palette_oklab(
+    histogram: &BTreeMap<u16, u64>,
+    registry: &SharedColorRegistry,
+) -> Vec<u16> {
+    if histogram.is_empty() {
+        return Vec::new();
+    }
+    let minority_set: BTreeSet<u16> = registry
+        .entries
+        .iter()
+        .filter(|e| e.is_minority_detail)
+        .map(|e| e.bgr9)
+        .collect();
+    let mut ranked: Vec<(u16, u64)> = histogram
+        .iter()
+        .map(|(&c, &w)| {
+            let bonus = if minority_set.contains(&c) {
+                w / 4 + 8
+            } else {
+                0
+            };
+            (c, w.saturating_add(bonus))
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    if ranked.len() <= USABLE_COLORS_PER_PALETTE {
+        let mut out: Vec<u16> = ranked.into_iter().map(|(c, _)| c).collect();
+        out.sort_unstable();
+        return out;
+    }
+
+    let mut chosen = Vec::with_capacity(USABLE_COLORS_PER_PALETTE);
+    chosen.push(ranked[0].0);
+    while chosen.len() < USABLE_COLORS_PER_PALETTE {
+        let mut best_color = ranked[0].0;
+        let mut best_gain = -1.0_f64;
+        for &(cand, weight) in &ranked {
+            if chosen.contains(&cand) {
+                continue;
+            }
+            let min_dist = chosen
+                .iter()
+                .map(|&c| oklab_distance_sq(cand, c))
+                .fold(f32::MAX, f32::min);
+            let gain = (min_dist as f64) * ((weight as f64).sqrt());
+            if gain > best_gain {
+                best_gain = gain;
+                best_color = cand;
+            }
+        }
+        if chosen.contains(&best_color) {
+            break;
+        }
+        chosen.push(best_color);
+    }
+    chosen.sort_unstable();
+    chosen
+}
+
+fn plan_scene_palettes_v3_oklab_continuity(
+    request: &ScenePaletteRequestV3,
+    registry: &SharedColorRegistry,
+) -> Result<PaletteAssignmentPlanV3, Vec<PaletteDiagnosticV1>> {
+    // Reuse v3 validation via baseline-free run first.
+    let mut base = plan_scene_palettes_v3_inner(request, None)?;
+    if request.tiles.is_empty() {
+        return Ok(base);
+    }
+
+    let mut bank_histograms: [BTreeMap<u16, u64>; MAX_PALETTES] = Default::default();
+    let mut tile_by_identity: BTreeMap<&PaletteTileIdentityV1, &TilePaletteRequestV3> =
+        BTreeMap::new();
+    for tile in &request.tiles {
+        tile_by_identity.insert(&tile.identity, tile);
+    }
+    for planned in &base.tiles {
+        if let Some(req_tile) = tile_by_identity.get(&planned.identity) {
+            let b = usize::from(planned.bank);
+            for &(color, count) in &req_tile.color_histogram {
+                let weight = u64::from(count).saturating_mul(u64::from(req_tile.constraints.priority.max(1)));
+                *bank_histograms[b].entry(color).or_default() += weight;
+            }
+        }
+    }
+
+    let mut bank_colors: [Vec<u16>; MAX_PALETTES] = Default::default();
+    for bank in 0..MAX_PALETTES {
+        bank_colors[bank] = fit_palette_oklab(&bank_histograms[bank], registry);
+    }
+
+    let mut tiles_sorted = request.tiles.clone();
+    tiles_sorted.sort_by(|a, b| a.identity.cmp(&b.identity));
+
+    for _iter in 0..3 {
+        let mut next_hists: [BTreeMap<u16, u64>; MAX_PALETTES] = Default::default();
+        for tile in &tiles_sorted {
+            let permitted: Vec<usize> = (0..MAX_PALETTES)
+                .filter(|b| tile.constraints.allowed_bank_mask & (1 << b) != 0)
+                .filter(|&b| !bank_colors[b].is_empty())
+                .collect();
+            let chosen_bank = permitted
+                .into_iter()
+                .min_by(|&b1, &b2| {
+                    let e1: f64 = tile
+                        .color_histogram
+                        .iter()
+                        .map(|&(c, cnt)| {
+                            nearest_palette_color_oklab(c, &bank_colors[b1]).1 as f64
+                                * f64::from(cnt)
+                        })
+                        .sum();
+                    let e2: f64 = tile
+                        .color_histogram
+                        .iter()
+                        .map(|&(c, cnt)| {
+                            nearest_palette_color_oklab(c, &bank_colors[b2]).1 as f64
+                                * f64::from(cnt)
+                        })
+                        .sum();
+                    e1.total_cmp(&e2).then_with(|| b1.cmp(&b2))
+                })
+                .unwrap_or(0);
+            for &(color, count) in &tile.color_histogram {
+                let weight = u64::from(count).saturating_mul(u64::from(tile.constraints.priority.max(1)));
+                *next_hists[chosen_bank].entry(color).or_default() += weight;
+            }
+        }
+        for bank in 0..MAX_PALETTES {
+            if !next_hists[bank].is_empty() {
+                bank_colors[bank] = fit_palette_oklab(&next_hists[bank], registry);
+            }
+        }
+    }
+
+    let mut palettes = Vec::with_capacity(MAX_PALETTES);
+    for colors in &bank_colors {
+        let mut entries = [0u16; COLORS_PER_PALETTE];
+        for (i, &c) in colors.iter().take(USABLE_COLORS_PER_PALETTE).enumerate() {
+            entries[i + 1] = c;
+        }
+        palettes.push(MdPalette {
+            colors: entries,
+            used_colors: colors.len().min(USABLE_COLORS_PER_PALETTE) + 1,
+        });
+    }
+
+    let mut planned_tiles = Vec::with_capacity(tiles_sorted.len());
+    let mut total_weighted_distance = 0u64;
+    for tile in &tiles_sorted {
+        let permitted: Vec<usize> = (0..MAX_PALETTES)
+            .filter(|b| tile.constraints.allowed_bank_mask & (1 << b) != 0)
+            .filter(|&b| !bank_colors[b].is_empty())
+            .collect();
+        let chosen_bank = permitted
+            .into_iter()
+            .min_by(|&b1, &b2| {
+                let e1: f64 = tile
+                    .color_histogram
+                    .iter()
+                    .map(|&(c, cnt)| {
+                        nearest_palette_color_oklab(c, &bank_colors[b1]).1 as f64 * f64::from(cnt)
+                    })
+                    .sum();
+                let e2: f64 = tile
+                    .color_histogram
+                    .iter()
+                    .map(|&(c, cnt)| {
+                        nearest_palette_color_oklab(c, &bank_colors[b2]).1 as f64 * f64::from(cnt)
+                    })
+                    .sum();
+                e1.total_cmp(&e2).then_with(|| b1.cmp(&b2))
+            })
+            .unwrap_or_else(|| usize::from(tile.constraints.allowed_bank_mask.trailing_zeros() as u8));
+
+        let mut color_indices = Vec::with_capacity(tile.color_histogram.len());
+        let mut tile_weighted_dist = 0u64;
+        for &(color, count) in &tile.color_histogram {
+            let (slot, _oklab_d, bgr9_d) = nearest_palette_color_oklab(color, &bank_colors[chosen_bank]);
+            color_indices.push((color, (slot as u8) + 1));
+            tile_weighted_dist = tile_weighted_dist.saturating_add(
+                bgr9_d
+                    .saturating_mul(u64::from(count))
+                    .saturating_mul(u64::from(tile.constraints.priority.max(1))),
+            );
+        }
+        total_weighted_distance = total_weighted_distance.saturating_add(tile_weighted_dist);
+        planned_tiles.push(PlannedTilePaletteV3 {
+            identity: tile.identity.clone(),
+            bank: chosen_bank as u8,
+            color_indices,
+            transparent_index: tile.constraints.transparent_index,
+            weighted_distance: tile_weighted_dist,
+        });
+    }
+
+    base.palettes = palettes;
+    base.tiles = planned_tiles;
+    base.total_weighted_distance = total_weighted_distance;
+    base.iterations = 3;
+    Ok(base)
+}
+
+/// Evaluates multiple deterministic palette planning candidates and selects the best by perceptual
+/// OKLab error and group continuity (`PAL.02.07-B/C/D`).
+pub fn plan_scene_palettes_v3_candidates(
+    request: &ScenePaletteRequestV3,
+    baseline: Option<(&MdPalette, u8)>,
+) -> Result<PaletteCandidateSelectionV3, Vec<PaletteDiagnosticV1>> {
+    let registry = build_shared_color_registry(request);
+    let mut candidate_plans: Vec<(String, PaletteAssignmentPlanV3)> = Vec::new();
+
+    if let Some((pal, bank)) = baseline {
+        candidate_plans.push((
+            "baseline_protected".to_owned(),
+            plan_scene_palettes_v3_with_baseline(request, pal, bank)?,
+        ));
+    }
+    candidate_plans.push((
+        "free_bgr9_frequency".to_owned(),
+        plan_scene_palettes_v3(request)?,
+    ));
+    candidate_plans.push((
+        "oklab_group_continuity".to_owned(),
+        plan_scene_palettes_v3_oklab_continuity(request, &registry)?,
+    ));
+
+    let mut reports = Vec::with_capacity(candidate_plans.len());
+    let mut best_idx = 0usize;
+    let mut best_key = (u32::MAX, u32::MAX, usize::MAX, u64::MAX);
+
+    for (idx, (strategy, plan)) in candidate_plans.iter().enumerate() {
+        let oklab = evaluate_oklab_error(request, plan);
+        let continuity = evaluate_group_continuity(plan);
+        let key = (
+            oklab.mean_oklab_delta_x1000,
+            oklab.p95_oklab_delta_x1000,
+            continuity.split_bank_groups,
+            plan.total_weighted_distance,
+        );
+        if key < best_key {
+            best_key = key;
+            best_idx = idx;
+        }
+        reports.push(PaletteCandidateReportV3 {
+            strategy: strategy.clone(),
+            oklab,
+            continuity,
+            total_weighted_distance: plan.total_weighted_distance,
+        });
+    }
+
+    let (selected_strategy, plan) = candidate_plans.swap_remove(best_idx);
+    Ok(PaletteCandidateSelectionV3 {
+        selected_strategy,
+        plan,
+        registry,
+        candidates: reports,
+    })
+}

@@ -30,6 +30,16 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
         "#define MD04_EVENT_GRAPHIC_STORAGE_COUNT {}",
         compiled.graphic_assets.len().max(1)
     );
+    let _ = writeln!(
+        out,
+        "#define MD04_EVENT_TILE_GRAPHIC_COUNT {}",
+        compiled.tile_graphic_assets.len()
+    );
+    let _ = writeln!(
+        out,
+        "#define MD04_EVENT_TILE_GRAPHIC_STORAGE_COUNT {}",
+        compiled.tile_graphic_assets.len().max(1)
+    );
     let _ = writeln!(out, "#define MD04_NO_EVENT_GRAPHIC {NO_EVENT_GRAPHIC}");
     let _ = writeln!(out, "#define MD04_EVENT_COUNT {}", compiled.events.len());
     let _ = writeln!(out, "#define MD04_PAGE_COUNT {}", compiled.pages.len());
@@ -85,6 +95,7 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
     out.push_str("    u8 has_graphic;\n");
     out.push_str("    u8 graphic_asset_id;\n");
     out.push_str("    u8 graphic_index;\n");
+    out.push_str("    u8 tile_graphic_asset_id;\n");
     out.push_str("    u8 direction;\n");
     out.push_str("    u8 pattern;\n");
     out.push_str("    u8 translucent;\n");
@@ -97,6 +108,12 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
     out.push_str("    u8 character_index;\n");
     out.push_str("    u8 translucent;\n");
     out.push_str("} Md04EventGraphicSpec;\n\n");
+
+    out.push_str("typedef struct {\n");
+    out.push_str("    u8 tile_asset_id;\n");
+    out.push_str("    u8 upper_tile_index;\n");
+    out.push_str("    u8 translucent;\n");
+    out.push_str("} Md04EventTileGraphicSpec;\n\n");
 
     let _ = writeln!(
         out,
@@ -112,6 +129,26 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
                 "    {{ {}, {}, {} }},",
                 asset.asset_id,
                 asset.character_index,
+                u8::from(asset.translucent)
+            );
+        }
+    }
+    out.push_str("};\n\n");
+
+    let _ = writeln!(
+        out,
+        "static const Md04EventTileGraphicSpec md04_event_tile_graphics[{}] = {{",
+        compiled.tile_graphic_assets.len().max(1)
+    );
+    if compiled.tile_graphic_assets.is_empty() {
+        out.push_str("    { 0, 0, 0 }\n");
+    } else {
+        for asset in &compiled.tile_graphic_assets {
+            let _ = writeln!(
+                out,
+                "    {{ {}, {}, {} }},",
+                asset.tile_asset_id,
+                asset.upper_tile_index,
                 u8::from(asset.translucent)
             );
         }
@@ -148,12 +185,12 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
         compiled.pages.len().max(1)
     );
     if compiled.pages.is_empty() {
-        out.push_str("    { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }\n");
+        out.push_str("    { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 255, 0, 0, 0, 0, 0 }\n");
     } else {
         for p in &compiled.pages {
             let _ = writeln!(
                 out,
-                "    {{ {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {} }},",
+                "    {{ {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {} }},",
                 p.page_id,
                 p.switch_a_id,
                 p.switch_b_id,
@@ -166,6 +203,7 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
                 u8::from(p.has_graphic),
                 p.graphic_asset_id,
                 p.graphic_index,
+                p.tile_graphic_asset_id,
                 p.direction,
                 p.pattern,
                 u8::from(p.translucent),

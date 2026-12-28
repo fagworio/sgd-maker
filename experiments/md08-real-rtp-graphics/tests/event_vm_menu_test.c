@@ -17,6 +17,10 @@ const Md04EventGraphicSpec md04_event_graphics[MD04_EVENT_GRAPHIC_STORAGE_COUNT]
     {.asset_id = 0, .character_index = 2, .translucent = 1},
 };
 
+const Md04EventTileGraphicSpec md04_event_tile_graphics[MD04_EVENT_TILE_GRAPHIC_STORAGE_COUNT] = {
+    {.tile_asset_id = 0, .upper_tile_index = 46, .translucent = 0},
+};
+
 const u8 md04_bytecode[MD04_BYTECODE_LEN] = {
     OP_OPEN_SAVE_MENU,
     OP_OPEN_LOAD_MENU,
@@ -92,11 +96,40 @@ static void test_event_sprite_resolution_consumes_asset_identity_and_frame_metad
     assert(!event_sprite_resolve(&page, md04_event_graphics, MD04_EVENT_GRAPHIC_COUNT, &selection));
 }
 
+static void test_event_tile_sprite_resolution_validates_asset_and_priority(void) {
+    Md04PageSpec page = {
+        .layer = 0,
+        .has_graphic = 0,
+        .graphic_asset_id = MD04_NO_EVENT_GRAPHIC,
+        .tile_graphic_asset_id = 0,
+        .translucent = 0,
+    };
+    EventTileSpriteSelection selection;
+    assert(event_tile_sprite_resolve(
+        &page, md04_event_tile_graphics, MD04_EVENT_TILE_GRAPHIC_COUNT, &selection
+    ));
+    assert(selection.tile_asset_id == 0);
+    assert(selection.upper_tile_index == 46);
+    assert(selection.vdp_priority == 0);
+    assert(selection.translucent == 0);
+
+    page.has_graphic = 1;
+    assert(!event_tile_sprite_resolve(
+        &page, md04_event_tile_graphics, MD04_EVENT_TILE_GRAPHIC_COUNT, &selection
+    ));
+    page.has_graphic = 0;
+    page.translucent = 1;
+    assert(!event_tile_sprite_resolve(
+        &page, md04_event_tile_graphics, MD04_EVENT_TILE_GRAPHIC_COUNT, &selection
+    ));
+}
+
 int main(void) {
     assert(run_page(0) == VM_STATE_OPEN_SAVE_MENU);
     assert(run_page(1) == VM_STATE_OPEN_LOAD_MENU);
     test_menu_close_resumes_only_waiting_event_vm();
     test_five_choice_entries_are_not_truncated();
     test_event_sprite_resolution_consumes_asset_identity_and_frame_metadata();
+    test_event_tile_sprite_resolution_validates_asset_and_priority();
     return 0;
 }

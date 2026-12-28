@@ -72,9 +72,9 @@ static s16 pixel_x = MD08_START_LOGICAL_X * METATILE_PX;
 static s16 pixel_y = MD08_START_LOGICAL_Y * METATILE_PX;
 static s16 cam_x = 0;
 static s16 cam_y = 0;
-static s8 facing_dx = 1;
-static s8 facing_dy = 0;
-static u8 facing_dir = 1;
+static s8 facing_dx = 0;
+static s8 facing_dy = 1;
+static u8 facing_dir = 2;
 static u8 walk_tick = 0;
 static u8 moving = 0;
 static s8 dir_x = 0;
@@ -95,6 +95,7 @@ static u8 map_c_anim_frame;
 static u8 map_c_anim_tick;
 static u8 map_water_anim_frame;
 static u16 event_sprite_vram_tile;
+static u16 event_tile_vram_tile;
 static u8 last_event_graphic_asset[MD08_EVENT_SPRITE_STORAGE_SLOT_COUNT];
 static u8 last_event_graphic_frame[MD08_EVENT_SPRITE_STORAGE_SLOT_COUNT];
 static u16 ui_vram_tile;
@@ -255,41 +256,67 @@ static void append_event_sprites(u8 in_front, u8 *sprite_index) {
         const Md04EventSpec *event = &md04_events[vm.npcs[i].event_index];
         const Md04PageSpec *page = &md04_pages[page_index];
         EventSpriteSelection selection;
-        if (!event_sprite_resolve(
+        if (event_sprite_resolve(
                 page, md04_event_graphics, MD04_EVENT_GRAPHIC_COUNT, &selection
+            )) {
+            if (event_page_is_in_front_of_hero(event, page) != in_front) continue;
+            const u8 sprite_slot = event->sprite_vram_slot;
+            if (sprite_slot >= MD08_EVENT_SPRITE_SLOT_COUNT) continue;
+
+            const s16 screen_x = (s16)(event->x * METATILE_PX) - cam_x - 4;
+            const s16 screen_y = (s16)(event->y * METATILE_PX) - cam_y - 16;
+            if (screen_x < -24 || screen_x >= VIEW_W_PX || screen_y < -32 || screen_y >= VIEW_H_PX) {
+                continue;
+            }
+
+            if (last_event_graphic_asset[sprite_slot] != selection.asset_id
+                || last_event_graphic_frame[sprite_slot] != selection.frame_index) {
+                const u16 tile = (u16)(event_sprite_vram_tile + (u16)sprite_slot * 12);
+                /* Translucency is baked as deterministic checkerboard pixels; VDP sprites have no alpha. */
+                VDP_loadTileData(
+                    (const u32 *)md08_event_graphic_tiles[selection.asset_id][selection.frame_index],
+                    tile, 12, DMA
+                );
+                last_event_graphic_asset[sprite_slot] = selection.asset_id;
+                last_event_graphic_frame[sprite_slot] = selection.frame_index;
+            }
+
+            if (*sprite_index >= 80) continue;
+
+            const u16 attr = TILE_ATTR_FULL(
+                PAL2, selection.vdp_priority, FALSE, FALSE,
+                (u16)(event_sprite_vram_tile + (u16)sprite_slot * 12)
+            );
+            VDP_setSpriteFull(
+                *sprite_index, screen_x, screen_y, SPRITE_SIZE(3, 4), attr,
+                (u8)(*sprite_index + 1)
+            );
+            (*sprite_index)++;
+            continue;
+        }
+
+        EventTileSpriteSelection tile_sel;
+        if (!event_tile_sprite_resolve(
+                page, md04_event_tile_graphics, MD04_EVENT_TILE_GRAPHIC_COUNT, &tile_sel
             )) {
             continue;
         }
         if (event_page_is_in_front_of_hero(event, page) != in_front) continue;
-        const u8 sprite_slot = event->sprite_vram_slot;
-        if (sprite_slot >= MD08_EVENT_SPRITE_SLOT_COUNT) continue;
 
-        const s16 screen_x = (s16)(event->x * METATILE_PX) - cam_x - 4;
-        const s16 screen_y = (s16)(event->y * METATILE_PX) - cam_y - 16;
-        if (screen_x < -24 || screen_x >= VIEW_W_PX || screen_y < -32 || screen_y >= VIEW_H_PX) {
+        const s16 screen_x = (s16)(event->x * METATILE_PX) - cam_x;
+        const s16 screen_y = (s16)(event->y * METATILE_PX) - cam_y;
+        if (screen_x < -16 || screen_x >= VIEW_W_PX || screen_y < -16 || screen_y >= VIEW_H_PX) {
             continue;
         }
-
-        if (last_event_graphic_asset[sprite_slot] != selection.asset_id
-            || last_event_graphic_frame[sprite_slot] != selection.frame_index) {
-            const u16 tile = (u16)(event_sprite_vram_tile + (u16)sprite_slot * 12);
-            /* Translucency is baked as deterministic checkerboard pixels; VDP sprites have no alpha. */
-            VDP_loadTileData(
-                (const u32 *)md08_event_graphic_tiles[selection.asset_id][selection.frame_index],
-                tile, 12, DMA
-            );
-            last_event_graphic_asset[sprite_slot] = selection.asset_id;
-            last_event_graphic_frame[sprite_slot] = selection.frame_index;
-        }
-
         if (*sprite_index >= 80) continue;
 
+        const u8 tile_pal = md08_event_tile_palettes[tile_sel.tile_asset_id] & 0x03;
         const u16 attr = TILE_ATTR_FULL(
-            PAL2, selection.vdp_priority, FALSE, FALSE,
-            (u16)(event_sprite_vram_tile + (u16)sprite_slot * 12)
+            tile_pal, tile_sel.vdp_priority, FALSE, FALSE,
+            (u16)(event_tile_vram_tile + (u16)tile_sel.tile_asset_id * 4)
         );
         VDP_setSpriteFull(
-            *sprite_index, screen_x, screen_y, SPRITE_SIZE(3, 4), attr,
+            *sprite_index, screen_x, screen_y, SPRITE_SIZE(2, 2), attr,
             (u8)(*sprite_index + 1)
         );
         (*sprite_index)++;
@@ -381,7 +408,16 @@ static void enter_explore_scene(void) {
     load_map_c_animation_frame();
     hero_vram_tile = map_c_anim_vram_tile + 12;
     event_sprite_vram_tile = hero_vram_tile + 12;
-    ui_vram_tile = event_sprite_vram_tile + MD08_EVENT_SPRITE_VRAM_TILES;
+    event_tile_vram_tile = event_sprite_vram_tile + MD08_EVENT_SPRITE_VRAM_TILES;
+    ui_vram_tile = event_tile_vram_tile + (MD04_EVENT_TILE_GRAPHIC_COUNT * 4);
+    if (MD04_EVENT_TILE_GRAPHIC_COUNT > 0) {
+        VDP_loadTileData(
+            (const u32 *)md08_event_tile_graphics,
+            event_tile_vram_tile,
+            MD04_EVENT_TILE_GRAPHIC_COUNT * 4,
+            DMA
+        );
+    }
     last_hero_frame = 255;
     for (u8 i = 0; i < MD08_EVENT_SPRITE_SLOT_COUNT; i++) {
         last_event_graphic_asset[i] = MD04_NO_EVENT_GRAPHIC;
