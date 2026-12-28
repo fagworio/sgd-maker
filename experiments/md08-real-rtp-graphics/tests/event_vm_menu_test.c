@@ -146,6 +146,10 @@ static void test_extended_strict_opcodes_execute_and_input_number_commits(void) 
     assert(vm.face_position == 1);
     assert(vm.face_flipped == 1);
     assert(vm.tint_r == 80 && vm.tint_g == 90 && vm.tint_b == 110);
+    assert(vm.tint_dirty == 1);
+    assert(vm_apply_bgr9_tint(0x0EEE, 100, 100, 100) == 0x0EEE);
+    assert(vm_apply_bgr9_tint(0x0EEE, 50, 50, 50) == 0x0888);
+    assert(vm_apply_bgr9_tint(0x0EEE, 0, 0, 0) == 0x0000);
     assert(vm.active_picture_id == 3);
     assert(vm.picture_x == 32 && vm.picture_y == 16);
     assert(vm.last_move_event_target == 5 && vm.last_move_event_steps == 4);

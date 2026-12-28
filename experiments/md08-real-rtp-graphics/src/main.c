@@ -470,6 +470,26 @@ static void enter_explore_scene(void) {
     update_explore_sprites_and_hud();
 }
 
+static void apply_explore_screen_tint(void) {
+    if (!vm.tint_dirty) return;
+    vm.tint_dirty = 0;
+    if (vm.tint_r == 100 && vm.tint_g == 100 && vm.tint_b == 100) {
+        PAL_setPalette(PAL0, md08_explore_pal0, DMA);
+        PAL_setPalette(PAL1, md08_explore_pal1, DMA);
+        PAL_setPalette(PAL2, md08_explore_pal2, DMA);
+        return;
+    }
+    const u16 *src_pals[3] = { md08_explore_pal0, md08_explore_pal1, md08_explore_pal2 };
+    u16 tinted[16];
+    for (u8 p = 0; p < 3; p++) {
+        tinted[0] = src_pals[p][0];
+        for (u8 i = 1; i < 16; i++) {
+            tinted[i] = vm_apply_bgr9_tint(src_pals[p][i], vm.tint_r, vm.tint_g, vm.tint_b);
+        }
+        PAL_setPalette(p, tinted, DMA);
+    }
+}
+
 static void render_dialog_window(void) {
     if (vm.state == VM_STATE_WAIT_DIALOG) {
         if (!dialog_open) {
@@ -479,6 +499,14 @@ static void render_dialog_window(void) {
         if (vm.dialog_needs_redraw) {
             VDP_clearTextAreaBG(WINDOW, 0, 20, 40, 7);
             draw_ui_box(2, 20, 36, 6);
+            if (vm.face_str_id < MD04_STRING_COUNT) {
+                const char *fname = (const char *)&md04_string_blob[md04_string_offsets[vm.face_str_id]];
+                if (fname[0] != '\0') {
+                    char fhdr[24];
+                    sprintf(fhdr, "[%.14s #%u]", fname, (unsigned)vm.face_index);
+                    VDP_drawTextBG(WINDOW, fhdr, 4, 20);
+                }
+            }
             const char *txt = vm.dialog_text ? (vm.dialog_text + vm.dialog_offset) : "";
             char line[34];
             u8 row = 21;
@@ -508,6 +536,22 @@ static void render_dialog_window(void) {
                 VDP_drawTextBG(WINDOW, lbl, 5, 21 + i);
                 if (i == vm.choice_cursor) draw_ui_cursor(3, 21 + i);
             }
+            vm.dialog_needs_redraw = 0;
+        }
+    } else if (vm.state == VM_STATE_WAIT_INPUT_NUMBER) {
+        if (!dialog_open) {
+            VDP_setWindowVPos(TRUE, 20);
+            dialog_open = 1;
+        }
+        if (vm.dialog_needs_redraw) {
+            char buf[34];
+            VDP_clearTextAreaBG(WINDOW, 0, 20, 40, 7);
+            draw_ui_box(2, 20, 36, 6);
+            sprintf(buf, "INPUT NUMBER (%u DIGITS)", (unsigned)vm.input_number_digits);
+            VDP_drawTextBG(WINDOW, buf, 4, 21);
+            sprintf(buf, "VALUE: %ld", (long)vm.input_number_value);
+            VDP_drawTextBG(WINDOW, buf, 4, 22);
+            VDP_drawTextBG(WINDOW, "[UP/DN: EDIT  A: OK]", 4, 24);
             vm.dialog_needs_redraw = 0;
         }
     } else if (dialog_open) {
@@ -1277,6 +1321,7 @@ int main(bool hardReset) {
                     vm_refresh_map_npcs(&vm, map_index);
                     update_explore_sprites_and_hud();
                 }
+                apply_explore_screen_tint();
 
                 if (vm.state == VM_STATE_OPEN_SAVE_MENU) {
                     vm.state = VM_STATE_WAIT_MENU;
@@ -1323,15 +1368,19 @@ int main(bool hardReset) {
                             }
                             update_explore_sprites_and_hud();
                         } else if (edge & BUTTON_B) {
-                            menu_page = MENU_ROOT;
-                            menu_cursor = 0;
-                            menu_msg[0] = '\0';
-                            menu_dirty = 1;
-                            set_menu_backdrop(1);
-                            VDP_setWindowVPos(TRUE, 12);
-                            update_explore_sprites_and_hud();
-                            play_sfx(BSFX_CONFIRM);
-                            render_menu_window();
+                            if (!vm.menu_allowed) {
+                                play_sfx(BSFX_ERROR);
+                            } else {
+                                menu_page = MENU_ROOT;
+                                menu_cursor = 0;
+                                menu_msg[0] = '\0';
+                                menu_dirty = 1;
+                                set_menu_backdrop(1);
+                                VDP_setWindowVPos(TRUE, 12);
+                                update_explore_sprites_and_hud();
+                                play_sfx(BSFX_CONFIRM);
+                                render_menu_window();
+                            }
                         } else if (edge & (BUTTON_A | BUTTON_C)) {
                             s16 tx = (s16)logical_x + facing_dx;
                             s16 ty = (s16)logical_y + facing_dy;

@@ -60,6 +60,7 @@ typedef struct {
     u8 tint_g;
     u8 tint_b;
     u8 tint_sat;
+    u8 tint_dirty;
     u8 active_picture_id;
     u16 picture_str_id;
     s16 picture_x;
@@ -90,6 +91,7 @@ u8 vm_npc_blocks_tile(const EventVm *vm, u16 tx, u16 ty);
 s16 vm_find_triggered_event(const EventVm *vm, u16 tx, u16 ty, u8 trigger_type);
 void vm_start_page(EventVm *vm, u16 page_index);
 void vm_resume_after_menu(EventVm *vm);
+u16 vm_apply_bgr9_tint(u16 bgr9, u8 tint_r, u8 tint_g, u8 tint_b);
 
 // Executes at most 1 non-blocking cooperative tick per frame.
 void vm_step_frame(EventVm *vm, u16 joy_pressed, u16 joy_prev);

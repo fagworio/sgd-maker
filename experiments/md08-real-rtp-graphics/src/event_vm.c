@@ -139,6 +139,22 @@ void vm_resume_after_menu(EventVm *vm) {
     }
 }
 
+u16 vm_apply_bgr9_tint(u16 bgr9, u8 tint_r, u8 tint_g, u8 tint_b) {
+    if (tint_r == 100 && tint_g == 100 && tint_b == 100) {
+        return bgr9;
+    }
+    u16 r = (bgr9 >> 1) & 7u;
+    u16 g = (bgr9 >> 5) & 7u;
+    u16 b = (bgr9 >> 9) & 7u;
+    u16 nr = (u16)((r * (u16)tint_r + 50u) / 100u);
+    u16 ng = (u16)((g * (u16)tint_g + 50u) / 100u);
+    u16 nb = (u16)((b * (u16)tint_b + 50u) / 100u);
+    if (nr > 7u) nr = 7u;
+    if (ng > 7u) ng = 7u;
+    if (nb > 7u) nb = 7u;
+    return (u16)((nb << 9) | (ng << 5) | (nr << 1));
+}
+
 static const char *get_str_by_id(u16 str_id) {
     if (str_id >= MD04_STRING_COUNT) return "";
     return (const char *)&md04_string_blob[md04_string_offsets[str_id]];
@@ -312,6 +328,7 @@ static void execute_bytecode_slice(EventVm *vm) {
                 vm->tint_g = bc[vm->pc++];
                 vm->tint_b = bc[vm->pc++];
                 vm->tint_sat = bc[vm->pc++];
+                vm->tint_dirty = 1;
                 u16 frames = read_u16_be(&bc[vm->pc]);
                 vm->pc += 2;
                 u8 wait = bc[vm->pc++];

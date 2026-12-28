@@ -3,7 +3,7 @@ EMU_IMAGE  := md00-blastem-emu
 QA_AUTODEMO ?= 0
 TEST_OUT_DIR ?= out
 EXTRA_CFLAGS := $(if $(filter 1,$(QA_AUTODEMO)),-DQA_AUTODEMO,)
-MD08_SCENE_PALETTE_V2 ?= 0
+MD08_SCENE_PALETTE_V2 ?= 1
 SCENE_PALETTE_FLAG := $(if $(filter 1,$(MD08_SCENE_PALETTE_V2)),--scene-palette-v2,)
 MD08_EVENT_SKIP_UNSUPPORTED ?= 0
 EVENT_POLICY_FLAG := $(if $(filter 1,$(MD08_EVENT_SKIP_UNSUPPORTED)),--event-skip-unsupported,)
@@ -34,7 +34,8 @@ assets: check-repo-deps
 	cargo run --quiet --manifest-path ../../integrations/md-audio/Cargo.toml --bin md07_compile -- \
 		res build/md07_inventory.h build/md07_budget_report.json
 
-palette-audit: assets
+palette-audit:
+	$(MAKE) MD08_SCENE_PALETTE_V2=0 assets
 	python3 tools/pal01_palette_audit.py
 
 build:

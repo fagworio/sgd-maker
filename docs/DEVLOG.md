@@ -1,3 +1,25 @@
+## 2026-12-28 — PAL.02.08 (Consolidação da conciliação gráfica, reconciliação dos consumidores da VM e ativação padrão PAL.02) — DONE
+
+- **Baseline de entrada:** `main@bf0aad9` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-pal02-08-20261228`), após auditoria `sgd-maker03.md`.
+- **Reconciliação técnica dos 7 opcodes estendidos (consumidores reais vs escopo parcial explícito):**
+  - **Consumidores reais conectados em `main.c` / VDP:**
+    - `OP_SET_MENU_ACCESS` (`0x76`): `BUTTON_B` em `SCENE_EXPLORE` agora respeita `vm.menu_allowed` e toca `BSFX_ERROR` quando bloqueado.
+    - `OP_INPUT_NUMBER` (`0x72`): `render_dialog_window()` renderiza prompt interativo `INPUT NUMBER (N DIGITS)` / `VALUE: ...` no plano `WINDOW` enquanto `vm.state == VM_STATE_WAIT_INPUT_NUMBER`.
+    - `OP_SET_FACE` (`0x71`): `render_dialog_window()` exibe cabeçalho `[FaceName #idx]` na janela de diálogo quando configurado (portraits 48×48 gráficos seguem fora do orçamento VRAM desta etapa).
+    - `OP_TINT_SCREEN` (`0x73`): `apply_explore_screen_tint()` aplica escala BGR9 real via `vm_apply_bgr9_tint()` sobre `PAL0..PAL2` em CRAM quando `vm.tint_dirty == 1`, restaurando as paletas base em `(100,100,100)` (coberto por teste unitário em `event_vm_menu_test.c`).
+  - **Escopo parcial explicitamente documentado (sem declarar paridade total RM2K3):**
+    - `OP_PICTURE_OP` (`0x74`): mantém estado `active_picture_id`/`x`/`y` e executa espera cooperativa de frames em `MovePicture`, sem renderização de Picture PNG em VDP.
+    - `OP_MOVE_EVENT` (`0x75`): registra alvo e `step_count`, sem execução do MoveRoute completo do RM2K3.
+    - `OP_CALL_COMMON_EVENT` (`0x77`): registra `common_event_id`, sem tabela de CommonEvents compilada em MD04.
+- **Reconciliação documental e ativação padrão da PAL.02:**
+  - `PAL.02.07-A` atualizada para `DONE` em `docs/ROADMAP_CONSOLIDADO.md`.
+  - Regressão `PAL.01` vs `PAL.02` confirmada em `Map0002` (`unsupported=0`, `trace_diags=0`, `vram=19008`, `vram_fits=true`) e `Map0003` (`unsupported=0`, `trace_diags=0`, `vram=16096`, `vram_fits=true`).
+  - **`MD08_SCENE_PALETTE_V2 ?= 1` ativado por padrão** em `experiments/md08-real-rtp-graphics/Makefile`; fallback `PAL.01` preservado em `MD08_SCENE_PALETTE_V2=0` e verificado via `make palette-audit` (`patterns=32`, `source_pixels=47872`, `reconstruction_mismatches=0`).
+- **Determinismo e evidências da ROM consolidada (`PAL.02` padrão, modo estrito):**
+  - Duas builds limpas independentes (`make clean && make QA_AUTODEMO=0`) produziram ROM byte-idêntica de 262.144 bytes SHA-256 `a2a73191a34b017ca49294bfcbf076f8ec12332f03850462581253527e4f57b1`; header `3cefa743c4052e26fcfffaf2dec6d8fa6480feea559359752d1235f2f0e03e58`; relatório `20fab1b2ab334e4a5c6a695502902bdc905ecbca732f9b96f5694e2374fd1e94`.
+  - Capturas BlastEm da ROM consolidada: exploração (`7bd01ce7…`), menu limpo (`5e1a8a3a…`), batalha (`817b7034…`), prancha 5 estágios 2000×1670 (`6db5fda7…`).
+- **Verificações:** `make palette-audit`, `make test` C (com teste BGR9 tint), `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` e `git diff --check` passaram. Evidências atualizadas in-place no Google Drive; **`PAL.02.08` concluída (`DONE`)**, encerrando a fase de conciliação gráfica para retorno ao roadmap MD08.
+
 ## 2026-12-28 — PAL.02.07-F (fechamento dos 4 gates técnicos e homologação estrita) — PASS
 
 - **Baseline de entrada:** `main@162ccbe` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-pal02-07f-close-20261228`). PAL.02 permanece opt-in (`MD08_SCENE_PALETTE_V2=1`) até `PAL.02.08`.
