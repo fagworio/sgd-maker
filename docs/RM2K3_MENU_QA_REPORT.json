@@ -1,0 +1,22 @@
+{
+  "schema": "sgd.rm2k3_menu_qa_report.v1",
+  "lab_dir": "/home/joaofagner/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Menu Laboratory P2.15",
+  "source_fixture_unchanged": true,
+  "lcf2xml_map0002_corrupted_chunk_warnings": false,
+  "editor_opened_verified": true,
+  "cold_boot_save01": {
+    "exists": true,
+    "sha256": "e51107116928b20d30f3af881b04a34dbae910ef510ecce641779a2280c05cbb",
+    "party_actors": "1 2 3 4",
+    "gold": "500"
+  },
+  "boards_generated": [
+    "RM2K3_MENU_REFERENCE_BOARD.png",
+    "RM2K3_BATTLE_MENU_REFERENCE_BOARD.png",
+    "RM2K3_SHOP_REFERENCE_BOARD.png",
+    "RM2K3_SAVE_REFERENCE_BOARD.png",
+    "RM2K3_EVENT_UI_REFERENCE_BOARD.png",
+    "RM2K3_MD_UI_GAPS_BOARD.png",
+    "RM2K3_EDITOR_REFERENCE_BOARD.png"
+  ]
+}

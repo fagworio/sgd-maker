@@ -1,0 +1,131 @@
+{
+  "schema": "sgd.rm2k3_menu_lab_fixture_manifest.v1",
+  "source_fixture": "/home/joaofagner/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture",
+  "lab_dir": "/home/joaofagner/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Menu Laboratory P2.15",
+  "source_hashes_verified_unchanged": true,
+  "source_lcf_sha256": {
+    "RPG_RT.ldb": "f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde",
+    "RPG_RT.lmt": "de8783a18c05085fb546171133d87694bba113c60b41b5f88050b2c7cfb8d9bc",
+    "Map0001.lmu": "e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04",
+    "Map0002.lmu": "b24ea023d67b503cd18a63fd792ef427e170da4d8f05f71cd31ee7a6ac810e4f",
+    "Map0003.lmu": "70de19e40f49c04ee6be85b44aba83bbdcc2d95f8077bc4a518b0e432948ddc2"
+  },
+  "lab_lcf_sha256": {
+    "RPG_RT.ldb": "2c824fd4986a0de7b9d22e1ae9a7cc483a6714e56dd9b3127ae81db53743731c",
+    "RPG_RT.lmt": "de8783a18c05085fb546171133d87694bba113c60b41b5f88050b2c7cfb8d9bc",
+    "Map0001.lmu": "e7c5fe03f57eb182acb3b6f28f51865abaac25f13ddadeab39c72965750caf04",
+    "Map0002.lmu": "07d1ef720e89152e1d3997e9f506215fffb1463d5e431bada48d40e137457a61",
+    "Map0003.lmu": "70de19e40f49c04ee6be85b44aba83bbdcc2d95f8077bc4a518b0e432948ddc2"
+  },
+  "party_actors": [
+    {
+      "id": 1,
+      "name": "Brian",
+      "class_id": 1,
+      "face": "Actor1[0]"
+    },
+    {
+      "id": 2,
+      "name": "Elena",
+      "class_id": 5,
+      "face": "Actor1[1]"
+    },
+    {
+      "id": 3,
+      "name": "Clara",
+      "class_id": 2,
+      "face": "Actor1[2]"
+    },
+    {
+      "id": 4,
+      "name": "Lucas",
+      "class_id": 3,
+      "face": "Actor1[3]"
+    }
+  ],
+  "stations_map0002": [
+    {
+      "name": "LabInit",
+      "x": 0,
+      "y": 0,
+      "trigger": "Autorun",
+      "purpose": "500G + items + allow menu/save"
+    },
+    {
+      "name": "LabMenu",
+      "x": 10,
+      "y": 7,
+      "opcode": 11950,
+      "families": [
+        "MENU.01",
+        "MENU.02",
+        "MENU.03",
+        "MENU.04",
+        "MENU.05",
+        "MENU.06"
+      ]
+    },
+    {
+      "name": "LabShop",
+      "x": 11,
+      "y": 6,
+      "opcode": 10720,
+      "families": [
+        "MENU.07"
+      ]
+    },
+    {
+      "name": "LabInn",
+      "x": 11,
+      "y": 7,
+      "opcodes": [
+        10130,
+        10110,
+        10140,
+        10310,
+        10490
+      ],
+      "families": [
+        "MENU.08",
+        "MENU.18"
+      ]
+    },
+    {
+      "name": "LabBattle",
+      "x": 9,
+      "y": 6,
+      "opcode": 10710,
+      "families": [
+        "MENU.09"
+      ]
+    },
+    {
+      "name": "LabEventUI",
+      "x": 9,
+      "y": 7,
+      "opcodes": [
+        10130,
+        10110,
+        10140,
+        10150,
+        10740
+      ],
+      "families": [
+        "MENU.14",
+        "MENU.15",
+        "MENU.16",
+        "MENU.17",
+        "MENU.20"
+      ]
+    },
+    {
+      "name": "LabSave",
+      "x": 10,
+      "y": 5,
+      "opcode": 11910,
+      "families": [
+        "MENU.12"
+      ]
+    }
+  ]
+}
