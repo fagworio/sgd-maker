@@ -156,6 +156,7 @@ fn quest_ir_maps() -> Vec<IrMap> {
                 trigger: IrEventTrigger::ActionKey,
                 layer: IrEventLayer::SameLevel,
                 overlap_forbidden: true,
+                move_route: None,
                 commands: vec![
                     IrEventCommand::ShowMessage {
                         lines: vec![
@@ -210,6 +211,7 @@ fn quest_ir_maps() -> Vec<IrMap> {
                 trigger: IrEventTrigger::ActionKey,
                 layer: IrEventLayer::SameLevel,
                 overlap_forbidden: true,
+                move_route: None,
                 commands: vec![
                     IrEventCommand::ConditionalBranch {
                         condition: IrConditionKind::Variable {
@@ -254,6 +256,7 @@ fn quest_ir_maps() -> Vec<IrMap> {
                 trigger: IrEventTrigger::PlayerTouch,
                 layer: IrEventLayer::SameLevel,
                 overlap_forbidden: true,
+                move_route: None,
                 commands: vec![IrEventCommand::ShowMessage {
                     lines: vec!["GUARD: Speak with Elder first!".to_owned()],
                 }],
@@ -268,6 +271,7 @@ fn quest_ir_maps() -> Vec<IrMap> {
                 trigger: IrEventTrigger::PlayerTouch,
                 layer: IrEventLayer::BelowPlayer,
                 overlap_forbidden: false,
+                move_route: None,
                 commands: vec![
                     IrEventCommand::ShowMessage {
                         lines: vec!["Entering the Ancient Shrine...".to_owned()],
@@ -302,6 +306,7 @@ fn quest_ir_maps() -> Vec<IrMap> {
             trigger: IrEventTrigger::ActionKey,
             layer: IrEventLayer::SameLevel,
             overlap_forbidden: true,
+            move_route: None,
             commands: vec![
                 IrEventCommand::ControlSwitch {
                     switch_id: 2,
@@ -330,6 +335,10 @@ fn quest_ir_maps() -> Vec<IrMap> {
             kind: IrMapKind::Map,
             width: Some(24),
             height: Some(18),
+            chipset_id: None,
+            scroll_type: None,
+            lower_layer: Vec::new(),
+            upper_layer: Vec::new(),
             events: vec![elder, gate],
         },
         IrMap {
@@ -339,6 +348,10 @@ fn quest_ir_maps() -> Vec<IrMap> {
             kind: IrMapKind::Map,
             width: Some(20),
             height: Some(15),
+            chipset_id: None,
+            scroll_type: None,
+            lower_layer: Vec::new(),
+            upper_layer: Vec::new(),
             events: vec![oracle],
         },
     ]

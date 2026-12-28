@@ -139,6 +139,9 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
             }],
         }],
         battler_animations: Vec::new(),
+        chipsets: Vec::new(),
+        common_events: Vec::new(),
+        system: None,
     };
 
     let json = doc1.to_deterministic_json().expect("json");

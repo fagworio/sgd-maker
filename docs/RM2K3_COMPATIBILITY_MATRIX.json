@@ -1,21 +1,21 @@
 {
   "schema": "sgd.rm2k3_compatibility_matrix.v1",
   "generated_at": "2026-12-28",
-  "baseline_commit": "1bcf497d0f128a1ac00e4cd326c4e60e007a9527",
+  "baseline_commit": "8004c3ae7f7243ac00aae0a3eb4ef1fab1bb1380",
   "rom_sha256": "6cf5d37949a463b6f2aa1c4dfa603a027d62969c144ab54c1281887dc9ddaa22",
   "fixture_scope": "SGD Maker QA Fixture (Map0002 Brian's House, Map0003 World, Troop 1 Grassland 2)",
   "resources": [
     {
       "rm2k3_id": "lcf.ldb_lmt_lmu",
       "category": "project_data",
-      "parser_support": "partial_read_write_bounded",
-      "ir_representation": "IrProject (v1.4) in integrations/md-ir",
-      "backend_support": "md06_compile strict real-asset mode",
+      "parser_support": "canonical_readonly_consolidated_plus_bounded_write",
+      "ir_representation": "IrDocument (v1.4 retrocompatible) in integrations/md-ir with IrChipset, IrCommonEvent, IrMoveRoute, IrSystemConfig and map layers",
+      "backend_support": "md-map decoupled from project-core (consumes md-ir only); md06_compile strict real-asset mode",
       "runtime_support": "compiled C headers (md06_assets.h)",
-      "tests": "project-core (88+ tests), md-ir (21 tests), md-assets (67 tests)",
+      "tests": "project-core lcf_parser (4 unit+fixture+negative tests), md-ir (21 tests), md-map (22 tests), md-assets (67 tests)",
       "rpg_rt_evidence": "QA fixture boots in RPG_RT.exe (Map0002 verified)",
-      "megadrive_evidence": "ROM 6cf5d379... boots and runs Map0002 in BlastEm",
-      "known_limitations": "Bounded subset of LCF chunks; full corpus validation planned in Parser Consolidation",
+      "megadrive_evidence": "ROM 6cf5d379... byte-identical across 2 clean builds after P1 parser consolidation",
+      "known_limitations": "Terrain/Vehicle/vocabulary and full differential EasyRPG/liblcf corpus planned in IR Consolidation (P1b)",
       "status": "PARTIAL"
     },
     {
@@ -99,8 +99,8 @@
     {
       "rm2k3_id": "ui.system_system2",
       "category": "ui",
-      "parser_support": "supported",
-      "ir_representation": "System/System2 asset selection in md06_compile",
+      "parser_support": "canonical_readonly_in_project_core",
+      "ir_representation": "IrSystemConfig (system_name, system2_name, BGM/SE, font_id, message_stretch) in md-ir",
       "backend_support": "9-slice window frame, gauges, System2A cursor in PAL3",
       "runtime_support": "WINDOW plane boxes, bars, H-flipped System2A right-pointing cursor",
       "tests": "md-assets UI slice tests",
@@ -138,9 +138,9 @@
     {
       "rm2k3_id": "event.common_events_move_route",
       "category": "events",
-      "parser_support": "supported_subset",
-      "ir_representation": "CallCommonEvent, MoveEvent",
-      "backend_support": "OP_CALL_COMMON_EVENT, OP_MOVE_EVENT (strict compilation)",
+      "parser_support": "canonical_readonly_in_project_core",
+      "ir_representation": "IrCommonEvent (full LDB table + lowered commands) and IrEventPage.move_route (IrMoveRoute)",
+      "backend_support": "OP_CALL_COMMON_EVENT, OP_MOVE_EVENT (strict compilation; execution still partial in MD)",
       "runtime_support": "State tracking only (common_event_id, target_id, step_count)",
       "tests": "md04_compiles_extended_strict_opcodes_and_extra_transfer_targets, event_vm_menu_test.c",
       "rpg_rt_evidence": "NOT_RUN",

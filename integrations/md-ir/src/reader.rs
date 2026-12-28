@@ -1,14 +1,19 @@
 use crate::compatibility::evaluate_compatibility;
-use crate::lmu_events::parse_lmu_events;
+use crate::lmu_events::{lower_event_commands, parse_lmu_events};
 use crate::model::{
     IR_SCHEMA_VERSION, IrActor, IrAnimation, IrAnimationCellData, IrAnimationFrame,
-    IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon, IrBundle, IrClass,
-    IrDocument, IrEnemy, IrEquipmentStats, IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill,
-    IrMap, IrMapKind, IrPlayerStart, IrProjectMetadata, IrSkill, IrState, IrTroop, IrTroopMember,
+    IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon, IrBundle, IrChipset,
+    IrClass, IrCommonEvent, IrDocument, IrEnemy, IrEquipmentStats, IrInitialEquipment, IrItem,
+    IrItemKind, IrLearnedSkill, IrMap, IrMapKind, IrMusic, IrPlayerStart, IrProjectMetadata,
+    IrSkill, IrSound, IrState, IrSystemConfig, IrTroop, IrTroopMember,
 };
 use serde_json::Value;
 use sgd_maker_project_core::ProjectSession;
 use sgd_maker_project_core::inspect::inspect_value;
+use sgd_maker_project_core::lcf_parser::{
+    ParsedMusic, ParsedSound, parse_ldb_chipsets, parse_ldb_common_events, parse_ldb_system,
+    parse_lmu_map_layers,
+};
 use std::fmt;
 use std::path::Path;
 
@@ -83,6 +88,18 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
             let bytes = std::fs::read(&lmu_path).map_err(|e| {
                 IrError::InvalidProjectReport(format!("failed to read {}: {e}", lmu_path.display()))
             })?;
+            let layers = parse_lmu_map_layers(&bytes, map.id, &map.name).map_err(|e| {
+                IrError::InvalidProjectReport(format!(
+                    "failed to parse layers in {}: {e}",
+                    lmu_path.display()
+                ))
+            })?;
+            map.width = Some(layers.width);
+            map.height = Some(layers.height);
+            map.chipset_id = Some(layers.chipset_id);
+            map.scroll_type = Some(layers.scroll_type);
+            map.lower_layer = layers.lower_layer;
+            map.upper_layer = layers.upper_layer;
             map.events = parse_lmu_events(&bytes).map_err(|e| {
                 IrError::InvalidProjectReport(format!(
                     "failed to parse events in {}: {e}",
@@ -91,6 +108,89 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
             })?;
         }
     }
+    let ldb_path = project_dir.join("RPG_RT.ldb");
+    let (mut chipsets, mut common_events, system) = if ldb_path.is_file() {
+        let ldb_bytes = std::fs::read(&ldb_path).map_err(|e| {
+            IrError::InvalidProjectReport(format!("failed to read {}: {e}", ldb_path.display()))
+        })?;
+        let parsed_chipsets = parse_ldb_chipsets(&ldb_bytes)
+            .map_err(|e| IrError::InvalidProjectReport(format!("failed to parse chipsets: {e}")))?;
+        let chipsets = parsed_chipsets
+            .into_values()
+            .map(|c| IrChipset {
+                id: c.id,
+                name: c.name,
+                chipset_name: c.chipset_name,
+                terrain_data: c.terrain_data,
+                lower_masks: c.lower_masks,
+                upper_masks: c.upper_masks,
+                animation_type: c.animation_type,
+                animation_speed: c.animation_speed,
+            })
+            .collect();
+
+        let parsed_common_events = parse_ldb_common_events(&ldb_bytes).map_err(|e| {
+            IrError::InvalidProjectReport(format!("failed to parse common events: {e}"))
+        })?;
+        let mut common_events = Vec::with_capacity(parsed_common_events.len());
+        for ce in parsed_common_events {
+            let commands = lower_event_commands(&ce.commands).map_err(|e| {
+                IrError::InvalidProjectReport(format!(
+                    "failed to lower common event {}: {e}",
+                    ce.id
+                ))
+            })?;
+            common_events.push(IrCommonEvent {
+                id: ce.id,
+                name: ce.name,
+                trigger: ce.trigger,
+                switch_flag: ce.switch_flag,
+                switch_id: ce.switch_id,
+                commands,
+            });
+        }
+
+        let parsed_system = parse_ldb_system(&ldb_bytes)
+            .map_err(|e| IrError::InvalidProjectReport(format!("failed to parse system: {e}")))?;
+        let map_music = |m: ParsedMusic| IrMusic {
+            name: m.name,
+            fadein: m.fadein,
+            volume: m.volume,
+            tempo: m.tempo,
+            balance: m.balance,
+        };
+        let map_sound = |s: ParsedSound| IrSound {
+            name: s.name,
+            volume: s.volume,
+            tempo: s.tempo,
+            balance: s.balance,
+        };
+        let system = Some(IrSystemConfig {
+            ldb_id: parsed_system.ldb_id,
+            boat_name: parsed_system.boat_name,
+            ship_name: parsed_system.ship_name,
+            airship_name: parsed_system.airship_name,
+            title_name: parsed_system.title_name,
+            gameover_name: parsed_system.gameover_name,
+            system_name: parsed_system.system_name,
+            system2_name: parsed_system.system2_name,
+            party: parsed_system.party,
+            menu_commands: parsed_system.menu_commands,
+            title_music: map_music(parsed_system.title_music),
+            battle_music: map_music(parsed_system.battle_music),
+            battle_end_music: map_music(parsed_system.battle_end_music),
+            inn_music: map_music(parsed_system.inn_music),
+            cursor_se: map_sound(parsed_system.cursor_se),
+            decision_se: map_sound(parsed_system.decision_se),
+            cancel_se: map_sound(parsed_system.cancel_se),
+            buzzer_se: map_sound(parsed_system.buzzer_se),
+            message_stretch: parsed_system.message_stretch,
+            font_id: parsed_system.font_id,
+        });
+        (chipsets, common_events, system)
+    } else {
+        (Vec::new(), Vec::new(), None)
+    };
     let mut actors = parse_actors(report.get("actors").and_then(Value::as_array));
     let mut classes = parse_classes(report.get("classes").and_then(Value::as_array));
     let mut skills = parse_skills(report.get("skills").and_then(Value::as_array));
@@ -115,6 +215,8 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
     enemies.sort_by_key(|e| e.id);
     troops.sort_by_key(|t| t.id);
     battler_animations.sort_by_key(|animation| animation.id);
+    chipsets.sort_by_key(|c| c.id);
+    common_events.sort_by_key(|ce| ce.id);
 
     let document = IrDocument {
         ir_version: IR_SCHEMA_VERSION.to_string(),
@@ -142,6 +244,9 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
         enemies,
         troops,
         battler_animations,
+        chipsets,
+        common_events,
+        system,
     };
 
     let compatibility_diagnostics = evaluate_compatibility(&document);
@@ -227,6 +332,10 @@ fn parse_maps(arr: Option<&Vec<Value>>) -> Vec<IrMap> {
                 kind,
                 width: as_u32(entry.get("width")),
                 height: as_u32(entry.get("height")),
+                chipset_id: None,
+                scroll_type: None,
+                lower_layer: Vec::new(),
+                upper_layer: Vec::new(),
                 events: Vec::new(),
             })
         })

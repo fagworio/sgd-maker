@@ -1,8 +1,9 @@
 use crate::model::{
     IrChoiceCancelMode, IrCompareOp, IrConditionKind, IrEventCommand, IrEventLayer, IrEventPage,
-    IrEventTrigger, IrMapEvent, IrNpcGraphic, IrPageCondition, IrSwitchOp, IrVariableOp,
-    IrVariableOperand,
+    IrEventTrigger, IrMapEvent, IrMoveCommand, IrMoveRoute, IrNpcGraphic, IrPageCondition,
+    IrSwitchOp, IrVariableOp, IrVariableOperand,
 };
+use sgd_maker_project_core::lcf_parser::{ParsedEventCommand, parse_move_route_bytes};
 
 fn read_varint(buf: &[u8], pos: &mut usize) -> Result<u32, String> {
     let mut val = 0u32;
@@ -306,6 +307,32 @@ fn parse_event_commands(bytes: &[u8]) -> Result<Vec<IrEventCommand>, String> {
     Ok(commands)
 }
 
+pub(crate) fn lower_event_commands(
+    raw_commands: &[ParsedEventCommand],
+) -> Result<Vec<IrEventCommand>, String> {
+    let mut commands = Vec::new();
+    for raw in raw_commands {
+        let cmd = parse_raw_command(
+            raw.code,
+            raw.indent,
+            raw.text.clone(),
+            raw.parameters.clone(),
+        );
+        if raw.code == 20110
+            && let Some(IrEventCommand::ShowMessage { lines }) = commands.last_mut()
+            && let IrEventCommand::ShowMessage {
+                lines: mut extra_lines,
+            } = cmd
+        {
+            lines.append(&mut extra_lines);
+            continue;
+        }
+        commands.push(cmd);
+    }
+    normalize_choice_options(&mut commands)?;
+    Ok(commands)
+}
+
 fn normalize_choice_options(commands: &mut [IrEventCommand]) -> Result<(), String> {
     let mut stack: Vec<(usize, Vec<(u8, String)>)> = Vec::new();
     for command_index in 0..commands.len() {
@@ -367,6 +394,7 @@ fn parse_event_page(id: u32, bytes: &[u8]) -> Result<IrEventPage, String> {
     let mut trigger = IrEventTrigger::ActionKey;
     let mut layer = IrEventLayer::SameLevel;
     let mut overlap_forbidden = false;
+    let mut move_route = None;
     let mut commands = Vec::new();
 
     for (tag, val) in chunks {
@@ -380,6 +408,23 @@ fn parse_event_page(id: u32, bytes: &[u8]) -> Result<IrEventPage, String> {
             0x21 => trigger = IrEventTrigger::from_rm2k3(decode_u32_scalar(val)?),
             0x22 => layer = IrEventLayer::from_rm2k3(decode_u32_scalar(val)?),
             0x23 => overlap_forbidden = decode_bool_scalar(val)?,
+            0x29 => {
+                let parsed = parse_move_route_bytes(val)?;
+                move_route = Some(IrMoveRoute {
+                    commands: parsed
+                        .commands
+                        .into_iter()
+                        .map(|c| IrMoveCommand {
+                            code: c.code,
+                            string_param: c.string_param,
+                            parameters: c.parameters,
+                            known: c.known,
+                        })
+                        .collect(),
+                    repeat: parsed.repeat,
+                    skippable: parsed.skippable,
+                });
+            }
             0x34 => commands = parse_event_commands(val)?,
             _ => {}
         }
@@ -392,6 +437,7 @@ fn parse_event_page(id: u32, bytes: &[u8]) -> Result<IrEventPage, String> {
         trigger,
         layer,
         overlap_forbidden,
+        move_route,
         commands,
     })
 }

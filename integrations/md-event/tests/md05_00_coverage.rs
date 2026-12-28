@@ -247,6 +247,10 @@ fn base_map(commands: Vec<IrEventCommand>, trigger: IrEventTrigger) -> IrMap {
         kind: IrMapKind::Map,
         width: Some(20),
         height: Some(15),
+        chipset_id: None,
+        scroll_type: None,
+        lower_layer: Vec::new(),
+        upper_layer: Vec::new(),
         events: vec![IrMapEvent {
             id: 1,
             name: "Ev".to_owned(),
@@ -259,6 +263,7 @@ fn base_map(commands: Vec<IrEventCommand>, trigger: IrEventTrigger) -> IrMap {
                 trigger,
                 layer: IrEventLayer::SameLevel,
                 overlap_forbidden: true,
+                move_route: None,
                 commands,
             }],
         }],

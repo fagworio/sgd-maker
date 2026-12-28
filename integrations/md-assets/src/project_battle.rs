@@ -395,6 +395,9 @@ mod tests {
                 ],
                 weapons: Vec::new(),
             }],
+            chipsets: Vec::new(),
+            common_events: Vec::new(),
+            system: None,
         }
     }
 

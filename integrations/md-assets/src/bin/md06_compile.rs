@@ -1736,6 +1736,10 @@ fn main() -> Result<(), String> {
         kind: IrMapKind::Map,
         width: Some(24),
         height: Some(18),
+        chipset_id: None,
+        scroll_type: None,
+        lower_layer: Vec::new(),
+        upper_layer: Vec::new(),
         events: vec![IrMapEvent {
             id: 1,
             name: "Elder".to_owned(),
@@ -1754,6 +1758,7 @@ fn main() -> Result<(), String> {
                 trigger: IrEventTrigger::ActionKey,
                 layer: IrEventLayer::SameLevel,
                 overlap_forbidden: true,
+                move_route: None,
                 commands: vec![
                     IrEventCommand::ShowMessage {
                         lines: vec!["ELDER: Real RM2K3 graphics!".to_owned()],

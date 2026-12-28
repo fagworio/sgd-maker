@@ -28,6 +28,7 @@ fn sample_maps() -> Vec<IrMap> {
                 trigger: IrEventTrigger::ActionKey,
                 layer: IrEventLayer::SameLevel,
                 overlap_forbidden: true,
+                move_route: None,
                 commands: vec![
                     IrEventCommand::ShowMessage {
                         lines: vec![
@@ -91,6 +92,7 @@ fn sample_maps() -> Vec<IrMap> {
                 trigger: IrEventTrigger::ActionKey,
                 layer: IrEventLayer::SameLevel,
                 overlap_forbidden: true,
+                move_route: None,
                 commands: vec![IrEventCommand::ShowMessage {
                     lines: vec!["Safe travels!".to_owned()],
                 }],
@@ -106,6 +108,10 @@ fn sample_maps() -> Vec<IrMap> {
             kind: IrMapKind::Map,
             width: Some(20),
             height: Some(15),
+            chipset_id: None,
+            scroll_type: None,
+            lower_layer: Vec::new(),
+            upper_layer: Vec::new(),
             events: vec![ev1],
         },
         IrMap {
@@ -115,6 +121,10 @@ fn sample_maps() -> Vec<IrMap> {
             kind: IrMapKind::Map,
             width: Some(20),
             height: Some(15),
+            chipset_id: None,
+            scroll_type: None,
+            lower_layer: Vec::new(),
+            upper_layer: Vec::new(),
             events: Vec::new(),
         },
     ]

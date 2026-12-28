@@ -29,6 +29,12 @@ pub struct IrDocument {
     pub troops: Vec<IrTroop>,
     #[serde(default)]
     pub battler_animations: Vec<IrBattlerAnimation>,
+    #[serde(default)]
+    pub chipsets: Vec<IrChipset>,
+    #[serde(default)]
+    pub common_events: Vec<IrCommonEvent>,
+    #[serde(default)]
+    pub system: Option<IrSystemConfig>,
 }
 
 impl IrDocument {
@@ -63,6 +69,8 @@ impl IrDocument {
         for actor in &mut normalized.actors {
             actor.learned_skills.sort_by_key(|s| (s.level, s.skill_id));
         }
+        normalized.chipsets.sort_by_key(|c| c.id);
+        normalized.common_events.sort_by_key(|ce| ce.id);
         serde_json::to_string_pretty(&normalized)
     }
 }
@@ -107,6 +115,14 @@ pub struct IrMap {
     pub kind: IrMapKind,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    #[serde(default)]
+    pub chipset_id: Option<u32>,
+    #[serde(default)]
+    pub scroll_type: Option<i32>,
+    #[serde(default)]
+    pub lower_layer: Vec<u32>,
+    #[serde(default)]
+    pub upper_layer: Vec<u32>,
     #[serde(default)]
     pub events: Vec<IrMapEvent>,
 }
@@ -351,6 +367,8 @@ pub struct IrEventPage {
     pub trigger: IrEventTrigger,
     pub layer: IrEventLayer,
     pub overlap_forbidden: bool,
+    #[serde(default)]
+    pub move_route: Option<IrMoveRoute>,
     pub commands: Vec<IrEventCommand>,
 }
 
@@ -651,4 +669,90 @@ pub struct IrTroop {
     pub appear_randomly: Option<bool>,
     #[serde(default)]
     pub members: Vec<IrTroopMember>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrChipset {
+    pub id: u32,
+    pub name: String,
+    pub chipset_name: String,
+    #[serde(default)]
+    pub terrain_data: Vec<u16>,
+    #[serde(default)]
+    pub lower_masks: Vec<u8>,
+    #[serde(default)]
+    pub upper_masks: Vec<u8>,
+    pub animation_type: u32,
+    pub animation_speed: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrMoveCommand {
+    pub code: u32,
+    pub string_param: String,
+    #[serde(default)]
+    pub parameters: Vec<i32>,
+    pub known: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrMoveRoute {
+    #[serde(default)]
+    pub commands: Vec<IrMoveCommand>,
+    pub repeat: bool,
+    pub skippable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrCommonEvent {
+    pub id: u32,
+    pub name: String,
+    pub trigger: u32,
+    pub switch_flag: bool,
+    pub switch_id: u32,
+    #[serde(default)]
+    pub commands: Vec<IrEventCommand>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrMusic {
+    pub name: String,
+    pub fadein: u32,
+    pub volume: u32,
+    pub tempo: u32,
+    pub balance: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrSound {
+    pub name: String,
+    pub volume: u32,
+    pub tempo: u32,
+    pub balance: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrSystemConfig {
+    pub ldb_id: u32,
+    pub boat_name: String,
+    pub ship_name: String,
+    pub airship_name: String,
+    pub title_name: String,
+    pub gameover_name: String,
+    pub system_name: String,
+    pub system2_name: String,
+    #[serde(default)]
+    pub party: Vec<u32>,
+    #[serde(default)]
+    pub menu_commands: Vec<u16>,
+    pub title_music: IrMusic,
+    pub battle_music: IrMusic,
+    pub battle_end_music: IrMusic,
+    pub inn_music: IrMusic,
+    pub cursor_se: IrSound,
+    pub decision_se: IrSound,
+    pub cancel_se: IrSound,
+    pub buzzer_se: IrSound,
+    pub message_stretch: u32,
+    pub font_id: u32,
 }

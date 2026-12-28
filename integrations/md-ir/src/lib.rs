@@ -8,11 +8,12 @@ pub use lmu_events::parse_lmu_events;
 pub use model::{
     IR_SCHEMA_VERSION, IrActor, IrAnimation, IrAnimationCellData, IrAnimationFrame, IrAttribute,
     IrAttributeKind, IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon,
-    IrBundle, IrChoiceCancelMode, IrClass, IrCompareOp, IrConditionKind, IrDiagnostic,
-    IrDiagnosticSeverity, IrDocument, IrEnemy, IrEquipmentStats, IrEventCommand, IrEventLayer,
-    IrEventPage, IrEventTrigger, IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap,
-    IrMapEvent, IrMapKind, IrNpcGraphic, IrPageCondition, IrPlayerStart, IrProjectMetadata,
-    IrSkill, IrState, IrSwitchOp, IrTroop, IrTroopMember, IrVariableOp, IrVariableOperand,
+    IrBundle, IrChipset, IrChoiceCancelMode, IrClass, IrCommonEvent, IrCompareOp, IrConditionKind,
+    IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrEnemy, IrEquipmentStats, IrEventCommand,
+    IrEventLayer, IrEventPage, IrEventTrigger, IrInitialEquipment, IrItem, IrItemKind,
+    IrLearnedSkill, IrMap, IrMapEvent, IrMapKind, IrMoveCommand, IrMoveRoute, IrMusic,
+    IrNpcGraphic, IrPageCondition, IrPlayerStart, IrProjectMetadata, IrSkill, IrSound, IrState,
+    IrSwitchOp, IrSystemConfig, IrTroop, IrTroopMember, IrVariableOp, IrVariableOperand,
 };
 pub use reader::{IrError, load_ir_from_project};
 
@@ -231,6 +232,32 @@ mod tests {
                 let bundle = load_ir_from_project(&qa_fixture).expect("QA fixture IR load");
                 let after = snapshot_file_bytes(&qa_fixture);
                 assert_eq!(before, after, "QA fixture must remain untouched");
+                assert!(
+                    !bundle.document.chipsets.is_empty(),
+                    "QA fixture IR must expose parsed ChipSet records"
+                );
+                assert!(
+                    bundle.document.common_events.iter().any(|ce| ce.id == 20),
+                    "QA fixture IR must expose CommonEvent id=20"
+                );
+                assert!(
+                    bundle.document.system.is_some(),
+                    "QA fixture IR must expose System config"
+                );
+                let map2 = bundle
+                    .document
+                    .maps
+                    .iter()
+                    .find(|m| m.id == 2)
+                    .expect("QA fixture Map0002");
+                assert_eq!(
+                    map2.lower_layer.len(),
+                    (map2.width.unwrap_or(0) * map2.height.unwrap_or(0)) as usize
+                );
+                assert_eq!(
+                    map2.upper_layer.len(),
+                    (map2.width.unwrap_or(0) * map2.height.unwrap_or(0)) as usize
+                );
                 assert!(
                     !bundle.document.animations.is_empty(),
                     "QA fixture IR must retain common battle-animation records"

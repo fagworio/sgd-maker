@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
-use sgd_maker_md_ir::{IrDocument, load_ir_from_project};
+use sgd_maker_md_ir::{IrDocument, IrMapKind, load_ir_from_project};
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
 pub const PASS_DOWN: u8 = 0x01;
@@ -144,28 +143,66 @@ pub struct ProjectMapAudit {
     pub maps: BTreeMap<u32, MapSource>,
 }
 
-/// Loads IR + ChipSet/Map layers strictly read-only from an RM2K3 project directory.
+/// Loads IR + ChipSet/Map layers strictly read-only via `md-ir` (canonical parser in `project-core`).
 pub fn audit_project_maps_readonly(project_dir: &Path) -> Result<ProjectMapAudit, String> {
     let ir_bundle = load_ir_from_project(project_dir).map_err(|e| format!("{e:?}"))?;
-    let ldb_path = project_dir.join("RPG_RT.ldb");
-    let ldb_bytes =
-        fs::read(&ldb_path).map_err(|e| format!("failed to read {}: {e}", ldb_path.display()))?;
-    let chipsets = parse_ldb_chipsets(&ldb_bytes)?;
+
+    let mut chipsets = BTreeMap::new();
+    for ir_chipset in &ir_bundle.document.chipsets {
+        chipsets.insert(
+            ir_chipset.id,
+            ChipsetSpec {
+                id: ir_chipset.id,
+                name: ir_chipset.name.clone(),
+                chipset_name: ir_chipset.chipset_name.clone(),
+                lower_masks: ir_chipset.lower_masks.clone(),
+                upper_masks: ir_chipset.upper_masks.clone(),
+            },
+        );
+    }
 
     let mut maps = BTreeMap::new();
     for ir_map in &ir_bundle.document.maps {
-        if ir_map.id == 0 {
+        if ir_map.id == 0 || ir_map.kind != IrMapKind::Map {
             continue;
         }
-        let lmu_name = format!("Map{:04}.lmu", ir_map.id);
-        let lmu_path = project_dir.join(&lmu_name);
-        if !lmu_path.exists() {
+        if ir_map.lower_layer.is_empty() && ir_map.upper_layer.is_empty() {
             continue;
         }
-        let lmu_bytes = fs::read(&lmu_path)
-            .map_err(|e| format!("failed to read {}: {e}", lmu_path.display()))?;
-        let parsed = parse_lmu_map(&lmu_bytes, ir_map.id, &ir_map.name)?;
-        maps.insert(ir_map.id, parsed);
+        let width = ir_map
+            .width
+            .ok_or_else(|| format!("Map {} is missing width in IR", ir_map.id))?;
+        let height = ir_map
+            .height
+            .ok_or_else(|| format!("Map {} is missing height in IR", ir_map.id))?;
+        let expected = (width as usize) * (height as usize);
+        if ir_map.lower_layer.len() != expected {
+            return Err(format!(
+                "Map {} lower_layer length {} != width*height ({expected})",
+                ir_map.id,
+                ir_map.lower_layer.len()
+            ));
+        }
+        if ir_map.upper_layer.len() != expected {
+            return Err(format!(
+                "Map {} upper_layer length {} != width*height ({expected})",
+                ir_map.id,
+                ir_map.upper_layer.len()
+            ));
+        }
+        maps.insert(
+            ir_map.id,
+            MapSource {
+                id: ir_map.id,
+                name: ir_map.name.clone(),
+                width,
+                height,
+                chipset_id: ir_map.chipset_id.unwrap_or(1),
+                scroll_type: ir_map.scroll_type.unwrap_or(0),
+                lower_layer: ir_map.lower_layer.clone(),
+                upper_layer: ir_map.upper_layer.clone(),
+            },
+        );
     }
 
     Ok(ProjectMapAudit {
@@ -175,221 +212,33 @@ pub fn audit_project_maps_readonly(project_dir: &Path) -> Result<ProjectMapAudit
     })
 }
 
-fn read_varint(buf: &[u8], pos: &mut usize) -> Result<u32, String> {
-    let mut val = 0u32;
-    loop {
-        let b = *buf
-            .get(*pos)
-            .ok_or_else(|| "unexpected EOF reading LCF varint".to_owned())?;
-        *pos += 1;
-        val = (val << 7) | u32::from(b & 0x7f);
-        if (b & 0x80) == 0 {
-            return Ok(val);
-        }
-    }
-}
-
-fn read_chunks<'a>(buf: &'a [u8], pos: &mut usize) -> Result<Vec<(u32, &'a [u8])>, String> {
-    let mut chunks = Vec::new();
-    while *pos < buf.len() {
-        let tag = read_varint(buf, pos)?;
-        if tag == 0 {
-            break;
-        }
-        let len = read_varint(buf, pos)? as usize;
-        let end = pos
-            .checked_add(len)
-            .ok_or_else(|| "LCF chunk length overflow".to_owned())?;
-        let slice = buf
-            .get(*pos..end)
-            .ok_or_else(|| format!("LCF chunk {tag:#x} exceeds buffer"))?;
-        *pos = end;
-        chunks.push((tag, slice));
-    }
-    Ok(chunks)
-}
-
-fn skip_lcf_header(buf: &[u8]) -> Result<usize, String> {
-    let mut pos = 0usize;
-    let len = read_varint(buf, &mut pos)? as usize;
-    let end = pos + len;
-    if end > buf.len() {
-        return Err("LCF header exceeds buffer".to_owned());
-    }
-    Ok(end)
-}
-
-fn decode_u32_scalar(bytes: &[u8]) -> Result<u32, String> {
-    let mut pos = 0usize;
-    read_varint(bytes, &mut pos)
-}
-
-fn decode_u16_le_vec(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|&[lo, hi]| u32::from(u16::from_le_bytes([lo, hi])))
-        .collect()
-}
-
-/// Parses `ChipSet` records (`0x14` in `RPG_RT.ldb`) in read-only mode.
-pub fn parse_ldb_chipsets(ldb_bytes: &[u8]) -> Result<BTreeMap<u32, ChipsetSpec>, String> {
-    let mut pos = skip_lcf_header(ldb_bytes)?;
-    let root_chunks = read_chunks(ldb_bytes, &mut pos)?;
-    let mut chipsets = BTreeMap::new();
-
-    for (tag, payload) in root_chunks {
-        if tag != 0x14 {
-            continue;
-        }
-        let mut cpos = 0usize;
-        let count = read_varint(payload, &mut cpos)?;
-        for _ in 0..count {
-            let id = read_varint(payload, &mut cpos)?;
-            let fields = read_chunks(payload, &mut cpos)?;
-            // These match liblcf's defaults when optional passability chunks are absent.
-            let mut upper_masks = vec![0x0f; UPPER_PASSABILITY_COUNT];
-            upper_masks[0] = PASS_ABOVE | PASS_DOWN | PASS_LEFT | PASS_RIGHT | PASS_UP;
-            let mut spec = ChipsetSpec {
-                id,
-                name: String::new(),
-                chipset_name: String::new(),
-                lower_masks: vec![0x0f; LOWER_PASSABILITY_COUNT],
-                upper_masks,
-            };
-            for (ftag, fval) in fields {
-                match ftag {
-                    0x01 => spec.name = String::from_utf8_lossy(fval).into_owned(),
-                    0x02 => spec.chipset_name = String::from_utf8_lossy(fval).into_owned(),
-                    0x04 => spec.lower_masks = fval.to_vec(),
-                    0x05 => spec.upper_masks = fval.to_vec(),
-                    _ => {}
-                }
-            }
-            chipsets.insert(id, spec);
-        }
-    }
-
-    Ok(chipsets)
-}
-
-/// Parses `Map*.lmu` dimensions, chipset_id, `lower_layer`, and `upper_layer` in read-only mode.
-pub fn parse_lmu_map(lmu_bytes: &[u8], map_id: u32, map_name: &str) -> Result<MapSource, String> {
-    let mut pos = skip_lcf_header(lmu_bytes)?;
-    let chunks = read_chunks(lmu_bytes, &mut pos)?;
-    let mut width = 20u32;
-    let mut height = 15u32;
-    let mut chipset_id = 1u32;
-    let mut scroll_type = 0i32;
-    let mut lower_layer = Vec::new();
-    let mut upper_layer = Vec::new();
-
-    for (tag, payload) in chunks {
-        match tag {
-            0x01 => chipset_id = decode_u32_scalar(payload)?,
-            0x02 => width = decode_u32_scalar(payload)?,
-            0x03 => height = decode_u32_scalar(payload)?,
-            0x0b => scroll_type = decode_u32_scalar(payload)? as i32,
-            0x47 => lower_layer = decode_u16_le_vec(payload),
-            0x48 => upper_layer = decode_u16_le_vec(payload),
-            _ => {}
-        }
-    }
-
-    let expected = (width as usize) * (height as usize);
-    if lower_layer.len() != expected {
-        return Err(format!(
-            "Map {map_id} lower_layer length {} != width*height ({expected})",
-            lower_layer.len()
-        ));
-    }
-    if upper_layer.len() != expected {
-        return Err(format!(
-            "Map {map_id} upper_layer length {} != width*height ({expected})",
-            upper_layer.len()
-        ));
-    }
-
-    Ok(MapSource {
-        id: map_id,
-        name: map_name.to_owned(),
-        width,
-        height,
-        chipset_id,
-        scroll_type,
-        lower_layer,
-        upper_layer,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
-    fn encode_varint(mut value: usize) -> Vec<u8> {
-        let mut bytes = vec![(value & 0x7f) as u8];
-        value >>= 7;
-        while value != 0 {
-            bytes.push(0x80 | (value & 0x7f) as u8);
-            value >>= 7;
+    #[test]
+    fn audit_consumes_canonical_ir_chipsets_and_map_layers_without_direct_lcf_parsing() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/ci/minimal-lcf")
+            .canonicalize()
+            .expect("minimal-lcf");
+        let audit = audit_project_maps_readonly(&fixture).expect("readonly audit");
+        let map1 = audit.maps.get(&1).expect("Map0001 from IR");
+        assert_eq!(map1.width, 20);
+        assert_eq!(map1.height, 15);
+        assert_eq!(map1.lower_layer.len(), 300);
+        assert_eq!(map1.upper_layer.len(), 300);
+
+        if let Ok(home) = std::env::var("HOME") {
+            let qa_fixture =
+                PathBuf::from(home).join(".local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture");
+            if qa_fixture.is_dir() {
+                let qa_audit = audit_project_maps_readonly(&qa_fixture).expect("QA readonly audit");
+                assert!(!qa_audit.chipsets.is_empty());
+                assert!(qa_audit.maps.contains_key(&2));
+                assert!(qa_audit.maps.contains_key(&3));
+            }
         }
-        bytes.reverse();
-        bytes
-    }
-
-    fn chunk(tag: u32, payload: &[u8]) -> Vec<u8> {
-        let mut bytes = encode_varint(tag as usize);
-        bytes.extend(encode_varint(payload.len()));
-        bytes.extend(payload);
-        bytes
-    }
-
-    #[test]
-    fn parses_real_ldb_chipset_chunk_and_ignores_empty_1b_chunk() {
-        let mut record = encode_varint(1);
-        record.extend(chunk(0x01, b"Dungeon"));
-        record.extend(chunk(0x02, b"Dungeon"));
-        let lower: Vec<u8> = (0..LOWER_PASSABILITY_COUNT)
-            .map(|i| (i % 0x40) as u8)
-            .collect();
-        let upper: Vec<u8> = (0..UPPER_PASSABILITY_COUNT)
-            .map(|i| (i % 0x20) as u8)
-            .collect();
-        record.extend(chunk(0x04, &lower));
-        record.extend(chunk(0x05, &upper));
-        record.push(0); // end of chipset record fields
-
-        let mut chipset_table = encode_varint(1);
-        chipset_table.extend(record);
-        let mut ldb = encode_varint(11);
-        ldb.extend(b"LcfDataBase");
-        ldb.extend(chunk(0x14, &chipset_table));
-        ldb.extend([0x1b, 0]); // Empty non-ChipSet root chunk in real LDB files.
-
-        let chipsets = parse_ldb_chipsets(&ldb).expect("ChipSet chunk should parse");
-        let parsed = chipsets.get(&1).expect("ChipSet 1");
-        assert_eq!(parsed.name, "Dungeon");
-        assert_eq!(parsed.chipset_name, "Dungeon");
-        assert_eq!(parsed.lower_masks, lower);
-        assert_eq!(parsed.upper_masks, upper);
-    }
-
-    #[test]
-    fn absent_chipset_masks_use_liblcf_defaults() {
-        let mut record = encode_varint(1);
-        record.extend(chunk(0x01, b"Default"));
-        record.push(0);
-        let mut chipset_table = encode_varint(1);
-        chipset_table.extend(record);
-        let mut ldb = encode_varint(11);
-        ldb.extend(b"LcfDataBase");
-        ldb.extend(chunk(0x14, &chipset_table));
-
-        let chipsets = parse_ldb_chipsets(&ldb).expect("ChipSet chunk should parse");
-        let parsed = chipsets.get(&1).expect("ChipSet 1");
-        assert_eq!(parsed.lower_masks, vec![0x0f; LOWER_PASSABILITY_COUNT]);
-        assert_eq!(parsed.upper_masks[0], 0x1f);
-        assert!(parsed.upper_masks[1..].iter().all(|&mask| mask == 0x0f));
     }
 }

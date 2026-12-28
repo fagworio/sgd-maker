@@ -8,8 +8,7 @@ pub mod compiler;
 pub use audit::{
     ChipsetSpec, LOWER_PASSABILITY_COUNT, LowerTileKind, MapSource, PASS_ABOVE, PASS_DOWN,
     PASS_LEFT, PASS_RIGHT, PASS_UP, PASS_WALL, ProjectMapAudit, UPPER_PASSABILITY_COUNT, UpperTile,
-    audit_project_maps_readonly, decode_lower_tile, decode_upper_tile, parse_ldb_chipsets,
-    parse_lmu_map,
+    audit_project_maps_readonly, decode_lower_tile, decode_upper_tile,
 };
 pub use autotile::{resolve_autotile_quadrants, resolve_water_quadrants};
 pub use budget::{

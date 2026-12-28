@@ -1,3 +1,24 @@
+## 2026-12-28 — P1 Consolidação do Parser Canônico RM2K3 e desacoplamento `md-map → md-ir` (`sgd-maker08.md`) — DONE
+
+- **Baseline de entrada:** `main@8004c3a` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-parser-p1-20261228`). Escopo estritamente focado na consolidação do parser LCF e fronteira `project-core → md-ir → md-map`, sem reabrir PAL.02 nem antecipar P2.
+- **Parser canônico consolidado em `crates/project-core/src/lcf_parser.rs`:**
+  - Centralizada a leitura binária somente-leitura de `ChipSet` (`0x14`), camadas de `Map*.lmu` (`lower_layer`/`upper_layer`/`chipset_id`/`scroll_type`), `CommonEvent` (`0x19`), `MoveRoute` (subcomandos tipados + `repeat`/`skippable`) e `System` (`0x16`, nomes de gráficos, party, BGMs/SEs, `font_id`, `message_stretch`), reutilizando `crate::lcf_binary::read_varint`, com diagnóstico de `unknown_chunks` e fail-closed para arquivos truncados, headers inválidos ou payloads ímpares.
+  - 4 testes unitários, negativos e em fixtures reais (`fixtures/ci/minimal-lcf` e `SGD Maker QA Fixture` com `Map0002`, `Map0003`, `ChipSet`, `CommonEvent id=20` e `System`) passando.
+- **IR neutra expandida em `integrations/md-ir` (retrocompatível via `#[serde(default)]`):**
+  - Expostos `IrChipset`, `IrCommonEvent`, `IrMoveRoute`/`IrMoveCommand`, `IrSystemConfig`/`IrMusic`/`IrSound`, `IrEventPage.move_route` e camadas `lower_layer`/`upper_layer`/`chipset_id`/`scroll_type` em `IrMap`, populados via `project-core::lcf_parser`.
+  - Mantidos determinismo JSON (`to_deterministic_json`) e ausência total de termos de hardware Mega Drive (`vram`, `cram`, `palette`, `plane_a`, `m68k`, `sgdk`).
+- **Desacoplamento `integrations/md-map` de `sgd-maker-project-core`:**
+  - Removida a dependência direta `sgd-maker-project-core` de `integrations/md-map/Cargo.toml` e eliminadas `232` linhas de parser binário LCF duplicado (`parse_ldb_chipsets`, `parse_lmu_map`, `read_varint`, `read_chunks`, `skip_lcf_header`) de `integrations/md-map/src/audit.rs`.
+  - `audit_project_maps_readonly` consome exclusivamente `md-ir::load_ir_from_project`.
+- **Validação completa e regressão obrigatória MD08:**
+  - Workspace raiz: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` → **PASS**.
+  - 7 crates MD (`md-ir` 21, `md-gfx` 15, `md-map` 22, `md-event`, `md-battle`, `md-audio`, `md-assets` 67): `clippy --all-targets -- -D warnings` e `cargo test` → **PASS**.
+  - `python3 scripts/verify_architecture_contracts.py` → **`PASS (6 root crates, dependency direction, docs, ADR and CI hook)`**.
+  - Runtime C: `make -C experiments/md08-real-rtp-graphics test` → **PASS**.
+  - **Duas builds limpas independentes** (`make clean && make QA_AUTODEMO=0`): ROM **byte-idêntica** à baseline homologada MD08, SHA-256 `6cf5d37949a463b6f2aa1c4dfa603a027d62969c144ab54c1281887dc9ddaa22` (`MD08_REGRESSION_IDENTICAL=PASS`).
+  - Fallback `PAL.01`: `make -C experiments/md08-real-rtp-graphics palette-audit` → `patterns=32 source_pixels=47872 reconstruction_mismatches=0`.
+- **Próxima etapa do roadmap:** `Consolidação do parser` marcada como `DONE`; **`Consolidação da IR`** promovida para `READY` em `docs/ROADMAP_CONSOLIDADO.md` e `docs/PARSER_CONSOLIDATION_INVENTORY.md`.
+
 ## 2026-12-28 — MD08 Encerramento técnico, matriz RM2K3 v1 e preparação da Consolidação do Parser Canônico (`sgd-maker07.md`) — DONE
 
 - **Baseline de entrada:** `main@1bcf497` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-md08-closure-20261228`). Nenhuma alteração na ROM (`6cf5d379…` preservada byte-idêntica).

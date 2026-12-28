@@ -186,6 +186,10 @@ fn md04_02_parses_lmu_events_pages_preconditions_triggers_and_commands() {
             kind: IrMapKind::Map,
             width: Some(20),
             height: Some(15),
+            chipset_id: None,
+            scroll_type: None,
+            lower_layer: Vec::new(),
+            upper_layer: Vec::new(),
             events: parsed,
         }],
         actors: Vec::new(),
@@ -198,6 +202,9 @@ fn md04_02_parses_lmu_events_pages_preconditions_triggers_and_commands() {
         enemies: Vec::new(),
         troops: Vec::new(),
         battler_animations: Vec::new(),
+        chipsets: Vec::new(),
+        common_events: Vec::new(),
+        system: None,
     };
     let diags = evaluate_compatibility(&doc);
     let unsupported_diag = diags
@@ -225,6 +232,7 @@ fn md04_02_events_ir_json_is_deterministic_and_hardware_agnostic() {
             trigger: IrEventTrigger::ActionKey,
             layer: IrEventLayer::SameLevel,
             overlap_forbidden: true,
+            move_route: None,
             commands: vec![
                 IrEventCommand::ShowMessage {
                     lines: vec!["Pass the gate?".to_owned()],
@@ -249,6 +257,7 @@ fn md04_02_events_ir_json_is_deterministic_and_hardware_agnostic() {
             trigger: IrEventTrigger::Autorun,
             layer: IrEventLayer::BelowPlayer,
             overlap_forbidden: false,
+            move_route: None,
             commands: vec![IrEventCommand::End],
         };
         let pages = if rev_pages {
@@ -273,6 +282,10 @@ fn md04_02_events_ir_json_is_deterministic_and_hardware_agnostic() {
                 kind: IrMapKind::Map,
                 width: Some(20),
                 height: Some(15),
+                chipset_id: None,
+                scroll_type: None,
+                lower_layer: Vec::new(),
+                upper_layer: Vec::new(),
                 events: vec![IrMapEvent {
                     id: 1,
                     name: "GateGuard".to_owned(),
@@ -291,6 +304,9 @@ fn md04_02_events_ir_json_is_deterministic_and_hardware_agnostic() {
             enemies: Vec::new(),
             troops: Vec::new(),
             battler_animations: Vec::new(),
+            chipsets: Vec::new(),
+            common_events: Vec::new(),
+            system: None,
         }
     };
 

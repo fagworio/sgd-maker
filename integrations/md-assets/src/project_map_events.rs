@@ -33,6 +33,10 @@ mod tests {
             kind: IrMapKind::Map,
             width: Some(20),
             height: Some(15),
+            chipset_id: None,
+            scroll_type: None,
+            lower_layer: Vec::new(),
+            upper_layer: Vec::new(),
             events: Vec::new(),
         }
     }

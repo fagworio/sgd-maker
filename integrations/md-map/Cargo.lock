@@ -285,7 +285,6 @@ dependencies = [
  "serde_json",
  "sgd-maker-md-gfx",
  "sgd-maker-md-ir",
- "sgd-maker-project-core",
 ]
 
 [[package]]

@@ -188,6 +188,9 @@ fn sample_battle_doc() -> IrDocument {
             ],
         }],
         battler_animations: Vec::new(),
+        chipsets: Vec::new(),
+        common_events: Vec::new(),
+        system: None,
     }
 }
 
