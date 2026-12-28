@@ -268,6 +268,15 @@ static void execute_bytecode_slice(EventVm *vm) {
             case OP_OPEN_LOAD_MENU:
                 vm->state = VM_STATE_OPEN_LOAD_MENU;
                 break;
+            case OP_ERASE_EVENT:
+                for (u8 i = 0; i < vm->active_npc_count; i++) {
+                    if (vm->npcs[i].active_page_index == (s16)vm->active_page_index) {
+                        vm->npcs[i].active_page_index = -1;
+                        break;
+                    }
+                }
+                vm->state = VM_STATE_IDLE;
+                break;
             default:
                 vm->state = VM_STATE_IDLE;
                 break;

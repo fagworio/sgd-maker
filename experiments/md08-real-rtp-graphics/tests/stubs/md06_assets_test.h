@@ -31,6 +31,7 @@
 #define OP_TRANSFER 0x50
 #define OP_OPEN_SAVE_MENU 0x60
 #define OP_OPEN_LOAD_MENU 0x61
+#define OP_ERASE_EVENT 0x70
 
 typedef struct {
     u8 map_index;

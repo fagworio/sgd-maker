@@ -282,6 +282,14 @@ pub enum IrEventCommand {
     },
     OpenSaveMenu,
     OpenLoadMenu,
+    Label {
+        id: u32,
+    },
+    JumpToLabel {
+        id: u32,
+    },
+    EraseEvent,
+    Comment,
     End,
     Unsupported {
         opcode: i32,

@@ -10,6 +10,7 @@ pub const OP_WAIT: u8 = 0x40;
 pub const OP_TRANSFER: u8 = 0x50;
 pub const OP_OPEN_SAVE_MENU: u8 = 0x60;
 pub const OP_OPEN_LOAD_MENU: u8 = 0x61;
+pub const OP_ERASE_EVENT: u8 = 0x70;
 
 pub const MAX_SWITCHES: usize = 256;
 pub const MAX_VARIABLES: usize = 128;
@@ -22,5 +23,5 @@ pub const MAX_STRING_BYTES: usize = 16_384;
 /// Supported RM2K3 event opcodes in MD04.
 pub const SUPPORTED_RM2K3_OPCODES: &[i32] = &[
     0, 10, 10110, 20110, 10140, 20140, 20141, 10210, 10220, 12010, 22010, 22011, 11410, 10810,
-    5001, 11910,
+    5001, 11910, 12110, 12120, 12320, 12410, 22410,
 ];

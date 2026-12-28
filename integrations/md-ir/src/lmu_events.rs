@@ -209,6 +209,14 @@ fn parse_raw_command(code: i32, indent: i32, text: String, params: Vec<i32>) -> 
         },
         5001 => IrEventCommand::OpenLoadMenu,
         11910 => IrEventCommand::OpenSaveMenu,
+        12110 => IrEventCommand::Label {
+            id: p(0).max(0) as u32,
+        },
+        12120 => IrEventCommand::JumpToLabel {
+            id: p(0).max(0) as u32,
+        },
+        12320 => IrEventCommand::EraseEvent,
+        12410 | 22410 => IrEventCommand::Comment,
         _ => IrEventCommand::Unsupported {
             opcode: code,
             indent,

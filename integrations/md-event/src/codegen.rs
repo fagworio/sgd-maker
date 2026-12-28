@@ -1,7 +1,7 @@
 use crate::bytecode::{
     MAX_ACTIVE_NPCS, MAX_CHOICES_PER_PROMPT, MAX_SWITCHES, MAX_VARIABLES, NO_EVENT_GRAPHIC,
-    OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END, OP_JUMP, OP_JUMP_IF_NOT, OP_NOP, OP_OPEN_LOAD_MENU,
-    OP_OPEN_SAVE_MENU, OP_SHOW_CHOICES, OP_SHOW_MSG, OP_TRANSFER, OP_WAIT,
+    OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END, OP_ERASE_EVENT, OP_JUMP, OP_JUMP_IF_NOT, OP_NOP,
+    OP_OPEN_LOAD_MENU, OP_OPEN_SAVE_MENU, OP_SHOW_CHOICES, OP_SHOW_MSG, OP_TRANSFER, OP_WAIT,
 };
 use crate::compiler::CompiledEventSet;
 use std::fmt::Write as _;
@@ -70,6 +70,7 @@ pub fn emit_sgdk_events_header(compiled: &CompiledEventSet) -> String {
     let _ = writeln!(out, "#define OP_WAIT         0x{OP_WAIT:02X}");
     let _ = writeln!(out, "#define OP_OPEN_SAVE_MENU 0x{OP_OPEN_SAVE_MENU:02X}");
     let _ = writeln!(out, "#define OP_OPEN_LOAD_MENU 0x{OP_OPEN_LOAD_MENU:02X}");
+    let _ = writeln!(out, "#define OP_ERASE_EVENT    0x{OP_ERASE_EVENT:02X}");
     let _ = writeln!(out, "#define OP_TRANSFER     0x{OP_TRANSFER:02X}\n");
 
     out.push_str("typedef struct {\n");

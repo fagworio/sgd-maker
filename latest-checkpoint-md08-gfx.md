@@ -1,5 +1,16 @@
 # Checkpoint MD08 — composição de batalha e formação dinâmica
 
+## Continuação PAL.02.07-F — auditoria de opcodes, Map0002/Map0003 e Test Play (2026-12-28)
+
+- **Baseline/branch/worktree:** `main@668276f`, `feat/md08-pal02-actor-graphics-selection`, `/home/joaofagner/workfolder/sgd-maker-md08-pal02-actor-selection`. Locks `megadrive` e `shared-architecture` (`agy-pal02-07f-20261228`).
+- **Alterações:** `md-ir` (`model.rs`, `lmu_events.rs`), `md-event` (`bytecode.rs`, `compiler.rs`, `codegen.rs`, `lib.rs`) e `experiments/md08-real-rtp-graphics` (`src/event_vm.c`, `tests/stubs/md06_assets_test.h`) ganharam suporte real a `Comment`, `Label`/`JumpToLabel` (`OP_JUMP`) e `EraseEvent` (`OP_ERASE_EVENT`).
+- **Evidências:**
+  - Duas builds limpas determinísticas: ROM `b4cb58de7b12277944586878c5e955263971ef4c40b2834fbf6a189cf8051def`, header `6a146f8a3c8cc2ae6be51950fa0332e6e044e3c5b7e9f1154f8d546bd9df3b24`, relatório `f72a08022fc62c0790d2102e70937d3e2c2ffdc03953a4eb527a268789df21b1`.
+  - Comparação `Map0002`/`Map0003`: `Map0002` `26` opcodes não suportados, `trace_diags=0`, ΔOKLab `27→22`, `vram=19.008 B`; `Map0003` `6` opcodes não suportados, `trace_diags=0`, ΔOKLab `34→24`, `vram=16.096 B`.
+  - BlastEm (Xvfb + openbox, 60.2–61.2 fps): exploração `97232566...`, movimento D-pad `9a9bf7b3...`, menu/Save SRAM na sessão `8b73a9c3...`, cold boot load `dda7f1e1...` (`SLOT 1 IS EMPTY!`), prancha 5 estágios `8e13bffb...`.
+- **Testes:** workspace raiz (`391` aprovados, `7` ignorados), `make test` C e os 7 crates MD (`md-ir` 21, `md-assets` 66, `md-gfx` 15, `md-map` 23, `md-event` 25, `md-battle` 10, `md-audio` 4) passaram.
+- **Gates abertos:** 26 opcodes em `OP_NOP` diagnóstico; SRAM cold boot (`rom_head.c` sem `RA`); `AbovePlayer` sobre `WINDOW` no menu; áudio XGM2 audível e batalha ao vivo sem MP4 novo. PAL.02 segue opt-in/`IN_PROGRESS`.
+
 ## Continuação PAL.02.07-A..E — tile-events, continuidade e seleção OKLab (2026-12-28)
 
 - **Baseline/branch/worktree:** `main@6e862bc`, `feat/md08-pal02-actor-graphics-selection`, `/home/joaofagner/workfolder/sgd-maker-md08-pal02-actor-selection`. Locks `megadrive` e `shared-architecture` adquiridos por `agy-pal02-seq-20261228`.

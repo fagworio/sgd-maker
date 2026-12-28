@@ -1,8 +1,8 @@
 use crate::bytecode::{
     MAX_ACTIVE_NPCS, MAX_BYTECODE_PER_PAGE, MAX_CHOICES_PER_PROMPT, MAX_STRING_BYTES, MAX_SWITCHES,
-    MAX_VARIABLES, NO_EVENT_GRAPHIC, OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END, OP_JUMP, OP_JUMP_IF_NOT,
-    OP_NOP, OP_OPEN_LOAD_MENU, OP_OPEN_SAVE_MENU, OP_SHOW_CHOICES, OP_SHOW_MSG, OP_TRANSFER,
-    OP_WAIT,
+    MAX_VARIABLES, NO_EVENT_GRAPHIC, OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END, OP_ERASE_EVENT,
+    OP_JUMP, OP_JUMP_IF_NOT, OP_NOP, OP_OPEN_LOAD_MENU, OP_OPEN_SAVE_MENU, OP_SHOW_CHOICES,
+    OP_SHOW_MSG, OP_TRANSFER, OP_WAIT,
 };
 use serde::de::Error as DeError;
 use serde::{Deserialize, Serialize};
@@ -409,6 +409,8 @@ fn compile_page_bytecode(
 ) -> Result<Vec<u8>, String> {
     let mut bc = Vec::new();
     let mut frames: Vec<ControlFrame> = Vec::new();
+    let mut labels: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut pending_label_jumps: Vec<(usize, u32, usize)> = Vec::new();
 
     let loc = |cmd_idx: usize| -> String {
         format!(
@@ -700,6 +702,19 @@ fn compile_page_bytecode(
             IrEventCommand::OpenLoadMenu => {
                 bc.push(OP_OPEN_LOAD_MENU);
             }
+            IrEventCommand::Label { id } => {
+                labels.entry(*id).or_insert(bc.len());
+            }
+            IrEventCommand::JumpToLabel { id } => {
+                bc.push(OP_JUMP);
+                let patch_pos = bc.len();
+                push_u16_be(&mut bc, 0);
+                pending_label_jumps.push((patch_pos, *id, cmd_idx));
+            }
+            IrEventCommand::EraseEvent => {
+                bc.push(OP_ERASE_EVENT);
+            }
+            IrEventCommand::Comment => {}
             IrEventCommand::Unsupported { opcode, .. } => {
                 let msg = format!("{}: unsupported RM2K3 event opcode {opcode}", loc(cmd_idx));
                 match policy {
@@ -728,6 +743,15 @@ fn compile_page_bytecode(
             page.id,
             frames.len()
         ));
+    }
+    for (patch_pos, label_id, cmd_idx) in pending_label_jumps {
+        let Some(&target) = labels.get(&label_id) else {
+            return Err(format!(
+                "{}: JumpToLabel references missing label_id={label_id}",
+                loc(cmd_idx)
+            ));
+        };
+        patch_u16_be(&mut bc, patch_pos, target)?;
     }
 
     if bc.last().copied() != Some(OP_END) {

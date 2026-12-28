@@ -1,5 +1,13 @@
 # Auditoria e progresso de tileset — PAL.02
 
+## Atualização 2026-12-28 — PAL.02.07-F: Map0002/Map0003, opcodes estritos e BlastEm — IN_PROGRESS
+
+- **Copas das árvores:** `ChipSet/Interior.png` confirma pixels opacos em `idx=2, 4, 5` (94–105 pixels `0` e 151–162 opacos), validando a renderização de `ev 3..10, 12..15` (`AbovePlayer`).
+- **Opcodes estritos:** comentários (`12410`/`22410`), `Label`/`JumpToLabel` (`12110`/`12120` → `OP_JUMP`) e `EraseEvent` (`12320` → `OP_ERASE_EVENT`) implementados sem `OP_NOP` diagnóstico; ocorrências em `Map0002` caíram `86→26` (`6` em `Map0003`).
+- **Comparação PAL.01 vs PAL.02:** `Map0002` (`v2_dist` `34.829` vs `112.555`, ΔOKLab `27→22`, `coherence_ppm = 982_436`, `vram = 19.008 B`); `Map0003` (`v2_dist` `44.050` vs `1.003.916`, ΔOKLab `34→24`, `coherence_ppm = 943_485`, `vram = 16.096 B`).
+- **ROM e Test Play:** 2 builds limpas determinísticas `b4cb58de7b12277944586878c5e955263971ef4c40b2834fbf6a189cf8051def`; prancha `8e13bffb084d19b2a7c08ceb85d81e5514e8015589d53cebf51a1650a14ad04d`. BlastEm confirmou movimento D-pad, menu e `SAVE SRAM` na sessão (`SAVED SLOT 1 (SEQ #1)`).
+- **Gates abertos:** `26` opcodes em `OP_NOP` diagnóstico; persistência SRAM após cold boot falhou (`SLOT 1 IS EMPTY!`, `rom_head.c` sem `RA`); sprites `AbovePlayer` sobrepõem `WINDOW` no menu; áudio XGM2 audível e batalha ao vivo sem captura MP4 nesta revisão.
+
 ## Atualização 2026-12-28 — PAL.02.07-A..E (tile-events, OKLab e continuidade) — IN_PROGRESS
 
 - **Tile-events e direção inicial (`PAL.02.07-A`):** `md-event::compile_events_with_options` e `md06_compile` agora indexam eventos baseados em tile opaco do ChipSet (`character_name == ""` e `character_index > 0`), cobrindo `ev 18` (`Basement`, `idx=46`, escada), `ev 1` (`DIARY`, `idx=79`, livro) e `ev 3..10, 12..15` (`idx=2,4,5`, copas de árvore `AbovePlayer`). `main.c` corrige `facing_dir = 2` (Down) e renderiza `SPRITE_SIZE(2,2)` com a paleta `PAL0`/`PAL1` do ChipSet via `event_tile_sprite_resolve`.

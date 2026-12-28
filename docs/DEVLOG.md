@@ -1,3 +1,20 @@
+## 2026-12-28 — PAL.02.07-F (auditoria e gates funcionais): Map0002/Map0003, opcodes estritos e Test Play — IN_PROGRESS
+
+- **Baseline de entrada:** `main@668276f` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-pal02-07f-20261228`).
+- **Esclarecimento sobre copas das árvores (`PAL.02.07-A/F`):** inspeção direta em `ChipSet/Interior.png` confirma que `idx=2` `(320,128)`, `idx=4` `(352,128)` e `idx=5` `(368,128)` não são 100% transparentes (possuem 94–105 pixels índice `0` e 151–162 pixels opacos das copas). Portanto, `ev 3..10, 12..15` (`AbovePlayer`) são corretamente renderizados.
+- **Auditoria dos 86 opcodes não suportados:** reduzidos para **26** em `Map0002` com implementação real (sem `OP_NOP` diagnóstico): `44` `Comment` (`12410`/`22410`) ignorados no compilador, `15` `Label`/`JumpToLabel` (`12110`/`12120` → `OP_JUMP`), e `1` `EraseEvent` (`12320` → `OP_ERASE_EVENT` em `md-ir`, `md-event` e `event_vm.c`). Restam **26** ocorrências (`10130`, `10150`, `11030`, `11110/11120/11130`, `11960`, `12330` e `10810` para `map_id=1,3`), que seguem rejeitadas no modo estrito.
+- **Comparação PAL.01 vs PAL.02 em Map0002 e Map0003:**
+  - `Map0002` (`Interior`): `v2_dist` `34.829` vs `baseline_dist` `112.555` (−69,1%); ΔOKLab `27→22` (médio), `124→95` (p95), `262→204` (máx); `coherence_ppm = 982_436` (71 grupos); `trace_diags = 0`; `total_vram_bytes = 19.008` (`vram_fits = true`).
+  - `Map0003` (`World`): `v2_dist` `44.050` vs `baseline_dist` `1.003.916` (−95,6%); ΔOKLab `34→24` (médio), `178→113` (p95), `240→204` (máx); `coherence_ppm = 943_485` (11 grupos); `trace_diags = 0`; `total_vram_bytes = 16.096` (`vram_fits = true`); `unsupported_event_commands = 6`.
+- **Determinismo e evidências:** duas builds limpas independentes (`QA_AUTODEMO=0 MD08_SCENE_PALETTE_V2=1 MD08_EVENT_SKIP_UNSUPPORTED=1`) geraram ROMs idênticas SHA-256 `b4cb58de7b12277944586878c5e955263971ef4c40b2834fbf6a189cf8051def`, header `6a146f8a3c8cc2ae6be51950fa0332e6e044e3c5b7e9f1154f8d546bd9df3b24`, relatório `f72a08022fc62c0790d2102e70937d3e2c2ffdc03953a4eb527a268789df21b1`. Prancha 5 estágios `8e13bffb084d19b2a7c08ceb85d81e5514e8015589d53cebf51a1650a14ad04d`.
+- **Test Play ao vivo no BlastEm (Xvfb + openbox, 60.2–61.2 fps):** movimento D-pad (`blastem-b4cb58de-02-move.png` `9a9bf7b3...`), abertura de menu e `SAVE SRAM` na mesma sessão (`03-save.png` `8b73a9c3...`, `SAVED SLOT 1 (SEQ #1)`) validados.
+- **Gates abertos (impedem `PASS` de `PAL.02.07-F` e mantêm PAL.02 opt-in):**
+  1. `26` comandos em `Map0002` (`6` em `Map0003`) seguem dependendo de `--event-skip-unsupported` (`OP_NOP` diagnóstico);
+  2. Persistência SRAM após cold boot em disco falhou no BlastEm (`07-coldload-sram.png` `dda7f1e1...`: `SLOT 1 IS EMPTY!`) porque `src/boot/rom_head.c` não declara SRAM (`RA` em `0x1B0`);
+  3. Sprites `AbovePlayer` (`vdp_priority=1`) sobrepõem o plano `WINDOW` quando o menu está aberto;
+  4. Áudio XGM2 audível (rodado com `SDL_AUDIODRIVER=dummy`) e batalha ao vivo desta revisão não têm captura MP4 nova; HUD superior diferencia a captura BlastEm da `rpg-rt-testplay.png`.
+- **Verificações:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (391 aprovados, 7 ignorados), `make test` C e `clippy`+`test` nos 7 crates MD (`md-ir` 21, `md-assets` 66, `md-gfx` 15, `md-map` 23, `md-event` 25, `md-battle` 10, `md-audio` 4) passaram.
+
 ## 2026-12-28 — PAL.02.07-A..E: tile-events, direção inicial, continuidade de grupos, registro OKLab e orçamento VRAM — IN_PROGRESS
 
 - **Baseline de entrada:** `main@6e862bc` (`feat/md08-pal02-actor-graphics-selection`, worktree `/home/joaofagner/workfolder/sgd-maker-md08-pal02-actor-selection`), locks `megadrive` e `shared-architecture` adquiridos (`agy-pal02-seq-20261228`).
