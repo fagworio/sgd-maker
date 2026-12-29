@@ -10,6 +10,7 @@ pub mod resolver;
 pub mod scene_palette;
 pub mod sgdk_emitter;
 pub mod sheets;
+pub mod ui_compiler;
 
 pub use compiler_contract::{
     BACKEND_CONTRACT_VERSION, BACKEND_ID, BACKEND_MANIFEST_SCHEMA, BackendBuildManifest,

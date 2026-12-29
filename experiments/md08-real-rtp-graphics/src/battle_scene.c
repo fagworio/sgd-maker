@@ -393,6 +393,22 @@ void battle_scene_enter(RuntimeState *rt) {
         rt->party.hp, rt->party.max_hp, rt->party.mp, rt->party.max_mp,
         runtime_party_atk_bonus(&rt->party), runtime_party_def_bonus(&rt->party), rt->party.inv_qty
     );
+    /* P2.22: Sync all active party members (up to 4) with their individual HP/MP and 5-slot gear bonuses. */
+    for (u8 i = 0; i < rt->party.member_count && i < MD05_MAX_PARTY; i++) {
+        if (!rt->battle.party[i].active) continue;
+        const PartyMemberRuntime *m = &rt->party.members[i];
+        BattlerSlot *bs = &rt->battle.party[i];
+        bs->hp = m->hp;
+        bs->max_hp = m->max_hp;
+        bs->mp = m->mp;
+        bs->max_mp = m->max_mp;
+        bs->atk = (u16)(m->atk_base + runtime_member_atk_bonus(m));
+        bs->def = (u16)(m->def_base + runtime_member_def_bonus(m));
+        bs->spi = (u16)(m->spi_base + runtime_member_spi_bonus(m));
+        bs->agi = (u16)(m->agi_base + runtime_member_agi_bonus(m));
+        bs->dead = (u8)(m->hp <= 0 || (m->status_flags & MD08_MEMBER_STATUS_KO) != 0);
+        if (m->status_flags & MD08_MEMBER_STATUS_POISON) bs->poison_turns = 3;
+    }
     draw_battle_ui_frame(rt->resources.ui_vram_tile);
     rt->battle.ui_dirty = 1;
     render_battle_ui(rt);
@@ -403,8 +419,12 @@ void battle_scene_enter(RuntimeState *rt) {
 u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
     battle_step_frame(&rt->battle, joy, rt->prev_joy);
     if (rt->battle.state == BATTLE_EXIT) {
+        u8 any_alive = 0;
+        for (u8 i = 0; i < rt->party.member_count && i < MD05_MAX_PARTY; i++) {
+            if (rt->battle.party[i].active && rt->battle.party[i].hp > 0) any_alive = 1;
+        }
         runtime_party_commit_battle_rewards(&rt->party, &rt->battle);
-        return 1;
+        return any_alive ? 1u : 2u; /* 1=explore, 2=SCENE_GAMEOVER */
     }
     render_battle_ui(rt);
     return 0;

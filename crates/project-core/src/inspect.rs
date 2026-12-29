@@ -207,6 +207,8 @@ struct SkillInfo {
     animation_id: Option<i32>,
     power: Option<i32>,
     hit: Option<i32>,
+    occasion_field: Option<bool>,
+    occasion_battle: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -242,6 +244,11 @@ struct ItemInfo {
     reverse_state_effect: Option<bool>,
     skill_id: Option<u32>,
     switch_id: Option<u32>,
+    recover_hp: Option<i32>,
+    recover_hp_rate: Option<i32>,
+    recover_sp: Option<i32>,
+    recover_sp_rate: Option<i32>,
+    occasion_field1: Option<bool>,
     occasion_field: Option<bool>,
     occasion_battle: Option<bool>,
     actor_set: Option<Vec<bool>>,
@@ -1450,6 +1457,8 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             animation_id: child_i32(node, "animation_id"),
             power: child_i32(node, "power"),
             hit: child_i32(node, "hit"),
+            occasion_field: child_bool(node, "occasion_field"),
+            occasion_battle: child_bool(node, "occasion_battle"),
         });
     }
 
@@ -1508,6 +1517,11 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             reverse_state_effect: child_bool(node, "reverse_state_effect"),
             skill_id: child_i32(node, "skill_id").and_then(|value| u32::try_from(value).ok()),
             switch_id: child_i32(node, "switch_id").and_then(|value| u32::try_from(value).ok()),
+            recover_hp: child_i32(node, "recover_hp"),
+            recover_hp_rate: child_i32(node, "recover_hp_rate"),
+            recover_sp: child_i32(node, "recover_sp"),
+            recover_sp_rate: child_i32(node, "recover_sp_rate"),
+            occasion_field1: child_bool(node, "occasion_field1"),
             occasion_field: child_bool(node, "occasion_field2"),
             occasion_battle: child_bool(node, "occasion_battle"),
             actor_set,

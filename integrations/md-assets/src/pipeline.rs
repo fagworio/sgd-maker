@@ -2641,6 +2641,9 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
     ));
     write_tiles_c(&mut out, "md08_system2_tiles", &system2_tiles);
 
+    let compiled_ui = crate::ui_compiler::compile_ui_data_from_ir(ir_document, Some(&resolver));
+    out.push_str(&crate::ui_compiler::emit_ui_data_c(&compiled_ui));
+
     out.push_str("#endif\n");
 
     if let Some(parent) = cfg.assets_h.parent() {

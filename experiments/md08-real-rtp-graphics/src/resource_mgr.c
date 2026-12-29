@@ -222,6 +222,32 @@ u8 resource_load_explore_vram(VdpResourceState *res) {
     resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_UI_TILE_COUNT * MD_VRAM_TILE_BYTES));
     VDP_loadTileData((const u32 *)md08_system2_tiles, res->system2_vram_tile, MD08_SYSTEM2_TILE_COUNT, DMA);
     resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_SYSTEM2_TILE_COUNT * MD_VRAM_TILE_BYTES));
+    res->face_vram_tile = layout.end_vram_tile;
+    res->face_pal_active = 0;
+#if MD08_FACE_COUNT > 0
+    {
+        u16 face_tiles_total = (u16)(MD08_FACE_COUNT * MD08_FACE_TILES_PER_PORTRAIT);
+        if ((u32)res->face_vram_tile + (u32)face_tiles_total <= (u32)vram_limit) {
+            for (u8 f = 0; f < MD08_FACE_COUNT; f++) {
+                VDP_loadTileData(
+                    (const u32 *)md08_face_tiles[f],
+                    (u16)(res->face_vram_tile + (u16)f * MD08_FACE_TILES_PER_PORTRAIT),
+                    MD08_FACE_TILES_PER_PORTRAIT,
+                    DMA
+                );
+                resource_telemetry_record_load_dma(
+                    &res->telemetry,
+                    (u16)(MD08_FACE_TILES_PER_PORTRAIT * MD_VRAM_TILE_BYTES)
+                );
+            }
+            resource_telemetry_set_vram_usage(
+                &res->telemetry,
+                (u16)(res->face_vram_tile + face_tiles_total),
+                vram_limit
+            );
+        }
+    }
+#endif
     return 1;
 }
 

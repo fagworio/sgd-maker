@@ -264,7 +264,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sgd-maker-md-ir",
- "sgd-maker-project-core",
  "sha2",
 ]
 

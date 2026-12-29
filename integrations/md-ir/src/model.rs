@@ -426,6 +426,8 @@ pub struct IrActor {
     pub character_index: Option<i32>,
     pub face: Option<String>,
     #[serde(default)]
+    pub face_index: Option<i32>,
+    #[serde(default)]
     pub battle_x: Option<i32>,
     #[serde(default)]
     pub battle_y: Option<i32>,
@@ -524,6 +526,10 @@ pub struct IrSkill {
     pub hit: Option<i32>,
     pub animation_id: Option<i32>,
     pub switch_id: Option<u32>,
+    #[serde(default)]
+    pub occasion_field: Option<bool>,
+    #[serde(default)]
+    pub occasion_battle: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -586,8 +592,22 @@ pub struct IrItem {
     pub price: Option<i32>,
     pub uses: Option<i32>,
     pub equipment_stats: Option<IrEquipmentStats>,
+    #[serde(default)]
+    pub recover_hp: Option<i32>,
+    #[serde(default)]
+    pub recover_hp_rate: Option<i32>,
+    #[serde(default)]
+    pub recover_sp: Option<i32>,
+    #[serde(default)]
+    pub recover_sp_rate: Option<i32>,
     pub occasion_field: Option<bool>,
     pub occasion_battle: Option<bool>,
+    #[serde(default)]
+    pub actor_set: Vec<bool>,
+    #[serde(default)]
+    pub class_set: Vec<bool>,
+    #[serde(default)]
+    pub state_set: Vec<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -316,6 +316,7 @@ static void close_menu(RuntimeState *rt) {
         rt->menu.event_menu_active = 0;
         vm_resume_after_menu(&rt->vm);
     }
+    ui_set_face_palette(rt, 0);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
     set_menu_backdrop(rt, 0);
     apply_map_water_animation_frame(rt);
@@ -327,9 +328,27 @@ static void close_menu(RuntimeState *rt) {
     explore_scene_update_sprites_and_hud(rt);
 }
 
+static u8 find_cmd_cursor(u8 kind) {
+    for (u8 i = 0; i < MD08_MENU_CMD_COUNT; i++) {
+        if (md08_menu_commands[i].kind == kind) return i;
+    }
+    return 0;
+}
+
+static void return_to_root(RuntimeState *rt, u8 cmd_kind) {
+    rt->menu.page = MENU_ROOT;
+    rt->menu.cursor = find_cmd_cursor(cmd_kind);
+    rt->menu.scroll = 0;
+    rt->menu.order_first_slot = 0xFF;
+    rt->menu.msg[0] = '\0';
+    rt->menu.dirty = 1;
+}
+
 static u8 step_menu_input(RuntimeState *rt, u16 edge) {
     u8 up = (edge & BUTTON_UP) != 0;
     u8 down = (edge & BUTTON_DOWN) != 0;
+    u8 left = (edge & BUTTON_LEFT) != 0;
+    u8 right = (edge & BUTTON_RIGHT) != 0;
     u8 confirm = (edge & (BUTTON_A | BUTTON_C)) != 0;
     u8 cancel = (edge & BUTTON_B) != 0;
     u8 start_btn = (edge & BUTTON_START) != 0;
@@ -340,7 +359,9 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
         return 0;
     }
 
+    /* === MENU_ROOT (Data-Driven RM2K3 Commands) === */
     if (rt->menu.page == MENU_ROOT) {
+        u8 max_cmd = (MD08_MENU_CMD_COUNT > 0) ? (u8)(MD08_MENU_CMD_COUNT - 1u) : 0u;
         if (cancel) {
             audio_play_sfx(BSFX_CANCEL);
             close_menu(rt);
@@ -350,44 +371,183 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
             rt->menu.cursor--;
             audio_play_sfx(BSFX_CURSOR);
             rt->menu.dirty = 1;
-        } else if (down && rt->menu.cursor < 7) {
+        } else if (down && rt->menu.cursor < max_cmd) {
+            rt->menu.cursor++;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (confirm && rt->menu.cursor < MD08_MENU_CMD_COUNT) {
+            u8 kind = md08_menu_commands[rt->menu.cursor].kind;
+            rt->menu.msg[0] = '\0';
+            if (kind == MD_MENU_CMD_ITEM) {
+                rt->menu.page = MENU_ITEM;
+                rt->menu.cursor = 0;
+                rt->menu.scroll = 0;
+                audio_play_sfx(BSFX_CONFIRM);
+            } else if (kind == MD_MENU_CMD_SAVE) {
+                rt->menu.page = MENU_SAVE;
+                rt->menu.cursor = 0;
+                audio_play_sfx(BSFX_CONFIRM);
+            } else if (kind == MD_MENU_CMD_WAIT) {
+                rt->party.wait_mode ^= 1u;
+                audio_play_sfx(BSFX_CONFIRM);
+            } else if (kind == MD_MENU_CMD_ORDER) {
+                rt->menu.page = MENU_ORDER;
+                rt->menu.cursor = 0;
+                rt->menu.order_first_slot = 0xFF;
+                audio_play_sfx(BSFX_CONFIRM);
+            } else if (kind == MD_MENU_CMD_QUIT) {
+                audio_play_sfx(BSFX_CONFIRM);
+                close_menu(rt);
+                return 2; /* Transition to SCENE_TITLE */
+            } else if (kind == MD_MENU_CMD_SKILL || kind == MD_MENU_CMD_EQUIP
+                       || kind == MD_MENU_CMD_STATUS || kind == MD_MENU_CMD_ROW) {
+                rt->menu.pending_cmd_kind = kind;
+                if (rt->party.member_count <= 1u && kind != MD_MENU_CMD_ROW) {
+                    rt->menu.selected_member = 0;
+                    rt->menu.cursor = 0;
+                    rt->menu.scroll = 0;
+                    rt->menu.page = (kind == MD_MENU_CMD_SKILL) ? MENU_SKILL
+                        : (kind == MD_MENU_CMD_EQUIP) ? MENU_EQUIP : MENU_STATUS;
+                } else {
+                    rt->menu.page = MENU_PICK_ACTOR;
+                    rt->menu.cursor = rt->menu.selected_member < rt->party.member_count ? rt->menu.selected_member : 0u;
+                }
+                audio_play_sfx(BSFX_CONFIRM);
+            }
+            rt->menu.dirty = 1;
+        }
+    } else if (rt->menu.page == MENU_PICK_ACTOR) {
+        u8 max_m = (rt->party.member_count > 0) ? (u8)(rt->party.member_count - 1u) : 0u;
+        if (cancel) {
+            audio_play_sfx(BSFX_CANCEL);
+            return_to_root(rt, rt->menu.pending_cmd_kind);
+        } else if (up && rt->menu.cursor > 0) {
+            rt->menu.cursor--;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (down && rt->menu.cursor < max_m) {
             rt->menu.cursor++;
             audio_play_sfx(BSFX_CURSOR);
             rt->menu.dirty = 1;
         } else if (confirm) {
-            if (rt->menu.cursor <= 5) {
-                static const MenuPage subpages[6] = {
-                    MENU_ITEM, MENU_SKILL, MENU_EQUIP, MENU_STATUS, MENU_SAVE, MENU_LOAD
-                };
-                rt->menu.page = subpages[rt->menu.cursor];
+            rt->menu.selected_member = rt->menu.cursor;
+            audio_play_sfx(BSFX_CONFIRM);
+            if (rt->menu.pending_cmd_kind == MD_MENU_CMD_ROW) {
+                runtime_party_toggle_row(&rt->party, rt->menu.selected_member);
+                rt->menu.dirty = 1;
+            } else {
                 rt->menu.cursor = 0;
                 rt->menu.scroll = 0;
                 rt->menu.msg[0] = '\0';
-                audio_play_sfx(BSFX_CONFIRM);
+                rt->menu.page = (rt->menu.pending_cmd_kind == MD_MENU_CMD_SKILL) ? MENU_SKILL
+                    : (rt->menu.pending_cmd_kind == MD_MENU_CMD_EQUIP) ? MENU_EQUIP : MENU_STATUS;
                 rt->menu.dirty = 1;
-            } else if (rt->menu.cursor == 6) {
-                audio_play_sfx(BSFX_CONFIRM);
-                close_menu(rt);
-                return 1; /* Request transition to battle scene. */
-            } else {
-                audio_play_sfx(BSFX_CANCEL);
-                close_menu(rt);
-                return 0;
             }
         }
-    } else if (rt->menu.page == MENU_STATUS) {
-        if (cancel || confirm) {
+    } else if (rt->menu.page == MENU_ORDER) {
+        u8 max_m = (rt->party.member_count > 0) ? (u8)(rt->party.member_count - 1u) : 0u;
+        if (cancel) {
             audio_play_sfx(BSFX_CANCEL);
-            rt->menu.page = MENU_ROOT;
-            rt->menu.cursor = 3;
+            if (rt->menu.order_first_slot != 0xFF) {
+                rt->menu.order_first_slot = 0xFF;
+                rt->menu.dirty = 1;
+            } else {
+                return_to_root(rt, MD_MENU_CMD_ORDER);
+            }
+        } else if (up && rt->menu.cursor > 0) {
+            rt->menu.cursor--;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (down && rt->menu.cursor < max_m) {
+            rt->menu.cursor++;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (confirm) {
+            if (rt->menu.order_first_slot == 0xFF) {
+                rt->menu.order_first_slot = rt->menu.cursor;
+                audio_play_sfx(BSFX_CONFIRM);
+            } else {
+                runtime_party_swap_order(&rt->party, rt->menu.order_first_slot, rt->menu.cursor);
+                rt->menu.order_first_slot = 0xFF;
+                audio_play_sfx(BSFX_CONFIRM);
+            }
+            rt->menu.dirty = 1;
+        }
+    } else if (rt->menu.page == MENU_ITEM_TARGET) {
+        u8 max_m = (rt->party.member_count > 0) ? (u8)(rt->party.member_count - 1u) : 0u;
+        if (cancel) {
+            audio_play_sfx(BSFX_CANCEL);
+            rt->menu.page = MENU_ITEM;
+            rt->menu.cursor = 0;
             rt->menu.scroll = 0;
             rt->menu.msg[0] = '\0';
             rt->menu.dirty = 1;
+        } else if (up && rt->menu.cursor > 0) {
+            rt->menu.cursor--;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (down && rt->menu.cursor < max_m) {
+            rt->menu.cursor++;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (confirm) {
+            if (runtime_party_use_item_on(&rt->party, rt->menu.pending_item_idx, rt->menu.cursor, rt->menu.msg)) {
+                audio_play_sfx(BSFX_HEAL);
+            } else {
+                audio_play_sfx(BSFX_ERROR);
+            }
+            if (rt->party.inv_qty[rt->menu.pending_item_idx] == 0) {
+                rt->menu.page = MENU_ITEM;
+                rt->menu.cursor = 0;
+                rt->menu.scroll = 0;
+            }
+            rt->menu.dirty = 1;
+        }
+    } else if (rt->menu.page == MENU_SKILL_TARGET) {
+        u8 max_m = (rt->party.member_count > 0) ? (u8)(rt->party.member_count - 1u) : 0u;
+        if (cancel) {
+            audio_play_sfx(BSFX_CANCEL);
+            rt->menu.page = MENU_SKILL;
+            rt->menu.cursor = 0;
+            rt->menu.scroll = 0;
+            rt->menu.msg[0] = '\0';
+            rt->menu.dirty = 1;
+        } else if (up && rt->menu.cursor > 0) {
+            rt->menu.cursor--;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (down && rt->menu.cursor < max_m) {
+            rt->menu.cursor++;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (confirm) {
+            if (runtime_party_cast_field_skill_on(
+                    &rt->party, rt->menu.selected_member, &md05_skills[rt->menu.pending_skill_id], rt->menu.cursor, rt->menu.msg)) {
+                audio_play_sfx(BSFX_HEAL);
+            } else {
+                audio_play_sfx(BSFX_ERROR);
+            }
+            rt->menu.dirty = 1;
+        }
+    } else if (rt->menu.page == MENU_STATUS) {
+        if (cancel) {
+            audio_play_sfx(BSFX_CANCEL);
+            return_to_root(rt, MD_MENU_CMD_STATUS);
+        } else if (left && rt->party.member_count > 1u) {
+            rt->menu.selected_member = (u8)((rt->menu.selected_member + rt->party.member_count - 1u) % rt->party.member_count);
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (right && rt->party.member_count > 1u) {
+            rt->menu.selected_member = (u8)((rt->menu.selected_member + 1u) % rt->party.member_count);
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
         }
     } else if (rt->menu.page == MENU_EQUIP_PICK) {
-        u8 cand[MD07_MAX_INV_SLOTS];
-        u8 count = runtime_party_collect_slot_items(&rt->party, rt->menu.equip_slot, cand, MD07_MAX_INV_SLOTS);
-        u8 max_cur = count; /* 0=[UNEQUIP], 1..count=items */
+        u8 cand[MD08_MAX_RUNTIME_INV];
+        u8 count = runtime_party_collect_member_slot_items(
+            &rt->party, rt->menu.selected_member, rt->menu.equip_slot, cand, (u8)MD08_MAX_RUNTIME_INV
+        );
+        u8 max_cur = count;
         if (cancel) {
             audio_play_sfx(BSFX_CANCEL);
             rt->menu.page = MENU_EQUIP;
@@ -405,7 +565,7 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
             rt->menu.dirty = 1;
         } else if (confirm) {
             u8 item_idx = (rt->menu.cursor == 0) ? 0xFF : cand[rt->menu.cursor - 1u];
-            if (runtime_party_equip_in_slot(&rt->party, rt->menu.equip_slot, item_idx, rt->menu.msg)) {
+            if (runtime_party_equip_member_slot(&rt->party, rt->menu.selected_member, rt->menu.equip_slot, item_idx, rt->menu.msg)) {
                 audio_play_sfx(BSFX_CONFIRM);
             } else {
                 audio_play_sfx(BSFX_ERROR);
@@ -415,38 +575,119 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
             rt->menu.scroll = 0;
             rt->menu.dirty = 1;
         }
+    } else if (rt->menu.page == MENU_SHOP) {
+        if (cancel) {
+            audio_play_sfx(BSFX_CANCEL);
+            close_menu(rt);
+            return 0;
+        } else if (up && rt->menu.cursor > 0) {
+            rt->menu.cursor--;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (down && rt->menu.cursor < 2u) {
+            rt->menu.cursor++;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (confirm) {
+            if (rt->menu.cursor == 0) {
+                rt->menu.page = MENU_SHOP_BUY;
+                rt->menu.cursor = 0;
+                rt->menu.scroll = 0;
+                audio_play_sfx(BSFX_CONFIRM);
+            } else if (rt->menu.cursor == 1) {
+                rt->menu.page = MENU_SHOP_SELL;
+                rt->menu.cursor = 0;
+                rt->menu.scroll = 0;
+                audio_play_sfx(BSFX_CONFIRM);
+            } else {
+                audio_play_sfx(BSFX_CANCEL);
+                close_menu(rt);
+                return 0;
+            }
+            rt->menu.dirty = 1;
+        }
+    } else if (rt->menu.page == MENU_SHOP_BUY || rt->menu.page == MENU_SHOP_SELL) {
+        u8 list[MD08_MAX_RUNTIME_INV];
+        u8 count = (rt->menu.page == MENU_SHOP_BUY)
+            ? rt->menu.shop_goods_count
+            : runtime_party_collect_inventory_items(&rt->party, list, (u8)MD08_MAX_RUNTIME_INV);
+        if (rt->menu.page == MENU_SHOP_BUY) {
+            for (u8 i = 0; i < count; i++) list[i] = rt->menu.shop_goods[i];
+        }
+        u8 max_cur = (count > 0) ? (u8)(count - 1u) : 0u;
+        if (cancel) {
+            audio_play_sfx(BSFX_CANCEL);
+            rt->menu.page = MENU_SHOP;
+            rt->menu.cursor = 0;
+            rt->menu.scroll = 0;
+            rt->menu.msg[0] = '\0';
+            rt->menu.dirty = 1;
+        } else if (up && rt->menu.cursor > 0) {
+            rt->menu.cursor--;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (down && rt->menu.cursor < max_cur) {
+            rt->menu.cursor++;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (confirm && count > 0 && rt->menu.cursor < count) {
+            u8 ok = (rt->menu.page == MENU_SHOP_BUY)
+                ? runtime_shop_buy(&rt->party, list[rt->menu.cursor], rt->menu.msg)
+                : runtime_shop_sell(&rt->party, list[rt->menu.cursor], rt->menu.msg);
+            audio_play_sfx(ok ? BSFX_CONFIRM : BSFX_ERROR);
+            rt->menu.dirty = 1;
+        }
+    } else if (rt->menu.page == MENU_INN) {
+        if (cancel) {
+            audio_play_sfx(BSFX_CANCEL);
+            close_menu(rt);
+            return 0;
+        } else if ((up && rt->menu.cursor > 0) || (down && rt->menu.cursor == 0)) {
+            rt->menu.cursor ^= 1u;
+            audio_play_sfx(BSFX_CURSOR);
+            rt->menu.dirty = 1;
+        } else if (confirm) {
+            if (rt->menu.cursor == 0) {
+                u8 ok = runtime_inn_rest(&rt->party, rt->menu.inn_price, rt->menu.msg);
+                audio_play_sfx(ok ? BSFX_HEAL : BSFX_ERROR);
+                rt->menu.dirty = 1;
+            } else {
+                audio_play_sfx(BSFX_CANCEL);
+                close_menu(rt);
+                return 0;
+            }
+        }
     } else {
         if (cancel) {
             audio_play_sfx(BSFX_CANCEL);
             if (rt->menu.event_menu_active) {
                 close_menu(rt);
             } else {
-                u8 ret_cur = 0;
-                if (rt->menu.page == MENU_SKILL) ret_cur = 1;
-                else if (rt->menu.page == MENU_EQUIP) ret_cur = 2;
-                else if (rt->menu.page == MENU_SAVE) ret_cur = 4;
-                else if (rt->menu.page == MENU_LOAD) ret_cur = 5;
-                rt->menu.page = MENU_ROOT;
-                rt->menu.cursor = ret_cur;
-                rt->menu.scroll = 0;
-                rt->menu.msg[0] = '\0';
-                rt->menu.dirty = 1;
+                u8 ret_kind = MD_MENU_CMD_ITEM;
+                if (rt->menu.page == MENU_SKILL) ret_kind = MD_MENU_CMD_SKILL;
+                else if (rt->menu.page == MENU_EQUIP) ret_kind = MD_MENU_CMD_EQUIP;
+                else if (rt->menu.page == MENU_SAVE) ret_kind = MD_MENU_CMD_SAVE;
+                return_to_root(rt, ret_kind);
             }
             return 0;
         }
         u8 max_cur = 0;
-        u8 items[MD07_MAX_INV_SLOTS];
+        u8 items[MD08_MAX_RUNTIME_INV];
         u8 inv_count = 0;
+        u8 sel_m = (rt->menu.selected_member < rt->party.member_count) ? rt->menu.selected_member : 0u;
+        const Md05ActorSpec *actor = &md05_actors[
+            rt->party.members[sel_m].actor_spec_index < MD05_ACTOR_COUNT
+                ? rt->party.members[sel_m].actor_spec_index : 0u
+        ];
         if (rt->menu.page == MENU_ITEM) {
-            inv_count = runtime_party_collect_inventory_items(&rt->party, items, MD07_MAX_INV_SLOTS);
+            inv_count = runtime_party_collect_inventory_items(&rt->party, items, (u8)MD08_MAX_RUNTIME_INV);
             max_cur = (inv_count > 0) ? (u8)(inv_count - 1u) : 0u;
         } else if (rt->menu.page == MENU_SKILL) {
-            u8 sc = md05_actors[0].skill_count;
-            max_cur = (sc > 0) ? (u8)(sc - 1u) : 0u;
+            max_cur = (actor->skill_count > 0) ? (u8)(actor->skill_count - 1u) : 0u;
         } else if (rt->menu.page == MENU_EQUIP) {
             max_cur = MD07_EQUIP_SLOT_COUNT - 1u;
         } else if (rt->menu.page == MENU_SAVE || rt->menu.page == MENU_LOAD) {
-            max_cur = MD07_SRAM_SLOTS - 1u;
+            max_cur = MD08_SRAM_SLOTS - 1u;
         }
 
         if (up && rt->menu.cursor > 0) {
@@ -462,10 +703,15 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
         } else if (confirm) {
             if (rt->menu.page == MENU_ITEM) {
                 if (inv_count > 0 && rt->menu.cursor < inv_count) {
-                    if (runtime_party_use_item(&rt->party, items[rt->menu.cursor], rt->menu.msg)) {
-                        audio_play_sfx(BSFX_HEAL);
-                        explore_scene_update_sprites_and_hud(rt);
+                    u8 it_idx = items[rt->menu.cursor];
+                    if (md08_ldb_items[it_idx].kind == ITEM_KIND_MEDICINE) {
+                        rt->menu.pending_item_idx = it_idx;
+                        rt->menu.page = MENU_ITEM_TARGET;
+                        rt->menu.cursor = 0;
+                        rt->menu.msg[0] = '\0';
+                        audio_play_sfx(BSFX_CONFIRM);
                     } else {
+                        sprintf(rt->menu.msg, "Use EQUIP for %.16s", md08_ldb_items[it_idx].name);
                         audio_play_sfx(BSFX_ERROR);
                     }
                 }
@@ -477,13 +723,16 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
                 rt->menu.msg[0] = '\0';
                 audio_play_sfx(BSFX_CONFIRM);
             } else if (rt->menu.page == MENU_SKILL) {
-                const Md05ActorSpec *actor = &md05_actors[0];
                 if (rt->menu.cursor < actor->skill_count) {
                     u16 sk_id = actor->skill_indices[rt->menu.cursor];
-                    if (runtime_party_cast_field_skill(&rt->party, &md05_skills[sk_id], rt->menu.msg)) {
-                        audio_play_sfx(BSFX_HEAL);
-                        explore_scene_update_sprites_and_hud(rt);
+                    if (md05_skills[sk_id].is_heal) {
+                        rt->menu.pending_skill_id = sk_id;
+                        rt->menu.page = MENU_SKILL_TARGET;
+                        rt->menu.cursor = 0;
+                        rt->menu.msg[0] = '\0';
+                        audio_play_sfx(BSFX_CONFIRM);
                     } else {
+                        sprintf(rt->menu.msg, "%.14s: battle only!", md05_skills[sk_id].name);
                         audio_play_sfx(BSFX_ERROR);
                     }
                 }

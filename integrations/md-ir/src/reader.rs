@@ -579,6 +579,7 @@ fn parse_actors(arr: Option<&Vec<Value>>) -> Vec<IrActor> {
                 character: as_opt_str(entry.get("character")),
                 character_index: as_i32(entry.get("character_index")),
                 face: as_opt_str(entry.get("face")),
+                face_index: as_i32(entry.get("face_index")),
                 battle_x: as_i32(entry.get("battle_x")),
                 battle_y: as_i32(entry.get("battle_y")),
                 battler_animation_id: as_u32(entry.get("battler_animation_id")),
@@ -605,6 +606,8 @@ fn parse_skills(arr: Option<&Vec<Value>>) -> Vec<IrSkill> {
                 hit: as_i32(entry.get("hit")),
                 animation_id: as_i32(entry.get("animation_id")),
                 switch_id: as_u32(entry.get("switch_id")),
+                occasion_field: entry.get("occasion_field").and_then(Value::as_bool),
+                occasion_battle: entry.get("occasion_battle").and_then(Value::as_bool),
             })
         })
         .collect()
@@ -643,6 +646,22 @@ fn parse_items(arr: Option<&Vec<Value>>) -> Vec<IrItem> {
             } else {
                 None
             };
+            let parse_bool_vec = |key: &str| -> Vec<bool> {
+                entry
+                    .get(key)
+                    .and_then(Value::as_array)
+                    .map(|vals| vals.iter().filter_map(Value::as_bool).collect())
+                    .unwrap_or_default()
+            };
+            let occasion_field = match (
+                entry.get("occasion_field1").and_then(Value::as_bool),
+                entry.get("occasion_field").and_then(Value::as_bool),
+            ) {
+                (Some(a), Some(b)) => Some(a || b),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
             Some(IrItem {
                 id,
                 name: as_opt_str(entry.get("name")).unwrap_or_default(),
@@ -651,8 +670,15 @@ fn parse_items(arr: Option<&Vec<Value>>) -> Vec<IrItem> {
                 price: as_i32(entry.get("price")),
                 uses: as_i32(entry.get("uses")),
                 equipment_stats,
-                occasion_field: entry.get("occasion_field").and_then(Value::as_bool),
+                recover_hp: as_i32(entry.get("recover_hp")),
+                recover_hp_rate: as_i32(entry.get("recover_hp_rate")),
+                recover_sp: as_i32(entry.get("recover_sp")),
+                recover_sp_rate: as_i32(entry.get("recover_sp_rate")),
+                occasion_field,
                 occasion_battle: entry.get("occasion_battle").and_then(Value::as_bool),
+                actor_set: parse_bool_vec("actor_set"),
+                class_set: parse_bool_vec("class_set"),
+                state_set: parse_bool_vec("state_set"),
             })
         })
         .collect()

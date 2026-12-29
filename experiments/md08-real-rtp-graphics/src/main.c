@@ -2,8 +2,11 @@
 #include "audio_mgr.h"
 #include "battle_scene.h"
 #include "explore_scene.h"
+#include "persistence_mgr.h"
 #include "resource_mgr.h"
 #include "runtime_state.h"
+#include "save_sram.h"
+#include "ui_renderer.h"
 
 /* Single authoritative runtime instance in Mega Drive Work RAM (zero heap allocation). */
 static RuntimeState g_runtime;
@@ -15,6 +18,23 @@ static void init_hardware_vdp(void) {
     VDP_setScrollingMode(HSCROLL_PLANE, VSCROLL_PLANE);
     VDP_setWindowHPos(FALSE, 0);
     SYS_enableInts();
+}
+
+static void enter_title_scene(RuntimeState *rt) {
+    rt->scene = SCENE_TITLE;
+    rt->title_cursor = md07_sram_has_any_valid_save() ? 1u : 0u;
+    VDP_clearSprites();
+    VDP_updateSprites(0, DMA);
+    VDP_setWindowVPos(TRUE, 0);
+    ui_render_title_screen(rt);
+}
+
+static void enter_gameover_scene(RuntimeState *rt) {
+    rt->scene = SCENE_GAMEOVER;
+    VDP_clearSprites();
+    VDP_updateSprites(0, DMA);
+    VDP_setWindowVPos(TRUE, 0);
+    ui_render_gameover_screen(rt);
 }
 
 int main(bool hardReset) {
@@ -31,12 +51,48 @@ int main(bool hardReset) {
         resource_telemetry_frame_begin(&g_runtime.resources.telemetry);
 
         if (g_runtime.scene == SCENE_EXPLORE) {
-            if (explore_scene_step_frame(&g_runtime, joy, edge)) {
+            u8 res = explore_scene_step_frame(&g_runtime, joy, edge);
+            if (res == 1u) {
                 battle_scene_enter(&g_runtime);
+            } else if (res == 2u) {
+                enter_title_scene(&g_runtime);
             }
-        } else {
-            if (battle_scene_step_frame(&g_runtime, joy)) {
+        } else if (g_runtime.scene == SCENE_BATTLE) {
+            u8 res = battle_scene_step_frame(&g_runtime, joy);
+            if (res == 1u) {
                 explore_scene_enter(&g_runtime);
+            } else if (res == 2u) {
+                enter_gameover_scene(&g_runtime);
+            }
+        } else if (g_runtime.scene == SCENE_TITLE) {
+            if ((edge & BUTTON_UP) && g_runtime.title_cursor > 0) {
+                g_runtime.title_cursor--;
+                audio_play_sfx(BSFX_CURSOR);
+                ui_render_title_screen(&g_runtime);
+            } else if ((edge & BUTTON_DOWN) && g_runtime.title_cursor < 2u) {
+                g_runtime.title_cursor++;
+                audio_play_sfx(BSFX_CURSOR);
+                ui_render_title_screen(&g_runtime);
+            } else if (edge & (BUTTON_A | BUTTON_C | BUTTON_START)) {
+                if (g_runtime.title_cursor == 0) {
+                    audio_play_sfx(BSFX_CONFIRM);
+                    runtime_party_init_from_ldb(&g_runtime.party);
+                    runtime_explore_init(&g_runtime.explore, MD08_START_LOGICAL_X, MD08_START_LOGICAL_Y);
+                    explore_scene_enter(&g_runtime);
+                } else if (g_runtime.title_cursor == 1 && md07_sram_has_any_valid_save()) {
+                    audio_play_sfx(BSFX_CONFIRM);
+                    for (u8 s = 0; s < MD08_SRAM_SLOTS; s++) {
+                        if (persistence_load_slot(&g_runtime, s) == SRAM_OK) break;
+                    }
+                    explore_scene_enter(&g_runtime);
+                } else {
+                    audio_play_sfx(BSFX_ERROR);
+                }
+            }
+        } else if (g_runtime.scene == SCENE_GAMEOVER) {
+            if (edge & (BUTTON_A | BUTTON_C | BUTTON_START)) {
+                audio_play_sfx(BSFX_CONFIRM);
+                enter_title_scene(&g_runtime);
             }
         }
 

@@ -42,6 +42,7 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
                 level: 1,
                 skill_id: 1,
             }],
+            face_index: None,
         }],
         classes: vec![IrClass {
             id: 1,
@@ -60,6 +61,8 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
             hit: Some(100),
             animation_id: None,
             switch_id: None,
+            occasion_field: None,
+            occasion_battle: None,
         }],
         items: vec![IrItem {
             id: 1,
@@ -83,6 +86,13 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
             }),
             occasion_field: Some(false),
             occasion_battle: Some(true),
+            recover_hp: None,
+            recover_hp_rate: None,
+            recover_sp: None,
+            recover_sp_rate: None,
+            actor_set: Vec::new(),
+            class_set: Vec::new(),
+            state_set: Vec::new(),
         }],
         states: vec![
             IrState {

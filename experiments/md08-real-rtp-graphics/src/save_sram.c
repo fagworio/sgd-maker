@@ -15,11 +15,11 @@ u16 md07_crc16(const u8 *data, u16 len) {
 }
 
 static u32 slot_base_offset(u8 slot) {
-    return (u32)slot * (u32)MD07_SRAM_SLOT_BYTES;
+    return (u32)slot * (u32)MD08_SRAM_SLOT_BYTES;
 }
 
 SramStatus md07_sram_save(u8 slot, const Md07SaveData *in_data) {
-    if (slot >= MD07_SRAM_SLOTS || !in_data) return SRAM_BAD_SLOT;
+    if (slot >= MD08_SRAM_SLOTS || !in_data) return SRAM_BAD_SLOT;
     Md07SaveData buf;
     memcpy(&buf, in_data, sizeof(Md07SaveData));
     buf.magic[0] = 'S';
@@ -41,7 +41,7 @@ SramStatus md07_sram_save(u8 slot, const Md07SaveData *in_data) {
 }
 
 SramStatus md07_sram_load(u8 slot, Md07SaveData *out_data) {
-    if (slot >= MD07_SRAM_SLOTS || !out_data) return SRAM_BAD_SLOT;
+    if (slot >= MD08_SRAM_SLOTS || !out_data) return SRAM_BAD_SLOT;
     Md07SaveData buf;
     u8 *raw = (u8 *)&buf;
     u32 base = slot_base_offset(slot);
@@ -73,11 +73,22 @@ SramSlotSummary md07_sram_peek(u8 slot) {
     Md07SaveData tmp;
     sum.status = md07_sram_load(slot, &tmp);
     if (sum.status == SRAM_OK) {
-        sum.level = tmp.level;
-        sum.hp = tmp.hp;
-        sum.max_hp = tmp.max_hp;
+        sum.member_count = tmp.member_count;
+        for (u8 i = 0; i < MD08_SRAM_MAX_PARTY; i++) {
+            sum.face_slots[i] = tmp.members[i].face_slot;
+        }
+        sum.level = tmp.members[0].level;
+        sum.hp = tmp.members[0].hp;
+        sum.max_hp = tmp.members[0].max_hp;
         sum.gold = tmp.gold;
         sum.save_seq = tmp.save_seq;
     }
     return sum;
+}
+
+u8 md07_sram_has_any_valid_save(void) {
+    for (u8 s = 0; s < MD08_SRAM_SLOTS; s++) {
+        if (md07_sram_peek(s).status == SRAM_OK) return 1;
+    }
+    return 0;
 }

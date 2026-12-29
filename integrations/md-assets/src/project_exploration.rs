@@ -60,6 +60,7 @@ mod tests {
             character: character.map(str::to_owned),
             character_index,
             face: None,
+            face_index: None,
             battle_x: None,
             battle_y: None,
             battler_animation_id: None,

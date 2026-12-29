@@ -49,6 +49,7 @@ fn sample_battle_doc() -> IrDocument {
                     skill_id: 2,
                 },
             ],
+            face_index: None,
         }],
         classes: vec![IrClass {
             id: 1,
@@ -68,6 +69,8 @@ fn sample_battle_doc() -> IrDocument {
                 hit: Some(100),
                 animation_id: None,
                 switch_id: None,
+                occasion_field: None,
+                occasion_battle: None,
             },
             IrSkill {
                 id: 2,
@@ -80,6 +83,8 @@ fn sample_battle_doc() -> IrDocument {
                 hit: Some(100),
                 animation_id: None,
                 switch_id: None,
+                occasion_field: None,
+                occasion_battle: None,
             },
         ],
         items: vec![
@@ -105,6 +110,13 @@ fn sample_battle_doc() -> IrDocument {
                 }),
                 occasion_field: Some(false),
                 occasion_battle: Some(true),
+                recover_hp: None,
+                recover_hp_rate: None,
+                recover_sp: None,
+                recover_sp_rate: None,
+                actor_set: Vec::new(),
+                class_set: Vec::new(),
+                state_set: Vec::new(),
             },
             IrItem {
                 id: 2,
@@ -128,6 +140,13 @@ fn sample_battle_doc() -> IrDocument {
                 }),
                 occasion_field: Some(false),
                 occasion_battle: Some(true),
+                recover_hp: None,
+                recover_hp_rate: None,
+                recover_sp: None,
+                recover_sp_rate: None,
+                actor_set: Vec::new(),
+                class_set: Vec::new(),
+                state_set: Vec::new(),
             },
         ],
         states: vec![
@@ -325,6 +344,8 @@ fn md05_03_rejects_unsupported_skill_type_or_emits_diagnostic() {
         hit: Some(100),
         animation_id: None,
         switch_id: None,
+        occasion_field: None,
+        occasion_battle: None,
     });
     let err = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject).unwrap_err();
     assert!(err.contains("unsupported type=1"));

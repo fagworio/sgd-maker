@@ -28,9 +28,13 @@ void ui_draw_box(u16 ui_vram_tile, u8 x, u8 y, u8 w, u8 h);
 void ui_draw_bar(u16 ui_vram_tile, u8 x, u8 y, u8 w, u16 cur, u16 max_val, u8 fill_tile);
 void ui_draw_cursor(u16 ui_vram_tile, u8 x, u8 y);
 void ui_draw_system2_menu_cursor(u16 system2_vram_tile, u8 x, u8 y);
+void ui_set_face_palette(RuntimeState *rt, u8 enable);
+void ui_draw_face(u16 face_vram_tile, u8 face_slot, u8 tx, u8 ty);
 void ui_render_explore_hud(const RuntimeState *rt);
 void ui_render_dialog_window(RuntimeState *rt);
 void ui_render_menu_window(RuntimeState *rt);
+void ui_render_title_screen(RuntimeState *rt);
+void ui_render_gameover_screen(RuntimeState *rt);
 #endif
 
 #endif

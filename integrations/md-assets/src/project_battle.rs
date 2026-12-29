@@ -317,6 +317,7 @@ mod tests {
                 battler_animation_id: Some(25),
                 initial_equipment: None,
                 learned_skills: vec![],
+                face_index: None,
             }],
             classes: vec![],
             skills: vec![],

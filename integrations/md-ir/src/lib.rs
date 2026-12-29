@@ -164,6 +164,7 @@ mod tests {
                 battler_animation_id: None,
                 initial_equipment: None,
                 learned_skills: Vec::new(),
+                face_index: None,
             });
         }
         bundle.document.items.push(IrItem {
@@ -176,6 +177,13 @@ mod tests {
             equipment_stats: None,
             occasion_field: None,
             occasion_battle: None,
+            recover_hp: None,
+            recover_hp_rate: None,
+            recover_sp: None,
+            recover_sp_rate: None,
+            actor_set: Vec::new(),
+            class_set: Vec::new(),
+            state_set: Vec::new(),
         });
         let diags = evaluate_compatibility(&bundle.document);
         assert!(diags.iter().any(|d| d.code == "compat_actor_roster_large"));

@@ -91,4 +91,102 @@ extern const u8 md04_bytecode[MD04_BYTECODE_LEN];
 extern const u16 md04_string_offsets[MD04_STRING_COUNT];
 extern const u8 md04_string_blob[MD04_STRING_BLOB_LEN];
 
+/* P2.16/P2.18 UI/Menu/Item/Party/FaceSet test stubs */
+#define MD_MENU_CMD_ITEM   1u
+#define MD_MENU_CMD_SKILL  2u
+#define MD_MENU_CMD_EQUIP  3u
+#define MD_MENU_CMD_SAVE   4u
+#define MD_MENU_CMD_STATUS 5u
+#define MD_MENU_CMD_ROW    6u
+#define MD_MENU_CMD_ORDER  7u
+#define MD_MENU_CMD_WAIT   8u
+#define MD_MENU_CMD_QUIT   9u
+
+#define MD08_MENU_CMD_COUNT 6u
+typedef struct {
+    u8 kind;
+    const char *label;
+} Md08MenuCmdSpec;
+static const Md08MenuCmdSpec md08_menu_commands[MD08_MENU_CMD_COUNT] = {
+    { MD_MENU_CMD_ITEM,   "Items" },
+    { MD_MENU_CMD_SKILL,  "Skills" },
+    { MD_MENU_CMD_EQUIP,  "Equipment" },
+    { MD_MENU_CMD_SAVE,   "Save" },
+    { MD_MENU_CMD_STATUS, "Status" },
+    { MD_MENU_CMD_QUIT,   "To Title" },
+};
+
+#define MD08_STARTING_PARTY_COUNT 2u
+typedef struct {
+    u16 actor_id;
+    u16 actor_spec_index;
+    u16 class_id;
+    const char *class_name;
+    u16 initial_level;
+    u8 face_slot;
+    u8 initial_equip_idx[5];
+} Md08PartyInitSpec;
+static const Md08PartyInitSpec md08_starting_party[2] = {
+    { 1u, 0u, 1u, "Hero",   1u, 0u, { 3u, 0xFFu, 0xFFu, 0xFFu, 0xFFu } },
+    { 2u, 1u, 2u, "Cleric", 1u, 1u, { 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu } },
+};
+
+#define MD08_LDB_ITEM_COUNT 9u
+typedef struct {
+    u16 id;
+    const char *name;
+    const char *description;
+    u8 kind;
+    u16 price;
+    u16 hp_restore;
+    u16 mp_restore;
+    u8 cures_poison;
+    s16 atk_bonus;
+    s16 def_bonus;
+    s16 spi_bonus;
+    s16 agi_bonus;
+    u8 occasion_field;
+    u8 occasion_battle;
+    u16 equip_actor_mask;
+    u32 equip_class_mask;
+} Md08LdbItemSpec;
+static const Md08LdbItemSpec md08_ldb_items[MD08_LDB_ITEM_COUNT] = {
+    { 1u, "Potion",      "Restores 45 HP",       6u,  20u, 45u,  0u, 0u,  0, 0, 0, 0, 1u, 1u, 0xFFFFu, 0xFFFFFFFFu },
+    { 2u, "Ether",       "Restores 12 MP",       6u,  45u,  0u, 12u, 0u,  0, 0, 0, 0, 1u, 1u, 0xFFFFu, 0xFFFFFFFFu },
+    { 3u, "Antidote",    "Cures Poison state",   6u,  15u,  0u,  0u, 1u,  0, 0, 0, 0, 1u, 1u, 0xFFFFu, 0xFFFFFFFFu },
+    { 4u, "BronzeSword", "Weapon ATK+4",         1u,  60u,  0u,  0u, 0u,  4, 0, 0, 0, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
+    { 5u, "SteelBlade",  "Weapon ATK+10",        1u, 140u,  0u,  0u, 0u, 10, 0, 0, 0, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
+    { 6u, "OakShield",   "Shield DEF+5",         2u,  55u,  0u,  0u, 0u,  0, 5, 0, 0, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
+    { 7u, "LeatherArm",  "Armor DEF+6",          3u,  80u,  0u,  0u, 0u,  0, 6, 0, 0, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
+    { 8u, "IronHelm",    "Helmet DEF+3 SPI+2",   4u,  70u,  0u,  0u, 0u,  0, 3, 2, 0, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
+    { 9u, "WindRing",    "Accessory AGI+4",      5u, 110u,  0u,  0u, 0u,  0, 0, 2, 4, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
+};
+
+typedef struct {
+    const char *gold;
+    const char *status;
+    const char *normal_status;
+    const char *new_game;
+    const char *load_game;
+    const char *exit_game;
+    const char *save_msg;
+    const char *load_msg;
+    const char *file_label;
+    const char *yes_label;
+    const char *no_label;
+    const char *slot_labels[5];
+    const char *stat_labels[4];
+} Md08TermsSpec;
+static const Md08TermsSpec md08_terms = {
+    "G", "Status", "Normal", "New Game", "Continue", "Shut Down",
+    "Save to which file?", "Load which file?", "File", "Yes", "No",
+    { "Weapon", "Shield", "Armor", "Helmet", "Accessory" },
+    { "ATK", "DEF", "INT", "AGI" }
+};
+
+#define MD08_FACE_COUNT 0u
+#define MD08_FACE_TILES_PER_PORTRAIT 36u
+static const u16 md08_face_pal[16] = { 0 };
+static const u32 md08_face_tiles[1][36][8] = { { { 0 } } };
+
 #endif

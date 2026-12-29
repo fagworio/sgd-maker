@@ -39,15 +39,17 @@ static void test_party_domain(void) {
     assert(party.level == 1);
     assert(party.hp == (s16)md05_actors[0].max_hp);
     assert(party.mp == (s16)md05_actors[0].max_mp);
-    assert(party.gold == 50);
+    assert(party.gold == 500);
     assert(runtime_party_atk_bonus(&party) == 4); /* BronzeSword */
     assert(runtime_party_def_bonus(&party) == 0);
 
     /* Use potion to recover HP without exceeding max_hp. */
-    party.hp = 50;
+    party.members[0].hp = 50;
+    runtime_party_sync_lead(&party);
+    u8 pot_before = party.inv_qty[0];
     assert(runtime_party_use_item(&party, 0, msg) == 1);
     assert(party.hp == 95);
-    assert(party.inv_qty[0] == 2);
+    assert(party.inv_qty[0] == (u8)(pot_before - 1u));
 
     /* Exhaust potions and verify error path. */
     party.inv_qty[0] = 0;
@@ -96,8 +98,9 @@ static void test_party_domain(void) {
     /* Database-driven field skill casting (zero hardcoded MP/HP constants). */
     Md05SkillSpec heal_sk = { .name = "Cure", .mp_cost = 6, .power = 40, .is_heal = 1 };
     Md05SkillSpec atk_sk = { .name = "Slash", .mp_cost = 4, .power = 25, .is_heal = 0 };
-    party.hp = 30;
-    party.mp = 6;
+    party.members[0].hp = 30;
+    party.members[0].mp = 6;
+    runtime_party_sync_lead(&party);
     assert(runtime_party_cast_field_skill(&party, &atk_sk, msg) == 0);
     assert(runtime_party_cast_field_skill(&party, &heal_sk, msg) == 1);
     assert(party.mp == 0);
@@ -107,6 +110,7 @@ static void test_party_domain(void) {
     /* Battle rewards + level up. */
     BattleContext bc;
     memset(&bc, 0, sizeof(bc));
+    bc.party[0].active = 1;
     bc.party[0].hp = 70;
     bc.party[0].mp = 10;
     bc.total_exp = 60;
@@ -114,7 +118,7 @@ static void test_party_domain(void) {
     runtime_party_commit_battle_rewards(&party, &bc);
     assert(party.level == 2);
     assert(party.exp == 10);
-    assert(party.gold == 85);
+    assert(party.gold == 535);
     assert(party.hp == (s16)party.max_hp);
 
     /* Defeat recovers cleanly in town. */
@@ -206,7 +210,7 @@ static void test_audio_state_transitions(void) {
 }
 
 static void test_persistence_pack_unpack_abi(void) {
-    assert(sizeof(Md07SaveData) <= MD07_SRAM_SLOT_BYTES);
+    assert(sizeof(Md07SaveData) <= MD08_SRAM_SLOT_BYTES);
 
     RuntimeState src;
     RuntimeState dst;
@@ -219,18 +223,22 @@ static void test_persistence_pack_unpack_abi(void) {
     src.explore.logical_x = 12;
     src.explore.logical_y = 8;
     src.explore.facing_dir = 3;
-    src.party.hp = 88;
-    src.party.mp = 14;
-    src.party.level = 3;
-    src.party.exp = 42;
+    src.party.members[0].hp = 88;
+    src.party.members[0].mp = 14;
+    src.party.members[0].level = 3;
+    src.party.members[0].exp = 42;
     src.party.gold = 321;
-    src.party.equipped_slots[EQUIP_SLOT_WEAPON] = 4;
-    src.party.equipped_slots[EQUIP_SLOT_SHIELD] = 5;
-    src.party.equipped_slots[EQUIP_SLOT_ARMOR] = 6;
-    src.party.equipped_slots[EQUIP_SLOT_HELMET] = 7;
-    src.party.equipped_slots[EQUIP_SLOT_ACCESSORY] = 8;
-    src.party.equipped_weapon_idx = 4;
-    src.party.equipped_shield_idx = 5;
+    src.party.members[0].equipped_slots[EQUIP_SLOT_WEAPON] = 4;
+    src.party.members[0].equipped_slots[EQUIP_SLOT_SHIELD] = 5;
+    src.party.members[0].equipped_slots[EQUIP_SLOT_ARMOR] = 6;
+    src.party.members[0].equipped_slots[EQUIP_SLOT_HELMET] = 7;
+    src.party.members[0].equipped_slots[EQUIP_SLOT_ACCESSORY] = 8;
+    if (src.party.member_count > 1) {
+        src.party.members[1].hp = 55;
+        src.party.members[1].row = 1;
+        src.party.members[1].equipped_slots[EQUIP_SLOT_ACCESSORY] = 8;
+    }
+    runtime_party_sync_lead(&src.party);
     src.party.inv_qty[0] = 7;
     vm_set_switch(&src.vm, 1, 1);
     vm_set_variable(&src.vm, 1, 777);
@@ -248,6 +256,11 @@ static void test_persistence_pack_unpack_abi(void) {
     assert(dst.party.hp == 88);
     assert(dst.party.mp == 14);
     assert(dst.party.level == 3);
+    if (dst.party.member_count > 1) {
+        assert(dst.party.members[1].hp == 55);
+        assert(dst.party.members[1].row == 1);
+        assert(dst.party.members[1].equipped_slots[EQUIP_SLOT_ACCESSORY] == 8);
+    }
     assert(dst.party.exp == 42);
     assert(dst.party.gold == 321);
     assert(dst.party.equipped_weapon_idx == 4);
@@ -265,6 +278,24 @@ static void test_persistence_pack_unpack_abi(void) {
     assert(dst.party.save_seq == 1);
     assert(vm_get_switch(&dst.vm, 1) == 1);
     assert(vm_get_variable(&dst.vm, 1) == 777);
+
+    /* P2.17/P2.21 domain checks: Row, Order, Shop Buy/Sell, Inn Rest. */
+    char msg[36];
+    u32 gold_before = dst.party.gold;
+    assert(runtime_shop_buy(&dst.party, 0, msg) == 1);
+    assert(dst.party.gold == gold_before - md08_ldb_items[0].price);
+    assert(runtime_shop_sell(&dst.party, 0, msg) == 1);
+    assert(runtime_inn_rest(&dst.party, 50, msg) == 1);
+    assert(dst.party.members[0].hp == (s16)dst.party.members[0].max_hp);
+    if (dst.party.member_count > 1) {
+        u16 m0_idx = dst.party.members[0].actor_spec_index;
+        u16 m1_idx = dst.party.members[1].actor_spec_index;
+        runtime_party_toggle_row(&dst.party, 0);
+        assert(dst.party.members[0].row == 1);
+        assert(runtime_party_swap_order(&dst.party, 0, 1) == 1);
+        assert(dst.party.members[0].actor_spec_index == m1_idx);
+        assert(dst.party.members[1].actor_spec_index == m0_idx);
+    }
 }
 
 static void test_explore_camera_priority_and_movement(void) {
