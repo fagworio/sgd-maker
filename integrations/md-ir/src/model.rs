@@ -384,6 +384,9 @@ pub enum IrEventCommand {
     CallShop {
         goods: Vec<u32>,
     },
+    ShowInn {
+        price: u32,
+    },
     OpenMainMenu,
     CallCommonEvent {
         common_event_id: u32,
@@ -968,6 +971,30 @@ pub struct IrTerms {
     pub exit_game_message: String,
     pub yes: String,
     pub no: String,
+    #[serde(default)]
+    pub row: String,
+    #[serde(default)]
+    pub order: String,
+    #[serde(default)]
+    pub wait_on: String,
+    #[serde(default)]
+    pub wait_off: String,
+    #[serde(default)]
+    pub shop_greeting: String,
+    #[serde(default)]
+    pub shop_buy: String,
+    #[serde(default)]
+    pub shop_sell: String,
+    #[serde(default)]
+    pub shop_leave: String,
+    #[serde(default)]
+    pub inn_greeting_1: String,
+    #[serde(default)]
+    pub inn_greeting_2: String,
+    #[serde(default)]
+    pub inn_accept: String,
+    #[serde(default)]
+    pub inn_cancel: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

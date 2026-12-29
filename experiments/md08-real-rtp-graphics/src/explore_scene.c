@@ -910,6 +910,13 @@ u8 explore_scene_step_frame(RuntimeState *rt, u16 joy, u16 edge) {
         open_menu_page(rt, MENU_SHOP, 1);
         return 0;
     }
+    if (rt->vm.pending_inn_active) {
+        rt->menu.inn_price = rt->vm.pending_inn_price;
+        rt->vm.pending_inn_active = 0;
+        rt->vm.state = VM_STATE_WAIT_MENU;
+        open_menu_page(rt, MENU_INN, 1);
+        return 0;
+    }
     if (rt->vm.pending_open_main_menu) {
         rt->vm.pending_open_main_menu = 0;
         rt->vm.state = VM_STATE_WAIT_MENU;

@@ -1,15 +1,22 @@
 {
   "schema": "sgd.rm2k3_menu_compatibility_matrix.v1",
-  "generated_at": "2026-12-28",
-  "stage": "P2.25-v2",
+  "generated_at": "2026-12-29",
+  "stage": "P2.26",
   "rpgrt_reference_manifest": "docs/RM2K3_MENU_CAPTURE_MANIFEST.json",
   "parity_boards": [
     "RM2K3_MD_PARITY_V2_CORE.png",
-    "RM2K3_MD_PARITY_V2_EXTENDED.png"
+    "RM2K3_MD_PARITY_V2_EXTENDED.png",
+    "RM2K3_MD_P226_DYNAMIC_LABS_BOARD.png"
   ],
   "verified_roms": {
-    "qa_fixture_sha256": "30fbc947a39c51db66c3b7f253c1a57906132d42f22bf48159ffb926c01fe65d",
-    "four_party_lab_sha256": "c3a4820a83117b983cd9db6b5544302755d1511fbe49d16405a20b660766cac1"
+    "qa_fixture_sha256": "07e2895a9adedf78e359071f1e1e20e9b6541bbaab878f08cd8078409b6e7904",
+    "dynamic_labs": {
+      "LAB-A": "4e55600b2be493b07b6ee608725b09e375aaee8568ea1ecccc11b9b9b70e6c3f",
+      "LAB-B": "717ba681ed4ae1776283792bb07bed6fd253e696381debee1b964c20f113f6ee",
+      "LAB-C": "ce20411fa7c598b2aceea2841bd94e75b2118a659778f5dec35e43b091e0eed8",
+      "LAB-D": "9d8839c1ec790abf05dc10d768a975b30930435ce696b9bae0ca8d6bf85466a5",
+      "LAB-E": "cc2843ad18ab5981960cfcc328dab61165aed52fe60d5588a5612ca551446753"
+    }
   },
   "semantic_parity_brian": {
     "hp": 514,
@@ -23,21 +30,25 @@
     "initial_equipment": ["Club", null, "Leather Armor", null, null]
   },
   "entries": [
-    { "id": "MENU.01", "name": "Menu Principal", "ldb_ir": "system.menu_commands [1..8] + terms", "compiler": "supported (md08_menu_commands + md08_starting_party + md08_face_tiles)", "runtime_md": "supported (full-screen RM2K3 layout, LDB commands, GOLD, 1-4 actors + 48x48 portraits)", "rpgrt_ref": "02_menu_main_4party.png", "status": "VERIFIED", "target_stage": "P2.19" },
+    { "id": "MENU.01", "name": "Menu Principal", "ldb_ir": "system.menu_commands [1..8] + full terms + message_stretch", "compiler": "supported (md08_menu_commands + md08_ui_layout adaptive height & bg_tiled + UiCompileDiagnostic)", "runtime_md": "supported (compiled layout, dynamic commands/terms, GOLD, 1-4 actors + 48x48 portraits, verified LAB-A..E)", "rpgrt_ref": "02_menu_main_4party.png", "status": "VERIFIED", "target_stage": "P2.26" },
     { "id": "MENU.02", "name": "Inventário e Itens", "ldb_ir": "84 items in IrDocument with recovery & equip masks", "compiler": "supported (md08_ldb_items 84 real LDB items)", "runtime_md": "supported (MENU_ITEM + MENU_ITEM_TARGET multi-actor, descriptions, HP/MP/status cure)", "rpgrt_ref": "03_menu_item.png", "status": "VERIFIED", "target_stage": "P2.20" },
     { "id": "MENU.03", "name": "Habilidades", "ldb_ir": "134 skills + occasion_field/battle + learning curves", "compiler": "supported (md05_skills + actor bindings)", "runtime_md": "supported (MENU_PICK_ACTOR -> MENU_SKILL -> MENU_SKILL_TARGET multi-actor)", "rpgrt_ref": "04_menu_skill.png", "status": "VERIFIED", "target_stage": "P2.20" },
-    { "id": "MENU.04", "name": "Equipamentos (5 slots)", "ldb_ir": "5 slots + actor_set/class_set + two_weapons", "compiler": "supported (equip_actor_mask + equip_class_mask + ATK/DEF/SPI/AGI)", "runtime_md": "supported (MENU_EQUIP + MENU_EQUIP_PICK, stats left + 5 slots right, live delta, restrictions, SRAM v3)", "rpgrt_ref": "05_menu_equip.png", "status": "VERIFIED", "target_stage": "P2.20" },
-    { "id": "MENU.05", "name": "Status", "ldb_ir": "IrActor + IrClass + face_index + stats + equip", "compiler": "supported (md08_starting_party + md08_face_tiles)", "runtime_md": "supported (MENU_STATUS with 48x48 FaceSet, class, stats, 5 slots, L/R actor cycle)", "rpgrt_ref": "06_menu_status.png", "status": "VERIFIED", "target_stage": "P2.20" },
-    { "id": "MENU.06", "name": "Grupo (4 atores), Row e Formação", "ldb_ir": "system.party [1..4] in IR v1.5", "compiler": "supported (md08_starting_party up to 4 actors)", "runtime_md": "supported (PartyMemberRuntime members[4], ROW [FR]/[BK], ORDER swap)", "rpgrt_ref": "02_menu_main_4party.png", "status": "VERIFIED", "target_stage": "P2.17" },
-    { "id": "MENU.07", "name": "Shop (Compra e Venda)", "ldb_ir": "CallShop (10720) + real LDB item prices", "compiler": "supported (md08_ldb_items[].price)", "runtime_md": "supported (MENU_SHOP BUY/SELL using real LDB catalog and prices)", "rpgrt_ref": "08_shop_main.png, 09_shop_buy.png", "status": "VERIFIED", "target_stage": "P2.21" },
-    { "id": "MENU.08", "name": "Pousada (Inn)", "ldb_ir": "ShowInn (10730) parsed in LMU", "compiler": "supported", "runtime_md": "supported (MENU_INN + runtime_inn_rest full 4-member recovery)", "rpgrt_ref": "RM2K3_SHOP_REFERENCE_BOARD.png", "status": "VERIFIED", "target_stage": "P2.21" },
+    { "id": "MENU.04", "name": "Equipamentos (5 slots)", "ldb_ir": "5 slots + actor_set/class_set + two_weapon", "compiler": "supported (unbounded actor_mask/class_mask + ATK/DEF/SPI/AGI)", "runtime_md": "supported (MENU_EQUIP + MENU_EQUIP_PICK, stats left + 5 slots right, two_weapon, live delta, SRAM v3)", "rpgrt_ref": "05_menu_equip.png", "status": "VERIFIED", "target_stage": "P2.20" },
+    { "id": "MENU.05", "name": "Status", "ldb_ir": "IrActor + IrClass + face_index + stat curves + EXP", "compiler": "supported (md08_actors_db + md08_face_tiles)", "runtime_md": "supported (MENU_STATUS with 48x48 FaceSet, title/class, exact stats, 5 slots, L/R actor cycle)", "rpgrt_ref": "06_menu_status.png", "status": "VERIFIED", "target_stage": "P2.20" },
+    { "id": "MENU.06", "name": "Grupo (4 atores), Row e Formação", "ldb_ir": "system.party [1..4] + terms.row/order/wait_on/wait_off", "compiler": "supported (md08_starting_party + dynamic md08_terms)", "runtime_md": "supported (PartyMemberRuntime members[4], ROW/ORDER/WAIT dynamic terms, verified LAB-E 2 actors)", "rpgrt_ref": "02_menu_main_4party.png", "status": "VERIFIED", "target_stage": "P2.26" },
+    { "id": "MENU.07", "name": "Shop (Compra e Venda)", "ldb_ir": "CallShop (10720) + terms.shop_* + real LDB item prices", "compiler": "supported (md08_ldb_items[].price + md08_terms.shop_* + md08_ui_layout)", "runtime_md": "supported (MENU_SHOP BUY/SELL using real LDB vocabulary, catalog and prices)", "rpgrt_ref": "08_shop_main.png, 09_shop_buy.png", "status": "VERIFIED", "target_stage": "P2.26" },
+    { "id": "MENU.08", "name": "Pousada (Inn)", "ldb_ir": "ShowInn (10730) + terms.inn_* in LDB/LMU", "compiler": "supported (OP_SHOW_INN 0x7D + md08_terms.inn_* + md08_ui_layout)", "runtime_md": "supported (MENU_INN triggered by OP_SHOW_INN + runtime_inn_rest full 4-member recovery)", "rpgrt_ref": "RM2K3_SHOP_REFERENCE_BOARD.png", "status": "VERIFIED", "target_stage": "P2.26" },
     { "id": "MENU.09", "name": "Interface de Batalha (4 atores)", "ldb_ir": "IrTroop + IrEnemy + IrBattlerAnimation", "compiler": "supported (md05_actors + md05_troops)", "runtime_md": "supported (battle_scene synced with 4-member PartyRuntime + 110/110 frames 0 flicker)", "rpgrt_ref": "10_battle_4party_init.png, 11_battle_command.png, 12_battle_target.png", "status": "VERIFIED", "target_stage": "P2.22" },
-    { "id": "MENU.10", "name": "Tela de Título", "ldb_ir": "system.title_name (Title1)", "compiler": "supported (md08_terms + SRAM detection)", "runtime_md": "supported (SCENE_TITLE New Game / Continue with SRAM v3 validation)", "rpgrt_ref": "00_title.png", "status": "VERIFIED", "target_stage": "P2.23" },
-    { "id": "MENU.12", "name": "Save / Load SRAM", "ldb_ir": "OpenSaveMenu (11910) + Md07SaveData v3", "compiler": "supported (3 slots x 320B odd-byte SRAM)", "runtime_md": "supported (3 slots File 1..3 with 48x48 party portraits, 4 actors + 5 equips + 96 items + cold boot)", "rpgrt_ref": "07_menu_save.png", "status": "VERIFIED", "target_stage": "P2.17" },
+    { "id": "MENU.10", "name": "Tela de Título", "ldb_ir": "system.title_name (Title1)", "compiler": "supported (MD08_HAS_TITLE_GFX=1 + md08_terms + md08_ui_layout)", "runtime_md": "supported (SCENE_TITLE real Title1 BG_B + New Game / Continue with SRAM v3 validation)", "rpgrt_ref": "00_title.png", "status": "VERIFIED", "target_stage": "P2.23" },
+    { "id": "MENU.11", "name": "Tela de Load (Continue)", "ldb_ir": "Md07SaveData v3 + terms.load_game_message", "compiler": "supported (3 slots x 320B odd-byte SRAM + md08_ui_layout)", "runtime_md": "supported (MENU_LOAD from Title Continue with 3 slots File 1..3 and 4 portraits 48x48)", "rpgrt_ref": "07_menu_save.png", "status": "VERIFIED", "target_stage": "P2.23" },
+    { "id": "MENU.12", "name": "Save SRAM", "ldb_ir": "OpenSaveMenu (11910) + Md07SaveData v3", "compiler": "supported (3 slots x 320B odd-byte SRAM)", "runtime_md": "supported (3 slots File 1..3 with 4x 48x48 party portraits, 4 actors + 5 equips + 96 items + cold boot)", "rpgrt_ref": "07_menu_save.png", "status": "VERIFIED", "target_stage": "P2.17" },
     { "id": "MENU.13", "name": "Game Over", "ldb_ir": "system.gameover_name (Game Over)", "compiler": "supported", "runtime_md": "supported (SCENE_GAMEOVER on full party defeat returning to Title)", "rpgrt_ref": "RM2K3_MENU_CATALOG.md", "status": "VERIFIED", "target_stage": "P2.23" },
-    { "id": "MENU.14", "name": "Diálogos com Retrato (FaceSet)", "ldb_ir": "ChangeFaceGraphic + FaceSet", "compiler": "supported (md08_face_tiles + md08_face_pal)", "runtime_md": "supported (ui_render_dialog_window 48x48 portrait on PAL2 with clean restore)", "rpgrt_ref": "02_menu_main_4party.png", "status": "VERIFIED", "target_stage": "P2.18" },
-    { "id": "MENU.15", "name": "Escolhas Múltiplas", "ldb_ir": "ShowChoices (10140)", "compiler": "supported (up to 5 options)", "runtime_md": "supported (VM_STATE_WAIT_CHOICE)", "rpgrt_ref": "RM2K3_EVENT_UI_REFERENCE_BOARD.png", "status": "VERIFIED", "target_stage": "P2.24" },
+    { "id": "MENU.14", "name": "Diálogos com Retrato (FaceSet)", "ldb_ir": "ChangeFaceGraphic + FaceSet", "compiler": "supported (md08_face_lookup by face_name/face_index + md08_ui_layout)", "runtime_md": "supported (ui_render_dialog_window on-demand 48x48 portrait on PAL2 with clean restore)", "rpgrt_ref": "RM2K3_MD_PARITY_V2_EXTENDED.png", "status": "VERIFIED", "target_stage": "P2.26" },
+    { "id": "MENU.15", "name": "Escolhas Múltiplas", "ldb_ir": "ShowChoices (10140)", "compiler": "supported (up to 5 options)", "runtime_md": "supported (VM_STATE_WAIT_CHOICE)", "rpgrt_ref": "RM2K3_MD_PARITY_V2_EXTENDED.png", "status": "VERIFIED", "target_stage": "P2.24" },
     { "id": "MENU.16", "name": "Entrada Numérica", "ldb_ir": "InputNumber (10150)", "compiler": "supported", "runtime_md": "supported (VM_STATE_WAIT_INPUT_NUMBER)", "rpgrt_ref": "RM2K3_EVENT_UI_REFERENCE_BOARD.png", "status": "VERIFIED", "target_stage": "P2.24" },
+    { "id": "MENU.17", "name": "Entrada de Nome (EnterHeroName)", "ldb_ir": "EnterHeroName (10740) recognized in LMU", "compiler": "pending (virtual keyboard)", "runtime_md": "pending (deferred to P3)", "rpgrt_ref": "RM2K3_EVENT_UI_REFERENCE_BOARD.png", "status": "PENDING", "target_stage": "P3" },
+    { "id": "MENU.18", "name": "Tela de Teleport / Escape", "ldb_ir": "OpenTeleportMenu / Teleport", "compiler": "pending", "runtime_md": "pending (deferred to P3)", "rpgrt_ref": "RM2K3_EVENT_UI_REFERENCE_BOARD.png", "status": "PENDING", "target_stage": "P3" },
+    { "id": "MENU.19", "name": "Menu de Debug (F9)", "ldb_ir": "RM2K3 editor playtest-only tool", "compiler": "out_of_scope", "runtime_md": "out_of_scope (console runtime)", "rpgrt_ref": "RM2K3_MENU_CATALOG.md", "status": "OUT_OF_SCOPE", "target_stage": "N/A" },
     { "id": "MENU.20", "name": "Menus Personalizados por Eventos", "ldb_ir": "Pictures + Vars + KeyInput", "compiler": "partial (vars/choices/dialog)", "runtime_md": "partial (event dialog/choice/input supported; ShowPicture deferred to P3)", "rpgrt_ref": "RM2K3_EVENT_UI_REFERENCE_BOARD.png", "status": "PARTIAL", "target_stage": "P2.24" }
   ]
 }

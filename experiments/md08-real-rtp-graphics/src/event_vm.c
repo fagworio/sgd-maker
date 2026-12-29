@@ -438,6 +438,14 @@ static void execute_bytecode_slice(EventVm *vm) {
                 break;
             }
 #endif
+#ifdef OP_SHOW_INN
+            case OP_SHOW_INN: {
+                vm->pending_inn_price = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                vm->pending_inn_active = 1;
+                break;
+            }
+#endif
 #ifdef OP_OPEN_MAIN_MENU
             case OP_OPEN_MAIN_MENU: {
                 vm->pending_open_main_menu = 1;

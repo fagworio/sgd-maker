@@ -207,6 +207,9 @@ fn parse_raw_command(code: i32, indent: i32, text: String, params: Vec<i32>) -> 
         10720 => IrEventCommand::CallShop {
             goods: params.iter().skip(4).copied().filter(|&v| v > 0).map(|v| v as u32).collect(),
         },
+        10730 => IrEventCommand::ShowInn {
+            price: p(1).max(0) as u32,
+        },
         11930 => IrEventCommand::ChangeMenuAccess { allow: p(0) != 0 },
         11950 => IrEventCommand::OpenMainMenu,
         11960 => IrEventCommand::ChangeMenuAccess { allow: p(0) != 0 },

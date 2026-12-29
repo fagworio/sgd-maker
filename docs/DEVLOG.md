@@ -1,3 +1,32 @@
+## 2026-12-29 — P2.26 Interfaces Dinâmicas, Layout Compilado, Vocabulário Completo, `ShowInn (10730)` e Validação Multi-Fixture `LAB-A..E` (`sgd-maker19.md`) — DONE
+
+- **Baseline de entrada:** `main@1737b88` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-p226-dynamic-ui-20261229`).
+- **Expansão do parser canônico, IR e `md-event` (`P2.26.02`, `P2.26.06`, `P2.26.08`):**
+  - `crates/project-core/src/lcf_parser.rs`: `ParsedTerms` e `parse_ldb_terms` expandidos para importar todos os termos de loja, pousada e comandos estendidos do `RPG_RT.ldb` (`shop_greeting` `0x29`, `shop_buy` `0x2c`, `shop_sell` `0x2d`, `shop_leave` `0x2e`, `inn_greeting_1` `0x50`, `inn_greeting_2` `0x51`, `inn_accept` `0x53`, `inn_cancel` `0x54`, `row` `0x77`, `order` `0x78`, `wait_on` `0x79`, `wait_off` `0x7a`).
+  - `integrations/md-ir/src/model.rs`, `reader.rs`, `lmu_events.rs`: `IrTerms` expandido (retrocompatível via `#[serde(default)]`) e adicionado `IrEventCommand::ShowInn { price: u32 }` mapeado ao opcode RM2K3 `10730`.
+  - `integrations/md-event/src/bytecode.rs`, `compiler.rs`, `codegen.rs`, `lib.rs`: adicionado `OP_SHOW_INN = 0x7D` e `10730` em `SUPPORTED_RM2K3_OPCODES`.
+- **Layout compilado em Rust, eliminação de rótulos fixos e diagnósticos explícitos (`P2.26.01`, `P2.26.03`, `P2.26.07`, `P2.26.11`):**
+  - `integrations/md-assets/src/ui_compiler.rs`: adicionados `CompiledUiBox`, `CompiledUiLayout` (`bg_tiled` derivado de `system.message_stretch == 1`, `root_cmd_box.h` adaptado dinamicamente a `menu_commands.len()`, e geometria das caixas de Menu Principal, Inventário, Habilidades, Equipamentos, Status, Save, Loja, Pousada, Título e Diálogo resolvida em tempo de compilação) e `UiCompileDiagnostic` (`empty_menu_commands`, `menu_commands_truncated`, `unknown_menu_command`, `item_catalog_truncated`).
+  - Removidos rótulos hardcoded `"Row"`, `"Formation"`, `"Wait ON"`, `"Wait OFF"`, `"Shop"` e `"Inn"`; o compilador agora diferencia `system == None` (fallback canônico) de `system.menu_commands.is_empty()` (lista vazia respeitada com diagnóstico explícito).
+  - Emissão em `md06_assets.h` de `static const Md08UiLayoutConfig md08_ui_layout` e todos os novos campos de `md08_terms`.
+- **Runtime Mega Drive C consumindo layout compilado e `OP_SHOW_INN` (`P2.26.03`, `P2.26.08`):**
+  - `experiments/md08-real-rtp-graphics/src/event_vm.h/.c`, `explore_scene.c`: suporte ponta a ponta a `OP_SHOW_INN` (`pending_inn_active`, `pending_inn_price` disparando `MENU_INN`).
+  - `experiments/md08-real-rtp-graphics/src/ui_renderer.c`: helper `ui_draw_layout_box`, preenchimento configurável via `md08_ui_layout.bg_tiled`, consumo integral de `md08_ui_layout.*` e `md08_terms.*` (zero strings fixas para `Wait ON/OFF`, `Shop` e `Inn`).
+  - `experiments/md08-real-rtp-graphics/tests/stubs/md06_assets_test.h`: sincronizado com `md08_ui_layout` e os novos campos de `md08_terms`.
+- **Validação visual multi-fixture `LAB-A..E` (ZERO alterações no código C):**
+  - Compiladas 5 variações descartáveis do `SGD Maker QA Menu Laboratory P2.15` com exatamente o mesmo código Rust + C e capturadas no BlastEm:
+    - `LAB-A` (Original `SystemB` azul, 9 cmds, 4 atores): ROM `4e55600b2be493b07b6ee608725b09e375aaee8568ea1ecccc11b9b9b70e6c3f`
+    - `LAB-B` (Ordem `[5, 3, 1, 2, 4]` → `Status, Equipment, Items, Skills, Save, To Title`, janela encolhida automaticamente): ROM `717ba681ed4ae1776283792bb07bed6fd253e696381debee1b964c20f113f6ee`
+    - `LAB-C` (Vocabulário PT `Mochila, Magias, Salvar, Titulo` + 3 cmds, janela compacta): ROM `ce20411fa7c598b2aceea2841bd94e75b2118a659778f5dec35e43b091e0eed8`
+    - `LAB-D` (`SystemC` + `System2A`, tema azul-celeste claro + bordas grossas diferente do `SystemB`): ROM `9d8839c1ec790abf05dc10d768a975b30930435ce696b9bae0ca8d6bf85466a5`
+    - `LAB-E` (`<party>3 4</party>` → apenas 2 atores `Clara + Lucas`): ROM `cc2843ad18ab5981960cfcc328dab61165aed52fe60d5588a5612ca551446753`
+  - Prancha visual inspecionada e publicada: `RM2K3_MD_P226_DYNAMIC_LABS_BOARD.png` (`SHA-256: 7dd4ad08e202af693ceaa08e9093798d7ecc12cad08418d0b361ff830a3a18a8`).
+- **Auditoria explícita da matriz de menus (`MENU.11`, `MENU.17–19`):**
+  - `docs/RM2K3_MENU_COMPATIBILITY_MATRIX.md` e `.json` atualizados para `P2.26`, registrando explicitamente `MENU.11` (Load independente), `MENU.17` (`EnterHeroName 10740` → `PENDING/P3`), `MENU.18` (`Teleport/Escape` → `PENDING/P3`) e `MENU.19` (`Debug F9` → `OUT_OF_SCOPE` no runtime de console).
+- **Determinismo e gates completos (100% PASS):**
+  - 2 builds limpas determinísticas da `SGD Maker QA Fixture` (`make clean && make QA_AUTODEMO=0`): ROM byte-idêntica `07e2895a9adedf78e359071f1e1e20e9b6541bbaab878f08cd8078409b6e7904` (`BUILD1 == BUILD2`).
+  - Workspace raiz (`fmt`, `clippy`, `test`), 7 crates MD (`clippy`, `test`), `verify_architecture_contracts.py`, `verify_ir_differential.py --include-qa-fixture --require-qa-fixture`, 4 testes C host (`make test`) e `git diff --check` 100% aprovados.
+
 ## 2026-12-28 — P2.16–P2.25 v2 Correção Integral da Auditoria `sgd-maker18.md` (Paridade Semântica Exata LDB, Curvas de Atributos/EXP, `two_weapon`, `SystemB` Azul Degradê, `Title1` Real, 4 Retratos no Save e Opcodes Reais de Inventário/Ouro/Loja) — DONE
 
 - **Baseline de entrada:** `main@f0aaf5a` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-p216-p225-reopen-20261228`).

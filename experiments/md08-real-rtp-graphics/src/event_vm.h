@@ -78,6 +78,8 @@ typedef struct {
     u8 pending_full_heal;
     u8 pending_shop_count;
     u16 pending_shop_goods[16];
+    u8 pending_inn_active;
+    u16 pending_inn_price;
     u8 pending_open_main_menu;
 
     // RM2K3 Switches & Variables in Mega Drive Work RAM

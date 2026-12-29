@@ -330,6 +330,18 @@ pub struct ParsedTerms {
     pub exit_game_message: String,
     pub yes: String,
     pub no: String,
+    pub row: String,
+    pub order: String,
+    pub wait_on: String,
+    pub wait_off: String,
+    pub shop_greeting: String,
+    pub shop_buy: String,
+    pub shop_sell: String,
+    pub shop_leave: String,
+    pub inn_greeting_1: String,
+    pub inn_greeting_2: String,
+    pub inn_accept: String,
+    pub inn_cancel: String,
     pub unknown_chunks: Vec<u32>,
 }
 
@@ -1016,6 +1028,14 @@ pub fn parse_ldb_terms(ldb_bytes: &[u8]) -> Result<ParsedTerms, String> {
                 0x09 => terms.gold_received_b = decode_string_lossy(fval),
                 0x0a => terms.item_received = decode_string_lossy(fval),
                 0x0b => terms.attacking = decode_string_lossy(fval),
+                0x29 => terms.shop_greeting = decode_string_lossy(fval),
+                0x2c => terms.shop_buy = decode_string_lossy(fval),
+                0x2d => terms.shop_sell = decode_string_lossy(fval),
+                0x2e => terms.shop_leave = decode_string_lossy(fval),
+                0x50 => terms.inn_greeting_1 = decode_string_lossy(fval),
+                0x51 => terms.inn_greeting_2 = decode_string_lossy(fval),
+                0x53 => terms.inn_accept = decode_string_lossy(fval),
+                0x54 => terms.inn_cancel = decode_string_lossy(fval),
                 0x5f => terms.gold = decode_string_lossy(fval),
                 0x65 => terms.battle_fight = decode_string_lossy(fval),
                 0x66 => terms.battle_auto = decode_string_lossy(fval),
@@ -1031,6 +1051,10 @@ pub fn parse_ldb_terms(ldb_bytes: &[u8]) -> Result<ParsedTerms, String> {
                 0x73 => terms.load_game = decode_string_lossy(fval),
                 0x75 => terms.exit_game = decode_string_lossy(fval),
                 0x76 => terms.status = decode_string_lossy(fval),
+                0x77 => terms.row = decode_string_lossy(fval),
+                0x78 => terms.order = decode_string_lossy(fval),
+                0x79 => terms.wait_on = decode_string_lossy(fval),
+                0x7a => terms.wait_off = decode_string_lossy(fval),
                 0x7b => terms.level = decode_string_lossy(fval),
                 0x7c => terms.health_points = decode_string_lossy(fval),
                 0x7d => terms.spirit_points = decode_string_lossy(fval),
@@ -1055,13 +1079,16 @@ pub fn parse_ldb_terms(ldb_bytes: &[u8]) -> Result<ParsedTerms, String> {
                 0x97 => terms.exit_game_message = decode_string_lossy(fval),
                 0x98 => terms.yes = decode_string_lossy(fval),
                 0x99 => terms.no = decode_string_lossy(fval),
-                0x0c..=0x5e
+                0x0c..=0x28
+                | 0x2a..=0x2b
+                | 0x2f..=0x4f
+                | 0x52
+                | 0x55..=0x5e
                 | 0x60..=0x64
                 | 0x6d
                 | 0x6f
                 | 0x71
                 | 0x74
-                | 0x77..=0x7a
                 | 0x8d..=0x91
                 | 0x95..=0x96 => {
                     // Known RM2K3 Terms vocabulary chunks outside current IR subset.

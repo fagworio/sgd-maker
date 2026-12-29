@@ -33,7 +33,9 @@ static void ui_draw_box_plane(VDPPlane plane, u16 ui_vram_tile, u8 x, u8 y, u8 w
             else if (dx == 0) t = UI_TILE_L;
             else if (dx + 1 == w) t = UI_TILE_R;
             else {
-                u8 grad = (u8)(((u16)(dy - 1u) * 4u) / inner_h);
+                u8 grad = md08_ui_layout.bg_tiled
+                    ? (u8)((dy - 1u) & 3u)
+                    : (u8)(((u16)(dy - 1u) * 4u) / inner_h);
                 if (grad > 3u) grad = 3u;
                 t = (u8)(UI_TILE_BG0 + grad);
             }
@@ -44,6 +46,10 @@ static void ui_draw_box_plane(VDPPlane plane, u16 ui_vram_tile, u8 x, u8 y, u8 w
 
 void ui_draw_box(u16 ui_vram_tile, u8 x, u8 y, u8 w, u8 h) {
     ui_draw_box_plane(WINDOW, ui_vram_tile, x, y, w, h);
+}
+
+static void ui_draw_layout_box(u16 ui_vram_tile, Md08UiBox b) {
+    ui_draw_box_plane(WINDOW, ui_vram_tile, b.x, b.y, b.w, b.h);
 }
 
 void ui_draw_bar(u16 ui_vram_tile, u8 x, u8 y, u8 w, u16 cur, u16 max_val, u8 fill_tile) {
@@ -171,21 +177,21 @@ static void ui_draw_party_panel(
     u16 ui_tile = rt->resources.ui_vram_tile;
     const PartyRuntime *party = &rt->party;
 
-    ui_draw_box(ui_tile, 12, 0, 28, 28);
+    ui_draw_layout_box(ui_tile, md08_ui_layout.root_party_box);
     for (u8 i = 0; i < party->member_count && i < MD05_MAX_PARTY; i++) {
         const PartyMemberRuntime *m = &party->members[i];
         const Md08ActorDbEntry *db = runtime_actor_db_for(m);
         u8 base_y = (u8)(1u + i * 6u + (i > 0 ? 1u : 0u));
         if (base_y + 6u > 27u) base_y = (u8)(21u);
-        u8 face_x = (m->row != 0) ? 15u : 14u; /* RM2K3 back-row portrait indent */
+        u8 face_x = (m->row != 0) ? md08_ui_layout.root_face_back_x : md08_ui_layout.root_face_x;
         ui_draw_face_on_demand(rt, i, m->face_slot, face_x, base_y);
         if (highlight_cursor && active_slot == i) {
-            ui_draw_cursor(ui_tile, 13, (u8)(base_y + 2u));
+            ui_draw_cursor(ui_tile, (u8)(md08_ui_layout.root_party_box.x + 1u), (u8)(base_y + 2u));
         } else if (mark_slot == i) {
-            VDP_drawTextBG(WINDOW, "*", 13, (u8)(base_y + 2u));
+            VDP_drawTextBG(WINDOW, "*", (u8)(md08_ui_layout.root_party_box.x + 1u), (u8)(base_y + 2u));
         }
 
-        u8 tx = 21u;
+        u8 tx = md08_ui_layout.root_text_x;
         const char *title = (db && db->title[0] != '\0') ? db->title : "";
         sprintf(line, "%-8.8s %-8.8s", db ? db->name : "Hero", title);
         VDP_drawTextBG(WINDOW, line, tx, base_y);
@@ -297,28 +303,31 @@ void ui_render_menu_window(RuntimeState *rt) {
     ui_set_face_palette(rt, 1);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
 
-    /* === MENU.01: RM2K3 Root Menu (Data-Driven Commands + GOLD + 1..4 Party Members) === */
+    /* === MENU.01: RM2K3 Root Menu (Compiled Layout + Data-Driven Commands + GOLD + 1..4 Party Members) === */
     if (rt->menu.page == MENU_ROOT || rt->menu.page == MENU_PICK_ACTOR || rt->menu.page == MENU_ORDER) {
-        ui_draw_box(ui_tile, 0, 0, 12, 22);
+        Md08UiBox cb = md08_ui_layout.root_cmd_box;
+        Md08UiBox gb = md08_ui_layout.root_gold_box;
+        ui_draw_layout_box(ui_tile, cb);
         u8 cmd_count = (u8)MD08_MENU_CMD_COUNT;
         for (u8 idx = 0; idx < cmd_count && idx < 10u; idx++) {
-            u8 ry = (u8)(2u + idx * 2u);
+            u8 ry = (u8)(cb.y + 2u + idx * md08_ui_layout.root_cmd_row_step);
+            if (ry + 1u >= (u8)(cb.y + cb.h)) break;
             const char *lbl = md08_menu_commands[idx].label;
             if (md08_menu_commands[idx].kind == MD_MENU_CMD_WAIT) {
-                lbl = party->wait_mode ? "Wait ON" : "Wait OFF";
+                lbl = party->wait_mode ? md08_terms.wait_on_label : md08_terms.wait_off_label;
             }
-            VDP_drawTextBG(WINDOW, lbl, 2, ry);
+            VDP_drawTextBG(WINDOW, lbl, (u8)(cb.x + 2u), ry);
             if (rt->menu.page == MENU_ROOT && rt->menu.cursor == idx) {
-                ui_draw_cursor(ui_tile, 1, ry);
+                ui_draw_cursor(ui_tile, (u8)(cb.x + 1u), ry);
             }
         }
 
-        ui_draw_box(ui_tile, 0, 22, 12, 6);
+        ui_draw_layout_box(ui_tile, gb);
         sprintf(line, "%7lu %s", (unsigned long)party->gold, md08_terms.gold);
-        VDP_drawTextBG(WINDOW, line, 1, 24);
+        VDP_drawTextBG(WINDOW, line, (u8)(gb.x + 1u), (u8)(gb.y + 2u));
         if (rt->menu.msg[0] != '\0') {
             sprintf(line, "%-10.10s", rt->menu.msg);
-            VDP_drawTextBG(WINDOW, line, 1, 26);
+            VDP_drawTextBG(WINDOW, line, (u8)(gb.x + 1u), (u8)(gb.y + 4u));
         }
 
         ui_draw_party_panel(
@@ -612,18 +621,18 @@ void ui_render_menu_window(RuntimeState *rt) {
         return;
     }
 
-    /* === MENU.07: RM2K3 Shop (Buy / Sell / Leave + Real LDB Prices) === */
+    /* === MENU.07: RM2K3 Shop (Buy / Sell / Leave + Real LDB Terms & Prices) === */
     if (rt->menu.page == MENU_SHOP || rt->menu.page == MENU_SHOP_BUY || rt->menu.page == MENU_SHOP_SELL) {
-        ui_draw_box(ui_tile, 0, 0, 40, 4);
+        ui_draw_layout_box(ui_tile, md08_ui_layout.shop_header_box);
         if (rt->menu.page == MENU_SHOP) {
-            VDP_drawTextBG(WINDOW, "Welcome! How may I help you?", 2, 1);
-            ui_draw_box(ui_tile, 0, 4, 16, 16);
-            static const char *sopts[3] = { "Buy", "Sell", "Leave" };
+            VDP_drawTextBG(WINDOW, md08_terms.shop_greeting, 2, 1);
+            ui_draw_layout_box(ui_tile, md08_ui_layout.shop_cmd_box);
+            const char *sopts[3] = { md08_terms.shop_buy, md08_terms.shop_sell, md08_terms.shop_leave };
             for (u8 i = 0; i < 3u; i++) {
                 VDP_drawTextBG(WINDOW, sopts[i], 3, (u8)(6u + i * 3u));
                 if (rt->menu.cursor == i) ui_draw_cursor(ui_tile, 2, (u8)(6u + i * 3u));
             }
-            ui_draw_box(ui_tile, 16, 4, 24, 16);
+            ui_draw_layout_box(ui_tile, md08_ui_layout.shop_gold_box);
             sprintf(line, "%8lu %s", (unsigned long)party->gold, md08_terms.gold);
             VDP_drawTextBG(WINDOW, line, 18, 8);
         } else {
@@ -670,16 +679,18 @@ void ui_render_menu_window(RuntimeState *rt) {
         return;
     }
 
-    /* === MENU.08: RM2K3 Inn === */
+    /* === MENU.08: RM2K3 Inn (Compiled Layout + Real LDB Terms) === */
     if (rt->menu.page == MENU_INN) {
-        ui_draw_box(ui_tile, 0, 0, 40, 8);
-        sprintf(line, "Rest for %u %s?", (unsigned)rt->menu.inn_price, md08_terms.gold);
+        ui_draw_layout_box(ui_tile, md08_ui_layout.inn_msg_box);
+        sprintf(line, "%s %u %s", md08_terms.inn_greeting_1, (unsigned)rt->menu.inn_price, md08_terms.gold);
         VDP_drawTextBG(WINDOW, line, 2, 2);
+        sprintf(line, "%-34.34s", md08_terms.inn_greeting_2);
+        VDP_drawTextBG(WINDOW, line, 2, 4);
         sprintf(line, "%8lu %s", (unsigned long)party->gold, md08_terms.gold);
-        VDP_drawTextBG(WINDOW, line, 2, 5);
-        ui_draw_box(ui_tile, 0, 8, 16, 10);
-        VDP_drawTextBG(WINDOW, md08_terms.yes_label, 3, 11);
-        VDP_drawTextBG(WINDOW, md08_terms.no_label, 3, 14);
+        VDP_drawTextBG(WINDOW, line, 2, 6);
+        ui_draw_layout_box(ui_tile, md08_ui_layout.inn_choice_box);
+        VDP_drawTextBG(WINDOW, md08_terms.inn_accept, 3, 11);
+        VDP_drawTextBG(WINDOW, md08_terms.inn_cancel, 3, 14);
         ui_draw_cursor(ui_tile, 2, (rt->menu.cursor == 0) ? 11u : 14u);
     }
 }
@@ -702,15 +713,16 @@ void ui_render_title_screen(RuntimeState *rt) {
         }
     }
 #endif
-    ui_draw_box_plane(BG_A, ui_tile, 12, 17, 16, 9);
-    VDP_drawTextBG(BG_A, md08_terms.new_game, 15, 19);
-    VDP_drawTextBG(BG_A, has_save ? md08_terms.load_game : "(No Save)", 15, 21);
-    VDP_drawTextBG(BG_A, md08_terms.exit_game, 15, 23);
+    Md08UiBox tb = md08_ui_layout.title_cmd_box;
+    ui_draw_box_plane(BG_A, ui_tile, tb.x, tb.y, tb.w, tb.h);
+    VDP_drawTextBG(BG_A, md08_terms.new_game, (u8)(tb.x + 3u), (u8)(tb.y + 2u));
+    VDP_drawTextBG(BG_A, has_save ? md08_terms.load_game : "(No Save)", (u8)(tb.x + 3u), (u8)(tb.y + 4u));
+    VDP_drawTextBG(BG_A, md08_terms.exit_game, (u8)(tb.x + 3u), (u8)(tb.y + 6u));
     VDP_setTileMapXY(
         BG_A,
         TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, ui_tile + UI_TILE_CURSOR),
-        14,
-        (u8)(19u + rt->title_cursor * 2u)
+        (u8)(tb.x + 2u),
+        (u8)(tb.y + 2u + rt->title_cursor * 2u)
     );
 }
 
@@ -719,7 +731,7 @@ void ui_render_gameover_screen(RuntimeState *rt) {
     u16 ui_tile = rt->resources.ui_vram_tile;
     ui_set_face_palette(rt, 1);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
-    ui_draw_box(ui_tile, 8, 10, 24, 7);
-    VDP_drawTextBG(WINDOW, "G A M E   O V E R", 12, 13);
+    ui_draw_layout_box(ui_tile, md08_ui_layout.gameover_box);
+    VDP_drawTextBG(WINDOW, "G A M E   O V E R", (u8)(md08_ui_layout.gameover_box.x + 4u), (u8)(md08_ui_layout.gameover_box.y + 3u));
 }
 #endif

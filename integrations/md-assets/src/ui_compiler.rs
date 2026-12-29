@@ -111,6 +111,66 @@ pub struct CompiledTitleGraphic {
     pub tilemap: Vec<u16>, // 40 x 28
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompiledUiBox {
+    pub x: u8,
+    pub y: u8,
+    pub w: u8,
+    pub h: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledUiLayout {
+    pub bg_tiled: bool,
+    pub root_cmd_box: CompiledUiBox,
+    pub root_gold_box: CompiledUiBox,
+    pub root_party_box: CompiledUiBox,
+    pub root_cmd_row_step: u8,
+    pub root_face_x: u8,
+    pub root_face_back_x: u8,
+    pub root_text_x: u8,
+    pub item_desc_box: CompiledUiBox,
+    pub item_list_box: CompiledUiBox,
+    pub item_cols: u8,
+    pub item_rows_per_page: u8,
+    pub skill_header_box: CompiledUiBox,
+    pub skill_list_box: CompiledUiBox,
+    pub skill_rows_per_page: u8,
+    pub equip_desc_box: CompiledUiBox,
+    pub equip_stats_box: CompiledUiBox,
+    pub equip_slots_box: CompiledUiBox,
+    pub equip_pick_box: CompiledUiBox,
+    pub status_left_box: CompiledUiBox,
+    pub status_gold_box: CompiledUiBox,
+    pub status_top_box: CompiledUiBox,
+    pub status_stats_box: CompiledUiBox,
+    pub status_equip_box: CompiledUiBox,
+    pub save_header_box: CompiledUiBox,
+    pub save_slot_h: u8,
+    pub save_face_x: u8,
+    pub save_face_step: u8,
+    pub shop_header_box: CompiledUiBox,
+    pub shop_cmd_box: CompiledUiBox,
+    pub shop_gold_box: CompiledUiBox,
+    pub shop_list_box: CompiledUiBox,
+    pub shop_owned_box: CompiledUiBox,
+    pub shop_buy_gold_box: CompiledUiBox,
+    pub inn_msg_box: CompiledUiBox,
+    pub inn_choice_box: CompiledUiBox,
+    pub title_cmd_box: CompiledUiBox,
+    pub gameover_box: CompiledUiBox,
+    pub dialog_box: CompiledUiBox,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiCompileDiagnostic {
+    pub code: String,
+    pub resource: String,
+    pub found: usize,
+    pub supported: usize,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledTerms {
     pub gold: String,
@@ -124,6 +184,18 @@ pub struct CompiledTerms {
     pub file_label: String,
     pub yes_label: String,
     pub no_label: String,
+    pub row_label: String,
+    pub order_label: String,
+    pub wait_on_label: String,
+    pub wait_off_label: String,
+    pub shop_greeting: String,
+    pub shop_buy: String,
+    pub shop_sell: String,
+    pub shop_leave: String,
+    pub inn_greeting_1: String,
+    pub inn_greeting_2: String,
+    pub inn_accept: String,
+    pub inn_cancel: String,
     pub slot_labels: [String; 5],
     pub stat_labels: [String; 4],
 }
@@ -137,6 +209,8 @@ pub struct CompiledUiData {
     pub actor_mask_bytes_len: usize,
     pub class_mask_bytes_len: usize,
     pub terms: CompiledTerms,
+    pub layout: CompiledUiLayout,
+    pub diagnostics: Vec<UiCompileDiagnostic>,
     pub faces: Vec<CompiledFacePortrait>,
     pub face_palette: MdPalette,
     pub menu_system_palette: MdPalette,
@@ -414,6 +488,18 @@ pub fn compile_ui_data_from_ir(
         file_label: t_or(terms_ir.map(|t| t.file.as_str()), 10, "File"),
         yes_label: t_or(terms_ir.map(|t| t.yes.as_str()), 8, "Yes"),
         no_label: t_or(terms_ir.map(|t| t.no.as_str()), 8, "No"),
+        row_label: t_or(terms_ir.map(|t| t.row.as_str()), 10, "Row"),
+        order_label: t_or(terms_ir.map(|t| t.order.as_str()), 10, "Formation"),
+        wait_on_label: t_or(terms_ir.map(|t| t.wait_on.as_str()), 10, "Wait ON"),
+        wait_off_label: t_or(terms_ir.map(|t| t.wait_off.as_str()), 10, "Wait OFF"),
+        shop_greeting: t_or(terms_ir.map(|t| t.shop_greeting.as_str()), 34, "Welcome!"),
+        shop_buy: t_or(terms_ir.map(|t| t.shop_buy.as_str()), 10, "Buy"),
+        shop_sell: t_or(terms_ir.map(|t| t.shop_sell.as_str()), 10, "Sell"),
+        shop_leave: t_or(terms_ir.map(|t| t.shop_leave.as_str()), 10, "Leave"),
+        inn_greeting_1: t_or(terms_ir.map(|t| t.inn_greeting_1.as_str()), 24, "Rest for"),
+        inn_greeting_2: t_or(terms_ir.map(|t| t.inn_greeting_2.as_str()), 16, "for one night?"),
+        inn_accept: t_or(terms_ir.map(|t| t.inn_accept.as_str()), 10, "Stay"),
+        inn_cancel: t_or(terms_ir.map(|t| t.inn_cancel.as_str()), 10, "Leave"),
         slot_labels: [
             t_or(terms_ir.map(|t| t.weapon.as_str()), 8, "Weapon"),
             t_or(terms_ir.map(|t| t.shield.as_str()), 8, "Shield"),
@@ -429,13 +515,36 @@ pub fn compile_ui_data_from_ir(
         ],
     };
 
-    // 1. Menu commands directly from RM2K3 system.menu_commands
-    let raw_cmds: Vec<u16> = ir
-        .system
-        .as_ref()
-        .map(|s| s.menu_commands.clone())
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| vec![1, 2, 3, 4, 5]);
+    // 1. Menu commands directly from RM2K3 system.menu_commands (distinguishing absent vs empty)
+    let mut diagnostics: Vec<UiCompileDiagnostic> = Vec::new();
+    let raw_cmds: Vec<u16> = match &ir.system {
+        Some(sys) => {
+            if sys.menu_commands.is_empty() {
+                diagnostics.push(UiCompileDiagnostic {
+                    code: "empty_menu_commands".to_owned(),
+                    resource: "system.menu_commands".to_owned(),
+                    found: 0,
+                    supported: MD08_MAX_MENU_COMMANDS - 1,
+                    message: "Project explicitly defines 0 menu commands; only To Title will be shown.".to_owned(),
+                });
+            }
+            sys.menu_commands.clone()
+        }
+        None => vec![1, 2, 3, 4, 5],
+    };
+    if raw_cmds.len() + 1 > MD08_MAX_MENU_COMMANDS {
+        diagnostics.push(UiCompileDiagnostic {
+            code: "menu_commands_truncated".to_owned(),
+            resource: "system.menu_commands".to_owned(),
+            found: raw_cmds.len() + 1,
+            supported: MD08_MAX_MENU_COMMANDS,
+            message: format!(
+                "Project defines {} menu commands (+ To Title), capped at {} for Mega Drive UI.",
+                raw_cmds.len(),
+                MD08_MAX_MENU_COMMANDS
+            ),
+        });
+    }
     let mut menu_commands = Vec::new();
     for code in raw_cmds {
         if menu_commands.len() + 1 >= MD08_MAX_MENU_COMMANDS {
@@ -468,17 +577,26 @@ pub fn compile_ui_data_from_ir(
             }),
             6 => Some(CompiledMenuCommand {
                 kind: MdMenuCmdKind::Row,
-                label: "Row".to_owned(),
+                label: terms.row_label.clone(),
             }),
             7 => Some(CompiledMenuCommand {
                 kind: MdMenuCmdKind::Order,
-                label: "Formation".to_owned(),
+                label: terms.order_label.clone(),
             }),
             8 => Some(CompiledMenuCommand {
                 kind: MdMenuCmdKind::Wait,
-                label: "Wait ON".to_owned(),
+                label: terms.wait_on_label.clone(),
             }),
-            _ => None,
+            other => {
+                diagnostics.push(UiCompileDiagnostic {
+                    code: "unknown_menu_command".to_owned(),
+                    resource: "system.menu_commands".to_owned(),
+                    found: other as usize,
+                    supported: 8,
+                    message: format!("Unknown RM2K3 menu command code {other} ignored."),
+                });
+                None
+            }
         };
         if let Some(c) = cmd {
             menu_commands.push(c);
@@ -489,7 +607,20 @@ pub fn compile_ui_data_from_ir(
         label: t_or(terms_ir.map(|t| t.menu_quit.as_str()), 10, "To Title"),
     });
 
-    // 2. Real items from LDB with unbounded actor/class bitsets
+    // 2. Real items from LDB with unbounded actor/class bitsets + explicit truncation diagnostic
+    if ir.items.len() > MD08_MAX_ITEMS {
+        diagnostics.push(UiCompileDiagnostic {
+            code: "item_catalog_truncated".to_owned(),
+            resource: "ldb.items".to_owned(),
+            found: ir.items.len(),
+            supported: MD08_MAX_ITEMS,
+            message: format!(
+                "LDB contains {} items; Mega Drive runtime inventory table supports {} items.",
+                ir.items.len(),
+                MD08_MAX_ITEMS
+            ),
+        });
+    }
     let max_actor_id = ir.actors.iter().map(|a| a.id as usize).max().unwrap_or(1);
     let max_class_id = ir.classes.iter().map(|c| c.id as usize).max().unwrap_or(1);
     let actor_mask_bytes_len = max_actor_id.div_ceil(8).max(1);
@@ -819,6 +950,51 @@ pub fn compile_ui_data_from_ir(
     });
     let title_graphic = compile_title_graphic(ir, resolver);
 
+    // 5. Compile data-driven UI window layout (zero fixed coordinates in runtime C!)
+    let bg_tiled = ir.system.as_ref().is_some_and(|s| s.message_stretch == 1);
+    let cmd_h = ((menu_commands.len() as u8).saturating_mul(2).saturating_add(3)).clamp(6, 22);
+    let layout = CompiledUiLayout {
+        bg_tiled,
+        root_cmd_box: CompiledUiBox { x: 0, y: 0, w: 12, h: cmd_h },
+        root_gold_box: CompiledUiBox { x: 0, y: 22, w: 12, h: 6 },
+        root_party_box: CompiledUiBox { x: 12, y: 0, w: 28, h: 28 },
+        root_cmd_row_step: 2,
+        root_face_x: 14,
+        root_face_back_x: 15,
+        root_text_x: 21,
+        item_desc_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 4 },
+        item_list_box: CompiledUiBox { x: 0, y: 4, w: 40, h: 24 },
+        item_cols: 2,
+        item_rows_per_page: 10,
+        skill_header_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 4 },
+        skill_list_box: CompiledUiBox { x: 0, y: 4, w: 40, h: 24 },
+        skill_rows_per_page: 10,
+        equip_desc_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 4 },
+        equip_stats_box: CompiledUiBox { x: 0, y: 4, w: 15, h: 12 },
+        equip_slots_box: CompiledUiBox { x: 15, y: 4, w: 25, h: 12 },
+        equip_pick_box: CompiledUiBox { x: 0, y: 16, w: 40, h: 12 },
+        status_left_box: CompiledUiBox { x: 0, y: 0, w: 15, h: 22 },
+        status_gold_box: CompiledUiBox { x: 0, y: 22, w: 15, h: 6 },
+        status_top_box: CompiledUiBox { x: 15, y: 0, w: 25, h: 9 },
+        status_stats_box: CompiledUiBox { x: 15, y: 9, w: 25, h: 8 },
+        status_equip_box: CompiledUiBox { x: 15, y: 17, w: 25, h: 11 },
+        save_header_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 3 },
+        save_slot_h: 8,
+        save_face_x: 14,
+        save_face_step: 6,
+        shop_header_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 4 },
+        shop_cmd_box: CompiledUiBox { x: 0, y: 4, w: 16, h: 16 },
+        shop_gold_box: CompiledUiBox { x: 16, y: 4, w: 24, h: 16 },
+        shop_list_box: CompiledUiBox { x: 0, y: 4, w: 26, h: 24 },
+        shop_owned_box: CompiledUiBox { x: 26, y: 4, w: 14, h: 12 },
+        shop_buy_gold_box: CompiledUiBox { x: 26, y: 16, w: 14, h: 12 },
+        inn_msg_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 8 },
+        inn_choice_box: CompiledUiBox { x: 0, y: 8, w: 16, h: 10 },
+        title_cmd_box: CompiledUiBox { x: 12, y: 17, w: 16, h: 9 },
+        gameover_box: CompiledUiBox { x: 8, y: 10, w: 24, h: 7 },
+        dialog_box: CompiledUiBox { x: 0, y: 19, w: 40, h: 9 },
+    };
+
     CompiledUiData {
         menu_commands,
         actors_db,
@@ -827,6 +1003,8 @@ pub fn compile_ui_data_from_ir(
         actor_mask_bytes_len,
         class_mask_bytes_len,
         terms,
+        layout,
+        diagnostics,
         faces,
         face_palette,
         menu_system_palette: menu_sys_pal,
@@ -1013,11 +1191,11 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
     out.push_str("};\n\n");
 
     out.push_str(
-        "typedef struct {\n    const char *gold;\n    const char *status;\n    const char *normal_status;\n    const char *new_game;\n    const char *load_game;\n    const char *exit_game;\n    const char *save_msg;\n    const char *load_msg;\n    const char *file_label;\n    const char *yes_label;\n    const char *no_label;\n    const char *slot_labels[5];\n    const char *stat_labels[4];\n} Md08TermsDef;\n",
+        "typedef struct {\n    const char *gold;\n    const char *status;\n    const char *normal_status;\n    const char *new_game;\n    const char *load_game;\n    const char *exit_game;\n    const char *save_msg;\n    const char *load_msg;\n    const char *file_label;\n    const char *yes_label;\n    const char *no_label;\n    const char *row_label;\n    const char *order_label;\n    const char *wait_on_label;\n    const char *wait_off_label;\n    const char *shop_greeting;\n    const char *shop_buy;\n    const char *shop_sell;\n    const char *shop_leave;\n    const char *inn_greeting_1;\n    const char *inn_greeting_2;\n    const char *inn_accept;\n    const char *inn_cancel;\n    const char *slot_labels[5];\n    const char *stat_labels[4];\n} Md08TermsDef;\n",
     );
     let _ = writeln!(
         out,
-        "static const Md08TermsDef md08_terms = {{\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    {{ \"{}\", \"{}\", \"{}\", \"{}\", \"{}\" }},\n    {{ \"{}\", \"{}\", \"{}\", \"{}\" }}\n}};\n",
+        "static const Md08TermsDef md08_terms = {{\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    {{ \"{}\", \"{}\", \"{}\", \"{}\", \"{}\" }},\n    {{ \"{}\", \"{}\", \"{}\", \"{}\" }}\n}};\n",
         c_escape(&ui.terms.gold),
         c_escape(&ui.terms.status),
         c_escape(&ui.terms.normal_status),
@@ -1029,6 +1207,18 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
         c_escape(&ui.terms.file_label),
         c_escape(&ui.terms.yes_label),
         c_escape(&ui.terms.no_label),
+        c_escape(&ui.terms.row_label),
+        c_escape(&ui.terms.order_label),
+        c_escape(&ui.terms.wait_on_label),
+        c_escape(&ui.terms.wait_off_label),
+        c_escape(&ui.terms.shop_greeting),
+        c_escape(&ui.terms.shop_buy),
+        c_escape(&ui.terms.shop_sell),
+        c_escape(&ui.terms.shop_leave),
+        c_escape(&ui.terms.inn_greeting_1),
+        c_escape(&ui.terms.inn_greeting_2),
+        c_escape(&ui.terms.inn_accept),
+        c_escape(&ui.terms.inn_cancel),
         c_escape(&ui.terms.slot_labels[0]),
         c_escape(&ui.terms.slot_labels[1]),
         c_escape(&ui.terms.slot_labels[2]),
@@ -1038,6 +1228,107 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
         c_escape(&ui.terms.stat_labels[1]),
         c_escape(&ui.terms.stat_labels[2]),
         c_escape(&ui.terms.stat_labels[3]),
+    );
+
+    // P2.26 Compiled UI Layout Descriptor (separates window geometry from ui_renderer.c)
+    let bfmt = |b: CompiledUiBox| format!("{{ {}, {}, {}, {} }}", b.x, b.y, b.w, b.h);
+    let ly = &ui.layout;
+    out.push_str(
+        "typedef struct { u8 x; u8 y; u8 w; u8 h; } Md08UiBox;\n\
+typedef struct {\n\
+    u8 bg_tiled;\n\
+    Md08UiBox root_cmd_box;\n\
+    Md08UiBox root_gold_box;\n\
+    Md08UiBox root_party_box;\n\
+    u8 root_cmd_row_step;\n\
+    u8 root_face_x;\n\
+    u8 root_face_back_x;\n\
+    u8 root_text_x;\n\
+    Md08UiBox item_desc_box;\n\
+    Md08UiBox item_list_box;\n\
+    u8 item_cols;\n\
+    u8 item_rows_per_page;\n\
+    Md08UiBox skill_header_box;\n\
+    Md08UiBox skill_list_box;\n\
+    u8 skill_rows_per_page;\n\
+    Md08UiBox equip_desc_box;\n\
+    Md08UiBox equip_stats_box;\n\
+    Md08UiBox equip_slots_box;\n\
+    Md08UiBox equip_pick_box;\n\
+    Md08UiBox status_left_box;\n\
+    Md08UiBox status_gold_box;\n\
+    Md08UiBox status_top_box;\n\
+    Md08UiBox status_stats_box;\n\
+    Md08UiBox status_equip_box;\n\
+    Md08UiBox save_header_box;\n\
+    u8 save_slot_h;\n\
+    u8 save_face_x;\n\
+    u8 save_face_step;\n\
+    Md08UiBox shop_header_box;\n\
+    Md08UiBox shop_cmd_box;\n\
+    Md08UiBox shop_gold_box;\n\
+    Md08UiBox shop_list_box;\n\
+    Md08UiBox shop_owned_box;\n\
+    Md08UiBox shop_buy_gold_box;\n\
+    Md08UiBox inn_msg_box;\n\
+    Md08UiBox inn_choice_box;\n\
+    Md08UiBox title_cmd_box;\n\
+    Md08UiBox gameover_box;\n\
+    Md08UiBox dialog_box;\n\
+} Md08UiLayoutConfig;\n",
+    );
+    let _ = writeln!(
+        out,
+        "static const Md08UiLayoutConfig md08_ui_layout = {{\n\
+    {}, {}, {}, {}, {}, {}, {}, {},\n\
+    {}, {}, {}, {},\n\
+    {}, {}, {},\n\
+    {}, {}, {}, {},\n\
+    {}, {}, {}, {}, {},\n\
+    {}, {}, {}, {},\n\
+    {}, {}, {}, {}, {}, {},\n\
+    {}, {},\n\
+    {}, {}, {}\n\
+}};\n",
+        u8::from(ly.bg_tiled),
+        bfmt(ly.root_cmd_box),
+        bfmt(ly.root_gold_box),
+        bfmt(ly.root_party_box),
+        ly.root_cmd_row_step,
+        ly.root_face_x,
+        ly.root_face_back_x,
+        ly.root_text_x,
+        bfmt(ly.item_desc_box),
+        bfmt(ly.item_list_box),
+        ly.item_cols,
+        ly.item_rows_per_page,
+        bfmt(ly.skill_header_box),
+        bfmt(ly.skill_list_box),
+        ly.skill_rows_per_page,
+        bfmt(ly.equip_desc_box),
+        bfmt(ly.equip_stats_box),
+        bfmt(ly.equip_slots_box),
+        bfmt(ly.equip_pick_box),
+        bfmt(ly.status_left_box),
+        bfmt(ly.status_gold_box),
+        bfmt(ly.status_top_box),
+        bfmt(ly.status_stats_box),
+        bfmt(ly.status_equip_box),
+        bfmt(ly.save_header_box),
+        ly.save_slot_h,
+        ly.save_face_x,
+        ly.save_face_step,
+        bfmt(ly.shop_header_box),
+        bfmt(ly.shop_cmd_box),
+        bfmt(ly.shop_gold_box),
+        bfmt(ly.shop_list_box),
+        bfmt(ly.shop_owned_box),
+        bfmt(ly.shop_buy_gold_box),
+        bfmt(ly.inn_msg_box),
+        bfmt(ly.inn_choice_box),
+        bfmt(ly.title_cmd_box),
+        bfmt(ly.gameover_box),
+        bfmt(ly.dialog_box),
     );
 
     // Dedicated full-screen Menu System palette (e.g. SystemB blue gradient + crisp white text)

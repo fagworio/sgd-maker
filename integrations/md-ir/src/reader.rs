@@ -307,6 +307,18 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
                 exit_game_message: parsed_terms.exit_game_message,
                 yes: parsed_terms.yes,
                 no: parsed_terms.no,
+                row: parsed_terms.row,
+                order: parsed_terms.order,
+                wait_on: parsed_terms.wait_on,
+                wait_off: parsed_terms.wait_off,
+                shop_greeting: parsed_terms.shop_greeting,
+                shop_buy: parsed_terms.shop_buy,
+                shop_sell: parsed_terms.shop_sell,
+                shop_leave: parsed_terms.shop_leave,
+                inn_greeting_1: parsed_terms.inn_greeting_1,
+                inn_greeting_2: parsed_terms.inn_greeting_2,
+                inn_accept: parsed_terms.inn_accept,
+                inn_cancel: parsed_terms.inn_cancel,
             });
 
             let parsed_system = parse_ldb_system(&ldb_bytes).map_err(|e| {

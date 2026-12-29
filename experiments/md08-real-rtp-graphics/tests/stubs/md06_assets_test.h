@@ -205,14 +205,83 @@ typedef struct {
     const char *file_label;
     const char *yes_label;
     const char *no_label;
+    const char *row_label;
+    const char *order_label;
+    const char *wait_on_label;
+    const char *wait_off_label;
+    const char *shop_greeting;
+    const char *shop_buy;
+    const char *shop_sell;
+    const char *shop_leave;
+    const char *inn_greeting_1;
+    const char *inn_greeting_2;
+    const char *inn_accept;
+    const char *inn_cancel;
     const char *slot_labels[5];
     const char *stat_labels[4];
 } Md08TermsSpec;
 static const Md08TermsSpec md08_terms = {
     "G", "Status", "Normal", "New Game", "Continue", "Shut Down",
     "Save to which file?", "Load which file?", "File", "Yes", "No",
+    "Row", "Formation", "Wait ON", "Wait OFF",
+    "Welcome!", "Buy", "Sell", "Leave",
+    "Rest for", "for one night?", "Stay", "Leave",
     { "Weapon", "Shield", "Armor", "Helmet", "Accessory" },
     { "ATK", "DEF", "INT", "AGI" }
+};
+
+typedef struct { u8 x; u8 y; u8 w; u8 h; } Md08UiBox;
+typedef struct {
+    u8 bg_tiled;
+    Md08UiBox root_cmd_box;
+    Md08UiBox root_gold_box;
+    Md08UiBox root_party_box;
+    u8 root_cmd_row_step;
+    u8 root_face_x;
+    u8 root_face_back_x;
+    u8 root_text_x;
+    Md08UiBox item_desc_box;
+    Md08UiBox item_list_box;
+    u8 item_cols;
+    u8 item_rows_per_page;
+    Md08UiBox skill_header_box;
+    Md08UiBox skill_list_box;
+    u8 skill_rows_per_page;
+    Md08UiBox equip_desc_box;
+    Md08UiBox equip_stats_box;
+    Md08UiBox equip_slots_box;
+    Md08UiBox equip_pick_box;
+    Md08UiBox status_left_box;
+    Md08UiBox status_gold_box;
+    Md08UiBox status_top_box;
+    Md08UiBox status_stats_box;
+    Md08UiBox status_equip_box;
+    Md08UiBox save_header_box;
+    u8 save_slot_h;
+    u8 save_face_x;
+    u8 save_face_step;
+    Md08UiBox shop_header_box;
+    Md08UiBox shop_cmd_box;
+    Md08UiBox shop_gold_box;
+    Md08UiBox shop_list_box;
+    Md08UiBox shop_owned_box;
+    Md08UiBox shop_buy_gold_box;
+    Md08UiBox inn_msg_box;
+    Md08UiBox inn_choice_box;
+    Md08UiBox title_cmd_box;
+    Md08UiBox gameover_box;
+    Md08UiBox dialog_box;
+} Md08UiLayoutConfig;
+static const Md08UiLayoutConfig md08_ui_layout = {
+    0, { 0, 0, 12, 22 }, { 0, 22, 12, 6 }, { 12, 0, 28, 28 }, 2, 14, 15, 21,
+    { 0, 0, 40, 4 }, { 0, 4, 40, 24 }, 2, 10,
+    { 0, 0, 40, 4 }, { 0, 4, 40, 24 }, 10,
+    { 0, 0, 40, 4 }, { 0, 4, 15, 12 }, { 15, 4, 25, 12 }, { 0, 16, 40, 12 },
+    { 0, 0, 15, 22 }, { 0, 22, 15, 6 }, { 15, 0, 25, 9 }, { 15, 9, 25, 8 }, { 15, 17, 25, 11 },
+    { 0, 0, 40, 3 }, 8, 14, 6,
+    { 0, 0, 40, 4 }, { 0, 4, 16, 16 }, { 16, 4, 24, 16 }, { 0, 4, 26, 24 }, { 26, 4, 14, 12 }, { 26, 16, 14, 12 },
+    { 0, 0, 40, 8 }, { 0, 8, 16, 10 },
+    { 12, 17, 16, 9 }, { 8, 10, 24, 7 }, { 0, 19, 40, 9 }
 };
 
 static const u16 md08_menu_system_pal[16] = { 0 };
