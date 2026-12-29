@@ -82,6 +82,13 @@ fn write_gzip_blob(path: PathBuf, raw: &[u8]) -> Result<BlobDescriptor, String> 
     })
 }
 
+fn parse_ir_document_json(bytes: &[u8]) -> Result<IrDocument, String> {
+    let value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|e| format!("parse IR JSON: {e}"))?;
+    let document = value.get("document").unwrap_or(&value).clone();
+    serde_json::from_value(document).map_err(|e| format!("parse IR document: {e}"))
+}
+
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let mut ir_path = None;
@@ -96,7 +103,7 @@ fn main() -> Result<(), String> {
             "--output" => output = args.next().map(PathBuf::from),
             "--help" | "-h" => {
                 println!(
-                    "md09_compile_animations --ir <deterministic-ir.json> --project-dir <QA-project> [--rtp-dir <RTP>]... --output <manifest.json>"
+                    "md09_compile_animations --ir <IR-document-or-bundle.json> --project-dir <RM2K3-project> [--rtp-dir <RTP>]... --output <manifest.json>"
                 );
                 return Ok(());
             }
@@ -106,10 +113,9 @@ fn main() -> Result<(), String> {
     let ir_path = ir_path.ok_or("missing --ir")?;
     let project = project.ok_or("missing --project-dir")?;
     let output = output.ok_or("missing --output")?;
-    let document: IrDocument = serde_json::from_slice(
+    let document = parse_ir_document_json(
         &fs::read(&ir_path).map_err(|e| format!("read {}: {e}", ir_path.display()))?,
-    )
-    .map_err(|e| format!("parse IR JSON: {e}"))?;
+    )?;
     let resolver = ResourceResolver::new(project, rtp);
     let compiled = compile_animations(&document)?;
     let mut images = resolve_animation_graphics(&document, &resolver)?;
@@ -267,4 +273,25 @@ fn main() -> Result<(), String> {
         manifest.pal02_request_tile_count
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_ir_document_json;
+
+    const DOCUMENT: &str = r#"{
+        "ir_version":"1.5",
+        "source":{"project_id":"qa","project_revision":"r1","project_name":null,"source_engine":"RPG Maker 2003","player_start":null},
+        "maps":[],"actors":[],"skills":[],"items":[]
+    }"#;
+
+    #[test]
+    fn accepts_ir_document_and_md01_bundle_inputs() {
+        let document = parse_ir_document_json(DOCUMENT.as_bytes()).unwrap();
+        assert_eq!(document.source.project_id, "qa");
+
+        let bundle = format!("{{\"document\":{DOCUMENT},\"compatibility_diagnostics\":[]}}");
+        let document = parse_ir_document_json(bundle.as_bytes()).unwrap();
+        assert_eq!(document.source.project_revision, "r1");
+    }
 }

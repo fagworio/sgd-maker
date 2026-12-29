@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Link md06_compile and md07_compile outputs into one unified, deterministic build manifest."""
+"""Link the MD06, MD07, and MD09 compiler outputs into one build manifest."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ def main() -> int:
     md07_report_path = exp / "build/md07_budget_report.json"
     md06_header_path = exp / "build/md06_assets.h"
     md07_header_path = exp / "build/md07_inventory.h"
+    md09_manifest_path = exp / "build/md09_animation_manifest.json"
     res_manifest_path = exp / "res/resources.res"
 
     for required in (
@@ -40,6 +41,7 @@ def main() -> int:
         md07_report_path,
         md06_header_path,
         md07_header_path,
+        md09_manifest_path,
         res_manifest_path,
     ):
         if not required.is_file():
@@ -48,6 +50,45 @@ def main() -> int:
 
     md06_report = json.loads(md06_report_path.read_text(encoding="utf-8"))
     md07_report = json.loads(md07_report_path.read_text(encoding="utf-8"))
+    md09_manifest = json.loads(md09_manifest_path.read_text(encoding="utf-8"))
+    if md09_manifest.get("schema_version") != "sgd.md09_compiled_animation_manifest.v2":
+        print("unsupported MD09 animation manifest schema", file=sys.stderr)
+        return 2
+    if (
+        md09_manifest.get("project_id") != md06_report.get("project_id")
+        or md09_manifest.get("project_revision") != md06_report.get("project_revision")
+    ):
+        print("MD09 animation manifest project identity/revision differs from MD06", file=sys.stderr)
+        return 2
+
+    md09_sidecars = []
+    for atlas in md09_manifest.get("atlases", []):
+        for field in ("tile_blob", "refs_blob"):
+            blob = atlas.get(field)
+            if not isinstance(blob, dict):
+                print(f"MD09 atlas is missing {field}", file=sys.stderr)
+                return 2
+            md09_sidecars.append(blob)
+    pal02_blob = md09_manifest.get("pal02_blob")
+    if not isinstance(pal02_blob, dict):
+        print("MD09 animation manifest is missing PAL.02 sidecar", file=sys.stderr)
+        return 2
+    md09_sidecars.append(pal02_blob)
+    md09_sidecar_hashes = {}
+    for blob in md09_sidecars:
+        name = blob.get("file")
+        if not isinstance(name, str) or pathlib.Path(name).name != name:
+            print("MD09 sidecar has an invalid file name", file=sys.stderr)
+            return 2
+        path = exp / "build" / name
+        if not path.is_file():
+            print(f"missing MD09 sidecar: {path}", file=sys.stderr)
+            return 2
+        actual_sha = sha256_file(path)
+        if actual_sha != blob.get("stored_sha256"):
+            print(f"MD09 sidecar hash mismatch: {path}", file=sys.stderr)
+            return 2
+        md09_sidecar_hashes[f"build/{name}"] = actual_sha
     map_budget = md06_report.get("map_storage_budget", {})
     explore_budget = md06_report.get("explore_budget", {})
     battle_budget = md06_report.get("battle_budget", {})
@@ -101,6 +142,21 @@ def main() -> int:
                 "audio_and_sram_fit": md07_report.get("audio_and_sram_fit", False),
                 "sram": md07_report.get("sram", {}),
                 "audio_assets_sha256": audio_artifacts,
+            },
+            "md09_compile_animations": {
+                "manifest": "build/md09_animation_manifest.json",
+                "manifest_sha256": sha256_file(md09_manifest_path),
+                "schema_version": md09_manifest["schema_version"],
+                "compiler_version": md09_manifest.get("compiled", {}).get("compiler_version", ""),
+                "animation_count": len(md09_manifest.get("compiled", {}).get("animations", [])),
+                "atlas_count": len(md09_manifest.get("atlases", [])),
+                "memory": md09_manifest.get("memory", {}),
+                "pal02": {
+                    "request_tile_count": md09_manifest.get("pal02_request_tile_count", 0),
+                    "asset_count": md09_manifest.get("pal02_asset_count", 0),
+                    "palette_count": md09_manifest.get("pal02_palette_count", 0),
+                },
+                "sidecars_sha256": md09_sidecar_hashes,
             },
         },
         "sram_abi": {

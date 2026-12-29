@@ -12,6 +12,7 @@ RM2K3_PROJECT_DIR ?= $(HOME)/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fix
 RM2K3_RTP_DIR ?= $(HOME)/.local/share/Steam/steamapps/common/RPG Maker 2003/RTP
 REPO_ROOT := $(abspath ../..)
 MD_ASSETS_MANIFEST := $(REPO_ROOT)/integrations/md-assets/Cargo.toml
+MD_IR_MANIFEST := $(REPO_ROOT)/integrations/md-ir/Cargo.toml
 PROJECT_CORE_MANIFEST := $(REPO_ROOT)/crates/project-core/Cargo.toml
 
 .PHONY: all assets build palette-audit clean test-layout test-battle-fsm test-event-vm test-runtime-modules test check-repo-deps
@@ -32,6 +33,13 @@ assets: check-repo-deps
 		--out-h build/md06_assets.h \
 		--out-report build/md06_budget_report.json \
 		--comparison-dir build/comparison
+	cargo run --quiet --manifest-path "$(MD_IR_MANIFEST)" --bin md01_dump_ir -- \
+		--project-dir "$(RM2K3_PROJECT_DIR)" > build/md09_ir_bundle.json
+	cargo run --quiet --manifest-path "$(MD_ASSETS_MANIFEST)" --bin md09_compile_animations -- \
+		--ir build/md09_ir_bundle.json \
+		--project-dir "$(RM2K3_PROJECT_DIR)" \
+		--rtp-dir "$(RM2K3_RTP_DIR)" \
+		--output build/md09_animation_manifest.json
 	cargo run --quiet --manifest-path ../../integrations/md-audio/Cargo.toml --bin md07_compile -- \
 		res build/md07_inventory.h build/md07_budget_report.json
 	python3 "$(REPO_ROOT)/scripts/link_build_manifest.py" \

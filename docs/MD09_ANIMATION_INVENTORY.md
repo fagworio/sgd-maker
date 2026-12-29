@@ -37,3 +37,8 @@
 - [`MD09_ANIMATION_COMPATIBILITY_MATRIX.json`](MD09_ANIMATION_COMPATIBILITY_MATRIX.json)
 - [`MD09_LCF_IR_DIFFERENTIAL.json`](MD09_LCF_IR_DIFFERENTIAL.json)
 - [`MD09_ASSET_MANIFEST.json`](MD09_ASSET_MANIFEST.json)
+
+
+## Integração no build
+
+O alvo `make assets` exporta o bundle da IR e compila o pacote MD09 automaticamente; o manifesto unificado valida schema, identidade/revisão e SHA-256 dos 53 sidecars. Duas execuções completas foram byte-determinísticas: MD09 manifesto `4d438ee84679736fd81a50d4a28c347751212d1cdeb39b1049632b4e9decb60a`, build manifest `879dcefe9185bd684f08628638761fa623191807b72fff2d7373d2ee8c521914`. Uma coordenada temporária na IR propagou de x=24 para x=41 no pacote compilado. Isso ainda não prova uso pelo renderer C nem mudança visual no ROM.
