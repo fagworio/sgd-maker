@@ -138,6 +138,8 @@ def emit_runtime_header(manifest: dict, atlas_records: list[dict], output: pathl
             "first_frame": first_frame,
             "frame_count": frame_count,
             "duration_ticks": c_int(animation["duration_ticks"], 0, 0, 65535, "animation.duration_ticks"),
+            "scope": c_int(animation.get("scope"), -32768, -32768, 32767, "animation.scope"),
+            "position": c_int(animation.get("position"), -32768, -32768, 32767, "animation.position"),
             "first_timing": first_timing,
             "timing_count": timing_count,
         })
@@ -167,7 +169,7 @@ def emit_runtime_header(manifest: dict, atlas_records: list[dict], output: pathl
         f"#define MD09_MAX_FRAME_UNIQUE_TILES {max_frame_unique_tiles}u",
         f"#define MD09_MAX_FRAME_UNIQUE_TILE_BYTES {max_frame_unique_tiles * 32}u",
         "typedef struct { const u8 *packed_tiles; const u8 *packed_refs; u16 width; u16 height; u16 unique_tile_count; u32 tile_raw_bytes; u32 refs_raw_bytes; u16 palettes[4][16]; } Md09AtlasSpec;",
-        "typedef struct { u16 id; u16 atlas_index; u16 first_frame; u16 frame_count; u16 duration_ticks; u16 first_timing; u16 timing_count; } Md09AnimationSpec;",
+        "typedef struct { u16 id; u16 atlas_index; u16 first_frame; u16 frame_count; u16 duration_ticks; s16 scope; s16 position; u16 first_timing; u16 timing_count; } Md09AnimationSpec;",
         "typedef struct { u16 first_cell; u8 cell_count; u16 source_frame_id; } Md09FrameSpec;",
         "typedef struct { u16 first_tile; s16 x; s16 y; s16 zoom; s16 tone_red; s16 tone_green; s16 tone_blue; s16 tone_gray; s16 transparency; u8 cell_id; u8 valid; u8 tile_columns; u8 row_stride; u8 rows; } Md09CellSpec;",
         "typedef struct { u16 frame; u16 presence; u16 se_name_offset; s16 se_volume; s16 se_tempo; s16 se_balance; s16 flash_scope; s16 flash_red; s16 flash_green; s16 flash_blue; s16 flash_power; s16 screen_shake; } Md09TimingSpec;",
@@ -198,11 +200,12 @@ def emit_runtime_header(manifest: dict, atlas_records: list[dict], output: pathl
     for animation in animations:
         out.append(
             f"    {{{animation['id']}, {animation['atlas_index']}, {animation['first_frame']}, "
-            f"{animation['frame_count']}, {animation['duration_ticks']}, {animation['first_timing']}, "
+            f"{animation['frame_count']}, {animation['duration_ticks']}, {animation['scope']}, "
+            f"{animation['position']}, {animation['first_timing']}, "
             f"{animation['timing_count']}}},"
         )
     if not animations:
-        out.append("    {0, 0xFFFFu, 0, 0, 0, 0, 0},")
+        out.append("    {0, 0xFFFFu, 0, 0, 0, 0, 0, 0, 0},")
     out.append("};")
     out.append("static const Md09FrameSpec md09_frames[MD09_FRAME_COUNT ? MD09_FRAME_COUNT : 1u] = {")
     for frame in frames:

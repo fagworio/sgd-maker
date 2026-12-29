@@ -35,6 +35,8 @@ typedef struct {
     u16 first_frame;
     u16 frame_count;
     u16 duration_ticks;
+    s16 scope;
+    s16 position;
     u16 first_timing;
     u16 timing_count;
 } Md09AnimationInfo;
@@ -125,6 +127,12 @@ u8 resource_md09_frame_info(u16 animation_id, u16 frame_offset, Md09FrameInfo *o
 u8 resource_md09_timing_info(u16 animation_id, u16 timing_offset, Md09TimingInfo *out);
 u8 resource_md09_cell_info(u16 cell_index, Md09CellInfo *out);
 u8 resource_load_md09_animation(VdpResourceState *res, u16 animation_id);
+/* Returns 0 on error, 1 when the frame tile set is resident, or 2 while DMA is pending. */
+u8 resource_load_md09_frame_tiles(
+    VdpResourceState *res,
+    u16 animation_id,
+    u16 frame_offset
+);
 u16 resource_md09_loaded_atlas(void);
 u8 resource_md09_source_tile(u16 source_tile_index, Md09TileRefInfo *out);
 const u8 *resource_md09_tile_data(u16 tile_index);

@@ -119,6 +119,8 @@ pub struct CompiledAnimation {
     pub name: String,
     pub asset_name: Option<String>,
     pub asset_family: Option<AssetCategory>,
+    pub scope: Option<i32>,
+    pub position: Option<i32>,
     pub duration_ticks: u32,
     pub frames: Vec<CompiledAnimationFrame>,
     pub timings: Vec<sgd_maker_md_ir::IrAnimationTiming>,
@@ -952,6 +954,8 @@ pub fn compile_animations(document: &IrDocument) -> Result<CompiledAnimationSet,
             name: animation.name.clone(),
             asset_name,
             asset_family: cell_category,
+            scope: animation.scope,
+            position: animation.position,
             duration_ticks: duration,
             frames,
             timings: animation.timings.clone(),
@@ -1278,9 +1282,13 @@ mod tests {
         };
         // Preserve authoring order even when timing frame numbers are non-monotonic.
         document.animations[0].timings = vec![first_timing.clone(), second_timing.clone()];
+        document.animations[0].scope = Some(2);
+        document.animations[0].position = Some(1);
 
         let compiled = compile_animations(&document).unwrap();
         let animation = &compiled.animations[0];
+        assert_eq!(animation.scope, Some(2));
+        assert_eq!(animation.position, Some(1));
         assert_eq!(animation.frames.len(), 2);
         assert_eq!(animation.frames[0].source_frame_id, Some(1));
         assert_eq!(animation.frames[1].source_frame_id, Some(2));
