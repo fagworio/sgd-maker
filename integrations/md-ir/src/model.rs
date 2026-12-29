@@ -371,6 +371,20 @@ pub enum IrEventCommand {
     ChangeMenuAccess {
         allow: bool,
     },
+    ChangeGold {
+        decrease: bool,
+        amount: u32,
+    },
+    ChangeItems {
+        decrease: bool,
+        item_id: u32,
+        amount: u32,
+    },
+    FullHeal,
+    CallShop {
+        goods: Vec<u32>,
+    },
+    OpenMainMenu,
     CallCommonEvent {
         common_event_id: u32,
     },
@@ -413,7 +427,46 @@ pub struct IrMapEvent {
     pub pages: Vec<IrEventPage>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrStatCurves {
+    #[serde(default)]
+    pub max_hp: Vec<i32>,
+    #[serde(default)]
+    pub max_sp: Vec<i32>,
+    #[serde(default)]
+    pub attack: Vec<i32>,
+    #[serde(default)]
+    pub defense: Vec<i32>,
+    #[serde(default)]
+    pub spirit: Vec<i32>,
+    #[serde(default)]
+    pub agility: Vec<i32>,
+}
+
+impl IrStatCurves {
+    pub fn stats_at_level(&self, level: i32) -> Option<[i32; 6]> {
+        let idx = usize::try_from(level.saturating_sub(1)).unwrap_or(0);
+        let hp = *self.max_hp.get(idx).or_else(|| self.max_hp.last())?;
+        let sp = *self.max_sp.get(idx).or_else(|| self.max_sp.last())?;
+        let atk = *self.attack.get(idx).or_else(|| self.attack.last())?;
+        let def = *self.defense.get(idx).or_else(|| self.defense.last())?;
+        let spi = *self.spirit.get(idx).or_else(|| self.spirit.last())?;
+        let agi = *self.agility.get(idx).or_else(|| self.agility.last())?;
+        Some([hp, sp, atk, def, spi, agi])
+    }
+}
+
+/// Official RPG Maker 2003 EXP required to advance from `level` to `level + 1`.
+pub fn rm2k3_exp_to_next_level(level: u32, base: i32, inflation: i32, correction: i32) -> u32 {
+    if level == 0 || level >= 99 {
+        return 0;
+    }
+    let lv = i64::from(level);
+    let delta = i64::from(base) + lv * i64::from(inflation) + i64::from(correction);
+    delta.clamp(1, 9_999_999) as u32
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct IrActor {
     pub id: u32,
     pub name: String,
@@ -433,6 +486,16 @@ pub struct IrActor {
     pub battle_y: Option<i32>,
     #[serde(default)]
     pub battler_animation_id: Option<u32>,
+    #[serde(default)]
+    pub two_weapon: bool,
+    #[serde(default)]
+    pub exp_base: Option<i32>,
+    #[serde(default)]
+    pub exp_inflation: Option<i32>,
+    #[serde(default)]
+    pub exp_correction: Option<i32>,
+    #[serde(default)]
+    pub parameters: Option<IrStatCurves>,
     pub initial_equipment: Option<IrInitialEquipment>,
     pub learned_skills: Vec<IrLearnedSkill>,
 }
@@ -642,6 +705,14 @@ pub struct IrClass {
     pub lock_equipment: bool,
     pub auto_battle: bool,
     pub super_guard: bool,
+    #[serde(default)]
+    pub exp_base: Option<i32>,
+    #[serde(default)]
+    pub exp_inflation: Option<i32>,
+    #[serde(default)]
+    pub exp_correction: Option<i32>,
+    #[serde(default)]
+    pub parameters: Option<IrStatCurves>,
     pub skill_count: usize,
 }
 

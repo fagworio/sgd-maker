@@ -20,6 +20,8 @@ pub enum AssetCategory {
     FaceSet,
     Weapon,
     Panorama,
+    Title,
+    GameOver,
 }
 
 impl AssetCategory {
@@ -37,6 +39,8 @@ impl AssetCategory {
             Self::FaceSet => "FaceSet",
             Self::Weapon => "Weapon",
             Self::Panorama => "Panorama",
+            Self::Title => "Title",
+            Self::GameOver => "GameOver",
         }
     }
 
@@ -56,6 +60,8 @@ impl AssetCategory {
                 Self::FaceSet => &["FaceSet"],
                 Self::Weapon => &["Weapon", "BattleWeapon"],
                 Self::Panorama => &["Panorama"],
+                Self::Title => &["Title"],
+                Self::GameOver => &["GameOver"],
             },
         }
     }

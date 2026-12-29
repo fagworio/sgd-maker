@@ -1,21 +1,25 @@
-//! P2.16 & P2.18 — Data-driven RM2K3 UI, Menu, Item, Party, Terms & 48x48 FaceSet Compiler.
+//! P2.16 & P2.18 — Data-driven RM2K3 UI, Menu, Item, Actor DB, Party, Terms, Title & 48x48 FaceSet Compiler.
 //!
-//! Compiles real RM2K3 IR (`system.menu_commands`, `starting_party_actor_ids`, `actors`,
-//! `classes`, `items`, `terms`, and `FaceSet` 48x48 portraits) into deterministic C tables
-//! for the Mega Drive runtime, eliminating hardcoded item/menu tables (`default_md07_items`).
+//! Compiles real RM2K3 IR (`system.menu_commands`, `starting_party_actor_ids`, full `actors`
+//! catalog with real stat/EXP curves and `two_weapon`, `classes`, `items` with unbounded bitsets,
+//! `terms`, real `Title` graphic, dedicated `System` menu palette, and `(face_name, face_index)`
+//! resolved `FaceSet` 48x48 portraits) into deterministic C tables for the Mega Drive runtime.
 
 use crate::optimizer::quantize_to_md_palette15;
 use crate::resolver::{AssetCategory, DecodedAssetImage, ResourceResolver};
 use crate::sgdk_emitter::write_palette_c;
-use sgd_maker_md_gfx::MdPalette;
-use sgd_maker_md_ir::{IrDocument, IrItemKind};
+use sgd_maker_md_gfx::{MdPalette, Tile8x8, deduplicate_tiles_with_flips};
+use sgd_maker_md_ir::{IrActor, IrClass, IrDocument, IrEventCommand, IrItem, IrItemKind};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 pub const MD08_MAX_MENU_COMMANDS: usize = 10;
 pub const MD08_MAX_ITEMS: usize = 96;
-pub const MD08_MAX_FACES: usize = 8;
 pub const MD08_FACE_TILES_PER_PORTRAIT: usize = 36; // 6x6 tiles = 48x48 px
+pub const MD08_TITLE_WIDTH: usize = 320;
+pub const MD08_TITLE_HEIGHT: usize = 224;
+pub const MD08_TITLE_TILES_W: usize = 40;
+pub const MD08_TITLE_TILES_H: usize = 28;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -35,6 +39,29 @@ pub enum MdMenuCmdKind {
 pub struct CompiledMenuCommand {
     pub kind: MdMenuCmdKind,
     pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledActorDbEntry {
+    pub actor_id: u32,
+    pub actor_spec_index: u16,
+    pub name: String,
+    pub title: String,
+    pub class_id: u32,
+    pub class_name: String,
+    pub two_weapon: bool,
+    pub initial_level: u16,
+    pub exp_base: i32,
+    pub exp_inflation: i32,
+    pub exp_correction: i32,
+    pub face_slot: u8,
+    pub base_hp: u16,
+    pub base_mp: u16,
+    pub base_atk: u16,
+    pub base_def: u16,
+    pub base_spi: u16,
+    pub base_agi: u16,
+    pub initial_equip_item_idx: [u8; 5],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,8 +91,10 @@ pub struct CompiledItemSpec {
     pub agi_bonus: i16,
     pub occasion_field: bool,
     pub occasion_battle: bool,
-    pub equip_actor_mask: u16,
-    pub equip_class_mask: u32,
+    pub has_actor_mask: bool,
+    pub has_class_mask: bool,
+    pub actor_mask_bytes: Vec<u8>,
+    pub class_mask_bytes: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +102,13 @@ pub struct CompiledFacePortrait {
     pub face_name: String,
     pub face_index: u8,
     pub tiles: Vec<[u8; 32]>, // 36 linear 8x8 tiles (row-major 6x6)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledTitleGraphic {
+    pub palette: MdPalette,
+    pub tiles: Vec<[u8; 32]>,
+    pub tilemap: Vec<u16>, // 40 x 28
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,11 +131,16 @@ pub struct CompiledTerms {
 #[derive(Debug, Clone)]
 pub struct CompiledUiData {
     pub menu_commands: Vec<CompiledMenuCommand>,
+    pub actors_db: Vec<CompiledActorDbEntry>,
     pub starting_party: Vec<CompiledPartyMemberInit>,
     pub items: Vec<CompiledItemSpec>,
+    pub actor_mask_bytes_len: usize,
+    pub class_mask_bytes_len: usize,
     pub terms: CompiledTerms,
     pub faces: Vec<CompiledFacePortrait>,
     pub face_palette: MdPalette,
+    pub menu_system_palette: MdPalette,
+    pub title_graphic: Option<CompiledTitleGraphic>,
 }
 
 /// Sanitizes an RM2K3 string (possibly containing CP932/non-ASCII fallback chars) into clean
@@ -153,30 +194,66 @@ fn ir_item_kind_code(kind: IrItemKind) -> u8 {
     }
 }
 
-fn bool_vec_to_u16_mask(bits: &[bool]) -> u16 {
+/// Packs an unbounded RM2K3 boolean bitset (`actor_set` or `class_set`) into `byte_len` bytes.
+/// IMPORTANT: An empty `bits` slice means "unrestricted" (`has_mask = false`).
+/// A non-empty slice where every entry is `false` means "nobody can equip" (`has_mask = true`,
+/// all zero bytes) — never silently broadened!
+fn pack_bool_bitset(bits: &[bool], byte_len: usize) -> (bool, Vec<u8>) {
+    let mut out = vec![0u8; byte_len.max(1)];
     if bits.is_empty() {
-        return 0xFFFF;
+        return (false, out);
     }
-    let mut mask = 0u16;
-    for (i, &b) in bits.iter().take(16).enumerate() {
-        if b {
-            mask |= 1u16 << i;
+    for (i, &b) in bits.iter().enumerate() {
+        let byte_idx = i / 8;
+        if b && byte_idx < out.len() {
+            out[byte_idx] |= 1u8 << (i % 8);
         }
     }
-    if mask == 0 { 0xFFFF } else { mask }
+    (true, out)
 }
 
-fn bool_vec_to_u32_mask(bits: &[bool]) -> u32 {
-    if bits.is_empty() {
-        return 0xFFFF_FFFF;
+/// Checks whether `actor` (with optional `actor_class`) can legally equip `item` into `slot_pos`
+/// (0=Weapon, 1=Shield or 2nd Weapon when `two_weapon`, 2=Armor, 3=Helmet, 4=Accessory).
+fn can_actor_equip_slot(
+    actor: &IrActor,
+    actor_class: Option<&IrClass>,
+    item: &IrItem,
+    slot_pos: usize,
+    two_weapon: bool,
+) -> bool {
+    let expected_kind = match slot_pos {
+        0 => IrItemKind::Weapon,
+        1 => {
+            if two_weapon {
+                IrItemKind::Weapon
+            } else {
+                IrItemKind::Shield
+            }
+        }
+        2 => IrItemKind::Armor,
+        3 => IrItemKind::Helmet,
+        4 => IrItemKind::Accessory,
+        _ => return false,
+    };
+    if item.kind != expected_kind {
+        return false;
     }
-    let mut mask = 0u32;
-    for (i, &b) in bits.iter().take(32).enumerate() {
-        if b {
-            mask |= 1u32 << i;
+    if !item.actor_set.is_empty() {
+        let idx = actor.id.saturating_sub(1) as usize;
+        if !item.actor_set.get(idx).copied().unwrap_or(false) {
+            return false;
         }
     }
-    if mask == 0 { 0xFFFF_FFFF } else { mask }
+    if let Some(cls) = actor_class
+        && cls.id > 0
+        && !item.class_set.is_empty()
+    {
+        let idx = cls.id.saturating_sub(1) as usize;
+        if !item.class_set.get(idx).copied().unwrap_or(false) {
+            return false;
+        }
+    }
+    true
 }
 
 fn extract_face_48x48_rgb(img: &DecodedAssetImage, face_index: u8) -> Vec<[u8; 3]> {
@@ -221,9 +298,93 @@ fn encode_linear_48x48_tiles(remapped: &[u8]) -> Vec<[u8; 32]> {
     tiles
 }
 
+fn tile_from_indices(indices: &[u8], width: usize, ox: usize, oy: usize) -> [u8; 32] {
+    let mut tile = [0u8; 32];
+    for py in 0..8 {
+        for px in 0..4 {
+            let y = oy + py;
+            let x0 = ox + px * 2;
+            let c0 = indices[y * width + x0] & 0x0F;
+            let c1 = indices[y * width + x0 + 1] & 0x0F;
+            tile[py * 4 + px] = (c0 << 4) | c1;
+        }
+    }
+    tile
+}
+
+fn compile_title_graphic(
+    ir: &IrDocument,
+    resolver: Option<&ResourceResolver>,
+) -> Option<CompiledTitleGraphic> {
+    let res = resolver?;
+    let title_name = ir
+        .system
+        .as_ref()
+        .map(|s| s.title_name.as_str())
+        .filter(|s| !s.trim().is_empty())?;
+    let img = res.load_indexed_image(AssetCategory::Title, title_name).ok()?;
+    let (palette, q_indices) = quantize_to_md_palette15(&img.palette_rgb, &img.indices);
+
+    // Center-crop / nearest-sample 320x240 -> 320x224 so full-screen title fits NTSC Mega Drive.
+    let mut scaled = vec![0u8; MD08_TITLE_WIDTH * MD08_TITLE_HEIGHT];
+    let y_off = img.height.saturating_sub(MD08_TITLE_HEIGHT) / 2;
+    for dy in 0..MD08_TITLE_HEIGHT {
+        let sy = if img.height >= MD08_TITLE_HEIGHT {
+            (y_off + dy).min(img.height - 1)
+        } else {
+            (dy * img.height) / MD08_TITLE_HEIGHT
+        };
+        for dx in 0..MD08_TITLE_WIDTH {
+            let sx = if img.width == MD08_TITLE_WIDTH {
+                dx
+            } else {
+                (dx * img.width) / MD08_TITLE_WIDTH
+            };
+            scaled[dy * MD08_TITLE_WIDTH + dx] = q_indices[sy * img.width + sx];
+        }
+    }
+
+    let mut raw_tiles = vec![(Tile8x8 { bytes: [0u8; 32] }, 0u8)];
+    let mut raw_indices = Vec::with_capacity(MD08_TITLE_TILES_W * MD08_TITLE_TILES_H);
+    for ty in 0..MD08_TITLE_TILES_H {
+        for tx in 0..MD08_TITLE_TILES_W {
+            let bytes = tile_from_indices(&scaled, MD08_TITLE_WIDTH, tx * 8, ty * 8);
+            raw_indices.push(raw_tiles.len());
+            raw_tiles.push((Tile8x8 { bytes }, 0u8));
+        }
+    }
+    let dedup = deduplicate_tiles_with_flips(&raw_tiles);
+    // Keep within safe Mega Drive VRAM budget (title scene uses only title + UI tiles + font).
+    if dedup.unique_tiles.len() > 1180 {
+        return None;
+    }
+    let tiles: Vec<[u8; 32]> = dedup.unique_tiles.iter().map(|t| t.bytes).collect();
+    let tilemap: Vec<u16> = raw_indices
+        .iter()
+        .map(|&raw_id| {
+            let m = &dedup.tile_refs[raw_id];
+            let mut attr = m.tile_index & 0x07FF;
+            if m.h_flip {
+                attr |= 1 << 11;
+            }
+            if m.v_flip {
+                attr |= 1 << 12;
+            }
+            attr
+        })
+        .collect();
+
+    Some(CompiledTitleGraphic {
+        palette,
+        tiles,
+        tilemap,
+    })
+}
+
 pub fn compile_ui_data_from_ir(
     ir: &IrDocument,
     resolver: Option<&ResourceResolver>,
+    menu_system_palette: Option<&MdPalette>,
 ) -> CompiledUiData {
     let terms_ir = ir.terms.as_ref();
     let t_or = |opt: Option<&str>, max_len: usize, fallback: &str| -> String {
@@ -323,15 +484,20 @@ pub fn compile_ui_data_from_ir(
             menu_commands.push(c);
         }
     }
-    // RM2K3 always appends Quit / To Title at the bottom of the root menu
     menu_commands.push(CompiledMenuCommand {
         kind: MdMenuCmdKind::Quit,
         label: t_or(terms_ir.map(|t| t.menu_quit.as_str()), 10, "To Title"),
     });
 
-    // 2. Real items from LDB (sorted by ID, capped at MD08_MAX_ITEMS)
+    // 2. Real items from LDB with unbounded actor/class bitsets
+    let max_actor_id = ir.actors.iter().map(|a| a.id as usize).max().unwrap_or(1);
+    let max_class_id = ir.classes.iter().map(|c| c.id as usize).max().unwrap_or(1);
+    let actor_mask_bytes_len = max_actor_id.div_ceil(8).max(1);
+    let class_mask_bytes_len = max_class_id.div_ceil(8).max(1);
+
     let mut sorted_items = ir.items.clone();
     sorted_items.sort_by_key(|it| it.id);
+    let items_by_id: BTreeMap<u32, &IrItem> = ir.items.iter().map(|i| (i.id, i)).collect();
     let mut item_id_to_idx: BTreeMap<u32, u8> = BTreeMap::new();
     let mut items = Vec::new();
     for it in sorted_items.into_iter().take(MD08_MAX_ITEMS) {
@@ -358,6 +524,10 @@ pub fn compile_ui_data_from_ir(
             .clamp(0, u16::MAX as i32) as u16;
         let cures_poison =
             it.kind == IrItemKind::Medicine && it.state_set.get(1).copied().unwrap_or(false);
+        let (has_actor_mask, actor_mask_bytes) =
+            pack_bool_bitset(&it.actor_set, actor_mask_bytes_len);
+        let (has_class_mask, class_mask_bytes) =
+            pack_bool_bitset(&it.class_set, class_mask_bytes_len);
         items.push(CompiledItemSpec {
             id: it.id,
             name: sanitize_md_ascii(&it.name, 18, &format!("Item{}", it.id)),
@@ -377,41 +547,30 @@ pub fn compile_ui_data_from_ir(
             agi_bonus: eq.map_or(0, |e| e.agi.clamp(i16::MIN as i32, i16::MAX as i32) as i16),
             occasion_field: it.occasion_field.unwrap_or(it.kind == IrItemKind::Medicine),
             occasion_battle: it.occasion_battle.unwrap_or(it.kind == IrItemKind::Medicine),
-            equip_actor_mask: bool_vec_to_u16_mask(&it.actor_set),
-            equip_class_mask: bool_vec_to_u32_mask(&it.class_set),
+            has_actor_mask,
+            has_class_mask,
+            actor_mask_bytes,
+            class_mask_bytes,
         });
     }
 
-    // 3. Collect unique FaceSets (48x48) from starting party actors (up to 4)
+    // 3. Full Actor Catalog + Unbounded (face_name, face_index) FaceSet registry
     let mut sorted_actors = ir.actors.clone();
     sorted_actors.sort_by_key(|a| a.id);
-    let class_names: BTreeMap<u32, String> = ir
-        .classes
-        .iter()
-        .map(|c| (c.id, sanitize_md_ascii(&c.name, 12, "Adventurer")))
-        .collect();
-
-    let party_ids: Vec<u32> = if let Some(sys) = &ir.system {
-        if !sys.party.is_empty() {
-            sys.party.iter().copied().take(4).collect()
-        } else {
-            ir.source.starting_party_actor_ids.iter().copied().take(4).collect()
-        }
-    } else {
-        ir.source.starting_party_actor_ids.iter().copied().take(4).collect()
-    };
+    let classes_by_id: BTreeMap<u32, &IrClass> = ir.classes.iter().map(|c| (c.id, c)).collect();
 
     let mut face_requests: Vec<(String, u8)> = Vec::new();
     let mut face_slot_map: BTreeMap<(String, u8), u8> = BTreeMap::new();
     let mut register_face = |name: &str, idx: u8| -> u8 {
-        if name.trim().is_empty() {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
             return 0xFF;
         }
-        let key = (name.trim().to_owned(), idx);
+        let key = (trimmed.to_owned(), idx);
         if let Some(&slot) = face_slot_map.get(&key) {
             return slot;
         }
-        if face_requests.len() >= MD08_MAX_FACES {
+        if face_requests.len() >= 254 {
             return 0xFF;
         }
         let slot = face_requests.len() as u8;
@@ -420,181 +579,361 @@ pub fn compile_ui_data_from_ir(
         slot
     };
 
-    let mut starting_party = Vec::new();
-    for actor_id in party_ids {
-        if let Some((spec_idx, actor)) = sorted_actors
+    // First register starting party faces so slots 0..3 match active party order deterministically.
+    let party_ids: Vec<u32> = if let Some(sys) = &ir.system {
+        if !sys.party.is_empty() {
+            sys.party.iter().copied().take(4).collect()
+        } else {
+            ir.source
+                .starting_party_actor_ids
+                .iter()
+                .copied()
+                .take(4)
+                .collect()
+        }
+    } else {
+        ir.source
+            .starting_party_actor_ids
             .iter()
-            .enumerate()
-            .find(|(_, a)| a.id == actor_id)
+            .copied()
+            .take(4)
+            .collect()
+    };
+
+    for &pid in &party_ids {
+        if let Some(actor) = sorted_actors.iter().find(|a| a.id == pid)
+            && let Some(fname) = &actor.face
         {
-            let face_slot = match (&actor.face, actor.face_index) {
-                (Some(fname), Some(fidx)) => register_face(fname, fidx.clamp(0, 15) as u8),
-                (Some(fname), None) => register_face(fname, 0),
-                _ => 0xFF,
-            };
-            let map_eq = |opt_id: Option<u32>| -> u8 {
-                opt_id
-                    .filter(|&id| id > 0)
-                    .and_then(|id| item_id_to_idx.get(&id).copied())
-                    .unwrap_or(0xFF)
-            };
-            let eq = actor.initial_equipment.as_ref();
-            let class_id = actor.class_id.unwrap_or(0);
-            starting_party.push(CompiledPartyMemberInit {
-                actor_id: actor.id,
-                actor_spec_index: spec_idx as u16,
-                class_id,
-                class_name: class_names
-                    .get(&class_id)
-                    .cloned()
-                    .unwrap_or_else(|| "Hero".to_owned()),
-                initial_level: actor.initial_level.unwrap_or(1).clamp(1, 99) as u16,
-                face_slot,
-                initial_equip_item_idx: [
-                    map_eq(eq.and_then(|e| e.weapon_id)),
-                    map_eq(eq.and_then(|e| e.shield_id)),
-                    map_eq(eq.and_then(|e| e.armor_id)),
-                    map_eq(eq.and_then(|e| e.helmet_id)),
-                    map_eq(eq.and_then(|e| e.accessory_id)),
-                ],
-            });
+            let fidx = actor.face_index.unwrap_or(0).clamp(0, 15) as u8;
+            let _ = register_face(fname, fidx);
         }
     }
 
-    // 4. Decode and quantize all collected FaceSet 48x48 portraits into a shared 15-color palette
-    let mut faces = Vec::new();
+    // Register all other actors and all ChangeFaceGraphic commands across maps and common events.
+    let mut actors_db = Vec::with_capacity(sorted_actors.len());
+    for (spec_idx, actor) in sorted_actors.iter().enumerate() {
+        let face_slot = match (&actor.face, actor.face_index) {
+            (Some(fname), Some(fidx)) => register_face(fname, fidx.clamp(0, 15) as u8),
+            (Some(fname), None) => register_face(fname, 0),
+            _ => 0xFF,
+        };
+        let class_id = actor.class_id.unwrap_or(0);
+        let actor_class = classes_by_id.get(&class_id).copied();
+        let class_name = actor_class
+            .map(|c| sanitize_md_ascii(&c.name, 12, "Hero"))
+            .unwrap_or_else(|| "Hero".to_owned());
+        let two_weapon = actor.two_weapon || actor_class.is_some_and(|c| c.two_weapon);
+        let init_lv = actor.initial_level.unwrap_or(1).clamp(1, 99);
+        let base_stats = actor
+            .parameters
+            .as_ref()
+            .and_then(|p| p.stats_at_level(init_lv))
+            .or_else(|| {
+                actor_class
+                    .and_then(|c| c.parameters.as_ref())
+                    .and_then(|p| p.stats_at_level(init_lv))
+            })
+            .unwrap_or([120, 30, 18, 14, 16, 22]);
+
+        let exp_base = actor
+            .exp_base
+            .or_else(|| actor_class.and_then(|c| c.exp_base))
+            .unwrap_or(300);
+        let exp_inflation = actor
+            .exp_inflation
+            .or_else(|| actor_class.and_then(|c| c.exp_inflation))
+            .unwrap_or(300);
+        let exp_correction = actor
+            .exp_correction
+            .or_else(|| actor_class.and_then(|c| c.exp_correction))
+            .unwrap_or(0);
+
+        let eq = actor.initial_equipment.as_ref();
+        let raw_eq = [
+            eq.and_then(|e| e.weapon_id),
+            eq.and_then(|e| e.shield_id),
+            eq.and_then(|e| e.armor_id),
+            eq.and_then(|e| e.helmet_id),
+            eq.and_then(|e| e.accessory_id),
+        ];
+        let mut initial_equip_item_idx = [0xFFu8; 5];
+        for (slot_pos, opt_id) in raw_eq.into_iter().enumerate() {
+            if let Some(iid) = opt_id.filter(|&id| id > 0)
+                && let Some(item) = items_by_id.get(&iid)
+                && can_actor_equip_slot(actor, actor_class, item, slot_pos, two_weapon)
+                && let Some(&idx) = item_id_to_idx.get(&iid)
+            {
+                initial_equip_item_idx[slot_pos] = idx;
+            }
+        }
+
+        actors_db.push(CompiledActorDbEntry {
+            actor_id: actor.id,
+            actor_spec_index: spec_idx as u16,
+            name: sanitize_md_ascii(&actor.name, 14, &format!("Actor{}", actor.id)),
+            title: sanitize_md_ascii(actor.title.as_deref().unwrap_or(""), 14, ""),
+            class_id,
+            class_name,
+            two_weapon,
+            initial_level: init_lv as u16,
+            exp_base,
+            exp_inflation,
+            exp_correction,
+            face_slot,
+            base_hp: base_stats[0].clamp(1, 9999) as u16,
+            base_mp: base_stats[1].clamp(0, 9999) as u16,
+            base_atk: base_stats[2].clamp(1, 999) as u16,
+            base_def: base_stats[3].clamp(1, 999) as u16,
+            base_spi: base_stats[4].clamp(1, 999) as u16,
+            base_agi: base_stats[5].clamp(1, 999) as u16,
+            initial_equip_item_idx,
+        });
+    }
+
+    // Collect ChangeFaceGraphic faces from all maps and common events.
+    for map in &ir.maps {
+        for ev in &map.events {
+            for page in &ev.pages {
+                for cmd in &page.commands {
+                    if let IrEventCommand::ChangeFaceGraphic {
+                        face_name,
+                        face_index,
+                        ..
+                    } = cmd
+                    {
+                        let _ = register_face(face_name, *face_index);
+                    }
+                }
+            }
+        }
+    }
+    for ce in &ir.common_events {
+        for cmd in &ce.commands {
+            if let IrEventCommand::ChangeFaceGraphic {
+                face_name,
+                face_index,
+                ..
+            } = cmd
+            {
+                let _ = register_face(face_name, *face_index);
+            }
+        }
+    }
+
+    let mut starting_party = Vec::new();
+    for actor_id in party_ids {
+        if let Some(db_entry) = actors_db.iter().find(|a| a.actor_id == actor_id) {
+            starting_party.push(CompiledPartyMemberInit {
+                actor_id: db_entry.actor_id,
+                actor_spec_index: db_entry.actor_spec_index,
+                class_id: db_entry.class_id,
+                class_name: db_entry.class_name.clone(),
+                initial_level: db_entry.initial_level,
+                face_slot: db_entry.face_slot,
+                initial_equip_item_idx: db_entry.initial_equip_item_idx,
+            });
+        }
+    }
+    if starting_party.is_empty()
+        && let Some(first) = actors_db.first()
+    {
+        starting_party.push(CompiledPartyMemberInit {
+            actor_id: first.actor_id,
+            actor_spec_index: first.actor_spec_index,
+            class_id: first.class_id,
+            class_name: first.class_name.clone(),
+            initial_level: first.initial_level,
+            face_slot: first.face_slot,
+            initial_equip_item_idx: first.initial_equip_item_idx,
+        });
+    }
+
+    // 4. Decode and quantize all requested 48x48 FaceSets into a shared 15-color BGR9 palette
     let mut face_palette = MdPalette {
         colors: [0u16; 16],
         used_colors: 0,
     };
-    if let Some(res) = resolver {
-        let mut decoded_cache: BTreeMap<String, DecodedAssetImage> = BTreeMap::new();
-        let mut portrait_rgbs: Vec<(String, u8, Vec<[u8; 3]>)> = Vec::new();
+    let mut faces = Vec::new();
+    if let Some(res) = resolver
+        && !face_requests.is_empty()
+    {
+        let mut sheet_cache: BTreeMap<String, Option<DecodedAssetImage>> = BTreeMap::new();
+        let mut raw_rgb_portraits: Vec<(String, u8, Vec<[u8; 3]>)> = Vec::new();
         for (fname, fidx) in &face_requests {
-            if !decoded_cache.contains_key(fname)
-                && let Ok(img) = res.load_indexed_image(AssetCategory::FaceSet, fname)
-            {
-                decoded_cache.insert(fname.clone(), img);
-            }
-            if let Some(img) = decoded_cache.get(fname) {
-                portrait_rgbs.push((fname.clone(), *fidx, extract_face_48x48_rgb(img, *fidx)));
+            let sheet = sheet_cache
+                .entry(fname.clone())
+                .or_insert_with(|| res.load_indexed_image(AssetCategory::FaceSet, fname).ok());
+            if let Some(img) = sheet.as_ref() {
+                raw_rgb_portraits.push((fname.clone(), *fidx, extract_face_48x48_rgb(img, *fidx)));
             }
         }
-        if !portrait_rgbs.is_empty() {
-            // Build combined DecodedAssetImage-like RGB palette via quantize_to_md_palette15
-            let total_px = portrait_rgbs.len() * 48 * 48;
-            let mut palette_rgb: Vec<[u8; 3]> = vec![[0, 0, 0]]; // index 0 = transparent/bg
-            let mut color_to_idx: BTreeMap<[u8; 3], u8> = BTreeMap::new();
-            let mut combined_indices = Vec::with_capacity(total_px);
-            for (_, _, rgb) in &portrait_rgbs {
-                for &c in rgb {
-                    let idx = if let Some(&i) = color_to_idx.get(&c) {
-                        i
-                    } else if palette_rgb.len() < 256 {
-                        let i = palette_rgb.len() as u8;
-                        palette_rgb.push(c);
-                        color_to_idx.insert(c, i);
-                        i
+        if !raw_rgb_portraits.is_empty() {
+            let mut pal_map: BTreeMap<[u8; 3], u8> = BTreeMap::new();
+            let mut pal_rgb: Vec<[u8; 3]> = vec![[0, 0, 0]];
+            let mut combined_indices = Vec::with_capacity(raw_rgb_portraits.len() * 48 * 48);
+            for (_, _, rgb_vec) in &raw_rgb_portraits {
+                for &rgb in rgb_vec {
+                    let idx = if let Some(&existing) = pal_map.get(&rgb) {
+                        existing
+                    } else if pal_rgb.len() < 256 {
+                        let next = pal_rgb.len() as u8;
+                        pal_rgb.push(rgb);
+                        pal_map.insert(rgb, next);
+                        next
                     } else {
-                        // Nearest existing entry in palette_rgb[1..]
-                        palette_rgb
-                            .iter()
-                            .enumerate()
-                            .skip(1)
-                            .min_by_key(|&(_, p)| {
-                                let dr = p[0] as i32 - c[0] as i32;
-                                let dg = p[1] as i32 - c[1] as i32;
-                                let db = p[2] as i32 - c[2] as i32;
-                                dr * dr + dg * dg + db * db
-                            })
-                            .map_or(1, |(i, _)| i as u8)
+                        let mut best = 1u8;
+                        let mut best_d = i32::MAX;
+                        for (ci, c) in pal_rgb.iter().enumerate().skip(1) {
+                            let dr = i32::from(c[0]) - i32::from(rgb[0]);
+                            let dg = i32::from(c[1]) - i32::from(rgb[1]);
+                            let db = i32::from(c[2]) - i32::from(rgb[2]);
+                            let d = dr * dr + dg * dg + db * db;
+                            if d < best_d {
+                                best_d = d;
+                                best = ci as u8;
+                            }
+                        }
+                        best
                     };
                     combined_indices.push(idx);
                 }
             }
-            let (q_pal, remapped_all) =
-                quantize_to_md_palette15(&palette_rgb, &combined_indices);
+            let (q_pal, q_indices) = quantize_to_md_palette15(&pal_rgb, &combined_indices);
             face_palette = q_pal;
-            for (i, (fname, fidx, _)) in portrait_rgbs.into_iter().enumerate() {
-                let slice = &remapped_all[i * 48 * 48..(i + 1) * 48 * 48];
+            for (pi, (fname, fidx, _)) in raw_rgb_portraits.into_iter().enumerate() {
+                let start = pi * 48 * 48;
+                let end = start + 48 * 48;
+                let tiles = encode_linear_48x48_tiles(&q_indices[start..end]);
                 faces.push(CompiledFacePortrait {
                     face_name: fname,
                     face_index: fidx,
-                    tiles: encode_linear_48x48_tiles(slice),
+                    tiles,
                 });
             }
         }
     }
 
-    // Remap face_slot if any requested face failed to decode
-    for m in &mut starting_party {
-        if m.face_slot != 0xFF && (m.face_slot as usize) >= faces.len() {
-            m.face_slot = 0xFF;
-        }
-    }
+    let menu_sys_pal = menu_system_palette.cloned().unwrap_or(MdPalette {
+        colors: [0u16; 16],
+        used_colors: 0,
+    });
+    let title_graphic = compile_title_graphic(ir, resolver);
 
     CompiledUiData {
         menu_commands,
+        actors_db,
         starting_party,
         items,
+        actor_mask_bytes_len,
+        class_mask_bytes_len,
         terms,
         faces,
         face_palette,
+        menu_system_palette: menu_sys_pal,
+        title_graphic,
     }
 }
 
-/// Emits C structs and const tables for the compiled RM2K3 UI/Menu/Item/Party/FaceSet data.
-pub fn emit_ui_data_c(data: &CompiledUiData) -> String {
+/// Emits C definitions and static const tables to be appended to `md06_assets.h`.
+pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
     let mut out = String::new();
-    out.push_str("\n/* === P2.16/P2.18 Compiled RM2K3 UI, Menu, Party, Item & FaceSet Data === */\n");
-    out.push_str("#define MD_MENU_CMD_ITEM   1u\n");
-    out.push_str("#define MD_MENU_CMD_SKILL  2u\n");
-    out.push_str("#define MD_MENU_CMD_EQUIP  3u\n");
-    out.push_str("#define MD_MENU_CMD_SAVE   4u\n");
-    out.push_str("#define MD_MENU_CMD_STATUS 5u\n");
-    out.push_str("#define MD_MENU_CMD_ROW    6u\n");
-    out.push_str("#define MD_MENU_CMD_ORDER  7u\n");
-    out.push_str("#define MD_MENU_CMD_WAIT   8u\n");
-    out.push_str("#define MD_MENU_CMD_QUIT   9u\n\n");
+    out.push_str("\n/* === P2.16-P2.25 Data-Driven RM2K3 UI, Actor DB, Party, Items, Title & 48x48 FaceSets === */\n");
+    out.push_str("#define MD08_MENU_CMD_ITEM   1\n");
+    out.push_str("#define MD08_MENU_CMD_SKILL  2\n");
+    out.push_str("#define MD08_MENU_CMD_EQUIP  3\n");
+    out.push_str("#define MD08_MENU_CMD_SAVE   4\n");
+    out.push_str("#define MD08_MENU_CMD_STATUS 5\n");
+    out.push_str("#define MD08_MENU_CMD_ROW    6\n");
+    out.push_str("#define MD08_MENU_CMD_ORDER  7\n");
+    out.push_str("#define MD08_MENU_CMD_WAIT   8\n");
+    out.push_str("#define MD08_MENU_CMD_QUIT   9\n");
+    out.push_str("#define MD_MENU_CMD_ITEM     MD08_MENU_CMD_ITEM\n");
+    out.push_str("#define MD_MENU_CMD_SKILL    MD08_MENU_CMD_SKILL\n");
+    out.push_str("#define MD_MENU_CMD_EQUIP    MD08_MENU_CMD_EQUIP\n");
+    out.push_str("#define MD_MENU_CMD_SAVE     MD08_MENU_CMD_SAVE\n");
+    out.push_str("#define MD_MENU_CMD_STATUS   MD08_MENU_CMD_STATUS\n");
+    out.push_str("#define MD_MENU_CMD_ROW      MD08_MENU_CMD_ROW\n");
+    out.push_str("#define MD_MENU_CMD_ORDER    MD08_MENU_CMD_ORDER\n");
+    out.push_str("#define MD_MENU_CMD_WAIT     MD08_MENU_CMD_WAIT\n");
+    out.push_str("#define MD_MENU_CMD_QUIT     MD08_MENU_CMD_QUIT\n\n");
 
-    let _ = writeln!(out, "#define MD08_MENU_CMD_COUNT {}u", data.menu_commands.len());
-    out.push_str("typedef struct {\n    u8 kind;\n    const char *label;\n} Md08MenuCmdSpec;\n");
-    out.push_str("static const Md08MenuCmdSpec md08_menu_commands[MD08_MENU_CMD_COUNT] = {\n");
-    for cmd in &data.menu_commands {
-        let _ = writeln!(
-            out,
-            "    {{ {}u, \"{}\" }},",
-            cmd.kind as u8,
-            c_escape(&cmd.label)
-        );
+    let _ = writeln!(out, "#define MD08_MENU_CMD_COUNT {}", ui.menu_commands.len());
+    out.push_str("typedef struct {\n    u8 kind;\n    const char *label;\n} Md08MenuCmdDef;\n");
+    let _ = writeln!(
+        out,
+        "static const Md08MenuCmdDef md08_menu_commands[{}] = {{",
+        ui.menu_commands.len().max(1)
+    );
+    for c in &ui.menu_commands {
+        let _ = writeln!(out, "    {{ {}, \"{}\" }},", c.kind as u8, c_escape(&c.label));
     }
     out.push_str("};\n\n");
 
-    let party_count = data.starting_party.len().max(1);
-    let _ = writeln!(out, "#define MD08_STARTING_PARTY_COUNT {}u", data.starting_party.len());
+    // Full Actor DB (decoupled from starting party order)
+    let _ = writeln!(out, "#define MD08_ACTOR_DB_COUNT {}", ui.actors_db.len());
     out.push_str(
-        "typedef struct {\n\
-            u16 actor_id;\n\
-            u16 actor_spec_index;\n\
-            u16 class_id;\n\
-            const char *class_name;\n\
-            u16 initial_level;\n\
-            u8 face_slot;\n\
-            u8 initial_equip_idx[5];\n\
-        } Md08PartyInitSpec;\n",
+        "typedef struct {\n    u16 actor_id;\n    u16 actor_spec_index;\n    const char *name;\n    const char *title;\n    u16 class_id;\n    const char *class_name;\n    u8 two_weapon;\n    u16 initial_level;\n    s32 exp_base;\n    s32 exp_inflation;\n    s32 exp_correction;\n    u8 face_slot;\n    u16 base_hp;\n    u16 base_mp;\n    u16 base_atk;\n    u16 base_def;\n    u16 base_spi;\n    u16 base_agi;\n    u8 initial_equip_idx[5];\n} Md08ActorDbEntry;\n",
     );
     let _ = writeln!(
         out,
-        "static const Md08PartyInitSpec md08_starting_party[{}] = {{",
-        party_count
+        "static const Md08ActorDbEntry md08_actors_db[{}] = {{",
+        ui.actors_db.len().max(1)
     );
-    if data.starting_party.is_empty() {
-        out.push_str("    { 1u, 0u, 0u, \"Hero\", 1u, 0xFFu, { 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu } },\n");
+    if ui.actors_db.is_empty() {
+        out.push_str("    { 1, 0, \"Hero\", \"\", 1, \"Hero\", 0, 1, 300, 300, 0, 0xFF, 120, 30, 18, 14, 16, 22, { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF } },\n");
     } else {
-        for m in &data.starting_party {
+        for a in &ui.actors_db {
             let _ = writeln!(
                 out,
-                "    {{ {}u, {}u, {}u, \"{}\", {}u, {}u, {{ {}u, {}u, {}u, {}u, {}u }} }},",
+                "    {{ {}, {}, \"{}\", \"{}\", {}, \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {{ {}, {}, {}, {}, {} }} }},",
+                a.actor_id,
+                a.actor_spec_index,
+                c_escape(&a.name),
+                c_escape(&a.title),
+                a.class_id,
+                c_escape(&a.class_name),
+                u8::from(a.two_weapon),
+                a.initial_level,
+                a.exp_base,
+                a.exp_inflation,
+                a.exp_correction,
+                a.face_slot,
+                a.base_hp,
+                a.base_mp,
+                a.base_atk,
+                a.base_def,
+                a.base_spi,
+                a.base_agi,
+                a.initial_equip_item_idx[0],
+                a.initial_equip_item_idx[1],
+                a.initial_equip_item_idx[2],
+                a.initial_equip_item_idx[3],
+                a.initial_equip_item_idx[4],
+            );
+        }
+    }
+    out.push_str("};\n\n");
+
+    let _ = writeln!(
+        out,
+        "#define MD08_START_PARTY_COUNT {}\n#define MD08_STARTING_PARTY_COUNT MD08_START_PARTY_COUNT",
+        ui.starting_party.len()
+    );
+    out.push_str(
+        "typedef struct {\n    u16 actor_id;\n    u16 actor_spec_index;\n    u16 class_id;\n    const char *class_name;\n    u16 initial_level;\n    u8 face_slot;\n    u8 initial_equip_idx[5];\n} Md08PartyInitDef;\ntypedef Md08PartyInitDef Md08PartyInitSpec;\n",
+    );
+    let _ = writeln!(
+        out,
+        "static const Md08PartyInitDef md08_starting_party[{}] = {{",
+        ui.starting_party.len().max(1)
+    );
+    if ui.starting_party.is_empty() {
+        out.push_str("    { 1, 0, 0, \"Hero\", 1, 0xFF, { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF } },\n");
+    } else {
+        for m in &ui.starting_party {
+            let _ = writeln!(
+                out,
+                "    {{ {}, {}, {}, \"{}\", {}, {}, {{ {}, {}, {}, {}, {} }} }},",
                 m.actor_id,
                 m.actor_spec_index,
                 m.class_id,
@@ -611,41 +950,45 @@ pub fn emit_ui_data_c(data: &CompiledUiData) -> String {
     }
     out.push_str("};\n\n");
 
-    // Real LDB items table (replaces hardcoded default_md07_items in real builds)
-    let _ = writeln!(out, "#define MD08_LDB_ITEM_COUNT {}u", data.items.len());
-    out.push_str(
-        "typedef struct {\n\
-            u16 id;\n\
-            const char *name;\n\
-            const char *description;\n\
-            u8 kind;\n\
-            u16 price;\n\
-            u16 hp_restore;\n\
-            u16 mp_restore;\n\
-            u8 cures_poison;\n\
-            s16 atk_bonus;\n\
-            s16 def_bonus;\n\
-            s16 spi_bonus;\n\
-            s16 agi_bonus;\n\
-            u8 occasion_field;\n\
-            u8 occasion_battle;\n\
-            u16 equip_actor_mask;\n\
-            u32 equip_class_mask;\n\
-        } Md08LdbItemSpec;\n",
-    );
-    let item_storage = data.items.len().max(1);
+    // Unbounded actor/class bitset items
+    let _ = writeln!(out, "#define MD08_LDB_ITEM_COUNT {}", ui.items.len());
     let _ = writeln!(
         out,
-        "static const Md08LdbItemSpec md08_ldb_items[{}] = {{",
-        item_storage
+        "#define MD08_ACTOR_MASK_BYTES {}",
+        ui.actor_mask_bytes_len.max(1)
     );
-    if data.items.is_empty() {
-        out.push_str("    { 0u, \"(None)\", \"\", 0u, 0u, 0u, 0u, 0u, 0, 0, 0, 0, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },\n");
+    let _ = writeln!(
+        out,
+        "#define MD08_CLASS_MASK_BYTES {}",
+        ui.class_mask_bytes_len.max(1)
+    );
+    out.push_str(
+        "typedef struct {\n    u16 id;\n    const char *name;\n    const char *description;\n    u8 kind;\n    u16 price;\n    u16 hp_restore;\n    u16 mp_restore;\n    u8 cures_poison;\n    s16 atk_bonus;\n    s16 def_bonus;\n    s16 spi_bonus;\n    s16 agi_bonus;\n    u8 occasion_field;\n    u8 occasion_battle;\n    u8 has_actor_mask;\n    u8 has_class_mask;\n    u8 actor_mask[MD08_ACTOR_MASK_BYTES];\n    u8 class_mask[MD08_CLASS_MASK_BYTES];\n} Md08ItemDef;\ntypedef Md08ItemDef Md08LdbItemSpec;\n",
+    );
+    let _ = writeln!(
+        out,
+        "static const Md08ItemDef md08_ldb_items[{}] = {{",
+        ui.items.len().max(1)
+    );
+    if ui.items.is_empty() {
+        out.push_str("    { 1, \"Potion\", \"Restores HP.\", 6, 30, 50, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, { 0 }, { 0 } },\n");
     } else {
-        for it in &data.items {
+        for it in &ui.items {
+            let amask: String = it
+                .actor_mask_bytes
+                .iter()
+                .map(|b| format!("0x{b:02X}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let cmask: String = it
+                .class_mask_bytes
+                .iter()
+                .map(|b| format!("0x{b:02X}"))
+                .collect::<Vec<_>>()
+                .join(", ");
             let _ = writeln!(
                 out,
-                "    {{ {}u, \"{}\", \"{}\", {}u, {}u, {}u, {}u, {}u, {}, {}, {}, {}, {}u, {}u, 0x{:04X}u, 0x{:08X}u }},",
+                "    {{ {}, \"{}\", \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {{ {} }}, {{ {} }} }},",
                 it.id,
                 c_escape(&it.name),
                 c_escape(&it.description),
@@ -660,97 +1003,155 @@ pub fn emit_ui_data_c(data: &CompiledUiData) -> String {
                 it.agi_bonus,
                 u8::from(it.occasion_field),
                 u8::from(it.occasion_battle),
-                it.equip_actor_mask,
-                it.equip_class_mask,
+                u8::from(it.has_actor_mask),
+                u8::from(it.has_class_mask),
+                amask,
+                cmask,
             );
         }
     }
     out.push_str("};\n\n");
 
-    // Terms table
-    let t = &data.terms;
     out.push_str(
-        "typedef struct {\n\
-            const char *gold;\n\
-            const char *status;\n\
-            const char *normal_status;\n\
-            const char *new_game;\n\
-            const char *load_game;\n\
-            const char *exit_game;\n\
-            const char *save_msg;\n\
-            const char *load_msg;\n\
-            const char *file_label;\n\
-            const char *yes_label;\n\
-            const char *no_label;\n\
-            const char *slot_labels[5];\n\
-            const char *stat_labels[4];\n\
-        } Md08TermsSpec;\n",
+        "typedef struct {\n    const char *gold;\n    const char *status;\n    const char *normal_status;\n    const char *new_game;\n    const char *load_game;\n    const char *exit_game;\n    const char *save_msg;\n    const char *load_msg;\n    const char *file_label;\n    const char *yes_label;\n    const char *no_label;\n    const char *slot_labels[5];\n    const char *stat_labels[4];\n} Md08TermsDef;\n",
     );
     let _ = writeln!(
         out,
-        "static const Md08TermsSpec md08_terms = {{\n\
-            \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n\
-            {{ \"{}\", \"{}\", \"{}\", \"{}\", \"{}\" }},\n\
-            {{ \"{}\", \"{}\", \"{}\", \"{}\" }}\n\
-        }};\n",
-        c_escape(&t.gold),
-        c_escape(&t.status),
-        c_escape(&t.normal_status),
-        c_escape(&t.new_game),
-        c_escape(&t.load_game),
-        c_escape(&t.exit_game),
-        c_escape(&t.save_msg),
-        c_escape(&t.load_msg),
-        c_escape(&t.file_label),
-        c_escape(&t.yes_label),
-        c_escape(&t.no_label),
-        c_escape(&t.slot_labels[0]),
-        c_escape(&t.slot_labels[1]),
-        c_escape(&t.slot_labels[2]),
-        c_escape(&t.slot_labels[3]),
-        c_escape(&t.slot_labels[4]),
-        c_escape(&t.stat_labels[0]),
-        c_escape(&t.stat_labels[1]),
-        c_escape(&t.stat_labels[2]),
-        c_escape(&t.stat_labels[3]),
+        "static const Md08TermsDef md08_terms = {{\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    {{ \"{}\", \"{}\", \"{}\", \"{}\", \"{}\" }},\n    {{ \"{}\", \"{}\", \"{}\", \"{}\" }}\n}};\n",
+        c_escape(&ui.terms.gold),
+        c_escape(&ui.terms.status),
+        c_escape(&ui.terms.normal_status),
+        c_escape(&ui.terms.new_game),
+        c_escape(&ui.terms.load_game),
+        c_escape(&ui.terms.exit_game),
+        c_escape(&ui.terms.save_msg),
+        c_escape(&ui.terms.load_msg),
+        c_escape(&ui.terms.file_label),
+        c_escape(&ui.terms.yes_label),
+        c_escape(&ui.terms.no_label),
+        c_escape(&ui.terms.slot_labels[0]),
+        c_escape(&ui.terms.slot_labels[1]),
+        c_escape(&ui.terms.slot_labels[2]),
+        c_escape(&ui.terms.slot_labels[3]),
+        c_escape(&ui.terms.slot_labels[4]),
+        c_escape(&ui.terms.stat_labels[0]),
+        c_escape(&ui.terms.stat_labels[1]),
+        c_escape(&ui.terms.stat_labels[2]),
+        c_escape(&ui.terms.stat_labels[3]),
     );
 
-    // 48x48 FaceSet portraits (36 linear tiles each) + shared BGR9 palette
-    let face_count = data.faces.len();
-    let face_storage = face_count.max(1);
-    let _ = writeln!(out, "#define MD08_FACE_COUNT {}u", face_count);
-    let _ = writeln!(out, "#define MD08_FACE_TILES_PER_PORTRAIT {}u", MD08_FACE_TILES_PER_PORTRAIT);
-    write_palette_c(&mut out, "md08_face_pal", &data.face_palette);
+    // Dedicated full-screen Menu System palette (e.g. SystemB blue gradient + crisp white text)
+    write_palette_c(&mut out, "md08_menu_system_pal", &ui.menu_system_palette);
+
+    // FaceSet palette, lookup table (name + index -> slot), and 48x48 ROM tiles
+    let _ = writeln!(out, "#define MD08_FACE_COUNT {}", ui.faces.len());
+    let _ = writeln!(
+        out,
+        "#define MD08_FACE_TILES_PER_PORTRAIT {MD08_FACE_TILES_PER_PORTRAIT}"
+    );
+    write_palette_c(&mut out, "md08_face_pal", &ui.face_palette);
+    out.push_str(
+        "typedef struct {\n    const char *face_name;\n    u8 face_index;\n    u8 slot;\n} Md08FaceLookupDef;\n",
+    );
+    let _ = writeln!(
+        out,
+        "static const Md08FaceLookupDef md08_face_lookup[{}] = {{",
+        ui.faces.len().max(1)
+    );
+    if ui.faces.is_empty() {
+        out.push_str("    { \"\", 0, 0xFF },\n");
+    } else {
+        for (slot, face) in ui.faces.iter().enumerate() {
+            let _ = writeln!(
+                out,
+                "    {{ \"{}\", {}, {} }},",
+                c_escape(&face.face_name),
+                face.face_index,
+                slot
+            );
+        }
+    }
+    out.push_str("};\n");
+
     let _ = writeln!(
         out,
         "static const u32 md08_face_tiles[{}][{}][8] = {{",
-        face_storage, MD08_FACE_TILES_PER_PORTRAIT
+        ui.faces.len().max(1),
+        MD08_FACE_TILES_PER_PORTRAIT
     );
-    if data.faces.is_empty() {
-        out.push_str("    { { 0 } },\n");
+    if ui.faces.is_empty() {
+        out.push_str("    { { 0 } }\n");
     } else {
-        for face in &data.faces {
+        for face in &ui.faces {
             out.push_str("    {\n");
             for tile in &face.tiles {
-                out.push_str("        {");
-                for w in 0..8 {
-                    let v = u32::from_be_bytes([
-                        tile[w * 4],
-                        tile[w * 4 + 1],
-                        tile[w * 4 + 2],
-                        tile[w * 4 + 3],
-                    ]);
-                    let _ = write!(out, "0x{v:08X}");
-                    if w + 1 < 8 {
-                        out.push(',');
+                out.push_str("        { ");
+                for row in 0..8 {
+                    let b0 = tile[row * 4] as u32;
+                    let b1 = tile[row * 4 + 1] as u32;
+                    let b2 = tile[row * 4 + 2] as u32;
+                    let b3 = tile[row * 4 + 3] as u32;
+                    let word = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
+                    let _ = write!(out, "0x{word:08X}");
+                    if row < 7 {
+                        out.push_str(", ");
                     }
                 }
-                out.push_str("},\n");
+                out.push_str(" },\n");
             }
             out.push_str("    },\n");
         }
     }
     out.push_str("};\n\n");
+
+    // Title graphic (real Title/*.png from project)
+    if let Some(tg) = &ui.title_graphic {
+        out.push_str("#define MD08_HAS_TITLE_GFX 1\n");
+        let _ = writeln!(out, "#define MD08_TITLE_TILE_COUNT {}", tg.tiles.len());
+        write_palette_c(&mut out, "md08_title_pal", &tg.palette);
+        let _ = writeln!(
+            out,
+            "static const u32 md08_title_tiles[{}][8] = {{",
+            tg.tiles.len().max(1)
+        );
+        for tile in &tg.tiles {
+            out.push_str("    { ");
+            for row in 0..8 {
+                let b0 = tile[row * 4] as u32;
+                let b1 = tile[row * 4 + 1] as u32;
+                let b2 = tile[row * 4 + 2] as u32;
+                let b3 = tile[row * 4 + 3] as u32;
+                let word = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
+                let _ = write!(out, "0x{word:08X}");
+                if row < 7 {
+                    out.push_str(", ");
+                }
+            }
+            out.push_str(" },\n");
+        }
+        out.push_str("};\n");
+        let _ = writeln!(
+            out,
+            "static const u16 md08_title_map[{}] = {{",
+            tg.tilemap.len()
+        );
+        for (i, &w) in tg.tilemap.iter().enumerate() {
+            if i % 16 == 0 {
+                out.push_str("    ");
+            }
+            let _ = write!(out, "0x{w:04X},");
+            if i % 16 == 15 || i + 1 == tg.tilemap.len() {
+                out.push('\n');
+            } else {
+                out.push(' ');
+            }
+        }
+        out.push_str("};\n");
+    } else {
+        out.push_str("#define MD08_HAS_TITLE_GFX 0\n");
+        out.push_str("#define MD08_TITLE_TILE_COUNT 0\n");
+    }
+
     out
 }
 
@@ -758,104 +1159,81 @@ pub fn emit_ui_data_c(data: &CompiledUiData) -> String {
 mod tests {
     use super::*;
     use sgd_maker_md_ir::{
-        IR_SCHEMA_VERSION, IrActor, IrClass, IrDocument, IrEquipmentStats, IrInitialEquipment,
-        IrItem, IrProjectMetadata, IrSystemConfig, IrTerms,
+        IR_SCHEMA_VERSION, IrActor, IrClass, IrEquipmentStats, IrInitialEquipment, IrItem,
+        IrProjectMetadata, IrStatCurves, IrSystemConfig, IrTerms,
     };
 
-    #[test]
-    fn compiles_custom_menu_commands_and_real_ldb_items_without_hardcoding() {
-        let doc = IrDocument {
+    fn sample_ir() -> IrDocument {
+        IrDocument {
             ir_version: IR_SCHEMA_VERSION.to_owned(),
             source: IrProjectMetadata {
-                project_id: "test".to_owned(),
+                project_id: "test-project".to_owned(),
+                project_name: Some("Test".to_owned()),
                 project_revision: "rev1".to_owned(),
-                project_name: Some("Custom RPG".to_owned()),
-                source_engine: "rm2k3".to_owned(),
-                player_start: None,
+                source_engine: "rpgmaker2003".to_owned(),
                 starting_party_actor_ids: vec![1, 2],
+                player_start: None,
             },
-            maps: vec![],
+            maps: Vec::new(),
             actors: vec![
                 IrActor {
                     id: 1,
-                    name: "Alden".to_owned(),
-                    title: None,
+                    name: "Brian".to_owned(),
+                    title: Some("Survivor".to_owned()),
                     class_id: Some(1),
-                    initial_level: Some(3),
+                    initial_level: Some(1),
                     final_level: Some(99),
-                    character: None,
-                    character_index: None,
                     face: Some("Actor1".to_owned()),
                     face_index: Some(0),
-                    battle_x: None,
-                    battle_y: None,
-                    battler_animation_id: None,
+                    two_weapon: true,
+                    exp_base: Some(1),
+                    exp_inflation: Some(677),
+                    exp_correction: Some(40),
+                    parameters: Some(IrStatCurves {
+                        max_hp: vec![514, 535],
+                        max_sp: vec![43, 45],
+                        attack: vec![64, 67],
+                        defense: vec![53, 56],
+                        spirit: vec![45, 47],
+                        agility: vec![43, 45],
+                    }),
                     initial_equipment: Some(IrInitialEquipment {
-                        weapon_id: Some(10),
-                        shield_id: None,
-                        armor_id: None,
-                        helmet_id: None,
+                        weapon_id: Some(17),
+                        shield_id: Some(44),
+                        armor_id: Some(55),
+                        helmet_id: Some(67),
                         accessory_id: None,
                     }),
-                    learned_skills: vec![],
+                    ..Default::default()
                 },
                 IrActor {
                     id: 2,
-                    name: "Mira".to_owned(),
-                    title: None,
+                    name: "Elena".to_owned(),
                     class_id: Some(2),
-                    initial_level: Some(2),
+                    initial_level: Some(1),
                     final_level: Some(99),
-                    character: None,
-                    character_index: None,
                     face: Some("Actor1".to_owned()),
                     face_index: Some(1),
-                    battle_x: None,
-                    battle_y: None,
-                    battler_animation_id: None,
-                    initial_equipment: None,
-                    learned_skills: vec![],
+                    ..Default::default()
                 },
             ],
-            classes: vec![
-                IrClass { id: 1, name: "Knight".to_owned(), ..Default::default() },
-                IrClass { id: 2, name: "Mage".to_owned(), ..Default::default() },
-            ],
-            skills: vec![],
+            skills: Vec::new(),
             items: vec![
                 IrItem {
-                    id: 1,
-                    name: "Herb".to_owned(),
-                    description: Some("Heals 60 HP".to_owned()),
-                    kind: IrItemKind::Medicine,
-                    price: Some(25),
-                    uses: Some(1),
-                    equipment_stats: None,
-                    recover_hp: Some(60),
-                    recover_hp_rate: None,
-                    recover_sp: None,
-                    recover_sp_rate: None,
-                    occasion_field: Some(true),
-                    occasion_battle: Some(true),
-                    actor_set: vec![],
-                    class_set: vec![],
-                    state_set: vec![false, true],
-                },
-                IrItem {
-                    id: 10,
-                    name: "Iron Lance".to_owned(),
-                    description: Some("Knight spear".to_owned()),
+                    id: 17,
+                    name: "Club".to_owned(),
+                    description: Some("A wooden club.".to_owned()),
                     kind: IrItemKind::Weapon,
-                    price: Some(180),
-                    uses: Some(0),
+                    price: Some(40),
+                    uses: Some(1),
                     equipment_stats: Some(IrEquipmentStats {
-                        atk: 14,
-                        def: 2,
+                        atk: 5,
+                        def: 0,
                         spi: 0,
-                        agi: -1,
+                        agi: 0,
                         two_handed: false,
                         sp_cost: 0,
-                        hit: 95,
+                        hit: 90,
                         critical_hit: 5,
                         animation_id: None,
                         weapon_animation: None,
@@ -865,57 +1243,173 @@ mod tests {
                     recover_hp_rate: None,
                     recover_sp: None,
                     recover_sp_rate: None,
-                    occasion_field: Some(false),
-                    occasion_battle: Some(false),
-                    actor_set: vec![true, false],
+                    occasion_field: None,
+                    occasion_battle: None,
+                    actor_set: vec![true, true],
                     class_set: vec![true, false],
-                    state_set: vec![],
+                    state_set: Vec::new(),
+                },
+                IrItem {
+                    id: 44,
+                    name: "Wood Shield".to_owned(),
+                    description: None,
+                    kind: IrItemKind::Shield,
+                    price: Some(65),
+                    uses: Some(1),
+                    equipment_stats: Some(IrEquipmentStats {
+                        atk: 0,
+                        def: 2,
+                        spi: 0,
+                        agi: 0,
+                        two_handed: false,
+                        sp_cost: 0,
+                        hit: 90,
+                        critical_hit: 0,
+                        animation_id: None,
+                        weapon_animation: None,
+                        state_chance: 0,
+                    }),
+                    recover_hp: None,
+                    recover_hp_rate: None,
+                    recover_sp: None,
+                    recover_sp_rate: None,
+                    occasion_field: None,
+                    occasion_battle: None,
+                    actor_set: vec![false, false],
+                    class_set: vec![true, true],
+                    state_set: Vec::new(),
+                },
+                IrItem {
+                    id: 55,
+                    name: "Leather Armor".to_owned(),
+                    description: None,
+                    kind: IrItemKind::Armor,
+                    price: Some(180),
+                    uses: Some(1),
+                    equipment_stats: Some(IrEquipmentStats {
+                        atk: 0,
+                        def: 6,
+                        spi: 0,
+                        agi: 0,
+                        two_handed: false,
+                        sp_cost: 0,
+                        hit: 90,
+                        critical_hit: 0,
+                        animation_id: None,
+                        weapon_animation: None,
+                        state_chance: 0,
+                    }),
+                    recover_hp: None,
+                    recover_hp_rate: None,
+                    recover_sp: None,
+                    recover_sp_rate: None,
+                    occasion_field: None,
+                    occasion_battle: None,
+                    actor_set: vec![true, true],
+                    class_set: vec![true, true],
+                    state_set: Vec::new(),
+                },
+                IrItem {
+                    id: 67,
+                    name: "Leather Hat".to_owned(),
+                    description: None,
+                    kind: IrItemKind::Helmet,
+                    price: Some(50),
+                    uses: Some(1),
+                    equipment_stats: Some(IrEquipmentStats {
+                        atk: 0,
+                        def: 2,
+                        spi: 0,
+                        agi: 0,
+                        two_handed: false,
+                        sp_cost: 0,
+                        hit: 90,
+                        critical_hit: 0,
+                        animation_id: None,
+                        weapon_animation: None,
+                        state_chance: 0,
+                    }),
+                    recover_hp: None,
+                    recover_hp_rate: None,
+                    recover_sp: None,
+                    recover_sp_rate: None,
+                    occasion_field: None,
+                    occasion_battle: None,
+                    actor_set: vec![false, false],
+                    class_set: Vec::new(),
+                    state_set: Vec::new(),
                 },
             ],
-            states: vec![],
-            attributes: vec![],
-            animations: vec![],
-            enemies: vec![],
-            troops: vec![],
-            battler_animations: vec![],
-            chipsets: vec![],
-            common_events: vec![],
+            classes: vec![
+                IrClass {
+                    id: 1,
+                    name: "Hero A".to_owned(),
+                    two_weapon: true,
+                    ..Default::default()
+                },
+                IrClass {
+                    id: 2,
+                    name: "Mage A".to_owned(),
+                    ..Default::default()
+                },
+            ],
+            states: Vec::new(),
+            attributes: Vec::new(),
+            enemies: Vec::new(),
+            troops: Vec::new(),
+            chipsets: Vec::new(),
+            battler_animations: Vec::new(),
+            animations: Vec::new(),
+            common_events: Vec::new(),
+            terrains: Vec::new(),
+            vehicles: Vec::new(),
+            terms: Some(IrTerms {
+                gold: "G".to_owned(),
+                command_item: "Items".to_owned(),
+                command_skill: "Skills".to_owned(),
+                menu_equipment: "Equipment".to_owned(),
+                menu_save: "Save".to_owned(),
+                status: "Status".to_owned(),
+                menu_quit: "To Title".to_owned(),
+                ..Default::default()
+            }),
             system: Some(IrSystemConfig {
                 party: vec![1, 2],
-                menu_commands: vec![3, 1, 5, 4], // Custom order: Equip, Item, Status, Save
+                menu_commands: vec![1, 2, 3, 4, 5, 6, 7, 8],
                 ..Default::default()
             }),
-            terrains: vec![],
-            vehicles: vec![],
-            terms: Some(IrTerms {
-                command_item: "Bag".to_owned(),
-                menu_equipment: "Gear".to_owned(),
-                menu_save: "Journal".to_owned(),
-                status: "Hero".to_owned(),
-                menu_quit: "Exit".to_owned(),
-                gold: "Gil".to_owned(),
-                ..Default::default()
-            }),
-            unknown_chunks: vec![],
-        };
+            unknown_chunks: Vec::new(),
+        }
+    }
 
-        let compiled = compile_ui_data_from_ir(&doc, None);
-        assert_eq!(compiled.menu_commands.len(), 5);
-        assert_eq!(compiled.menu_commands[0].label, "Gear");
-        assert_eq!(compiled.menu_commands[1].label, "Bag");
-        assert_eq!(compiled.menu_commands[2].label, "Hero");
-        assert_eq!(compiled.menu_commands[3].label, "Journal");
-        assert_eq!(compiled.menu_commands[4].label, "Exit");
-        assert_eq!(compiled.starting_party.len(), 2);
-        assert_eq!(compiled.starting_party[0].initial_equip_item_idx[0], 1); // Iron Lance at idx 1
-        assert_eq!(compiled.items.len(), 2);
-        assert_eq!(compiled.items[0].hp_restore, 60);
-        assert!(compiled.items[0].cures_poison);
-        assert_eq!(compiled.items[1].equip_actor_mask, 0b0001);
-        let c_src = emit_ui_data_c(&compiled);
-        assert!(c_src.contains("md08_menu_commands"));
-        assert!(c_src.contains("md08_ldb_items"));
-        assert!(c_src.contains("\"Iron Lance\""));
-        assert!(c_src.contains("\"Gil\""));
+    #[test]
+    fn compiles_real_curves_two_weapon_and_strict_equip_masks() {
+        let ir = sample_ir();
+        let ui = compile_ui_data_from_ir(&ir, None, None);
+        assert_eq!(ui.menu_commands.len(), 9);
+        assert_eq!(ui.actors_db.len(), 2);
+        let brian = &ui.actors_db[0];
+        assert_eq!(brian.title, "Survivor");
+        assert!(brian.two_weapon);
+        assert_eq!(brian.base_hp, 514);
+        assert_eq!(brian.base_mp, 43);
+        assert_eq!(brian.base_atk, 64);
+        assert_eq!(brian.base_def, 53);
+        assert_eq!(brian.exp_base, 1);
+        assert_eq!(brian.exp_inflation, 677);
+        assert_eq!(brian.exp_correction, 40);
+        // Club (idx 0) and Leather Armor (idx 2) valid; Wood Shield & Leather Hat rejected!
+        assert_eq!(brian.initial_equip_item_idx, [0, 0xFF, 2, 0xFF, 0xFF]);
+
+        // Wood Shield has all-false actor_set -> has_actor_mask=true and mask=[0] (never 0xFF!)
+        let shield = &ui.items[1];
+        assert!(shield.has_actor_mask);
+        assert_eq!(shield.actor_mask_bytes, vec![0x00]);
+
+        let c_code = emit_ui_data_c(&ui);
+        assert!(c_code.contains("md08_actors_db"));
+        assert!(c_code.contains("\"Survivor\""));
+        assert!(c_code.contains("md08_face_lookup"));
+        assert!(c_code.contains("md08_menu_system_pal"));
     }
 }

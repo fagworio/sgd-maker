@@ -223,31 +223,83 @@ u8 resource_load_explore_vram(VdpResourceState *res) {
     VDP_loadTileData((const u32 *)md08_system2_tiles, res->system2_vram_tile, MD08_SYSTEM2_TILE_COUNT, DMA);
     resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_SYSTEM2_TILE_COUNT * MD_VRAM_TILE_BYTES));
     res->face_vram_tile = layout.end_vram_tile;
+    res->face_vram_capacity = 0;
     res->face_pal_active = 0;
+    for (u8 s = 0; s < 4; s++) {
+        res->loaded_face_rom_slot[s] = 0xFF;
+    }
 #if MD08_FACE_COUNT > 0
     {
-        u16 face_tiles_total = (u16)(MD08_FACE_COUNT * MD08_FACE_TILES_PER_PORTRAIT);
-        if ((u32)res->face_vram_tile + (u32)face_tiles_total <= (u32)vram_limit) {
-            for (u8 f = 0; f < MD08_FACE_COUNT; f++) {
-                VDP_loadTileData(
-                    (const u32 *)md08_face_tiles[f],
-                    (u16)(res->face_vram_tile + (u16)f * MD08_FACE_TILES_PER_PORTRAIT),
-                    MD08_FACE_TILES_PER_PORTRAIT,
-                    DMA
-                );
-                resource_telemetry_record_load_dma(
-                    &res->telemetry,
-                    (u16)(MD08_FACE_TILES_PER_PORTRAIT * MD_VRAM_TILE_BYTES)
-                );
-            }
+        /* Reserve up to 4 on-demand VRAM face slots (4 * 36 = 144 tiles) regardless of global ROM catalog size. */
+        u8 max_slots = 4;
+        while (max_slots > 0 &&
+               (u32)res->face_vram_tile + (u32)max_slots * MD08_FACE_TILES_PER_PORTRAIT > (u32)vram_limit) {
+            max_slots--;
+        }
+        res->face_vram_capacity = max_slots;
+        if (max_slots > 0) {
+            u16 reserved_tiles = (u16)((u16)max_slots * MD08_FACE_TILES_PER_PORTRAIT);
             resource_telemetry_set_vram_usage(
                 &res->telemetry,
-                (u16)(res->face_vram_tile + face_tiles_total),
+                (u16)(res->face_vram_tile + reserved_tiles),
                 vram_limit
             );
         }
     }
 #endif
+    return 1;
+}
+
+u8 resource_ensure_face_vram_slot(VdpResourceState *res, u8 vram_slot, u8 rom_face_slot) {
+#if MD08_FACE_COUNT > 0
+    if (vram_slot >= res->face_vram_capacity || rom_face_slot >= MD08_FACE_COUNT) {
+        return 0;
+    }
+    if (res->loaded_face_rom_slot[vram_slot] == rom_face_slot) {
+        return 1;
+    }
+    VDP_loadTileData(
+        (const u32 *)md08_face_tiles[rom_face_slot],
+        (u16)(res->face_vram_tile + (u16)vram_slot * MD08_FACE_TILES_PER_PORTRAIT),
+        MD08_FACE_TILES_PER_PORTRAIT,
+        DMA
+    );
+    resource_telemetry_record_dma(
+        &res->telemetry,
+        (u16)(MD08_FACE_TILES_PER_PORTRAIT * MD_VRAM_TILE_BYTES)
+    );
+    res->loaded_face_rom_slot[vram_slot] = rom_face_slot;
+    return 1;
+#else
+    (void)res;
+    (void)vram_slot;
+    (void)rom_face_slot;
+    return 0;
+#endif
+}
+
+u8 resource_load_title_vram(VdpResourceState *res) {
+    u16 vram_limit = (u16)(TILE_USER_MAX_INDEX + 1u);
+    u32 cursor = TILE_USER_INDEX;
+    res->title_vram_tile = (u16)cursor;
+#if MD08_HAS_TITLE_GFX
+    cursor += MD08_TITLE_TILE_COUNT;
+#endif
+    res->ui_vram_tile = (u16)cursor;
+    cursor += MD08_UI_TILE_COUNT;
+    if (!resource_gate_vram_layout(&res->telemetry, (u8)(cursor <= vram_limit), (u16)cursor)) {
+        return 0;
+    }
+    resource_telemetry_load_begin(&res->telemetry);
+#if MD08_HAS_TITLE_GFX
+    PAL_setPalette(PAL0, md08_title_pal, DMA);
+    resource_telemetry_record_load_dma(&res->telemetry, MD_CRAM_PALETTE_BYTES);
+    resource_load_tiles_staggered(res, md08_title_tiles, res->title_vram_tile, MD08_TITLE_TILE_COUNT);
+#endif
+    PAL_setPalette(PAL3, md08_menu_system_pal, DMA);
+    resource_telemetry_record_load_dma(&res->telemetry, MD_CRAM_PALETTE_BYTES);
+    VDP_loadTileData((const u32 *)md08_ui_tiles, res->ui_vram_tile, MD08_UI_TILE_COUNT, DMA);
+    resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_UI_TILE_COUNT * MD_VRAM_TILE_BYTES));
     return 1;
 }
 

@@ -43,6 +43,7 @@ fn md05_02_database_ir_deterministic_and_hardware_agnostic() {
                 skill_id: 1,
             }],
             face_index: None,
+            ..Default::default()
         }],
         classes: vec![IrClass {
             id: 1,

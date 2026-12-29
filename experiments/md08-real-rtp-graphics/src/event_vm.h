@@ -70,6 +70,16 @@ typedef struct {
     u8 menu_allowed;
     u16 last_common_event_id;
 
+    // Pending party/shop/menu side effects drained by explore_scene
+    s32 pending_gold_delta;
+    u8 pending_item_op_count;
+    u16 pending_item_ids[16];
+    s16 pending_item_deltas[16];
+    u8 pending_full_heal;
+    u8 pending_shop_count;
+    u16 pending_shop_goods[16];
+    u8 pending_open_main_menu;
+
     // RM2K3 Switches & Variables in Mega Drive Work RAM
     u8 switches[MD04_MAX_SWITCHES / 8];
     s32 variables[MD04_MAX_VARIABLES];
@@ -77,6 +87,8 @@ typedef struct {
     // Active map NPCs (descending RM2K3 page resolution)
     u8 active_npc_count;
     NpcRuntimeSlot npcs[MAX_ACTIVE_NPCS];
+    u8 erased_map_index;
+    u32 erased_npc_mask;
     u8 state_dirty;
 } EventVm;
 

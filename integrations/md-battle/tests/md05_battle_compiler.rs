@@ -50,6 +50,7 @@ fn sample_battle_doc() -> IrDocument {
                 },
             ],
             face_index: None,
+            ..Default::default()
         }],
         classes: vec![IrClass {
             id: 1,

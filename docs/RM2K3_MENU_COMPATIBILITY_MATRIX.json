@@ -1,12 +1,26 @@
 {
   "schema": "sgd.rm2k3_menu_compatibility_matrix.v1",
   "generated_at": "2026-12-28",
-  "stage": "P2.25",
+  "stage": "P2.25-v2",
   "rpgrt_reference_manifest": "docs/RM2K3_MENU_CAPTURE_MANIFEST.json",
-  "parity_board": "RM2K3_MD_FULL_PARITY_BOARD.png",
+  "parity_boards": [
+    "RM2K3_MD_PARITY_V2_CORE.png",
+    "RM2K3_MD_PARITY_V2_EXTENDED.png"
+  ],
   "verified_roms": {
-    "qa_fixture_sha256": "1bcbcf6c6b4dba53aa47a6a2c28aa1d3df117537869b84156fe509a2716b6b78",
-    "four_party_lab_sha256": "5daf151b6ae65b54f0ce54c786159da4c07098bb020f0fc97677d35e5472de6d"
+    "qa_fixture_sha256": "30fbc947a39c51db66c3b7f253c1a57906132d42f22bf48159ffb926c01fe65d",
+    "four_party_lab_sha256": "c3a4820a83117b983cd9db6b5544302755d1511fbe49d16405a20b660766cac1"
+  },
+  "semantic_parity_brian": {
+    "hp": 514,
+    "mp": 43,
+    "atk": 69,
+    "def": 59,
+    "int": 45,
+    "agi": 43,
+    "next_level_exp": 718,
+    "two_weapon": true,
+    "initial_equipment": ["Club", null, "Leather Armor", null, null]
   },
   "entries": [
     { "id": "MENU.01", "name": "Menu Principal", "ldb_ir": "system.menu_commands [1..8] + terms", "compiler": "supported (md08_menu_commands + md08_starting_party + md08_face_tiles)", "runtime_md": "supported (full-screen RM2K3 layout, LDB commands, GOLD, 1-4 actors + 48x48 portraits)", "rpgrt_ref": "02_menu_main_4party.png", "status": "VERIFIED", "target_stage": "P2.19" },

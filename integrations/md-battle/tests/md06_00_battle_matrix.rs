@@ -44,6 +44,7 @@ fn reference_battle_doc() -> IrDocument {
                 skill_id: 1,
             }],
             face_index: None,
+            ..Default::default()
         }],
         classes: vec![IrClass {
             id: 1,

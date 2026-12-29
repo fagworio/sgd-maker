@@ -75,18 +75,24 @@ static u8 page_matches_conditions(const EventVm *vm, const Md04PageSpec *p) {
 }
 
 void vm_refresh_map_npcs(EventVm *vm, u8 map_index) {
+    if (vm->erased_map_index != map_index) {
+        vm->erased_map_index = map_index;
+        vm->erased_npc_mask = 0;
+    }
     vm->active_npc_count = 0;
     for (u16 i = 0; i < MD04_EVENT_COUNT && vm->active_npc_count < MAX_ACTIVE_NPCS; i++) {
         const Md04EventSpec *ev = &md04_events[i];
         if (ev->map_index != map_index) continue;
 
-        // RM2K3 descending page priority: highest matching page wins.
+        // RM2K3 descending page priority: highest matching page wins, unless erased on this map visit.
         s16 matched_page = -1;
-        for (s16 offset = (s16)ev->page_count - 1; offset >= 0; offset--) {
-            u16 p_idx = ev->first_page_index + (u16)offset;
-            if (page_matches_conditions(vm, &md04_pages[p_idx])) {
-                matched_page = (s16)p_idx;
-                break;
+        if ((vm->erased_npc_mask & (1u << vm->active_npc_count)) == 0u) {
+            for (s16 offset = (s16)ev->page_count - 1; offset >= 0; offset--) {
+                u16 p_idx = ev->first_page_index + (u16)offset;
+                if (page_matches_conditions(vm, &md04_pages[p_idx])) {
+                    matched_page = (s16)p_idx;
+                    break;
+                }
             }
         }
         vm->npcs[vm->active_npc_count].event_index = i;
@@ -102,7 +108,7 @@ u8 vm_npc_blocks_tile(const EventVm *vm, u16 tx, u16 ty) {
         if (p_idx < 0) continue;
         const Md04EventSpec *ev = &md04_events[vm->npcs[i].event_index];
         const Md04PageSpec *pg = &md04_pages[p_idx];
-        if (ev->x == tx && ev->y == ty && pg->layer == 1 && pg->overlap_forbidden) {
+        if (ev->x == tx && ev->y == ty && pg->layer == 1) {
             return 1;
         }
     }
@@ -298,6 +304,7 @@ static void execute_bytecode_slice(EventVm *vm) {
                 for (u8 i = 0; i < vm->active_npc_count; i++) {
                     if (vm->npcs[i].active_page_index == (s16)vm->active_page_index) {
                         vm->npcs[i].active_page_index = -1;
+                        vm->erased_npc_mask |= (1u << i);
                         break;
                     }
                 }
@@ -384,6 +391,59 @@ static void execute_bytecode_slice(EventVm *vm) {
                 vm->pc += 2;
                 break;
             }
+#ifdef OP_CHANGE_GOLD
+            case OP_CHANGE_GOLD: {
+                u8 decrease = bc[vm->pc++];
+                u16 amount = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                vm->pending_gold_delta += decrease ? -(s32)amount : (s32)amount;
+                break;
+            }
+#endif
+#ifdef OP_CHANGE_ITEMS
+            case OP_CHANGE_ITEMS: {
+                u8 decrease = bc[vm->pc++];
+                u16 item_id = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                u16 amount = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                if (vm->pending_item_op_count < 16) {
+                    vm->pending_item_ids[vm->pending_item_op_count] = item_id;
+                    vm->pending_item_deltas[vm->pending_item_op_count] =
+                        decrease ? -(s16)amount : (s16)amount;
+                    vm->pending_item_op_count++;
+                }
+                break;
+            }
+#endif
+#ifdef OP_FULL_HEAL
+            case OP_FULL_HEAL: {
+                vm->pending_full_heal = 1;
+                break;
+            }
+#endif
+#ifdef OP_CALL_SHOP
+            case OP_CALL_SHOP: {
+                u8 count = bc[vm->pc++];
+                vm->pending_shop_count = (count <= 16) ? count : 16;
+                for (u8 si = 0; si < count; si++) {
+                    u16 gid = read_u16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                    if (si < 16) vm->pending_shop_goods[si] = gid;
+                }
+                if (vm->pending_shop_count == 0) {
+                    vm->pending_shop_count = 1;
+                    vm->pending_shop_goods[0] = 1;
+                }
+                break;
+            }
+#endif
+#ifdef OP_OPEN_MAIN_MENU
+            case OP_OPEN_MAIN_MENU: {
+                vm->pending_open_main_menu = 1;
+                break;
+            }
+#endif
             default:
                 vm->state = VM_STATE_IDLE;
                 break;

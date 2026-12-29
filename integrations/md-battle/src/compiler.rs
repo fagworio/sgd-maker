@@ -248,38 +248,71 @@ pub fn compile_battle_database(
     let mut compiled_actors = Vec::new();
     for actor in sorted_actors {
         let name = validate_ascii_name("actor", actor.id, &actor.name)?;
-        let super_guard = actor
-            .class_id
-            .and_then(|cid| classes_by_id.get(&cid))
-            .is_some_and(|c| c.super_guard);
-        if let Some(cid) = actor.class_id
-            && let Some(c) = classes_by_id.get(&cid)
-            && c.two_weapon
-        {
-            let msg = format!(
-                "actor id={} class id={cid} uses two_weapon (unsupported)",
-                actor.id
-            );
-            if policy == UnsupportedBattlePolicy::Reject {
-                return Err(msg);
-            }
-            diagnostics.push(BattleDiagnostic {
-                scope: "actor".to_owned(),
-                target_id: actor.id,
-                message: msg,
-            });
-        }
+        let actor_class = actor.class_id.and_then(|cid| classes_by_id.get(&cid).copied());
+        let super_guard = actor_class.is_some_and(|c| c.super_guard);
+        let two_weapon = actor.two_weapon || actor_class.is_some_and(|c| c.two_weapon);
+        let init_lv = actor.initial_level.unwrap_or(1).max(1);
 
-        // Base RM2K3 hero lvl 1 stats + equipment modifiers from project-core contract
-        let mut atk: i32 = 18;
-        let mut def: i32 = 14;
-        let mut spi: i32 = 16;
-        let mut agi: i32 = 22;
+        // Real RM2K3 stat curves from LDB (Actor.parameters, fallback Class.parameters).
+        let base_stats = actor
+            .parameters
+            .as_ref()
+            .and_then(|p| p.stats_at_level(init_lv))
+            .or_else(|| {
+                actor_class
+                    .and_then(|c| c.parameters.as_ref())
+                    .and_then(|p| p.stats_at_level(init_lv))
+            })
+            .unwrap_or([120, 30, 18, 14, 16, 22]);
+
+        let max_hp: i32 = base_stats[0];
+        let max_mp: i32 = base_stats[1];
+        let mut atk: i32 = base_stats[2];
+        let mut def: i32 = base_stats[3];
+        let mut spi: i32 = base_stats[4];
+        let mut agi: i32 = base_stats[5];
         let mut hit_rate: i32 = 90;
         let mut crit_rate: i32 = 5;
 
+        let can_equip_initial = |item: &IrItem, slot_pos: usize| -> bool {
+            let expected_kind = match slot_pos {
+                0 => sgd_maker_md_ir::IrItemKind::Weapon,
+                1 => {
+                    if two_weapon {
+                        sgd_maker_md_ir::IrItemKind::Weapon
+                    } else {
+                        sgd_maker_md_ir::IrItemKind::Shield
+                    }
+                }
+                2 => sgd_maker_md_ir::IrItemKind::Armor,
+                3 => sgd_maker_md_ir::IrItemKind::Helmet,
+                4 => sgd_maker_md_ir::IrItemKind::Accessory,
+                _ => return false,
+            };
+            if item.kind != expected_kind {
+                return false;
+            }
+            let actor_idx = actor.id.saturating_sub(1) as usize;
+            if !item.actor_set.is_empty() && !item.actor_set.get(actor_idx).copied().unwrap_or(false)
+            {
+                return false;
+            }
+            if let Some(cid) = actor.class_id
+                && cid > 0
+                && !item.class_set.is_empty()
+                && !item
+                    .class_set
+                    .get(cid.saturating_sub(1) as usize)
+                    .copied()
+                    .unwrap_or(false)
+            {
+                return false;
+            }
+            true
+        };
+
         if let Some(eq) = &actor.initial_equipment {
-            for slot_id in [
+            for (slot_pos, slot_id_opt) in [
                 eq.weapon_id,
                 eq.shield_id,
                 eq.armor_id,
@@ -287,8 +320,11 @@ pub fn compile_battle_database(
                 eq.accessory_id,
             ]
             .into_iter()
-            .flatten()
+            .enumerate()
             {
+                let Some(slot_id) = slot_id_opt else {
+                    continue;
+                };
                 if slot_id == 0 {
                     continue;
                 }
@@ -298,12 +334,15 @@ pub fn compile_battle_database(
                         actor.id
                     )
                 })?;
+                if !can_equip_initial(item, slot_pos) {
+                    continue;
+                }
                 if let Some(stats) = &item.equipment_stats {
                     atk += stats.atk;
                     def += stats.def;
                     spi += stats.spi;
                     agi += stats.agi;
-                    if slot_id == eq.weapon_id.unwrap_or(0) {
+                    if slot_pos == 0 {
                         hit_rate = stats.hit;
                         crit_rate = stats.critical_hit;
                     }
@@ -325,8 +364,8 @@ pub fn compile_battle_database(
         compiled_actors.push(CompiledBattlerActor {
             actor_id: actor.id,
             name,
-            max_hp: 120,
-            max_mp: 30,
+            max_hp: max_hp.clamp(1, 9999) as u16,
+            max_mp: max_mp.clamp(0, 9999) as u16,
             atk: atk.clamp(1, 999) as u16,
             def: def.clamp(1, 999) as u16,
             spi: spi.clamp(1, 999) as u16,

@@ -5,7 +5,8 @@ use crate::model::{
     IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon, IrBundle, IrChipset,
     IrClass, IrCommonEvent, IrDocument, IrEnemy, IrEquipmentStats, IrInitialEquipment, IrItem,
     IrItemKind, IrLearnedSkill, IrMap, IrMapKind, IrMusic, IrPlayerStart, IrProjectMetadata,
-    IrSkill, IrSound, IrState, IrSystemConfig, IrTerrain, IrTerms, IrTroop, IrTroopMember,
+    IrSkill, IrSound, IrStatCurves, IrState, IrSystemConfig, IrTerrain, IrTerms, IrTroop,
+    IrTroopMember,
     IrUnknownChunk, IrVehicle, IrVehicleKind,
 };
 use serde_json::Value;
@@ -539,6 +540,33 @@ fn parse_maps(arr: Option<&Vec<Value>>) -> Vec<IrMap> {
         .collect()
 }
 
+fn parse_stat_curves(value: Option<&Value>) -> Option<IrStatCurves> {
+    let obj = value?.as_object()?;
+    let read_vec = |k: &str| -> Vec<i32> {
+        obj.get(k)
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().filter_map(as_i32_ref).collect())
+            .unwrap_or_default()
+    };
+    let curves = IrStatCurves {
+        max_hp: read_vec("max_hp"),
+        max_sp: read_vec("max_sp"),
+        attack: read_vec("attack"),
+        defense: read_vec("defense"),
+        spirit: read_vec("spirit"),
+        agility: read_vec("agility"),
+    };
+    if curves.max_hp.is_empty() && curves.attack.is_empty() {
+        None
+    } else {
+        Some(curves)
+    }
+}
+
+fn as_i32_ref(v: &Value) -> Option<i32> {
+    v.as_i64().and_then(|n| i32::try_from(n).ok())
+}
+
 fn parse_actors(arr: Option<&Vec<Value>>) -> Vec<IrActor> {
     arr.into_iter()
         .flatten()
@@ -583,6 +611,14 @@ fn parse_actors(arr: Option<&Vec<Value>>) -> Vec<IrActor> {
                 battle_x: as_i32(entry.get("battle_x")),
                 battle_y: as_i32(entry.get("battle_y")),
                 battler_animation_id: as_u32(entry.get("battler_animation_id")),
+                two_weapon: entry
+                    .get("two_weapon")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                exp_base: as_i32(entry.get("exp_base")),
+                exp_inflation: as_i32(entry.get("exp_inflation")),
+                exp_correction: as_i32(entry.get("exp_correction")),
+                parameters: parse_stat_curves(entry.get("parameters")),
                 initial_equipment,
                 learned_skills,
             })
@@ -708,6 +744,10 @@ fn parse_classes(arr: Option<&Vec<Value>>) -> Vec<IrClass> {
                     .get("super_guard")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                exp_base: as_i32(entry.get("exp_base")),
+                exp_inflation: as_i32(entry.get("exp_inflation")),
+                exp_correction: as_i32(entry.get("exp_correction")),
+                parameters: parse_stat_curves(entry.get("parameters")),
                 skill_count: entry
                     .get("skill_count")
                     .and_then(Value::as_u64)

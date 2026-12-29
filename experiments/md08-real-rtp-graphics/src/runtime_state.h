@@ -200,7 +200,10 @@ typedef struct {
     u16 ui_vram_tile;
     u16 system2_vram_tile;
     u16 face_vram_tile;
+    u8 face_vram_capacity;
+    u8 loaded_face_rom_slot[4];
     u8 face_pal_active;
+    u16 title_vram_tile;
     u16 battle_hero_vram_tile[MD05_MAX_PARTY];
     u16 battle_enemy_vram_tile;
     u8 last_hero_frame;
@@ -223,6 +226,10 @@ typedef struct {
 
 /* Pure party & database-driven menu domain helpers (host-testable, zero VDP dependency). */
 void runtime_party_sync_lead(PartyRuntime *party);
+u8 runtime_party_add_item_by_id(PartyRuntime *party, u16 ldb_item_id, s16 delta);
+void runtime_party_full_heal(PartyRuntime *party);
+const Md08ActorDbEntry *runtime_actor_db_for(const PartyMemberRuntime *m);
+u8 runtime_member_has_two_weapon(const PartyMemberRuntime *m);
 void runtime_party_init(PartyRuntime *party, const Md05ActorSpec *lead_actor);
 void runtime_party_init_from_ldb(PartyRuntime *party);
 u8 runtime_item_kind_to_equip_slot(u8 kind);

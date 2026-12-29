@@ -1,6 +1,6 @@
-# Matriz de Compatibilidade de Menus e Interfaces RM2K3 (P2.25)
+# Matriz de Compatibilidade de Menus e Interfaces RM2K3 (P2.25 v2 — Re-homologação `sgd-maker18.md`)
 
-Fonte estruturada: [RM2K3_MENU_COMPATIBILITY_MATRIX.json](RM2K3_MENU_COMPATIBILITY_MATRIX.json) · Catálogo: [RM2K3_MENU_CATALOG.md](RM2K3_MENU_CATALOG.md) · Arquitetura UI: [RM2K3_UI_ARCHITECTURE.md](RM2K3_UI_ARCHITECTURE.md) · Navegação: [RM2K3_MENU_NAVIGATION.json](RM2K3_MENU_NAVIGATION.json).
+Fonte estruturada: [RM2K3_MENU_COMPATIBILITY_MATRIX.json](RM2K3_MENU_COMPATIBILITY_MATRIX.json) · Catálogo: [RM2K3_MENU_CATALOG.md](RM2K3_MENU_CATALOG.md) · Arquitetura UI: [RM2K3_UI_ARCHITECTURE.md](RM2K3_UI_ARCHITECTURE.md) · Navegação: [RM2K3_MENU_NAVIGATION.json](RM2K3_MENU_NAVIGATION.json) · Pranchas v2: `RM2K3_MD_PARITY_V2_CORE.png` + `RM2K3_MD_PARITY_V2_EXTENDED.png`.
 
 | ID | Sistema | Parser / IR (`v1.5`) | Compilador MD (`ui_compiler`) | Runtime MD (SGDK) | Referência `RPG_RT.exe` | Status | Etapa |
 | --- | --- | --- | --- | --- | --- | --- | --- |

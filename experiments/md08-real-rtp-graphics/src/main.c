@@ -25,7 +25,11 @@ static void enter_title_scene(RuntimeState *rt) {
     rt->title_cursor = md07_sram_has_any_valid_save() ? 1u : 0u;
     VDP_clearSprites();
     VDP_updateSprites(0, DMA);
-    VDP_setWindowVPos(TRUE, 0);
+    VDP_setHorizontalScroll(BG_A, 0);
+    VDP_setVerticalScroll(BG_A, 0);
+    VDP_setHorizontalScroll(BG_B, 0);
+    VDP_setVerticalScroll(BG_B, 0);
+    resource_load_title_vram(&rt->resources);
     ui_render_title_screen(rt);
 }
 

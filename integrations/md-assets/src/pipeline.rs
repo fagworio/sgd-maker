@@ -1337,8 +1337,24 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
             .to_owned()
     })?;
     let backdrop = resolver.load_indexed_image(AssetCategory::Backdrop, "Grassland")?;
-    let system = resolver.load_indexed_image(AssetCategory::System, "System")?;
-    let system2 = resolver.load_indexed_image(AssetCategory::System2, "System2A")?;
+    let system_name = ir_document
+        .system
+        .as_ref()
+        .map(|s| s.system_name.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("System");
+    let system2_name = ir_document
+        .system
+        .as_ref()
+        .map(|s| s.system2_name.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("System2A");
+    let system = resolver
+        .load_indexed_image(AssetCategory::System, system_name)
+        .or_else(|_| resolver.load_indexed_image(AssetCategory::System, "System"))?;
+    let system2 = resolver
+        .load_indexed_image(AssetCategory::System2, system2_name)
+        .or_else(|_| resolver.load_indexed_image(AssetCategory::System2, "System2A"))?;
     let ui_strip_img = system_ui_palette_request_image(&system)?;
     let legacy_sys_pal = quantize_system_palette_with_text(&ui_strip_img).0;
 
@@ -2641,7 +2657,11 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
     ));
     write_tiles_c(&mut out, "md08_system2_tiles", &system2_tiles);
 
-    let compiled_ui = crate::ui_compiler::compile_ui_data_from_ir(ir_document, Some(&resolver));
+    let compiled_ui = crate::ui_compiler::compile_ui_data_from_ir(
+        ir_document,
+        Some(&resolver),
+        Some(&legacy_sys_pal),
+    );
     out.push_str(&crate::ui_compiler::emit_ui_data_c(&compiled_ui));
 
     out.push_str("#endif\n");

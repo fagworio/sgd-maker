@@ -57,7 +57,9 @@ fn palette_asset_identity(image: &DecodedAssetImage) -> PaletteAssetIdentityV1 {
         AssetCategory::Battle2 => PaletteAssetCategoryV1::Battle2,
         AssetCategory::FaceSet => PaletteAssetCategoryV1::FaceSet,
         AssetCategory::Weapon => PaletteAssetCategoryV1::Weapon,
-        AssetCategory::Panorama => PaletteAssetCategoryV1::Panorama,
+        AssetCategory::Panorama | AssetCategory::Title | AssetCategory::GameOver => {
+            PaletteAssetCategoryV1::Panorama
+        }
     };
     let origin = match &image.origin {
         AssetOrigin::ProjectLocal => PaletteAssetOriginV1::Project,

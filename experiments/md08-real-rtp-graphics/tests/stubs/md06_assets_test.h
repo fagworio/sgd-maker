@@ -116,6 +116,33 @@ static const Md08MenuCmdSpec md08_menu_commands[MD08_MENU_CMD_COUNT] = {
     { MD_MENU_CMD_QUIT,   "To Title" },
 };
 
+#define MD08_ACTOR_DB_COUNT 2u
+typedef struct {
+    u16 actor_id;
+    u16 actor_spec_index;
+    const char *name;
+    const char *title;
+    u16 class_id;
+    const char *class_name;
+    u8 two_weapon;
+    u16 initial_level;
+    s32 exp_base;
+    s32 exp_inflation;
+    s32 exp_correction;
+    u8 face_slot;
+    u16 base_hp;
+    u16 base_mp;
+    u16 base_atk;
+    u16 base_def;
+    u16 base_spi;
+    u16 base_agi;
+    u8 initial_equip_idx[5];
+} Md08ActorDbEntry;
+static const Md08ActorDbEntry md08_actors_db[MD08_ACTOR_DB_COUNT] = {
+    { 1u, 0u, "Brian", "Survivor", 1u, "Hero",   1u, 1u, 1, 677, 40, 0u, 514u, 43u, 64u, 53u, 45u, 43u, { 3u, 0xFFu, 0xFFu, 0xFFu, 0xFFu } },
+    { 2u, 1u, "Elena", "",         2u, "Cleric", 0u, 1u, 1, 677, 40, 1u, 228u, 51u, 31u, 36u, 57u, 50u, { 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu } },
+};
+
 #define MD08_STARTING_PARTY_COUNT 2u
 typedef struct {
     u16 actor_id;
@@ -132,6 +159,8 @@ static const Md08PartyInitSpec md08_starting_party[2] = {
 };
 
 #define MD08_LDB_ITEM_COUNT 9u
+#define MD08_ACTOR_MASK_BYTES 1u
+#define MD08_CLASS_MASK_BYTES 1u
 typedef struct {
     u16 id;
     const char *name;
@@ -147,19 +176,21 @@ typedef struct {
     s16 agi_bonus;
     u8 occasion_field;
     u8 occasion_battle;
-    u16 equip_actor_mask;
-    u32 equip_class_mask;
+    u8 has_actor_mask;
+    u8 has_class_mask;
+    u8 actor_mask[MD08_ACTOR_MASK_BYTES];
+    u8 class_mask[MD08_CLASS_MASK_BYTES];
 } Md08LdbItemSpec;
 static const Md08LdbItemSpec md08_ldb_items[MD08_LDB_ITEM_COUNT] = {
-    { 1u, "Potion",      "Restores 45 HP",       6u,  20u, 45u,  0u, 0u,  0, 0, 0, 0, 1u, 1u, 0xFFFFu, 0xFFFFFFFFu },
-    { 2u, "Ether",       "Restores 12 MP",       6u,  45u,  0u, 12u, 0u,  0, 0, 0, 0, 1u, 1u, 0xFFFFu, 0xFFFFFFFFu },
-    { 3u, "Antidote",    "Cures Poison state",   6u,  15u,  0u,  0u, 1u,  0, 0, 0, 0, 1u, 1u, 0xFFFFu, 0xFFFFFFFFu },
-    { 4u, "BronzeSword", "Weapon ATK+4",         1u,  60u,  0u,  0u, 0u,  4, 0, 0, 0, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
-    { 5u, "SteelBlade",  "Weapon ATK+10",        1u, 140u,  0u,  0u, 0u, 10, 0, 0, 0, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
-    { 6u, "OakShield",   "Shield DEF+5",         2u,  55u,  0u,  0u, 0u,  0, 5, 0, 0, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
-    { 7u, "LeatherArm",  "Armor DEF+6",          3u,  80u,  0u,  0u, 0u,  0, 6, 0, 0, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
-    { 8u, "IronHelm",    "Helmet DEF+3 SPI+2",   4u,  70u,  0u,  0u, 0u,  0, 3, 2, 0, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
-    { 9u, "WindRing",    "Accessory AGI+4",      5u, 110u,  0u,  0u, 0u,  0, 0, 2, 4, 0u, 0u, 0xFFFFu, 0xFFFFFFFFu },
+    { 1u, "Potion",      "Restores 45 HP",       6u,  20u, 45u,  0u, 0u,  0, 0, 0, 0, 1u, 1u, 0u, 0u, { 0x00u }, { 0x00u } },
+    { 2u, "Ether",       "Restores 12 MP",       6u,  45u,  0u, 12u, 0u,  0, 0, 0, 0, 1u, 1u, 0u, 0u, { 0x00u }, { 0x00u } },
+    { 3u, "Antidote",    "Cures Poison state",   6u,  15u,  0u,  0u, 1u,  0, 0, 0, 0, 1u, 1u, 0u, 0u, { 0x00u }, { 0x00u } },
+    { 4u, "BronzeSword", "Weapon ATK+4",         1u,  60u,  0u,  0u, 0u,  4, 0, 0, 0, 0u, 0u, 1u, 1u, { 0x03u }, { 0x03u } },
+    { 5u, "SteelBlade",  "Weapon ATK+10",        1u, 140u,  0u,  0u, 0u, 10, 0, 0, 0, 0u, 0u, 1u, 1u, { 0x03u }, { 0x03u } },
+    { 6u, "OakShield",   "Shield DEF+5",         2u,  55u,  0u,  0u, 0u,  0, 5, 0, 0, 0u, 0u, 1u, 1u, { 0x03u }, { 0x03u } },
+    { 7u, "LeatherArm",  "Armor DEF+6",          3u,  80u,  0u,  0u, 0u,  0, 6, 0, 0, 0u, 0u, 1u, 1u, { 0x03u }, { 0x03u } },
+    { 8u, "IronHelm",    "Helmet DEF+3 SPI+2",   4u,  70u,  0u,  0u, 0u,  0, 3, 2, 0, 0u, 0u, 1u, 1u, { 0x03u }, { 0x03u } },
+    { 9u, "WindRing",    "Accessory AGI+4",      5u, 110u,  0u,  0u, 0u,  0, 0, 2, 4, 0u, 0u, 1u, 1u, { 0x03u }, { 0x03u } },
 };
 
 typedef struct {
@@ -184,9 +215,18 @@ static const Md08TermsSpec md08_terms = {
     { "ATK", "DEF", "INT", "AGI" }
 };
 
+static const u16 md08_menu_system_pal[16] = { 0 };
 #define MD08_FACE_COUNT 0u
 #define MD08_FACE_TILES_PER_PORTRAIT 36u
 static const u16 md08_face_pal[16] = { 0 };
+typedef struct {
+    const char *face_name;
+    u8 face_index;
+    u8 slot;
+} Md08FaceLookupDef;
+static const Md08FaceLookupDef md08_face_lookup[1] = { { "", 0u, 0xFFu } };
 static const u32 md08_face_tiles[1][36][8] = { { { 0 } } };
+#define MD08_HAS_TITLE_GFX 0
+#define MD08_TITLE_TILE_COUNT 0
 
 #endif

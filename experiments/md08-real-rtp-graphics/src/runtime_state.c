@@ -46,54 +46,75 @@ void runtime_party_sync_lead(PartyRuntime *party) {
     party->equipped_shield_idx = lead->equipped_slots[EQUIP_SLOT_SHIELD];
 }
 
+const Md08ActorDbEntry *runtime_actor_db_for(const PartyMemberRuntime *m) {
+    if (!m || MD08_ACTOR_DB_COUNT == 0) return &md08_actors_db[0];
+    u16 idx = (m->actor_spec_index < MD08_ACTOR_DB_COUNT) ? m->actor_spec_index : 0u;
+    return &md08_actors_db[idx];
+}
+
+u8 runtime_member_has_two_weapon(const PartyMemberRuntime *m) {
+    const Md08ActorDbEntry *db = runtime_actor_db_for(m);
+    return db ? db->two_weapon : 0u;
+}
+
 void runtime_party_init_from_ldb(PartyRuntime *party) {
     memset(party, 0, sizeof(*party));
     u8 count = (u8)MD08_STARTING_PARTY_COUNT;
     if (count == 0) count = 1;
     if (count > MD05_MAX_PARTY) count = MD05_MAX_PARTY;
     party->member_count = count;
-    party->gold = 500;
+    party->gold = 0; /* Real RM2K3 initial state: gold comes from LDB/events, never hardcoded. */
     party->wait_mode = 1;
 
     for (u8 i = 0; i < count; i++) {
         const Md08PartyInitSpec *init = &md08_starting_party[i];
-        u16 spec_idx = (init->actor_spec_index < MD05_ACTOR_COUNT) ? init->actor_spec_index : 0u;
-        const Md05ActorSpec *actor = &md05_actors[spec_idx];
+        u16 spec_idx = (init->actor_spec_index < MD08_ACTOR_DB_COUNT) ? init->actor_spec_index : 0u;
+        const Md08ActorDbEntry *db = &md08_actors_db[spec_idx];
         PartyMemberRuntime *m = &party->members[i];
         m->actor_spec_index = spec_idx;
-        m->class_id = init->class_id;
-        m->face_slot = init->face_slot;
+        m->class_id = db->class_id;
+        m->face_slot = db->face_slot;
         m->row = 0;
         m->status_flags = 0;
-        m->max_hp = actor->max_hp;
-        m->hp = (s16)actor->max_hp;
-        m->max_mp = actor->max_mp;
-        m->mp = (s16)actor->max_mp;
-        m->atk_base = actor->atk;
-        m->def_base = actor->def;
-        m->spi_base = actor->spi;
-        m->agi_base = actor->agi;
-        m->level = (init->initial_level > 0) ? init->initial_level : 1u;
+        m->max_hp = db->base_hp;
+        m->hp = (s16)db->base_hp;
+        m->max_mp = db->base_mp;
+        m->mp = (s16)db->base_mp;
+        m->atk_base = db->base_atk;
+        m->def_base = db->base_def;
+        m->spi_base = db->base_spi;
+        m->agi_base = db->base_agi;
+        m->level = (db->initial_level > 0) ? db->initial_level : 1u;
         m->exp = 0;
         for (u8 s = 0; s < MD07_EQUIP_SLOT_COUNT; s++) {
-            u8 eq_idx = init->initial_equip_idx[s];
+            u8 eq_idx = db->initial_equip_idx[s];
             m->equipped_slots[s] = (eq_idx < MD08_LDB_ITEM_COUNT) ? eq_idx : 0xFFu;
         }
     }
+    runtime_party_sync_lead(party);
+}
 
-    /* Seed initial usable items from real LDB catalog (consumables + sample gear in bag)
-     * without relying on hardcoded default_md07_items(). */
-    u8 med_seeded = 0;
-    u8 eq_seeded = 0;
+u8 runtime_party_add_item_by_id(PartyRuntime *party, u16 ldb_item_id, s16 delta) {
+    if (!party || ldb_item_id == 0 || delta == 0) return 0;
     for (u8 i = 0; i < MD08_LDB_ITEM_COUNT && i < MD08_MAX_RUNTIME_INV; i++) {
-        const Md08LdbItemSpec *it = &md08_ldb_items[i];
-        if (it->kind == ITEM_KIND_MEDICINE && med_seeded < 4u && (it->hp_restore > 0 || it->mp_restore > 0 || it->cures_poison)) {
-            party->inv_qty[i] = 2;
-            med_seeded++;
-        } else if (runtime_item_kind_to_equip_slot(it->kind) != 0xFFu && eq_seeded < 6u) {
-            party->inv_qty[i] = 1;
-            eq_seeded++;
+        if (md08_ldb_items[i].id == ldb_item_id) {
+            s16 next = (s16)party->inv_qty[i] + delta;
+            if (next < 0) next = 0;
+            if (next > 99) next = 99;
+            party->inv_qty[i] = (u8)next;
+            return 1;
         }
+    }
+    return 0;
+}
+
+void runtime_party_full_heal(PartyRuntime *party) {
+    if (!party) return;
+    for (u8 i = 0; i < party->member_count; i++) {
+        PartyMemberRuntime *m = &party->members[i];
+        m->hp = (s16)m->max_hp;
+        m->mp = (s16)m->max_mp;
+        m->status_flags = 0;
     }
     runtime_party_sync_lead(party);
 }
@@ -113,16 +134,24 @@ void runtime_party_init(PartyRuntime *party, const Md05ActorSpec *lead_actor) {
     }
 }
 
+static u8 bitset_test(const u8 *mask, u16 byte_len, u16 bit_index) {
+    u16 byte_idx = (u16)(bit_index >> 3);
+    if (byte_idx >= byte_len) return 0;
+    return (u8)((mask[byte_idx] >> (bit_index & 7u)) & 1u);
+}
+
 u8 runtime_member_can_equip_item(const PartyMemberRuntime *m, u8 item_idx) {
     if (!m || item_idx >= MD08_LDB_ITEM_COUNT) return 0;
     const Md08LdbItemSpec *it = &md08_ldb_items[item_idx];
     if (runtime_item_kind_to_equip_slot(it->kind) == 0xFFu) return 0;
-    if (m->class_id > 0 && m->class_id <= 32u) {
-        u32 bit = 1u << (m->class_id - 1u);
-        if ((it->equip_class_mask & bit) == 0) return 0;
-    } else if (m->actor_spec_index < 16u) {
-        u16 bit = (u16)(1u << m->actor_spec_index);
-        if ((it->equip_actor_mask & bit) == 0) return 0;
+    const Md08ActorDbEntry *db = runtime_actor_db_for(m);
+    if (it->has_actor_mask) {
+        u16 a_bit = (db && db->actor_id > 0) ? (u16)(db->actor_id - 1u) : m->actor_spec_index;
+        if (!bitset_test(it->actor_mask, MD08_ACTOR_MASK_BYTES, a_bit)) return 0;
+    }
+    if (it->has_class_mask && m->class_id > 0) {
+        u16 c_bit = (u16)(m->class_id - 1u);
+        if (!bitset_test(it->class_mask, MD08_CLASS_MASK_BYTES, c_bit)) return 0;
     }
     return 1;
 }
@@ -180,7 +209,13 @@ u16 runtime_party_agi_bonus(const PartyRuntime *party) {
 }
 
 u32 runtime_member_next_level_exp(const PartyMemberRuntime *m) {
-    return (u32)(m->level * 50u);
+    if (!m || m->level == 0 || m->level >= 99u) return 0u;
+    const Md08ActorDbEntry *db = runtime_actor_db_for(m);
+    s32 base = db ? db->exp_base : 300;
+    s32 infl = db ? db->exp_inflation : 300;
+    s32 corr = db ? db->exp_correction : 0;
+    s32 delta = base + (s32)m->level * infl + corr;
+    return (delta > 0) ? (u32)delta : 1u;
 }
 
 u32 runtime_party_next_level_exp(const PartyRuntime *party) {
@@ -201,10 +236,12 @@ u8 runtime_party_collect_member_slot_items(const PartyRuntime *party, u8 member_
     u8 count = 0;
     if (member_slot >= party->member_count || slot >= MD07_EQUIP_SLOT_COUNT) return 0;
     const PartyMemberRuntime *m = &party->members[member_slot];
+    u8 two_w = runtime_member_has_two_weapon(m);
     for (u8 i = 0; i < MD08_LDB_ITEM_COUNT && i < MD08_MAX_RUNTIME_INV && count < max_out; i++) {
-        if (party->inv_qty[i] > 0
-            && runtime_item_kind_to_equip_slot(md08_ldb_items[i].kind) == slot
-            && runtime_member_can_equip_item(m, i)) {
+        if (party->inv_qty[i] == 0) continue;
+        u8 item_slot = runtime_item_kind_to_equip_slot(md08_ldb_items[i].kind);
+        u8 slot_ok = (item_slot == slot) || (slot == EQUIP_SLOT_SHIELD && two_w && md08_ldb_items[i].kind == ITEM_KIND_WEAPON);
+        if (slot_ok && runtime_member_can_equip_item(m, i)) {
             out_indices[count++] = i;
         }
     }
@@ -235,12 +272,15 @@ void runtime_party_preview_member_equip_delta(
             cur_spi = md08_ldb_items[cur].spi_bonus;
             cur_agi = md08_ldb_items[cur].agi_bonus;
         }
-        if (candidate_item_idx < MD08_LDB_ITEM_COUNT
-            && runtime_item_kind_to_equip_slot(md08_ldb_items[candidate_item_idx].kind) == slot) {
-            new_atk = md08_ldb_items[candidate_item_idx].atk_bonus;
-            new_def = md08_ldb_items[candidate_item_idx].def_bonus;
-            new_spi = md08_ldb_items[candidate_item_idx].spi_bonus;
-            new_agi = md08_ldb_items[candidate_item_idx].agi_bonus;
+        if (candidate_item_idx < MD08_LDB_ITEM_COUNT) {
+            u8 item_slot = runtime_item_kind_to_equip_slot(md08_ldb_items[candidate_item_idx].kind);
+            u8 two_w = runtime_member_has_two_weapon(&party->members[member_slot]);
+            if (item_slot == slot || (slot == EQUIP_SLOT_SHIELD && two_w && md08_ldb_items[candidate_item_idx].kind == ITEM_KIND_WEAPON)) {
+                new_atk = md08_ldb_items[candidate_item_idx].atk_bonus;
+                new_def = md08_ldb_items[candidate_item_idx].def_bonus;
+                new_spi = md08_ldb_items[candidate_item_idx].spi_bonus;
+                new_agi = md08_ldb_items[candidate_item_idx].agi_bonus;
+            }
         }
     }
     if (d_atk) *d_atk = (s16)(new_atk - cur_atk);
@@ -312,9 +352,13 @@ u8 runtime_party_equip_member_slot(PartyRuntime *party, u8 member_slot, u8 slot,
         return 1;
     }
     if (item_idx >= MD08_LDB_ITEM_COUNT || item_idx >= MD08_MAX_RUNTIME_INV) return 0;
-    if (runtime_item_kind_to_equip_slot(md08_ldb_items[item_idx].kind) != slot) {
-        if (out_msg) sprintf(out_msg, "Wrong slot for item!");
-        return 0;
+    {
+        u8 item_slot = runtime_item_kind_to_equip_slot(md08_ldb_items[item_idx].kind);
+        u8 two_w = runtime_member_has_two_weapon(m);
+        if (item_slot != slot && !(slot == EQUIP_SLOT_SHIELD && two_w && md08_ldb_items[item_idx].kind == ITEM_KIND_WEAPON)) {
+            if (out_msg) sprintf(out_msg, "Wrong slot for item!");
+            return 0;
+        }
     }
     if (!runtime_member_can_equip_item(m, item_idx)) {
         if (out_msg) sprintf(out_msg, "Actor cannot equip!");

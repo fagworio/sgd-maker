@@ -194,6 +194,21 @@ fn parse_raw_command(code: i32, indent: i32, text: String, params: Vec<i32>) -> 
             target_id: p(0).max(0) as u32,
             step_count: params.len().saturating_sub(4).min(255) as u8,
         },
+        10310 => IrEventCommand::ChangeGold {
+            decrease: p(0) != 0,
+            amount: p(2).max(0) as u32,
+        },
+        10320 => IrEventCommand::ChangeItems {
+            decrease: p(0) != 0,
+            item_id: p(2).max(1) as u32,
+            amount: p(4).max(1) as u32,
+        },
+        10490 => IrEventCommand::FullHeal,
+        10720 => IrEventCommand::CallShop {
+            goods: params.iter().skip(4).copied().filter(|&v| v > 0).map(|v| v as u32).collect(),
+        },
+        11930 => IrEventCommand::ChangeMenuAccess { allow: p(0) != 0 },
+        11950 => IrEventCommand::OpenMainMenu,
         11960 => IrEventCommand::ChangeMenuAccess { allow: p(0) != 0 },
         12330 if p(0) == 0 => IrEventCommand::CallCommonEvent {
             common_event_id: p(1).max(1) as u32,

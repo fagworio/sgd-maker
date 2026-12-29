@@ -12,9 +12,10 @@ pub use model::{
     IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrEnemy, IrEquipmentStats, IrEventCommand,
     IrEventLayer, IrEventPage, IrEventTrigger, IrInitialEquipment, IrItem, IrItemKind,
     IrLearnedSkill, IrMap, IrMapEvent, IrMapKind, IrMoveCommand, IrMoveRoute, IrMusic,
-    IrNpcGraphic, IrPageCondition, IrPlayerStart, IrProjectMetadata, IrSkill, IrSound, IrState,
-    IrSwitchOp, IrSystemConfig, IrTerrain, IrTerms, IrTroop, IrTroopMember, IrUnknownChunk,
-    IrVariableOp, IrVariableOperand, IrVehicle, IrVehicleKind,
+    IrNpcGraphic, IrPageCondition, IrPlayerStart, IrProjectMetadata, IrSkill, IrSound, IrStatCurves,
+    IrState, IrSwitchOp, IrSystemConfig, IrTerrain, IrTerms, IrTroop, IrTroopMember,
+    IrUnknownChunk, IrVariableOp, IrVariableOperand, IrVehicle, IrVehicleKind,
+    rm2k3_exp_to_next_level,
 };
 pub use reader::{IrError, load_ir_from_project};
 
@@ -165,6 +166,7 @@ mod tests {
                 initial_equipment: None,
                 learned_skills: Vec::new(),
                 face_index: None,
+                ..Default::default()
             });
         }
         bundle.document.items.push(IrItem {

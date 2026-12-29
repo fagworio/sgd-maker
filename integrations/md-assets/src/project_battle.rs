@@ -318,6 +318,7 @@ mod tests {
                 initial_equipment: None,
                 learned_skills: vec![],
                 face_index: None,
+                ..Default::default()
             }],
             classes: vec![],
             skills: vec![],

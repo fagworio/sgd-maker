@@ -39,9 +39,15 @@ static void test_party_domain(void) {
     assert(party.level == 1);
     assert(party.hp == (s16)md05_actors[0].max_hp);
     assert(party.mp == (s16)md05_actors[0].max_mp);
-    assert(party.gold == 500);
+    assert(party.gold == 0); /* Real RM2K3 initial state: gold is never hardcoded. */
+    assert(runtime_member_next_level_exp(&party.members[0]) == 718u); /* RM2K3 curve (1, 677, 40) */
     assert(runtime_party_atk_bonus(&party) == 4); /* BronzeSword */
     assert(runtime_party_def_bonus(&party) == 0);
+
+    /* Populate inventory through event-driven helper (same path as OP_CHANGE_ITEMS). */
+    for (u16 id = 1; id <= MD07_ITEM_COUNT; id++) {
+        assert(runtime_party_add_item_by_id(&party, id, 2) == 1);
+    }
 
     /* Use potion to recover HP without exceeding max_hp. */
     party.members[0].hp = 50;
@@ -77,8 +83,10 @@ static void test_party_domain(void) {
     runtime_party_preview_equip_delta(&party, EQUIP_SLOT_WEAPON, 4, &da, &dd, &ds, &dg);
     assert(da == 6 && dd == 0 && ds == 0 && dg == 0);
 
-    /* Equip across all 5 slots and verify cumulative ATK/DEF/SPI/AGI bonuses. */
+    /* Equip across all 5 slots (including two_weapon off-hand Weapon!) and verify bonuses. */
     assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_WEAPON, 4, msg) == 1);    /* SteelBlade +10 ATK */
+    assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_SHIELD, 3, msg) == 1);    /* Two-weapon: BronzeSword +4 ATK in slot 2 */
+    assert(runtime_party_atk_bonus(&party) == 14);
     assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_SHIELD, 5, msg) == 1);    /* OakShield +5 DEF */
     assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_ARMOR, 6, msg) == 1);     /* LeatherArmor +6 DEF */
     assert(runtime_party_equip_in_slot(&party, EQUIP_SLOT_HELMET, 7, msg) == 1);    /* IronHelm +3 DEF +2 SPI */
@@ -107,18 +115,18 @@ static void test_party_domain(void) {
     assert(party.hp > 70);
     assert(runtime_party_cast_field_skill(&party, &heal_sk, msg) == 0);
 
-    /* Battle rewards + level up. */
+    /* Battle rewards + level up using real RM2K3 EXP curve (718 -> level 2 with 10 remainder). */
     BattleContext bc;
     memset(&bc, 0, sizeof(bc));
     bc.party[0].active = 1;
     bc.party[0].hp = 70;
     bc.party[0].mp = 10;
-    bc.total_exp = 60;
+    bc.total_exp = 728;
     bc.total_gold = 35;
     runtime_party_commit_battle_rewards(&party, &bc);
     assert(party.level == 2);
     assert(party.exp == 10);
-    assert(party.gold == 535);
+    assert(party.gold == 35);
     assert(party.hp == (s16)party.max_hp);
 
     /* Defeat recovers cleanly in town. */

@@ -690,6 +690,48 @@ static u8 step_menu_input(RuntimeState *rt, u16 edge) {
             max_cur = MD08_SRAM_SLOTS - 1u;
         }
 
+        u8 left = (u8)((edge & BUTTON_LEFT) != 0);
+        u8 right = (u8)((edge & BUTTON_RIGHT) != 0);
+        if (rt->menu.page == MENU_ITEM) {
+            if (left && rt->menu.cursor > 0) {
+                rt->menu.cursor--;
+                rt->menu.msg[0] = '\0';
+                audio_play_sfx(BSFX_CURSOR);
+                rt->menu.dirty = 1;
+            } else if (right && rt->menu.cursor < max_cur) {
+                rt->menu.cursor++;
+                rt->menu.msg[0] = '\0';
+                audio_play_sfx(BSFX_CURSOR);
+                rt->menu.dirty = 1;
+            } else if (up && rt->menu.cursor >= 2u) {
+                rt->menu.cursor -= 2u;
+                rt->menu.msg[0] = '\0';
+                audio_play_sfx(BSFX_CURSOR);
+                rt->menu.dirty = 1;
+            } else if (down && (u8)(rt->menu.cursor + 2u) <= max_cur) {
+                rt->menu.cursor += 2u;
+                rt->menu.msg[0] = '\0';
+                audio_play_sfx(BSFX_CURSOR);
+                rt->menu.dirty = 1;
+            } else if (confirm) {
+                if (inv_count > 0 && rt->menu.cursor < inv_count) {
+                    u8 it_idx = items[rt->menu.cursor];
+                    if (md08_ldb_items[it_idx].kind == ITEM_KIND_MEDICINE) {
+                        rt->menu.pending_item_idx = it_idx;
+                        rt->menu.page = MENU_ITEM_TARGET;
+                        rt->menu.cursor = 0;
+                        rt->menu.msg[0] = '\0';
+                        audio_play_sfx(BSFX_CONFIRM);
+                    } else {
+                        sprintf(rt->menu.msg, "Use EQUIP for %.16s", md08_ldb_items[it_idx].name);
+                        audio_play_sfx(BSFX_ERROR);
+                    }
+                }
+                rt->menu.dirty = 1;
+            }
+            if (rt->menu.dirty) ui_render_menu_window(rt);
+            return 0;
+        }
         if (up && rt->menu.cursor > 0) {
             rt->menu.cursor--;
             rt->menu.msg[0] = '\0';
@@ -835,6 +877,45 @@ u8 explore_scene_step_frame(RuntimeState *rt, u16 joy, u16 edge) {
     }
 
     vm_step_frame(&rt->vm, joy, rt->prev_joy);
+    /* Drain real RM2K3 event side-effects (ChangeGold, ChangeItems, FullHeal, CallShop, OpenMenu). */
+    if (rt->vm.pending_gold_delta != 0) {
+        s32 next_g = (s32)rt->party.gold + rt->vm.pending_gold_delta;
+        rt->party.gold = (next_g > 0) ? (u32)next_g : 0u;
+        rt->vm.pending_gold_delta = 0;
+    }
+    if (rt->vm.pending_item_op_count > 0) {
+        for (u8 i = 0; i < rt->vm.pending_item_op_count; i++) {
+            runtime_party_add_item_by_id(&rt->party, rt->vm.pending_item_ids[i], rt->vm.pending_item_deltas[i]);
+        }
+        rt->vm.pending_item_op_count = 0;
+    }
+    if (rt->vm.pending_full_heal) {
+        runtime_party_full_heal(&rt->party);
+        rt->vm.pending_full_heal = 0;
+    }
+    if (rt->vm.pending_shop_count > 0) {
+        u8 gc = 0;
+        for (u8 i = 0; i < rt->vm.pending_shop_count && gc < 12u; i++) {
+            u16 gid = rt->vm.pending_shop_goods[i];
+            for (u8 j = 0; j < MD08_LDB_ITEM_COUNT; j++) {
+                if (md08_ldb_items[j].id == gid) {
+                    rt->menu.shop_goods[gc++] = j;
+                    break;
+                }
+            }
+        }
+        rt->menu.shop_goods_count = gc;
+        rt->vm.pending_shop_count = 0;
+        rt->vm.state = VM_STATE_WAIT_MENU;
+        open_menu_page(rt, MENU_SHOP, 1);
+        return 0;
+    }
+    if (rt->vm.pending_open_main_menu) {
+        rt->vm.pending_open_main_menu = 0;
+        rt->vm.state = VM_STATE_WAIT_MENU;
+        open_menu_page(rt, MENU_ROOT, 1);
+        return 0;
+    }
     if (rt->vm.state_dirty) {
         vm_refresh_map_npcs(&rt->vm, rt->explore.map_index);
         explore_scene_update_sprites_and_hud(rt);
@@ -862,6 +943,15 @@ u8 explore_scene_step_frame(RuntimeState *rt, u16 joy, u16 edge) {
 
     if (rt->vm.state == VM_STATE_IDLE) {
         if (rt->explore.dialog_open) ui_render_dialog_window(rt);
+
+        /* RM2K3 AutoStart (trigger == 3): execute active autostart event page before player input. */
+        for (u8 i = 0; i < rt->vm.active_npc_count; i++) {
+            s16 p_idx = rt->vm.npcs[i].active_page_index;
+            if (p_idx >= 0 && md04_pages[p_idx].trigger == 3u) {
+                vm_start_page(&rt->vm, (u16)p_idx);
+                return 0;
+            }
+        }
 
         if (explore_step_tile_movement(&rt->explore)) {
             explore_scene_update_camera(rt);
