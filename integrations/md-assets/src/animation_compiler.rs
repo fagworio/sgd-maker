@@ -1345,6 +1345,27 @@ mod tests {
     }
 
     #[test]
+    fn rejects_missing_animation_atlas_during_memory_planning() {
+        let compiled = compile_animations(&fixture()).unwrap();
+
+        let error = plan_animation_memory(&[], &compiled).unwrap_err();
+
+        assert!(error.contains("has no compiled atlas"));
+    }
+
+    #[test]
+    fn rejects_tile_reference_outside_compiled_atlas_during_memory_planning() {
+        let document = fixture();
+        let compiled = compile_animations(&document).unwrap();
+        let mut atlas = opaque_animation_atlas(&document);
+        atlas[0].tile_refs[0].tile_index = 2;
+
+        let error = plan_animation_memory(&atlas, &compiled).unwrap_err();
+
+        assert!(error.contains("tile index 2 is outside atlas"));
+    }
+
+    #[test]
     fn preserves_battler_pose_and_independent_weapon_references() {
         let mut document = fixture();
         document.battler_animations.push(IrBattlerAnimation {
