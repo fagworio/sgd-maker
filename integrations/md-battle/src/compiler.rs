@@ -41,6 +41,7 @@ pub struct CompiledBattlerActor {
 pub struct CompiledSkill {
     pub skill_id: u32,
     pub name: String,
+    pub animation_id: Option<u16>,
     pub scope: u8, // 0=enemy, 1=enemies, 2=self, 3=ally, 4=party
     pub mp_cost: u16,
     pub power: i16,
@@ -189,11 +190,25 @@ pub fn compile_battle_database(
         let scope = sk.scope.unwrap_or(0).clamp(0, 4) as u8;
         let is_heal = matches!(scope, 2..=4);
         let name = validate_ascii_name("skill", sk.id, &sk.name)?;
+        let animation_id = sk
+            .animation_id
+            .map(|id| {
+                u16::try_from(id).map_err(|_| {
+                    format!(
+                        "skill id={} ({}) has invalid animation_id={id}; expected 0..={}",
+                        sk.id,
+                        sk.name,
+                        u16::MAX
+                    )
+                })
+            })
+            .transpose()?;
         let idx = compiled_skills.len() as u16;
         skill_idx_by_id.insert(sk.id, idx);
         compiled_skills.push(CompiledSkill {
             skill_id: sk.id,
             name,
+            animation_id,
             scope,
             mp_cost: sk.sp_cost.unwrap_or(0).clamp(0, 999) as u16,
             power: sk.power.unwrap_or(0).clamp(-9999, 9999) as i16,
@@ -472,7 +487,7 @@ pub fn compile_battle_database(
     }
 
     let rom_battle_tables_bytes = compiled_actors.len() * 40
-        + compiled_skills.len() * 32
+        + compiled_skills.len() * 36
         + compiled_states.len() * 28
         + compiled_enemies.len() * 36
         + compiled_troops.len() * 36;

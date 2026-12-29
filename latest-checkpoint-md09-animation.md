@@ -1,5 +1,12 @@
 # Checkpoint MD09.02 — compilador e compatibilidade de animações
 
+## Continuação: ABI de referência de skill e gates (2026-12-29)
+
+- Estado permanece `IN_PROGRESS`. Nesta continuação, `CompiledSkill.animation_id: Option<u16>` propaga o ID de animação para `Md05SkillSpec` com `has_animation_id`; IDs negativos e acima de u16 falham no compilador. O teste fixture C mantém ABI alinhado. Alterações locais ainda não commitadas: `integrations/md-battle/src/compiler.rs`, `src/codegen.rs`, `tests/md05_battle_compiler.rs` e `experiments/md08-real-rtp-graphics/tests/md05_fsm_fixture.h`.
+- Verificações: testes MD05 do crate `md-battle` (8 unitários + 3 matriz) passaram; `make assets` passou na QA Fixture + RTP; `make test` passou (layout, battle FSM, event VM, runtime modules e 4 testes do linker); `make build` passou. ROM SHA-256 atual `4c04af87edde2571df3e6a8de5e69b629a3ae1d3786506d9e8e31866779eaff0`. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace` passaram.
+- Limite funcional: o header C conserva os IDs das habilidades, mas `battle_scene.c` ainda não carrega nem renderiza o pacote MD09. O manifesto/atlas sidecar segue fora do consumo do runtime; não declarar playback ou paridade visual. LAB-A..K com edição/readback no editor e Battle2 real seguem pendentes, além de PAL.02 e limites físicos de SAT/streaming.
+- Atualizados `docs/DEVLOG.md` e `docs/ROADMAP_CONSOLIDADO.md` para refletir evidências e gate pendente. Sem push remoto.
+
 - **Estado:** `IN_PROGRESS`; o objetivo completo permanece ativo. Há 17 commits MD09 na branch isolada após este checkpoint: `6338469` adiciona o gate SAT opt-in, os testes CLI LAB-J e os registros de evidência desta retomada. Nenhum push ao remoto.
 - **Baseline/branch/worktree:** `98aea78d257894765f426e36b9f71a013ebcb397`, `feat/md09-animation-compiler`, `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`. Nesta fatia, locks `shared-architecture` e `megadrive` foram adquiridos antes da edição e liberados após commit e readback do checkpoint.
 - **Implementado:** contrato `md09.02.v3`, integrado a `experiments/md08-real-rtp-graphics/Makefile` e ao manifesto unificado; preserva identidade, frames/células/timings e referências de ator/classe/item/equipamento/skill/state/enemy/troop; resolve assets pelo resolver canônico; extrai BattleCharSet, BattleWeapon e Monster; compila Battle/Battle2 para referências de célula, PAL.02, atlas 4bpp e deduplicação com flips. Cell refs distinguem largura do recorte e stride da folha.

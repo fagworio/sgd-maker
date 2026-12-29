@@ -68,7 +68,7 @@ fn sample_battle_doc() -> IrDocument {
                 sp_cost: Some(4),
                 power: Some(18),
                 hit: Some(100),
-                animation_id: None,
+                animation_id: Some(4),
                 switch_id: None,
                 occasion_field: None,
                 occasion_battle: None,
@@ -229,6 +229,8 @@ fn md05_03_compiles_deterministic_battle_tables_and_equipment_stats() {
     assert_eq!(b1.actors[0].agi, 22 + 3);
     assert!(b1.actors[0].super_guard);
     assert_eq!(b1.skills[0].state_id, 2);
+    assert_eq!(b1.skills[0].animation_id, Some(4));
+    assert_eq!(b1.skills[1].animation_id, None);
     assert!(b1.budget.rom_fits);
     assert!(b1.budget.ram_fits);
 
@@ -236,9 +238,27 @@ fn md05_03_compiles_deterministic_battle_tables_and_equipment_stats() {
     assert!(hdr.contains("MD05_BATTLE_ASSETS_H"));
     assert!(hdr.contains("SteelBlade") || hdr.contains("Alex"));
     assert!(hdr.contains("PoisonStrike"));
+    assert!(hdr.contains("u16 animation_id;"));
+    assert!(hdr.contains("u8 has_animation_id;"));
+    assert!(hdr.contains("{ \"PoisonStrike\", 0, 4, 18, 100, 0, 3, 4, 2, 2, 4, 1 },"));
     assert!(hdr.contains("Goblin"));
     assert!(hdr.contains("u8 auto_alignment;"));
     assert!(hdr.contains("{ \"GoblinDuo\", 0, 2,"));
+}
+
+#[test]
+fn rejects_skill_animation_ids_outside_runtime_range() {
+    let mut negative = sample_battle_doc();
+    negative.skills[0].animation_id = Some(-1);
+    let error = compile_battle_database(&negative, UnsupportedBattlePolicy::Reject)
+        .expect_err("negative animation IDs must fail closed");
+    assert!(error.contains("invalid animation_id=-1"));
+
+    let mut too_large = sample_battle_doc();
+    too_large.skills[0].animation_id = Some(i32::from(u16::MAX) + 1);
+    let error = compile_battle_database(&too_large, UnsupportedBattlePolicy::Reject)
+        .expect_err("animation IDs wider than the C runtime field must fail closed");
+    assert!(error.contains("expected 0..=65535"));
 }
 
 #[test]

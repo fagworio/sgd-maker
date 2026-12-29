@@ -37,6 +37,8 @@ typedef struct {
     u8 magical_rate;
     u8 variance;
     u16 state_id;
+    u16 animation_id;
+    u8 has_animation_id;
 } Md05SkillSpec;
 
 typedef struct {
@@ -84,7 +86,7 @@ static const Md05ActorSpec md05_actors[MD05_ACTOR_COUNT] = {
 };
 
 static const Md05SkillSpec md05_skills[MD05_SKILL_COUNT] = {
-    { "TestSpell", 0, 4, 20, 100, 0, 3, 4, 2, 0 }
+    { "TestSpell", 0, 4, 20, 100, 0, 3, 4, 2, 0, 0, 0 }
 };
 
 static const Md05StateSpec md05_states[MD05_STATE_COUNT] = {

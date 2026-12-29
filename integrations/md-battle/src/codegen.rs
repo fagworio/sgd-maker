@@ -46,6 +46,8 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
     out.push_str("    u8 magical_rate;\n");
     out.push_str("    u8 variance;\n");
     out.push_str("    u16 state_id;\n");
+    out.push_str("    u16 animation_id;\n");
+    out.push_str("    u8 has_animation_id;\n");
     out.push_str("} Md05SkillSpec;\n\n");
 
     out.push_str("typedef struct {\n");
@@ -128,12 +130,12 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
         compiled.skills.len().max(1)
     );
     if compiled.skills.is_empty() {
-        out.push_str("    { \"None\", 0, 0, 0, 100, 0, 0, 0, 0, 0 }\n");
+        out.push_str("    { \"None\", 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0 }\n");
     } else {
         for s in &compiled.skills {
             let _ = writeln!(
                 out,
-                "    {{ \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {} }},",
+                "    {{ \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {} }},",
                 s.name,
                 s.scope,
                 s.mp_cost,
@@ -143,7 +145,9 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
                 s.physical_rate,
                 s.magical_rate,
                 s.variance,
-                s.state_id
+                s.state_id,
+                s.animation_id.unwrap_or(0),
+                u8::from(s.animation_id.is_some())
             );
         }
     }
