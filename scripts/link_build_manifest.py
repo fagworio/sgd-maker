@@ -7,11 +7,23 @@ import argparse
 import hashlib
 import json
 import pathlib
+import re
 import sys
 
 
 SCHEMA = "sgd.md_unified_build_manifest.v1"
-RUNTIME_ABI_VERSION = 1
+
+
+def runtime_abi_version(runtime_header: pathlib.Path) -> int:
+    source = runtime_header.read_text(encoding="utf-8")
+    match = re.search(
+        r"^\s*#define\s+MD08_RUNTIME_ABI_VERSION\s+(\d+)u?\s*$",
+        source,
+        flags=re.MULTILINE,
+    )
+    if match is None:
+        raise ValueError(f"missing or invalid MD08_RUNTIME_ABI_VERSION in {runtime_header}")
+    return int(match.group(1))
 
 
 def sha256_file(path: pathlib.Path) -> str:
@@ -33,6 +45,7 @@ def main() -> int:
     md07_report_path = exp / "build/md07_budget_report.json"
     md06_header_path = exp / "build/md06_assets.h"
     md07_header_path = exp / "build/md07_inventory.h"
+    runtime_header_path = exp / "src/runtime_state.h"
     md09_manifest_path = exp / "build/md09_animation_manifest.json"
     res_manifest_path = exp / "res/resources.res"
 
@@ -41,6 +54,7 @@ def main() -> int:
         md07_report_path,
         md06_header_path,
         md07_header_path,
+        runtime_header_path,
         md09_manifest_path,
         res_manifest_path,
     ):
@@ -51,6 +65,11 @@ def main() -> int:
     md06_report = json.loads(md06_report_path.read_text(encoding="utf-8"))
     md07_report = json.loads(md07_report_path.read_text(encoding="utf-8"))
     md09_manifest = json.loads(md09_manifest_path.read_text(encoding="utf-8"))
+    try:
+        abi_version = runtime_abi_version(runtime_header_path)
+    except (OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     if md09_manifest.get("schema_version") != "sgd.md09_compiled_animation_manifest.v2":
         print("unsupported MD09 animation manifest schema", file=sys.stderr)
         return 2
@@ -118,7 +137,7 @@ def main() -> int:
 
     unified = {
         "schema": SCHEMA,
-        "runtime_abi_version": RUNTIME_ABI_VERSION,
+        "runtime_abi_version": abi_version,
         "backend_id": "megadrive-sgdk",
         "backend_version": "1.0",
         "ir_version": "1.5",

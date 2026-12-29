@@ -21,8 +21,13 @@ class LinkBuildManifestTests(unittest.TestCase):
         self.exp = pathlib.Path(self.temp.name)
         build = self.exp / "build"
         res = self.exp / "res"
+        src = self.exp / "src"
         build.mkdir()
         res.mkdir()
+        src.mkdir()
+        (src / "runtime_state.h").write_text(
+            "#define MD08_RUNTIME_ABI_VERSION 3u\n", encoding="utf-8"
+        )
         (build / "md06_assets.h").write_text("/* fixture */\n", encoding="utf-8")
         (build / "md07_inventory.h").write_text("/* fixture */\n", encoding="utf-8")
         (build / "md06_budget_report.json").write_text(
@@ -81,6 +86,16 @@ class LinkBuildManifestTests(unittest.TestCase):
         producer = unified["producers"]["md09_compile_animations"]
         self.assertEqual(producer["animation_count"], 1)
         self.assertEqual(producer["sidecars_sha256"]["build/tiles.gz"], self.sidecar_sha)
+        self.assertEqual(unified["runtime_abi_version"], 3)
+
+    def test_rejects_missing_runtime_abi_declaration(self) -> None:
+        (self.exp / "src/runtime_state.h").write_text(
+            "/* no ABI declaration */\n", encoding="utf-8"
+        )
+
+        result = self.run_linker()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("missing or invalid MD08_RUNTIME_ABI_VERSION", result.stderr)
 
     def test_rejects_project_revision_mismatch(self) -> None:
         path = self.exp / "build/md09_animation_manifest.json"
