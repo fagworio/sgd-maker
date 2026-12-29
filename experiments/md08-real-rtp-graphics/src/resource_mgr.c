@@ -222,7 +222,35 @@ u8 resource_load_explore_vram(VdpResourceState *res) {
     resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_UI_TILE_COUNT * MD_VRAM_TILE_BYTES));
     VDP_loadTileData((const u32 *)md08_system2_tiles, res->system2_vram_tile, MD08_SYSTEM2_TILE_COUNT, DMA);
     resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_SYSTEM2_TILE_COUNT * MD_VRAM_TILE_BYTES));
-    res->face_vram_tile = layout.end_vram_tile;
+
+    u16 dyn_cursor = layout.end_vram_tile;
+    res->font_ext_vram_tile = 0;
+#if MD08_FONT_EXT_TILE_COUNT > 0
+    if ((u32)dyn_cursor + MD08_FONT_EXT_TILE_COUNT <= (u32)vram_limit) {
+        res->font_ext_vram_tile = dyn_cursor;
+        VDP_loadTileData((const u32 *)md08_font_ext_tiles, res->font_ext_vram_tile, MD08_FONT_EXT_TILE_COUNT, DMA);
+        resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_FONT_EXT_TILE_COUNT * MD_VRAM_TILE_BYTES));
+        dyn_cursor = (u16)(dyn_cursor + MD08_FONT_EXT_TILE_COUNT);
+    }
+#endif
+    res->picture_vram_tile = 0;
+    res->picture_vram_capacity = 0;
+    res->loaded_picture_asset[0] = 0xFFFFu;
+    res->loaded_picture_asset[1] = 0xFFFFu;
+    res->loaded_picture_vram_off[0] = 0u;
+    res->loaded_picture_vram_off[1] = 96u;
+#if MD08_PICTURE_COUNT > 0
+    {
+        /* Reserve a bounded on-demand VRAM pool (up to 112 tiles = 96 panel + 16 cursor) for active Pictures. */
+        u16 want = (MD08_PICTURE_TILE_COUNT < 112u) ? (u16)MD08_PICTURE_TILE_COUNT : 112u;
+        if ((u32)dyn_cursor + want <= (u32)vram_limit) {
+            res->picture_vram_tile = dyn_cursor;
+            res->picture_vram_capacity = want;
+            dyn_cursor = (u16)(dyn_cursor + want);
+        }
+    }
+#endif
+    res->face_vram_tile = dyn_cursor;
     res->face_vram_capacity = 0;
     res->face_pal_active = 0;
     for (u8 s = 0; s < 4; s++) {
@@ -246,6 +274,8 @@ u8 resource_load_explore_vram(VdpResourceState *res) {
             );
         }
     }
+#else
+    resource_telemetry_set_vram_usage(&res->telemetry, dyn_cursor, vram_limit);
 #endif
     return 1;
 }
@@ -275,6 +305,31 @@ u8 resource_ensure_face_vram_slot(VdpResourceState *res, u8 vram_slot, u8 rom_fa
     (void)vram_slot;
     (void)rom_face_slot;
     return 0;
+#endif
+}
+
+u16 resource_ensure_picture_vram(VdpResourceState *res, u8 pic_slot, u16 asset_idx, u16 first_tile, u16 tile_count) {
+#if MD08_PICTURE_COUNT > 0
+    if (res->picture_vram_tile == 0 || pic_slot >= 2u || tile_count == 0u) return 0u;
+    u16 slot_off = (pic_slot == 0u) ? 0u : 96u;
+    if ((u32)slot_off + tile_count > (u32)res->picture_vram_capacity) {
+        if (tile_count <= res->picture_vram_capacity) {
+            slot_off = 0u;
+        } else {
+            return 0u;
+        }
+    }
+    u16 dst = (u16)(res->picture_vram_tile + slot_off);
+    if (res->loaded_picture_asset[pic_slot] != asset_idx) {
+        VDP_loadTileData((const u32 *)md08_picture_tiles[first_tile], dst, tile_count, DMA);
+        resource_telemetry_record_dma(&res->telemetry, (u16)(tile_count * MD_VRAM_TILE_BYTES));
+        res->loaded_picture_asset[pic_slot] = asset_idx;
+        res->loaded_picture_vram_off[pic_slot] = slot_off;
+    }
+    return dst;
+#else
+    (void)res; (void)pic_slot; (void)asset_idx; (void)first_tile; (void)tile_count;
+    return 0u;
 #endif
 }
 

@@ -177,11 +177,13 @@ fn parse_raw_command(code: i32, indent: i32, text: String, params: Vec<i32>) -> 
         11110 => IrEventCommand::ShowPicture {
             picture_id: p(0).clamp(1, 255) as u8,
             name: text,
+            use_vars: p(1) != 0,
             x: p(2),
             y: p(3),
         },
         11120 => IrEventCommand::MovePicture {
             picture_id: p(0).clamp(1, 255) as u8,
+            use_vars: p(1) != 0,
             x: p(2),
             y: p(3),
             frames: (p(14).max(0) as u32).saturating_mul(6),
@@ -189,6 +191,10 @@ fn parse_raw_command(code: i32, indent: i32, text: String, params: Vec<i32>) -> 
         },
         11130 => IrEventCommand::ErasePicture {
             picture_id: p(0).clamp(1, 255) as u8,
+        },
+        11610 => IrEventCommand::KeyInputProcessing {
+            variable_id: p(0).max(1) as u32,
+            wait: p(1) != 0,
         },
         11330 => IrEventCommand::MoveEvent {
             target_id: p(0).max(0) as u32,
@@ -205,7 +211,13 @@ fn parse_raw_command(code: i32, indent: i32, text: String, params: Vec<i32>) -> 
         },
         10490 => IrEventCommand::FullHeal,
         10720 => IrEventCommand::CallShop {
-            goods: params.iter().skip(4).copied().filter(|&v| v > 0).map(|v| v as u32).collect(),
+            goods: params
+                .iter()
+                .skip(4)
+                .copied()
+                .filter(|&v| v > 0)
+                .map(|v| v as u32)
+                .collect(),
         },
         10730 => IrEventCommand::ShowInn {
             price: p(1).max(0) as u32,
@@ -379,7 +391,10 @@ pub(crate) fn parse_lmu_events_with_unknowns(
                 Err(code) => {
                     unknowns.push(IrUnknownChunk {
                         source_file: source_file.to_owned(),
-                        scope: format!("map_event_{}_page_{}_unknown_trigger", raw_ev.id, raw_page.id),
+                        scope: format!(
+                            "map_event_{}_page_{}_unknown_trigger",
+                            raw_ev.id, raw_page.id
+                        ),
                         record_id: Some(raw_page.id),
                         chunk_tag: code,
                     });
@@ -391,7 +406,10 @@ pub(crate) fn parse_lmu_events_with_unknowns(
                 Err(code) => {
                     unknowns.push(IrUnknownChunk {
                         source_file: source_file.to_owned(),
-                        scope: format!("map_event_{}_page_{}_unknown_layer", raw_ev.id, raw_page.id),
+                        scope: format!(
+                            "map_event_{}_page_{}_unknown_layer",
+                            raw_ev.id, raw_page.id
+                        ),
                         record_id: Some(raw_page.id),
                         chunk_tag: code,
                     });

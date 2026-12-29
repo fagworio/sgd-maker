@@ -2,9 +2,10 @@ use crate::bytecode::{
     MAX_ACTIVE_NPCS, MAX_BYTECODE_PER_PAGE, MAX_CHOICES_PER_PROMPT, MAX_STRING_BYTES, MAX_SWITCHES,
     MAX_VARIABLES, NO_EVENT_GRAPHIC, OP_CALL_COMMON_EVENT, OP_CALL_SHOP, OP_CHANGE_GOLD,
     OP_CHANGE_ITEMS, OP_CTRL_SWITCH, OP_CTRL_VAR, OP_END, OP_ERASE_EVENT, OP_FULL_HEAL,
-    OP_INPUT_NUMBER, OP_JUMP, OP_JUMP_IF_NOT, OP_MOVE_EVENT, OP_NOP, OP_OPEN_LOAD_MENU,
-    OP_OPEN_MAIN_MENU, OP_OPEN_SAVE_MENU, OP_PICTURE_OP, OP_SET_FACE, OP_SET_MENU_ACCESS,
-    OP_SHOW_CHOICES, OP_SHOW_INN, OP_SHOW_MSG, OP_TINT_SCREEN, OP_TRANSFER, OP_WAIT,
+    OP_INPUT_NUMBER, OP_JUMP, OP_JUMP_IF_NOT, OP_KEY_INPUT, OP_MOVE_EVENT, OP_NOP,
+    OP_OPEN_LOAD_MENU, OP_OPEN_MAIN_MENU, OP_OPEN_SAVE_MENU, OP_PICTURE_OP, OP_SET_FACE,
+    OP_SET_MENU_ACCESS, OP_SHOW_CHOICES, OP_SHOW_INN, OP_SHOW_MSG, OP_TINT_SCREEN, OP_TRANSFER,
+    OP_WAIT,
 };
 use serde::de::Error as DeError;
 use serde::{Deserialize, Serialize};
@@ -285,22 +286,56 @@ struct StringInterner {
     blob: Vec<u8>,
 }
 
+fn encode_md_font_byte(ch: char) -> Option<u8> {
+    if ch == '\n' || (0x20..=0x7E).contains(&(ch as u32)) {
+        return Some(ch as u8);
+    }
+    match ch {
+        'á' => Some(0x80),
+        'à' => Some(0x81),
+        'â' => Some(0x82),
+        'ã' => Some(0x83),
+        'é' => Some(0x84),
+        'ê' => Some(0x85),
+        'í' => Some(0x86),
+        'ó' => Some(0x87),
+        'ô' => Some(0x88),
+        'õ' => Some(0x89),
+        'ú' => Some(0x8A),
+        'ç' => Some(0x8B),
+        'Á' => Some(0x8C),
+        'À' => Some(0x8D),
+        'Â' => Some(0x8E),
+        'Ã' => Some(0x8F),
+        'É' => Some(0x90),
+        'Ê' => Some(0x91),
+        'Í' => Some(0x92),
+        'Ó' => Some(0x93),
+        'Ô' => Some(0x94),
+        'Õ' => Some(0x95),
+        'Ú' => Some(0x96),
+        'Ç' => Some(0x97),
+        _ => None,
+    }
+}
+
 impl StringInterner {
     fn intern(&mut self, s: &str) -> Result<u16, String> {
         if let Some(&id) = self.map.get(s) {
             return Ok(id);
         }
+        let mut encoded = Vec::with_capacity(s.len());
         for (idx, ch) in s.chars().enumerate() {
-            if ch != '\n' && !(0x20..=0x7E).contains(&(ch as u32)) {
+            let Some(byte) = encode_md_font_byte(ch) else {
                 return Err(format!(
-                    "character '{ch}' (U+{:04X}) at index {idx} outside supported ASCII font charset",
+                    "character '{ch}' (U+{:04X}) at index {idx} outside supported ASCII/PT-BR font charset",
                     ch as u32
                 ));
-            }
+            };
+            encoded.push(byte);
         }
-        let clean = s;
         let off = self.blob.len();
-        if off + clean.len() + 1 > MAX_STRING_BYTES {
+        if off + encoded.len() + 1 > MAX_STRING_BYTES {
             return Err(format!(
                 "string table exceeds {MAX_STRING_BYTES} bytes limit"
             ));
@@ -308,7 +343,7 @@ impl StringInterner {
         let id = u16::try_from(self.offsets.len())
             .map_err(|_| "string count exceeds u16::MAX".to_owned())?;
         self.offsets.push(off as u16);
-        self.blob.extend_from_slice(clean.as_bytes());
+        self.blob.extend_from_slice(&encoded);
         self.blob.push(0);
         self.map.insert(s.to_owned(), id);
         Ok(id)
@@ -753,6 +788,7 @@ fn compile_page_bytecode(
             IrEventCommand::ShowPicture {
                 picture_id,
                 name,
+                use_vars,
                 x: px,
                 y: py,
             } => {
@@ -760,7 +796,7 @@ fn compile_page_bytecode(
                     .intern(name)
                     .map_err(|e| format!("{}: {e}", loc(cmd_idx)))?;
                 bc.push(OP_PICTURE_OP);
-                bc.push(0); // Show
+                bc.push(if *use_vars { 0x10 } else { 0x00 }); // Show (bit 0x10 = variable coords)
                 bc.push(*picture_id);
                 push_u16_be(&mut bc, str_id);
                 push_i16_be(
@@ -774,6 +810,7 @@ fn compile_page_bytecode(
             }
             IrEventCommand::MovePicture {
                 picture_id,
+                use_vars,
                 x: px,
                 y: py,
                 frames,
@@ -781,7 +818,7 @@ fn compile_page_bytecode(
             } => {
                 let f = u16::try_from(*frames).unwrap_or(u16::MAX);
                 bc.push(OP_PICTURE_OP);
-                bc.push(1); // Move
+                bc.push(if *use_vars { 0x11 } else { 0x01 }); // Move (bit 0x10 = variable coords)
                 bc.push(*picture_id);
                 push_i16_be(
                     &mut bc,
@@ -798,6 +835,13 @@ fn compile_page_bytecode(
                 bc.push(OP_PICTURE_OP);
                 bc.push(2); // Erase
                 bc.push(*picture_id);
+            }
+            IrEventCommand::KeyInputProcessing { variable_id, wait } => {
+                let vid = validate_variable_id(*variable_id)
+                    .map_err(|e| format!("{}: {e}", loc(cmd_idx)))?;
+                bc.push(OP_KEY_INPUT);
+                push_u16_be(&mut bc, vid);
+                bc.push(u8::from(*wait));
             }
             IrEventCommand::MoveEvent {
                 target_id,

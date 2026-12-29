@@ -351,11 +351,15 @@ pub enum IrEventCommand {
     ShowPicture {
         picture_id: u8,
         name: String,
+        #[serde(default)]
+        use_vars: bool,
         x: i32,
         y: i32,
     },
     MovePicture {
         picture_id: u8,
+        #[serde(default)]
+        use_vars: bool,
         x: i32,
         y: i32,
         frames: u32,
@@ -363,6 +367,10 @@ pub enum IrEventCommand {
     },
     ErasePicture {
         picture_id: u8,
+    },
+    KeyInputProcessing {
+        variable_id: u32,
+        wait: bool,
     },
     MoveEvent {
         target_id: u32,

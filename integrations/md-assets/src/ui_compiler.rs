@@ -200,6 +200,24 @@ pub struct CompiledTerms {
     pub stat_labels: [String; 4],
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledPictureChunk {
+    pub x_px: i16,
+    pub y_px: i16,
+    pub width_tiles: u8,
+    pub height_tiles: u8,
+    pub tile_offset: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledPictureAsset {
+    pub name: String,
+    pub width_px: u16,
+    pub height_px: u16,
+    pub first_chunk: u16,
+    pub chunk_count: u8,
+}
+
 #[derive(Debug, Clone)]
 pub struct CompiledUiData {
     pub menu_commands: Vec<CompiledMenuCommand>,
@@ -215,17 +233,54 @@ pub struct CompiledUiData {
     pub face_palette: MdPalette,
     pub menu_system_palette: MdPalette,
     pub title_graphic: Option<CompiledTitleGraphic>,
+    pub pictures: Vec<CompiledPictureAsset>,
+    pub picture_chunks: Vec<CompiledPictureChunk>,
+    pub picture_tiles: Vec<[u8; 32]>,
 }
 
-/// Sanitizes an RM2K3 string (possibly containing CP932/non-ASCII fallback chars) into clean
-/// printable ASCII for the Mega Drive 8x8 bitmap font. Falls back to `default` if empty.
+fn ptbr_ext_code(ch: char) -> Option<u8> {
+    match ch {
+        'á' => Some(0x80),
+        'à' => Some(0x81),
+        'â' => Some(0x82),
+        'ã' => Some(0x83),
+        'é' => Some(0x84),
+        'ê' => Some(0x85),
+        'í' => Some(0x86),
+        'ó' => Some(0x87),
+        'ô' => Some(0x88),
+        'õ' => Some(0x89),
+        'ú' => Some(0x8A),
+        'ç' => Some(0x8B),
+        'Á' => Some(0x8C),
+        'À' => Some(0x8D),
+        'Â' => Some(0x8E),
+        'Ã' => Some(0x8F),
+        'É' => Some(0x90),
+        'Ê' => Some(0x91),
+        'Í' => Some(0x92),
+        'Ó' => Some(0x93),
+        'Ô' => Some(0x94),
+        'Õ' => Some(0x95),
+        'Ú' => Some(0x96),
+        'Ç' => Some(0x97),
+        _ => None,
+    }
+}
+
+/// Sanitizes an RM2K3 string into printable ASCII + 24 PT-BR accented glyphs (`0x80..0x97`)
+/// supported by the Mega Drive 8x8 bitmap font. Falls back to `default` if empty.
 pub fn sanitize_md_ascii(raw: &str, max_len: usize, default: &str) -> String {
     let mut out = String::new();
+    let mut count = 0usize;
     for ch in raw.chars() {
-        if (ch.is_ascii_graphic() || ch == ' ') && ch != '"' && ch != '\\' {
+        if ((ch.is_ascii_graphic() || ch == ' ') && ch != '"' && ch != '\\')
+            || ptbr_ext_code(ch).is_some()
+        {
             out.push(ch);
+            count += 1;
         }
-        if out.len() >= max_len {
+        if count >= max_len {
             break;
         }
     }
@@ -246,9 +301,159 @@ fn c_escape(s: &str) -> String {
             } else {
                 out.push(ch);
             }
+        } else if let Some(code) = ptbr_ext_code(ch) {
+            let _ = write!(out, "\\{:03o}", code);
         }
     }
     out
+}
+
+/// 8x8 1bpp bitmaps for the 24 PT-BR accented glyphs (`0x80..0x97`), emitted as 4bpp MD tiles.
+const PTBR_EXT_GLYPHS_8X8: [[u8; 8]; 24] = [
+    [0x0C, 0x18, 0x00, 0x3C, 0x06, 0x3E, 0x66, 0x3E], // 0x80 á
+    [0x30, 0x18, 0x00, 0x3C, 0x06, 0x3E, 0x66, 0x3E], // 0x81 à
+    [0x18, 0x24, 0x00, 0x3C, 0x06, 0x3E, 0x66, 0x3E], // 0x82 â
+    [0x34, 0x2C, 0x00, 0x3C, 0x06, 0x3E, 0x66, 0x3E], // 0x83 ã
+    [0x0C, 0x18, 0x00, 0x3C, 0x66, 0x7E, 0x60, 0x3C], // 0x84 é
+    [0x18, 0x24, 0x00, 0x3C, 0x66, 0x7E, 0x60, 0x3C], // 0x85 ê
+    [0x0C, 0x18, 0x00, 0x18, 0x18, 0x18, 0x18, 0x3C], // 0x86 í
+    [0x0C, 0x18, 0x00, 0x3C, 0x66, 0x66, 0x66, 0x3C], // 0x87 ó
+    [0x18, 0x24, 0x00, 0x3C, 0x66, 0x66, 0x66, 0x3C], // 0x88 ô
+    [0x34, 0x2C, 0x00, 0x3C, 0x66, 0x66, 0x66, 0x3C], // 0x89 õ
+    [0x0C, 0x18, 0x00, 0x66, 0x66, 0x66, 0x66, 0x3E], // 0x8A ú
+    [0x00, 0x3C, 0x66, 0x60, 0x66, 0x3C, 0x18, 0x30], // 0x8B ç
+    [0x0C, 0x18, 0x3C, 0x66, 0x66, 0x7E, 0x66, 0x66], // 0x8C Á
+    [0x30, 0x18, 0x3C, 0x66, 0x66, 0x7E, 0x66, 0x66], // 0x8D À
+    [0x18, 0x24, 0x3C, 0x66, 0x66, 0x7E, 0x66, 0x66], // 0x8E Â
+    [0x34, 0x2C, 0x3C, 0x66, 0x66, 0x7E, 0x66, 0x66], // 0x8F Ã
+    [0x0C, 0x18, 0x7E, 0x60, 0x78, 0x60, 0x60, 0x7E], // 0x90 É
+    [0x18, 0x24, 0x7E, 0x60, 0x78, 0x60, 0x60, 0x7E], // 0x91 Ê
+    [0x0C, 0x18, 0x3C, 0x18, 0x18, 0x18, 0x18, 0x3C], // 0x92 Í
+    [0x0C, 0x18, 0x3C, 0x66, 0x66, 0x66, 0x66, 0x3C], // 0x93 Ó
+    [0x18, 0x24, 0x3C, 0x66, 0x66, 0x66, 0x66, 0x3C], // 0x94 Ô
+    [0x34, 0x2C, 0x3C, 0x66, 0x66, 0x66, 0x66, 0x3C], // 0x95 Õ
+    [0x0C, 0x18, 0x66, 0x66, 0x66, 0x66, 0x66, 0x3C], // 0x96 Ú
+    [0x3C, 0x66, 0x60, 0x60, 0x66, 0x3C, 0x18, 0x30], // 0x97 Ç
+];
+
+fn compile_event_pictures(
+    ir: &IrDocument,
+    resolver: Option<&ResourceResolver>,
+    menu_pal: &MdPalette,
+) -> (
+    Vec<CompiledPictureAsset>,
+    Vec<CompiledPictureChunk>,
+    Vec<[u8; 32]>,
+) {
+    let mut pic_names: Vec<String> = Vec::new();
+    for map in &ir.maps {
+        for ev in &map.events {
+            for page in &ev.pages {
+                for cmd in &page.commands {
+                    if let IrEventCommand::ShowPicture { name, .. } = cmd
+                        && !name.is_empty()
+                        && !pic_names.contains(name)
+                    {
+                        pic_names.push(name.clone());
+                    }
+                }
+            }
+        }
+    }
+    if pic_names.is_empty() {
+        return (Vec::new(), Vec::new(), Vec::new());
+    }
+    let Some(res) = resolver else {
+        return (Vec::new(), Vec::new(), Vec::new());
+    };
+    let mut assets = Vec::new();
+    let mut chunks = Vec::new();
+    let mut tiles: Vec<[u8; 32]> = Vec::new();
+
+    for name in pic_names.into_iter().take(16) {
+        let Ok(decoded) = res.load_indexed_image(AssetCategory::Picture, &name) else {
+            continue;
+        };
+        let w_tiles = (decoded.width.div_ceil(8)).clamp(1, 12);
+        let h_tiles = (decoded.height.div_ceil(8)).clamp(1, 8);
+        let first_chunk = chunks.len() as u16;
+        let mut cy = 0usize;
+        while cy < h_tiles {
+            let ch_h = (h_tiles - cy).min(4);
+            let mut cx = 0usize;
+            while cx < w_tiles {
+                let ch_w = (w_tiles - cx).min(4);
+                let tile_offset = tiles.len() as u16;
+                for tx in 0..ch_w {
+                    for ty in 0..ch_h {
+                        let mut tile = [0u8; 32];
+                        for py in 0..8usize {
+                            for px in 0..8usize {
+                                let sx = (cx + tx) * 8 + px;
+                                let sy = (cy + ty) * 8 + py;
+                                let idx = if sx < decoded.width && sy < decoded.height {
+                                    let p_idx = decoded.indices[sy * decoded.width + sx] as usize;
+                                    if p_idx == 0 {
+                                        0u8
+                                    } else {
+                                        let rgb = decoded
+                                            .palette_rgb
+                                            .get(p_idx)
+                                            .copied()
+                                            .unwrap_or([0, 0, 0]);
+                                        let (r, g, b) =
+                                            (rgb[0] as i32, rgb[1] as i32, rgb[2] as i32);
+                                        let mut best_i = 1u8;
+                                        let mut best_d = i32::MAX;
+                                        for (pi, &c) in menu_pal.colors.iter().enumerate().skip(1) {
+                                            let pr = (((c >> 1) & 7) * 36) as i32;
+                                            let pg = (((c >> 5) & 7) * 36) as i32;
+                                            let pb = (((c >> 9) & 7) * 36) as i32;
+                                            let d =
+                                                (r - pr).pow(2) + (g - pg).pow(2) + (b - pb).pow(2);
+                                            if d < best_d {
+                                                best_d = d;
+                                                best_i = pi as u8;
+                                            }
+                                        }
+                                        best_i
+                                    }
+                                } else {
+                                    0u8
+                                };
+                                let byte_i = py * 4 + (px / 2);
+                                if px % 2 == 0 {
+                                    tile[byte_i] |= idx << 4;
+                                } else {
+                                    tile[byte_i] |= idx & 0x0F;
+                                }
+                            }
+                        }
+                        tiles.push(tile);
+                    }
+                }
+                chunks.push(CompiledPictureChunk {
+                    x_px: (cx * 8) as i16,
+                    y_px: (cy * 8) as i16,
+                    width_tiles: ch_w as u8,
+                    height_tiles: ch_h as u8,
+                    tile_offset,
+                });
+                cx += ch_w;
+            }
+            cy += ch_h;
+        }
+        let chunk_count = (chunks.len() as u16 - first_chunk) as u8;
+        assets.push(CompiledPictureAsset {
+            name,
+            width_px: (w_tiles * 8) as u16,
+            height_px: (h_tiles * 8) as u16,
+            first_chunk,
+            chunk_count,
+        });
+    }
+
+    (assets, chunks, tiles)
 }
 
 fn ir_item_kind_code(kind: IrItemKind) -> u8 {
@@ -396,7 +601,9 @@ fn compile_title_graphic(
         .as_ref()
         .map(|s| s.title_name.as_str())
         .filter(|s| !s.trim().is_empty())?;
-    let img = res.load_indexed_image(AssetCategory::Title, title_name).ok()?;
+    let img = res
+        .load_indexed_image(AssetCategory::Title, title_name)
+        .ok()?;
     let (palette, q_indices) = quantize_to_md_palette15(&img.palette_rgb, &img.indices);
 
     // Center-crop / nearest-sample 320x240 -> 320x224 so full-screen title fits NTSC Mega Drive.
@@ -497,7 +704,11 @@ pub fn compile_ui_data_from_ir(
         shop_sell: t_or(terms_ir.map(|t| t.shop_sell.as_str()), 10, "Sell"),
         shop_leave: t_or(terms_ir.map(|t| t.shop_leave.as_str()), 10, "Leave"),
         inn_greeting_1: t_or(terms_ir.map(|t| t.inn_greeting_1.as_str()), 24, "Rest for"),
-        inn_greeting_2: t_or(terms_ir.map(|t| t.inn_greeting_2.as_str()), 16, "for one night?"),
+        inn_greeting_2: t_or(
+            terms_ir.map(|t| t.inn_greeting_2.as_str()),
+            16,
+            "for one night?",
+        ),
         inn_accept: t_or(terms_ir.map(|t| t.inn_accept.as_str()), 10, "Stay"),
         inn_cancel: t_or(terms_ir.map(|t| t.inn_cancel.as_str()), 10, "Leave"),
         slot_labels: [
@@ -525,7 +736,9 @@ pub fn compile_ui_data_from_ir(
                     resource: "system.menu_commands".to_owned(),
                     found: 0,
                     supported: MD08_MAX_MENU_COMMANDS - 1,
-                    message: "Project explicitly defines 0 menu commands; only To Title will be shown.".to_owned(),
+                    message:
+                        "Project explicitly defines 0 menu commands; only To Title will be shown."
+                            .to_owned(),
                 });
             }
             sys.menu_commands.clone()
@@ -561,11 +774,7 @@ pub fn compile_ui_data_from_ir(
             }),
             3 => Some(CompiledMenuCommand {
                 kind: MdMenuCmdKind::Equip,
-                label: t_or(
-                    terms_ir.map(|t| t.menu_equipment.as_str()),
-                    10,
-                    "Equipment",
-                ),
+                label: t_or(terms_ir.map(|t| t.menu_equipment.as_str()), 10, "Equipment"),
             }),
             4 => Some(CompiledMenuCommand {
                 kind: MdMenuCmdKind::Save,
@@ -662,11 +871,7 @@ pub fn compile_ui_data_from_ir(
         items.push(CompiledItemSpec {
             id: it.id,
             name: sanitize_md_ascii(&it.name, 18, &format!("Item{}", it.id)),
-            description: sanitize_md_ascii(
-                it.description.as_deref().unwrap_or(""),
-                34,
-                "",
-            ),
+            description: sanitize_md_ascii(it.description.as_deref().unwrap_or(""), 34, ""),
             kind: ir_item_kind_code(it.kind),
             price: it.price.unwrap_or(0).clamp(0, u16::MAX as i32) as u16,
             hp_restore,
@@ -677,7 +882,9 @@ pub fn compile_ui_data_from_ir(
             spi_bonus: eq.map_or(0, |e| e.spi.clamp(i16::MIN as i32, i16::MAX as i32) as i16),
             agi_bonus: eq.map_or(0, |e| e.agi.clamp(i16::MIN as i32, i16::MAX as i32) as i16),
             occasion_field: it.occasion_field.unwrap_or(it.kind == IrItemKind::Medicine),
-            occasion_battle: it.occasion_battle.unwrap_or(it.kind == IrItemKind::Medicine),
+            occasion_battle: it
+                .occasion_battle
+                .unwrap_or(it.kind == IrItemKind::Medicine),
             has_actor_mask,
             has_class_mask,
             actor_mask_bytes,
@@ -952,48 +1159,194 @@ pub fn compile_ui_data_from_ir(
 
     // 5. Compile data-driven UI window layout (zero fixed coordinates in runtime C!)
     let bg_tiled = ir.system.as_ref().is_some_and(|s| s.message_stretch == 1);
-    let cmd_h = ((menu_commands.len() as u8).saturating_mul(2).saturating_add(3)).clamp(6, 22);
+    let cmd_h = ((menu_commands.len() as u8)
+        .saturating_mul(2)
+        .saturating_add(3))
+    .clamp(6, 22);
     let layout = CompiledUiLayout {
         bg_tiled,
-        root_cmd_box: CompiledUiBox { x: 0, y: 0, w: 12, h: cmd_h },
-        root_gold_box: CompiledUiBox { x: 0, y: 22, w: 12, h: 6 },
-        root_party_box: CompiledUiBox { x: 12, y: 0, w: 28, h: 28 },
+        root_cmd_box: CompiledUiBox {
+            x: 0,
+            y: 0,
+            w: 12,
+            h: cmd_h,
+        },
+        root_gold_box: CompiledUiBox {
+            x: 0,
+            y: 22,
+            w: 12,
+            h: 6,
+        },
+        root_party_box: CompiledUiBox {
+            x: 12,
+            y: 0,
+            w: 28,
+            h: 28,
+        },
         root_cmd_row_step: 2,
         root_face_x: 14,
         root_face_back_x: 15,
         root_text_x: 21,
-        item_desc_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 4 },
-        item_list_box: CompiledUiBox { x: 0, y: 4, w: 40, h: 24 },
+        item_desc_box: CompiledUiBox {
+            x: 0,
+            y: 0,
+            w: 40,
+            h: 4,
+        },
+        item_list_box: CompiledUiBox {
+            x: 0,
+            y: 4,
+            w: 40,
+            h: 24,
+        },
         item_cols: 2,
         item_rows_per_page: 10,
-        skill_header_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 4 },
-        skill_list_box: CompiledUiBox { x: 0, y: 4, w: 40, h: 24 },
+        skill_header_box: CompiledUiBox {
+            x: 0,
+            y: 0,
+            w: 40,
+            h: 4,
+        },
+        skill_list_box: CompiledUiBox {
+            x: 0,
+            y: 4,
+            w: 40,
+            h: 24,
+        },
         skill_rows_per_page: 10,
-        equip_desc_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 4 },
-        equip_stats_box: CompiledUiBox { x: 0, y: 4, w: 15, h: 12 },
-        equip_slots_box: CompiledUiBox { x: 15, y: 4, w: 25, h: 12 },
-        equip_pick_box: CompiledUiBox { x: 0, y: 16, w: 40, h: 12 },
-        status_left_box: CompiledUiBox { x: 0, y: 0, w: 15, h: 22 },
-        status_gold_box: CompiledUiBox { x: 0, y: 22, w: 15, h: 6 },
-        status_top_box: CompiledUiBox { x: 15, y: 0, w: 25, h: 9 },
-        status_stats_box: CompiledUiBox { x: 15, y: 9, w: 25, h: 8 },
-        status_equip_box: CompiledUiBox { x: 15, y: 17, w: 25, h: 11 },
-        save_header_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 3 },
+        equip_desc_box: CompiledUiBox {
+            x: 0,
+            y: 0,
+            w: 40,
+            h: 4,
+        },
+        equip_stats_box: CompiledUiBox {
+            x: 0,
+            y: 4,
+            w: 15,
+            h: 12,
+        },
+        equip_slots_box: CompiledUiBox {
+            x: 15,
+            y: 4,
+            w: 25,
+            h: 12,
+        },
+        equip_pick_box: CompiledUiBox {
+            x: 0,
+            y: 16,
+            w: 40,
+            h: 12,
+        },
+        status_left_box: CompiledUiBox {
+            x: 0,
+            y: 0,
+            w: 15,
+            h: 22,
+        },
+        status_gold_box: CompiledUiBox {
+            x: 0,
+            y: 22,
+            w: 15,
+            h: 6,
+        },
+        status_top_box: CompiledUiBox {
+            x: 15,
+            y: 0,
+            w: 25,
+            h: 9,
+        },
+        status_stats_box: CompiledUiBox {
+            x: 15,
+            y: 9,
+            w: 25,
+            h: 8,
+        },
+        status_equip_box: CompiledUiBox {
+            x: 15,
+            y: 17,
+            w: 25,
+            h: 11,
+        },
+        save_header_box: CompiledUiBox {
+            x: 0,
+            y: 0,
+            w: 40,
+            h: 3,
+        },
         save_slot_h: 8,
         save_face_x: 14,
         save_face_step: 6,
-        shop_header_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 4 },
-        shop_cmd_box: CompiledUiBox { x: 0, y: 4, w: 16, h: 16 },
-        shop_gold_box: CompiledUiBox { x: 16, y: 4, w: 24, h: 16 },
-        shop_list_box: CompiledUiBox { x: 0, y: 4, w: 26, h: 24 },
-        shop_owned_box: CompiledUiBox { x: 26, y: 4, w: 14, h: 12 },
-        shop_buy_gold_box: CompiledUiBox { x: 26, y: 16, w: 14, h: 12 },
-        inn_msg_box: CompiledUiBox { x: 0, y: 0, w: 40, h: 8 },
-        inn_choice_box: CompiledUiBox { x: 0, y: 8, w: 16, h: 10 },
-        title_cmd_box: CompiledUiBox { x: 12, y: 17, w: 16, h: 9 },
-        gameover_box: CompiledUiBox { x: 8, y: 10, w: 24, h: 7 },
-        dialog_box: CompiledUiBox { x: 0, y: 19, w: 40, h: 9 },
+        shop_header_box: CompiledUiBox {
+            x: 0,
+            y: 0,
+            w: 40,
+            h: 4,
+        },
+        shop_cmd_box: CompiledUiBox {
+            x: 0,
+            y: 4,
+            w: 16,
+            h: 16,
+        },
+        shop_gold_box: CompiledUiBox {
+            x: 16,
+            y: 4,
+            w: 24,
+            h: 16,
+        },
+        shop_list_box: CompiledUiBox {
+            x: 0,
+            y: 4,
+            w: 26,
+            h: 24,
+        },
+        shop_owned_box: CompiledUiBox {
+            x: 26,
+            y: 4,
+            w: 14,
+            h: 12,
+        },
+        shop_buy_gold_box: CompiledUiBox {
+            x: 26,
+            y: 16,
+            w: 14,
+            h: 12,
+        },
+        inn_msg_box: CompiledUiBox {
+            x: 0,
+            y: 0,
+            w: 40,
+            h: 8,
+        },
+        inn_choice_box: CompiledUiBox {
+            x: 0,
+            y: 8,
+            w: 16,
+            h: 10,
+        },
+        title_cmd_box: CompiledUiBox {
+            x: 12,
+            y: 17,
+            w: 16,
+            h: 9,
+        },
+        gameover_box: CompiledUiBox {
+            x: 8,
+            y: 10,
+            w: 24,
+            h: 7,
+        },
+        dialog_box: CompiledUiBox {
+            x: 0,
+            y: 19,
+            w: 40,
+            h: 9,
+        },
     };
+
+    let (pictures, picture_chunks, picture_tiles) =
+        compile_event_pictures(ir, resolver, &menu_sys_pal);
 
     CompiledUiData {
         menu_commands,
@@ -1009,6 +1362,9 @@ pub fn compile_ui_data_from_ir(
         face_palette,
         menu_system_palette: menu_sys_pal,
         title_graphic,
+        pictures,
+        picture_chunks,
+        picture_tiles,
     }
 }
 
@@ -1035,7 +1391,11 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
     out.push_str("#define MD_MENU_CMD_WAIT     MD08_MENU_CMD_WAIT\n");
     out.push_str("#define MD_MENU_CMD_QUIT     MD08_MENU_CMD_QUIT\n\n");
 
-    let _ = writeln!(out, "#define MD08_MENU_CMD_COUNT {}", ui.menu_commands.len());
+    let _ = writeln!(
+        out,
+        "#define MD08_MENU_CMD_COUNT {}",
+        ui.menu_commands.len()
+    );
     out.push_str("typedef struct {\n    u8 kind;\n    const char *label;\n} Md08MenuCmdDef;\n");
     let _ = writeln!(
         out,
@@ -1043,7 +1403,12 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
         ui.menu_commands.len().max(1)
     );
     for c in &ui.menu_commands {
-        let _ = writeln!(out, "    {{ {}, \"{}\" }},", c.kind as u8, c_escape(&c.label));
+        let _ = writeln!(
+            out,
+            "    {{ {}, \"{}\" }},",
+            c.kind as u8,
+            c_escape(&c.label)
+        );
     }
     out.push_str("};\n\n");
 
@@ -1442,6 +1807,107 @@ typedef struct {\n\
         out.push_str("#define MD08_HAS_TITLE_GFX 0\n");
         out.push_str("#define MD08_TITLE_TILE_COUNT 0\n");
     }
+
+    // PT-BR Extended 8x8 Font Glyphs (0x80..0x97 = 24 accented characters)
+    out.push_str("\n#define MD08_FONT_EXT_TILE_COUNT 24\n");
+    out.push_str("static const u32 md08_font_ext_tiles[24][8] = {\n");
+    for glyph in &PTBR_EXT_GLYPHS_8X8 {
+        out.push_str("    { ");
+        for (row_idx, &bits) in glyph.iter().enumerate() {
+            let mut word = 0u32;
+            for col in 0..8 {
+                let nibble = if (bits & (0x80 >> col)) != 0 {
+                    0xFu32
+                } else {
+                    0u32
+                };
+                word |= nibble << ((7 - col) * 4);
+            }
+            let _ = write!(out, "0x{word:08X}");
+            if row_idx < 7 {
+                out.push_str(", ");
+            }
+        }
+        out.push_str(" },\n");
+    }
+    out.push_str("};\n\n");
+
+    // Event Pictures (ShowPicture / MovePicture / ErasePicture)
+    let _ = writeln!(out, "#define MD08_PICTURE_COUNT {}", ui.pictures.len());
+    let _ = writeln!(
+        out,
+        "#define MD08_PICTURE_TILE_COUNT {}",
+        ui.picture_tiles.len()
+    );
+    out.push_str(
+        "typedef struct {\n    const char *name;\n    u16 width_px;\n    u16 height_px;\n    u16 first_chunk;\n    u8 chunk_count;\n} Md08PictureAssetDef;\n",
+    );
+    out.push_str(
+        "typedef struct {\n    s16 x_px;\n    s16 y_px;\n    u8 width_tiles;\n    u8 height_tiles;\n    u16 tile_offset;\n} Md08PictureChunkDef;\n",
+    );
+    let _ = writeln!(
+        out,
+        "static const Md08PictureAssetDef md08_picture_assets[{}] = {{",
+        ui.pictures.len().max(1)
+    );
+    if ui.pictures.is_empty() {
+        out.push_str("    { \"\", 0, 0, 0, 0 },\n");
+    } else {
+        for p in &ui.pictures {
+            let _ = writeln!(
+                out,
+                "    {{ \"{}\", {}, {}, {}, {} }},",
+                c_escape(&p.name),
+                p.width_px,
+                p.height_px,
+                p.first_chunk,
+                p.chunk_count
+            );
+        }
+    }
+    out.push_str("};\n");
+    let _ = writeln!(
+        out,
+        "static const Md08PictureChunkDef md08_picture_chunks[{}] = {{",
+        ui.picture_chunks.len().max(1)
+    );
+    if ui.picture_chunks.is_empty() {
+        out.push_str("    { 0, 0, 1, 1, 0 },\n");
+    } else {
+        for ch in &ui.picture_chunks {
+            let _ = writeln!(
+                out,
+                "    {{ {}, {}, {}, {}, {} }},",
+                ch.x_px, ch.y_px, ch.width_tiles, ch.height_tiles, ch.tile_offset
+            );
+        }
+    }
+    out.push_str("};\n");
+    let _ = writeln!(
+        out,
+        "static const u32 md08_picture_tiles[{}][8] = {{",
+        ui.picture_tiles.len().max(1)
+    );
+    if ui.picture_tiles.is_empty() {
+        out.push_str("    { 0 }\n");
+    } else {
+        for tile in &ui.picture_tiles {
+            out.push_str("    { ");
+            for row in 0..8 {
+                let b0 = tile[row * 4] as u32;
+                let b1 = tile[row * 4 + 1] as u32;
+                let b2 = tile[row * 4 + 2] as u32;
+                let b3 = tile[row * 4 + 3] as u32;
+                let word = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
+                let _ = write!(out, "0x{word:08X}");
+                if row < 7 {
+                    out.push_str(", ");
+                }
+            }
+            out.push_str(" },\n");
+        }
+    }
+    out.push_str("};\n");
 
     out
 }

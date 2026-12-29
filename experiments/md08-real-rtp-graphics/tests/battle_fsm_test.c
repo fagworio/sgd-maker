@@ -98,10 +98,33 @@ static void test_item_path_and_dead_target_skipping(void) {
     assert(bc.target_cursor == 0);
 }
 
+static void test_wait_mode_atb_behavior(void) {
+    BattleContext bc;
+    u8 inventory[MD07_MAX_INV_SLOTS] = { 0 };
+    start_test_battle(&bc, inventory);
+    assert(bc.state == BATTLE_PLAYER_MENU);
+    u16 enemy_atb_before = bc.enemies[0].atb_gauge;
+
+    /* Wait ON: enemy ATB must stay frozen while player menu is open. */
+    bc.wait_mode = 1;
+    for (int f = 0; f < 5; f++) {
+        press(&bc, 0);
+    }
+    assert(bc.enemies[0].atb_gauge == enemy_atb_before);
+
+    /* Wait OFF (Active): enemy ATB advances while player menu is open. */
+    bc.wait_mode = 0;
+    for (int f = 0; f < 5; f++) {
+        press(&bc, 0);
+    }
+    assert(bc.enemies[0].atb_gauge > enemy_atb_before);
+}
+
 int main(void) {
     test_project_party_order_and_actor_mapping();
     test_atb_ready_and_skill_path();
     test_item_path_and_dead_target_skipping();
-    puts("battle FSM: four-member party, ATB, skills, items and target skipping passed");
+    test_wait_mode_atb_behavior();
+    puts("battle FSM: four-member party, ATB, wait mode, skills, items and target skipping passed");
     return 0;
 }

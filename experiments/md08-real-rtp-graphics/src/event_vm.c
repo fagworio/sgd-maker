@@ -346,25 +346,55 @@ static void execute_bytecode_slice(EventVm *vm) {
                 break;
             }
             case OP_PICTURE_OP: {
-                u8 subop = bc[vm->pc++];
+                u8 raw_subop = bc[vm->pc++];
+                u8 use_vars = (raw_subop & 0x10u) != 0u;
+                u8 subop = (u8)(raw_subop & 0x0Fu);
                 u8 pic_id = bc[vm->pc++];
                 if (subop == 0) {
+                    u16 str_id = read_u16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                    s16 raw_x = read_i16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                    s16 raw_y = read_i16_be(&bc[vm->pc]);
+                    vm->pc += 2;
+                    s16 px = use_vars ? (s16)vm_get_variable(vm, (u16)raw_x) : raw_x;
+                    s16 py = use_vars ? (s16)vm_get_variable(vm, (u16)raw_y) : raw_y;
                     vm->active_picture_id = pic_id;
-                    vm->picture_str_id = read_u16_be(&bc[vm->pc]);
-                    vm->pc += 2;
-                    vm->picture_x = read_i16_be(&bc[vm->pc]);
-                    vm->pc += 2;
-                    vm->picture_y = read_i16_be(&bc[vm->pc]);
-                    vm->pc += 2;
+                    vm->picture_str_id = str_id;
+                    vm->picture_x = px;
+                    vm->picture_y = py;
+                    u8 slot = MD04_MAX_PICTURES;
+                    for (u8 i = 0; i < MD04_MAX_PICTURES; i++) {
+                        if (vm->pictures[i].active && vm->pictures[i].pic_id == pic_id) { slot = i; break; }
+                        if (!vm->pictures[i].active && slot == MD04_MAX_PICTURES) slot = i;
+                    }
+                    if (slot < MD04_MAX_PICTURES) {
+                        vm->pictures[slot].active = 1;
+                        vm->pictures[slot].pic_id = pic_id;
+                        vm->pictures[slot].str_id = str_id;
+                        vm->pictures[slot].x = px;
+                        vm->pictures[slot].y = py;
+                    }
                 } else if (subop == 1) {
-                    vm->active_picture_id = pic_id;
-                    vm->picture_x = read_i16_be(&bc[vm->pc]);
+                    s16 raw_x = read_i16_be(&bc[vm->pc]);
                     vm->pc += 2;
-                    vm->picture_y = read_i16_be(&bc[vm->pc]);
+                    s16 raw_y = read_i16_be(&bc[vm->pc]);
                     vm->pc += 2;
                     u16 frames = read_u16_be(&bc[vm->pc]);
                     vm->pc += 2;
                     u8 wait = bc[vm->pc++];
+                    s16 px = use_vars ? (s16)vm_get_variable(vm, (u16)raw_x) : raw_x;
+                    s16 py = use_vars ? (s16)vm_get_variable(vm, (u16)raw_y) : raw_y;
+                    vm->active_picture_id = pic_id;
+                    vm->picture_x = px;
+                    vm->picture_y = py;
+                    for (u8 i = 0; i < MD04_MAX_PICTURES; i++) {
+                        if (vm->pictures[i].active && vm->pictures[i].pic_id == pic_id) {
+                            vm->pictures[i].x = px;
+                            vm->pictures[i].y = py;
+                            break;
+                        }
+                    }
                     if (wait && frames > 0) {
                         vm->wait_frames_rem = frames;
                         vm->state = VM_STATE_WAIT_FRAMES;
@@ -372,6 +402,11 @@ static void execute_bytecode_slice(EventVm *vm) {
                 } else {
                     if (vm->active_picture_id == pic_id) {
                         vm->active_picture_id = 0;
+                    }
+                    for (u8 i = 0; i < MD04_MAX_PICTURES; i++) {
+                        if (vm->pictures[i].active && vm->pictures[i].pic_id == pic_id) {
+                            vm->pictures[i].active = 0;
+                        }
                     }
                 }
                 break;
@@ -443,6 +478,20 @@ static void execute_bytecode_slice(EventVm *vm) {
                 vm->pending_inn_price = read_u16_be(&bc[vm->pc]);
                 vm->pc += 2;
                 vm->pending_inn_active = 1;
+                break;
+            }
+#endif
+#ifdef OP_KEY_INPUT
+            case OP_KEY_INPUT: {
+                u16 vid0 = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                u8 wait = bc[vm->pc++];
+                vm->key_input_var_id = vid0 + 1u;
+                if (wait) {
+                    vm->state = VM_STATE_WAIT_KEY_INPUT;
+                } else {
+                    vm_set_variable(vm, vm->key_input_var_id, 0);
+                }
                 break;
             }
 #endif
@@ -530,6 +579,22 @@ void vm_step_frame(EventVm *vm, u16 joy_pressed, u16 joy_prev) {
                 vm->dialog_needs_redraw = 1;
             } else if (confirm_edge) {
                 vm_set_variable(vm, vm->input_number_var_id, vm->input_number_value);
+                vm->state = VM_STATE_RUNNING;
+            }
+            break;
+        }
+
+        case VM_STATE_WAIT_KEY_INPUT: {
+            u16 edge = (u16)(joy_pressed & ~joy_prev);
+            s32 key_code = 0;
+            if (edge & BUTTON_DOWN) key_code = 1;
+            else if (edge & BUTTON_LEFT) key_code = 2;
+            else if (edge & BUTTON_RIGHT) key_code = 3;
+            else if (edge & BUTTON_UP) key_code = 4;
+            else if (edge & (BUTTON_A | BUTTON_C | BUTTON_START)) key_code = 5;
+            else if (edge & BUTTON_B) key_code = 6;
+            if (key_code != 0) {
+                vm_set_variable(vm, vm->key_input_var_id, key_code);
                 vm->state = VM_STATE_RUNNING;
             }
             break;

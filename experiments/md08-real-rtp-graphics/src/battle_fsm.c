@@ -102,6 +102,7 @@ void battle_start_with_party(
     bc->rng_state = rng_seed ? rng_seed : 0xCAFEBABEu;
     bc->timer_frames = 30;
     bc->ui_dirty = 1;
+    bc->wait_mode = 1;
     bc->inv_qty_ptr = inv_qty;
 
     for (u8 i = 0; i < party_count && i < MD05_MAX_PARTY; i++) {
@@ -293,6 +294,23 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
         }
 
         case BATTLE_PLAYER_MENU:
+            if (!bc->wait_mode) {
+                for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+                    if (i == bc->active_slot) continue;
+                    BattlerSlot *s = &bc->party[i];
+                    if (!s->active || s->dead || s->atb_gauge >= MD05_ATB_MAX) continue;
+                    u16 add = (eff_agi(s) + 20) * 4;
+                    s->atb_gauge = ((u32)s->atb_gauge + add >= MD05_ATB_MAX) ? MD05_ATB_MAX : (u16)(s->atb_gauge + add);
+                    bc->ui_dirty = 1;
+                }
+                for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
+                    BattlerSlot *s = &bc->enemies[i];
+                    if (!s->active || s->dead || s->atb_gauge >= MD05_ATB_MAX) continue;
+                    u16 add = (eff_agi(s) + 20) * 4;
+                    s->atb_gauge = ((u32)s->atb_gauge + add >= MD05_ATB_MAX) ? MD05_ATB_MAX : (u16)(s->atb_gauge + add);
+                    bc->ui_dirty = 1;
+                }
+            }
             if (left && (bc->menu_cursor & 1)) {
                 bc->menu_cursor--;
                 bc->pending_sfx = BSFX_CURSOR;

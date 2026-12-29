@@ -529,17 +529,23 @@ fn md04_compiles_extended_strict_opcodes_and_extra_transfer_targets() {
         IrEventCommand::ShowPicture {
             picture_id: 1,
             name: "Pic1".to_owned(),
+            use_vars: false,
             x: 160,
             y: 120,
         },
         IrEventCommand::MovePicture {
             picture_id: 1,
+            use_vars: false,
             x: 180,
             y: 120,
             frames: 6,
             wait: false,
         },
         IrEventCommand::ErasePicture { picture_id: 1 },
+        IrEventCommand::KeyInputProcessing {
+            variable_id: 3,
+            wait: true,
+        },
         IrEventCommand::MoveEvent {
             target_id: 10001,
             step_count: 2,

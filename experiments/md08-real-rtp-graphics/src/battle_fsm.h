@@ -82,6 +82,7 @@ typedef struct {
     u32 total_gold;
     u8 ui_dirty;
     u8 pending_sfx;
+    u8 wait_mode; /* 1 = Wait ON (ATB pauses in menus), 0 = Active (ATB ticks in menus) */
     u8 *inv_qty_ptr;
     char log_line[36];
     BattlerSlot party[MD05_MAX_PARTY];

@@ -22,6 +22,7 @@ pub enum AssetCategory {
     Panorama,
     Title,
     GameOver,
+    Picture,
 }
 
 impl AssetCategory {
@@ -41,6 +42,7 @@ impl AssetCategory {
             Self::Panorama => "Panorama",
             Self::Title => "Title",
             Self::GameOver => "GameOver",
+            Self::Picture => "Picture",
         }
     }
 
@@ -62,6 +64,7 @@ impl AssetCategory {
                 Self::Panorama => &["Panorama"],
                 Self::Title => &["Title"],
                 Self::GameOver => &["GameOver"],
+                Self::Picture => &["Picture"],
             },
         }
     }

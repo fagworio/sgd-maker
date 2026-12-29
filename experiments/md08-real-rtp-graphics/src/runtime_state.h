@@ -199,6 +199,11 @@ typedef struct {
     u8 last_event_graphic_frame[MD08_EVENT_SPRITE_STORAGE_SLOT_COUNT];
     u16 ui_vram_tile;
     u16 system2_vram_tile;
+    u16 font_ext_vram_tile;
+    u16 picture_vram_tile;
+    u16 picture_vram_capacity;
+    u16 loaded_picture_asset[2];
+    u16 loaded_picture_vram_off[2];
     u16 face_vram_tile;
     u8 face_vram_capacity;
     u8 loaded_face_rom_slot[4];

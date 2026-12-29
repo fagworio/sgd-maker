@@ -1,6 +1,6 @@
-# Matriz de Compatibilidade de Menus e Interfaces RM2K3 (P2.26 — Interfaces Dinâmicas e Paridade Configurável `sgd-maker19.md`)
+# Matriz de Compatibilidade de Menus e Interfaces RM2K3 (P2.26 v2 — Homologação Integral `sgd-maker20.md`)
 
-Fonte estruturada: [RM2K3_MENU_COMPATIBILITY_MATRIX.json](RM2K3_MENU_COMPATIBILITY_MATRIX.json) · Catálogo: [RM2K3_MENU_CATALOG.md](RM2K3_MENU_CATALOG.md) · Arquitetura UI: [RM2K3_UI_ARCHITECTURE.md](RM2K3_UI_ARCHITECTURE.md) · Navegação: [RM2K3_MENU_NAVIGATION.json](RM2K3_MENU_NAVIGATION.json) · Pranchas: `RM2K3_MD_PARITY_V2_CORE.png` + `RM2K3_MD_PARITY_V2_EXTENDED.png` + `RM2K3_MD_P226_DYNAMIC_LABS_BOARD.png` (`LAB-A..E` sem alterar 1 linha de C).
+Fonte estruturada: [RM2K3_MENU_COMPATIBILITY_MATRIX.json](RM2K3_MENU_COMPATIBILITY_MATRIX.json) · Catálogo: [RM2K3_MENU_CATALOG.md](RM2K3_MENU_CATALOG.md) · Arquitetura UI: [RM2K3_UI_ARCHITECTURE.md](RM2K3_UI_ARCHITECTURE.md) · Navegação: [RM2K3_MENU_NAVIGATION.json](RM2K3_MENU_NAVIGATION.json) · Pranchas: `RM2K3_MD_PARITY_V2_CORE.png` + `RM2K3_MD_PARITY_V2_EXTENDED.png` + `P226_ALL_CASES_A_TO_K_BOARD.png` (`A..K` + `A→B→A`/`A→D2→A` sem alterar 1 linha de C).
 
 | ID | Sistema | Parser / IR (`v1.5`) | Compilador MD (`ui_compiler`) | Runtime MD (SGDK) | Referência `RPG_RT.exe` | Status | Etapa |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -23,4 +23,4 @@ Fonte estruturada: [RM2K3_MENU_COMPATIBILITY_MATRIX.json](RM2K3_MENU_COMPATIBILI
 | `MENU.17` | Entrada de Nome (`EnterHeroName`) | `EnterHeroName (10740)` reconhecido no LMU | Pendente (teclado virtual de caracteres) | Pendente — rastreado para expansão pós-P2 (`P3`) | `RM2K3_EVENT_UI_REFERENCE_BOARD.png` | `PENDING` | `P3` |
 | `MENU.18` | Tela de Teleport / Escape | `OpenTeleportMenu` / `Teleport` | Pendente (habilidades/eventos de teleporte) | Pendente — rastreado para expansão pós-P2 (`P3`) | `RM2K3_EVENT_UI_REFERENCE_BOARD.png` | `PENDING` | `P3` |
 | `MENU.19` | Menu de Debug (`F9`) | Ferramenta exclusiva de playtest do Editor RM2K3 | Não aplicável a ROM final de console | Fora de escopo do runtime de console Mega Drive | `RM2K3_MENU_CATALOG.md` | `OUT_OF_SCOPE` | `N/A` |
-| `MENU.20` | Menus por Eventos | `Pictures` + `Vars` + `KeyInput` | Parcial (infraestrutura de variáveis/escolhas/diálogo) | Suporte a diálogos/escolhas/input; `ShowPicture` de eventos segue como expansão `P3` | `RM2K3_EVENT_UI_REFERENCE_BOARD.png` | `PARTIAL` | `P2.24` |
+| `MENU.20` | Menus por Eventos | `ShowPicture/MovePicture (use_vars)` + `ErasePicture` + `KeyInputProcessing (11610)` + `Vars` | `AssetCategory::Picture` (até 16 pictures) + `OP_PICTURE_OP` + `OP_KEY_INPUT` | `Md04PictureSlot[4]` + pool VRAM sob demanda (`112` tiles) + `VM_STATE_WAIT_KEY_INPUT`; `H1` (esq.) e `H2` (dir.) validados sem código C específico | `RM2K3_EVENT_UI_REFERENCE_BOARD.png` + `P226_ALL_CASES_A_TO_K_BOARD.png` | `VERIFIED` | `P2.26` |

@@ -1,21 +1,29 @@
 {
   "schema": "sgd.rm2k3_menu_compatibility_matrix.v1",
   "generated_at": "2026-12-29",
-  "stage": "P2.26",
+  "stage": "P2.26-v2",
   "rpgrt_reference_manifest": "docs/RM2K3_MENU_CAPTURE_MANIFEST.json",
   "parity_boards": [
     "RM2K3_MD_PARITY_V2_CORE.png",
     "RM2K3_MD_PARITY_V2_EXTENDED.png",
-    "RM2K3_MD_P226_DYNAMIC_LABS_BOARD.png"
+    "P226_ALL_CASES_A_TO_K_BOARD.png"
   ],
   "verified_roms": {
-    "qa_fixture_sha256": "07e2895a9adedf78e359071f1e1e20e9b6541bbaab878f08cd8078409b6e7904",
+    "qa_fixture_sha256": "1f850761d5d9e5c0f01ec3935c10064f60c054b332bd931bba75f61f444ae35b",
     "dynamic_labs": {
-      "LAB-A": "4e55600b2be493b07b6ee608725b09e375aaee8568ea1ecccc11b9b9b70e6c3f",
-      "LAB-B": "717ba681ed4ae1776283792bb07bed6fd253e696381debee1b964c20f113f6ee",
-      "LAB-C": "ce20411fa7c598b2aceea2841bd94e75b2118a659778f5dec35e43b091e0eed8",
-      "LAB-D": "9d8839c1ec790abf05dc10d768a975b30930435ce696b9bae0ca8d6bf85466a5",
-      "LAB-E": "cc2843ad18ab5981960cfcc328dab61165aed52fe60d5588a5612ca551446753"
+      "A": "3793b89b15f3fe929c6617b8efc8ca64af3b7de370f7693f14df5a803ca81880",
+      "B": "e2548e6513bac3aaadf8f6db02b6e558e253a2a091d68aaf8426803677dab227",
+      "C": "8e6349ed03bf2d37",
+      "D": "731b9c6a863642b4",
+      "D2": "122c56edf8e97ab9fd86e42b4dc4f9ab4e4123dc304ef45e305cfd6606ba8f11",
+      "E": "7ae22e4fb3fa85d8",
+      "F": "70ffbb8cfa1b5acd",
+      "G": "7306fd780c468d25",
+      "H1": "172a7c1bec78",
+      "H2": "b7277d397d0f",
+      "I": "2c4513371e06",
+      "J": "4aacb9c8cee87582",
+      "K": "1d7cad6a9b66"
     }
   },
   "semantic_parity_brian": {
@@ -49,6 +57,6 @@
     { "id": "MENU.17", "name": "Entrada de Nome (EnterHeroName)", "ldb_ir": "EnterHeroName (10740) recognized in LMU", "compiler": "pending (virtual keyboard)", "runtime_md": "pending (deferred to P3)", "rpgrt_ref": "RM2K3_EVENT_UI_REFERENCE_BOARD.png", "status": "PENDING", "target_stage": "P3" },
     { "id": "MENU.18", "name": "Tela de Teleport / Escape", "ldb_ir": "OpenTeleportMenu / Teleport", "compiler": "pending", "runtime_md": "pending (deferred to P3)", "rpgrt_ref": "RM2K3_EVENT_UI_REFERENCE_BOARD.png", "status": "PENDING", "target_stage": "P3" },
     { "id": "MENU.19", "name": "Menu de Debug (F9)", "ldb_ir": "RM2K3 editor playtest-only tool", "compiler": "out_of_scope", "runtime_md": "out_of_scope (console runtime)", "rpgrt_ref": "RM2K3_MENU_CATALOG.md", "status": "OUT_OF_SCOPE", "target_stage": "N/A" },
-    { "id": "MENU.20", "name": "Menus Personalizados por Eventos", "ldb_ir": "Pictures + Vars + KeyInput", "compiler": "partial (vars/choices/dialog)", "runtime_md": "partial (event dialog/choice/input supported; ShowPicture deferred to P3)", "rpgrt_ref": "RM2K3_EVENT_UI_REFERENCE_BOARD.png", "status": "PARTIAL", "target_stage": "P2.24" }
+    { "id": "MENU.20", "name": "Menus Personalizados por Eventos", "ldb_ir": "ShowPicture/MovePicture (use_vars) + ErasePicture + KeyInputProcessing (11610) + Vars", "compiler": "supported (AssetCategory::Picture up to 16 + OP_PICTURE_OP + OP_KEY_INPUT)", "runtime_md": "supported (Md04PictureSlot[4] + 112-tile on-demand VRAM pool + VM_STATE_WAIT_KEY_INPUT; H1/H2 verified without custom C screen)", "rpgrt_ref": "RM2K3_EVENT_UI_REFERENCE_BOARD.png", "status": "VERIFIED", "target_stage": "P2.26" }
   ]
 }

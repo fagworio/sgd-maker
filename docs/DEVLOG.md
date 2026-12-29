@@ -1,3 +1,24 @@
+## 2026-12-29 — P2.26 v2 Homologação Integral `sgd-maker20.md` (CP1252 + 24 Glifos PT-BR Reais, Menus por Eventos com Pictures/KeyInput `H1/H2`, `Wait ON/OFF` ATB Real, Invalidação de Cache `A→B→A`/`A→D2→A` e Laboratório Diferencial `A..K`) — DONE
+
+- **Baseline de entrada:** `main@7f7a2cf` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-p226-full-20261229`).
+- **Fonte PT-BR real e paridade CP1252 1:1 com `lcf2xml` (`P2.26.06`, Caso `I`):**
+  - `crates/project-core/src/lcf_parser.rs`: `decode_string_lossy` agora tenta UTF-8 e faz fallback para tabela exata Windows-1252 (`0x80..0x9F` + Latin-1 `0xA0..0xFF`), eliminando inclusive as 3 divergências históricas de encoding no `verify_ir_differential.py` (`765/765` valores, `0` divergências, `encoding_non_utf8_fields: []`).
+  - `integrations/md-assets/src/ui_compiler.rs`, `integrations/md-event/src/compiler.rs`, `experiments/md08-real-rtp-graphics/src/resource_mgr.c`, `ui_renderer.c`: adicionados **24 glifos acentuados PT-BR 8×8** (`0x80..0x97`: `á à â ã é ê í ó ô õ ú ç Á À Â Ã É Ê Í Ó Ô Õ Ú Ç`, `24` tiles = `768 B` VRAM), preservados em escapes octais C e desenhados por `ui_draw_text_ext` em menus, diálogos e escolhas (`Poção`, `Mágica`, `Armação`, `Gravação`, `Formação`, `Título` validados visualmente no BlastEm). Controle negativo em `md-event` mantém rejeição explícita para caracteres fora de ASCII/PT-BR (ex: kanji `"勇者"`).
+- **`Wait ON / Wait OFF` influenciando ATB em batalha (`P2.26.09`, Caso `G`):**
+  - `battle_fsm.h/.c`, `battle_scene.c`: `BattleContext.wait_mode` sincronizado com `rt->party.wait_mode`; com `Wait ON (1)` o ATB dos demais combatentes congela nos menus, e com `Wait OFF (0)` continua avançando; coberto por `test_wait_mode_atb_behavior` em `tests/battle_fsm_test.c`.
+- **Menus personalizados por eventos sem código C dedicado (`P2.26.10`, Casos `H1`/`H2`, `MENU.20 = VERIFIED`):**
+  - `integrations/md-ir/src/model.rs`, `lmu_events.rs`, `integrations/md-event/`: adicionados `use_vars` em `ShowPicture (11110)`/`MovePicture (11120)` (bit `0x10` retrocompatível em `OP_PICTURE_OP`) e `KeyInputProcessing (11610)` → `OP_KEY_INPUT (0x7E)`.
+  - `integrations/md-assets/src/resolver.rs`, `ui_compiler.rs`: `AssetCategory::Picture` + compilador de até 16 `Picture/*.png` em chunks de sprites (`md08_picture_assets[]`, `md08_picture_chunks[]`, `md08_picture_tiles[][8]`).
+  - `experiments/md08-real-rtp-graphics/src/event_vm.h/.c`, `resource_mgr.h/.c`, `explore_scene.c`: suporte a 4 slots simultâneos `Md04PictureSlot pictures[4]`, pool VRAM sob demanda de `112` tiles (`resource_ensure_picture_vram`), ordenação RM2K3 (`pic_id` maior na frente) e estado `VM_STATE_WAIT_KEY_INPUT`.
+  - Validado visualmente no BlastEm em duas disposições (`H1` à esquerda `x=80`, `H2` à direita `x=240`) usando exclusivamente eventos e `Picture/MenuPanel.png` + `Picture/MenuCursor.png`.
+- **Laboratório diferencial reproduzível versionado (`scripts/p226_differential_lab.py`, `P2.26.12`):**
+  - 13 variantes independentes compiladas com o mesmo conversor e runtime C (`A, B, C, D, D2, E, F, G, H1, H2, I, J, K`) — todas com SHA-256 de ROM distinto e capturadas no BlastEm (`P226_ALL_CASES_A_TO_K_BOARD.png`, `SHA-256: 1c9d78e7df38258a...`).
+  - Invalidação de cache sem `make clean`: `A → B → A` (`3793b89b… == 3793b89b…`) e `A → D2 → A` (`3793b89b… == 3793b89b…`), com `D2` alterando pixels de `SystemB.png` sob o mesmo nome (`122c56ed…`, tema vermelho rubi comprovado).
+  - Bases originais intactas antes e depois (`QA Fixture: e330e9aa…`, `Lab P2.15: 2b61b2d1…`).
+- **Determinismo e gates completos (100% PASS):**
+  - 2 builds limpas determinísticas da `SGD Maker QA Fixture` (`make clean && make QA_AUTODEMO=0`): `BUILD1 == BUILD2 == 1f850761d5d9e5c0f01ec3935c10064f60c054b332bd931bba75f61f444ae35b`.
+  - Workspace raiz (`fmt`, `clippy -D warnings`, `test` 399 PASS), 7 crates MD (`clippy -D warnings`, `test`), `verify_architecture_contracts.py`, `verify_ir_differential.py --include-qa-fixture --require-qa-fixture` (`765/765`, `0` divergências), 4 testes C host (`make test`), `make palette-audit` e `git diff --check`: **100% PASS**.
+
 ## 2026-12-29 — P2.26 Interfaces Dinâmicas, Layout Compilado, Vocabulário Completo, `ShowInn (10730)` e Validação Multi-Fixture `LAB-A..E` (`sgd-maker19.md`) — DONE
 
 - **Baseline de entrada:** `main@1737b88` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-p226-dynamic-ui-20261229`).

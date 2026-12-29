@@ -393,6 +393,7 @@ void battle_scene_enter(RuntimeState *rt) {
         rt->party.hp, rt->party.max_hp, rt->party.mp, rt->party.max_mp,
         runtime_party_atk_bonus(&rt->party), runtime_party_def_bonus(&rt->party), rt->party.inv_qty
     );
+    rt->battle.wait_mode = rt->party.wait_mode;
     /* P2.22: Sync all active party members (up to 4) with their individual HP/MP and 5-slot gear bonuses. */
     for (u8 i = 0; i < rt->party.member_count && i < MD05_MAX_PARTY; i++) {
         if (!rt->battle.party[i].active) continue;

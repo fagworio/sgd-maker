@@ -442,14 +442,26 @@ fn scenario_08_map_transfer_preserves_consistent_state() {
 
 #[test]
 fn scenario_09_text_outside_ascii_charset_emits_explicit_diagnostic() {
-    let map = base_map(
+    // P2.26: PT-BR accented text compiles cleanly into extended 0x80..0x97 font codes.
+    let map_pt = base_map(
         vec![IrEventCommand::ShowMessage {
             lines: vec!["Olá herói!".to_owned()],
         }],
         IrEventTrigger::ActionKey,
     );
-    let err = compile_events(&[&map], UnsupportedOpcodePolicy::Reject).unwrap_err();
-    assert!(err.contains("outside supported ASCII font charset"));
+    let compiled = compile_events(&[&map_pt], UnsupportedOpcodePolicy::Reject).unwrap();
+    assert!(compiled.string_blob.contains(&0x80)); // á
+    assert!(compiled.string_blob.contains(&0x87)); // ó
+
+    // Negative control: characters outside ASCII + PT-BR still emit an explicit diagnostic.
+    let map_jp = base_map(
+        vec![IrEventCommand::ShowMessage {
+            lines: vec!["勇者".to_owned()],
+        }],
+        IrEventTrigger::ActionKey,
+    );
+    let err = compile_events(&[&map_jp], UnsupportedOpcodePolicy::Reject).unwrap_err();
+    assert!(err.contains("outside supported ASCII/PT-BR font charset"));
     assert!(err.contains("map_id=1"));
 }
 

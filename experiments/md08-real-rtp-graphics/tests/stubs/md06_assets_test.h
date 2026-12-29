@@ -297,5 +297,26 @@ static const Md08FaceLookupDef md08_face_lookup[1] = { { "", 0u, 0xFFu } };
 static const u32 md08_face_tiles[1][36][8] = { { { 0 } } };
 #define MD08_HAS_TITLE_GFX 0
 #define MD08_TITLE_TILE_COUNT 0
+#define MD08_FONT_EXT_TILE_COUNT 24
+static const u32 md08_font_ext_tiles[24][8] = { { 0 } };
+#define MD08_PICTURE_COUNT 0
+#define MD08_PICTURE_TILE_COUNT 0
+typedef struct {
+    const char *name;
+    u16 width_px;
+    u16 height_px;
+    u16 first_chunk;
+    u8 chunk_count;
+} Md08PictureAssetDef;
+typedef struct {
+    s16 x_px;
+    s16 y_px;
+    u8 width_tiles;
+    u8 height_tiles;
+    u16 tile_offset;
+} Md08PictureChunkDef;
+static const Md08PictureAssetDef md08_picture_assets[1] = { { "", 0, 0, 0, 0 } };
+static const Md08PictureChunkDef md08_picture_chunks[1] = { { 0, 0, 1, 1, 0 } };
+static const u32 md08_picture_tiles[1][8] = { { 0 } };
 
 #endif

@@ -14,8 +14,19 @@ typedef enum {
     VM_STATE_OPEN_SAVE_MENU = 6,
     VM_STATE_OPEN_LOAD_MENU = 7,
     VM_STATE_WAIT_MENU = 8,
-    VM_STATE_WAIT_INPUT_NUMBER = 9
+    VM_STATE_WAIT_INPUT_NUMBER = 9,
+    VM_STATE_WAIT_KEY_INPUT = 10
 } EventVmState;
+
+#define MD04_MAX_PICTURES 4u
+
+typedef struct {
+    u8 active;
+    u8 pic_id;
+    u16 str_id;
+    s16 x;
+    s16 y;
+} Md04PictureSlot;
 
 #define MAX_ACTIVE_NPCS MD04_MAX_ACTIVE_NPCS
 #define DIALOG_MAX_LINES 3
@@ -65,6 +76,8 @@ typedef struct {
     u16 picture_str_id;
     s16 picture_x;
     s16 picture_y;
+    Md04PictureSlot pictures[MD04_MAX_PICTURES];
+    u16 key_input_var_id;
     u16 last_move_event_target;
     u8 last_move_event_steps;
     u8 menu_allowed;

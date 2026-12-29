@@ -76,6 +76,7 @@ u8 resource_load_explore_vram(VdpResourceState *res);
 u8 resource_load_battle_vram(VdpResourceState *res);
 u8 resource_load_title_vram(VdpResourceState *res);
 u8 resource_ensure_face_vram_slot(VdpResourceState *res, u8 vram_slot, u8 rom_face_slot);
+u16 resource_ensure_picture_vram(VdpResourceState *res, u8 pic_slot, u16 asset_idx, u16 first_tile, u16 tile_count);
 #endif
 
 #endif

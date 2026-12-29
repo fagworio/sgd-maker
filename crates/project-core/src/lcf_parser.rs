@@ -438,8 +438,29 @@ fn decode_u16_le_vec(bytes: &[u8]) -> Result<Vec<u16>, String> {
         .collect())
 }
 
+fn decode_cp1252_byte(b: u8) -> char {
+    const CP1252_80_9F: [char; 32] = [
+        '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}',
+        '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}',
+        '\u{017D}', '\u{008F}', '\u{0090}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}',
+        '\u{2022}', '\u{2013}', '\u{2014}', '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}',
+        '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
+    ];
+    if (0x80..=0x9F).contains(&b) {
+        CP1252_80_9F[(b - 0x80) as usize]
+    } else {
+        b as char
+    }
+}
+
 fn decode_string_lossy(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        s.to_owned()
+    } else {
+        // Fallback to Windows-1252 (matching RM2K3 / lcf2xml western codepage) so PT-BR
+        // accented strings (á, ã, ç, ê, ó, ú, í...) and CP1252 symbols match lcf2xml 1:1.
+        bytes.iter().map(|&b| decode_cp1252_byte(b)).collect()
+    }
 }
 
 fn parse_music(bytes: &[u8]) -> Result<ParsedMusic, String> {

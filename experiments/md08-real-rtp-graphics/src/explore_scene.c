@@ -205,6 +205,62 @@ static void append_event_sprites(RuntimeState *rt, u8 in_front, u8 *sprite_index
     }
 }
 
+static void append_event_pictures(RuntimeState *rt, u8 *sprite_index) {
+#if MD08_PICTURE_COUNT > 0
+    if (rt->resources.picture_vram_tile == 0 || rt->menu.page != MENU_NONE) return;
+    /* In RM2K3 higher picture_id renders in front; on MD VDP lower sprite_index is in front. */
+    u8 order[MD04_MAX_PICTURES];
+    u8 count = 0;
+    for (u8 i = 0; i < MD04_MAX_PICTURES; i++) {
+        if (rt->vm.pictures[i].active) order[count++] = i;
+    }
+    for (u8 a = 0; a < count; a++) {
+        for (u8 b = (u8)(a + 1u); b < count; b++) {
+            if (rt->vm.pictures[order[b]].pic_id > rt->vm.pictures[order[a]].pic_id) {
+                u8 tmp = order[a]; order[a] = order[b]; order[b] = tmp;
+            }
+        }
+    }
+    for (u8 oi = 0; oi < count; oi++) {
+        const Md04PictureSlot *ps = &rt->vm.pictures[order[oi]];
+        if (ps->str_id >= MD04_STRING_COUNT) continue;
+        const char *pname = (const char *)&md04_string_blob[md04_string_offsets[ps->str_id]];
+        for (u16 ai = 0; ai < MD08_PICTURE_COUNT; ai++) {
+            const Md08PictureAssetDef *pa = &md08_picture_assets[ai];
+            if (strcmp(pa->name, pname) != 0) continue;
+            u16 first_t = md08_picture_chunks[pa->first_chunk].tile_offset;
+            u16 total_t = 0u;
+            for (u8 ci = 0; ci < pa->chunk_count; ci++) {
+                const Md08PictureChunkDef *ch = &md08_picture_chunks[pa->first_chunk + ci];
+                total_t = (u16)(total_t + (u16)ch->width_tiles * (u16)ch->height_tiles);
+            }
+            u8 vram_slot = (total_t <= 16u) ? 1u : 0u;
+            u16 base_vram = resource_ensure_picture_vram(&rt->resources, vram_slot, ai, first_t, total_t);
+            if (base_vram == 0u) break;
+            s16 base_x = (s16)(ps->x - (s16)(pa->width_px / 2u));
+            s16 base_y = (s16)(ps->y - (s16)(pa->height_px / 2u));
+            for (u8 ci = 0; ci < pa->chunk_count && *sprite_index < MD_MAX_HARDWARE_SPRITES; ci++) {
+                const Md08PictureChunkDef *ch = &md08_picture_chunks[pa->first_chunk + ci];
+                u16 rel_t = (u16)(ch->tile_offset - first_t);
+                VDP_setSpriteFull(
+                    *sprite_index,
+                    (s16)(base_x + ch->x_px),
+                    (s16)(base_y + ch->y_px),
+                    SPRITE_SIZE(ch->width_tiles, ch->height_tiles),
+                    TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, (u16)(base_vram + rel_t)),
+                    (u8)(*sprite_index + 1u)
+                );
+                (*sprite_index)++;
+            }
+            break;
+        }
+    }
+#else
+    (void)rt;
+    (void)sprite_index;
+#endif
+}
+
 void explore_scene_update_sprites_and_hud(RuntimeState *rt) {
     static const u8 walk_seq[4] = { 0, 1, 2, 1 };
     u8 pat = rt->explore.moving ? walk_seq[(rt->explore.walk_tick >> 2) & 3] : 1;
@@ -216,6 +272,7 @@ void explore_scene_update_sprites_and_hud(RuntimeState *rt) {
     }
 
     u8 spr_idx = 0;
+    append_event_pictures(rt, &spr_idx);
     append_event_sprites(rt, 1, &spr_idx);
     s16 hero_sy = rt->explore.pixel_y - rt->explore.cam_y - 16;
     if (rt->menu.page == MENU_NONE || hero_sy + 32 <= MENU_WINDOW_TOP_PX) {
