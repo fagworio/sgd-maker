@@ -49,6 +49,7 @@ class EmitMd09SgdkAssetsTests(unittest.TestCase):
             "schema_version": "sgd.md09_compiled_animation_manifest.v2",
             "project_id": "qa-project",
             "project_revision": "revision-1",
+            "memory": {"peak_frame_unique_tile_count": 2},
             "compiled": {"animations": [{
                 "id": 7,
                 "name": "Single cell probe",
@@ -128,6 +129,8 @@ class EmitMd09SgdkAssetsTests(unittest.TestCase):
         self.assertEqual(json.loads(self.output_manifest.read_text(encoding="utf-8")), result)
         runtime = self.runtime_header.read_text(encoding="utf-8")
         self.assertIn("MD09_ANIMATION_COUNT 1u", runtime)
+        self.assertIn("MD09_MAX_FRAME_UNIQUE_TILES 2u", runtime)
+        self.assertIn("MD09_MAX_FRAME_UNIQUE_TILE_BYTES 64u", runtime)
         self.assertIn("{7, 0, 0, 1, 1, 0, 1}", runtime)
         self.assertIn("{0, -12, 8, 120, 100, 90, 80, 5, 25, 1, 1, 1, 2, 1}", runtime)
         self.assertIn("{0, 1023, 0, 90, 120, -20, 1, 10, 20, 30, 40, 2}", runtime)

@@ -40,6 +40,8 @@
 #define MD_VRAM_RESERVED_VDP_TABLES_TILES 512u
 #define MD_VRAM_FONT_TILES 96u
 #define MD_VRAM_USER_TILE_LIMIT (MD_VRAM_MAX_TILES - MD_VRAM_RESERVED_VDP_TABLES_TILES - MD_VRAM_FONT_TILES)
+/* Default BG_B name table starts at 0xC000; packed tile data must end before it. */
+#define MD_VRAM_BATTLE_TILE_DATA_LIMIT (0xC000u / MD_VRAM_TILE_BYTES)
 #define MD_CRAM_PALETTE_BYTES 32u
 #define MD_SAT_ENTRY_BYTES 8u
 #define MD_DMA_MAX_BYTES_PER_FRAME 7680u
@@ -213,6 +215,8 @@ typedef struct {
     u16 title_vram_tile;
     u16 battle_hero_vram_tile[MD05_MAX_PARTY];
     u16 battle_enemy_vram_tile;
+    u16 md09_animation_vram_tile;
+    u16 md09_animation_vram_capacity;
     u8 last_hero_frame;
     u8 last_battle_pose[MD05_MAX_PARTY];
     ResourceTelemetry telemetry;

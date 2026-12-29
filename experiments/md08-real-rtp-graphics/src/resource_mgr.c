@@ -50,6 +50,7 @@ u8 resource_plan_battle_vram(
     u16 enemy_tile_count,
     u16 ui_tile_count,
     u16 system2_tile_count,
+    u16 md09_animation_tile_count,
     BattleVramLayout *out
 ) {
     u32 cursor = tile_user_index;
@@ -69,6 +70,8 @@ u8 resource_plan_battle_vram(
     cursor += ui_tile_count;
     out->system2_vram_tile = (u16)cursor;
     cursor += system2_tile_count;
+    out->md09_vram_tile = (u16)cursor;
+    cursor += md09_animation_tile_count;
 
     out->end_vram_tile = (cursor <= 0xFFFFu) ? (u16)cursor : 0xFFFFu;
     out->max_user_tile_end = (u16)limit;
@@ -529,6 +532,9 @@ u8 resource_load_title_vram(VdpResourceState *res) {
 u8 resource_load_battle_vram(VdpResourceState *res) {
     BattleVramLayout layout;
     u16 vram_limit = (u16)(TILE_USER_MAX_INDEX + 1u);
+    if (vram_limit > MD_VRAM_BATTLE_TILE_DATA_LIMIT) {
+        vram_limit = MD_VRAM_BATTLE_TILE_DATA_LIMIT;
+    }
     u8 fits = resource_plan_battle_vram(
         TILE_USER_INDEX,
         vram_limit,
@@ -537,6 +543,7 @@ u8 resource_load_battle_vram(VdpResourceState *res) {
         MD08_ENEMY_TILE_COUNT,
         MD08_UI_TILE_COUNT,
         MD08_SYSTEM2_TILE_COUNT,
+        MD09_MAX_FRAME_UNIQUE_TILES,
         &layout
     );
     /* Fail-closed: abort before any CRAM/VRAM transfer if layout exceeds safe user tile space. */
@@ -549,6 +556,8 @@ u8 resource_load_battle_vram(VdpResourceState *res) {
         res->last_battle_pose[i] = 255;
     }
     res->battle_enemy_vram_tile = layout.battle_enemy_vram_tile;
+    res->md09_animation_vram_tile = layout.md09_vram_tile;
+    res->md09_animation_vram_capacity = MD09_MAX_FRAME_UNIQUE_TILES;
     res->ui_vram_tile = layout.ui_vram_tile;
     res->system2_vram_tile = layout.system2_vram_tile;
 

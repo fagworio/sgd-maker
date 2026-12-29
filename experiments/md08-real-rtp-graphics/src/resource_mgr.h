@@ -24,6 +24,7 @@ typedef struct {
     u16 battle_enemy_vram_tile;
     u16 ui_vram_tile;
     u16 system2_vram_tile;
+    u16 md09_vram_tile;
     u16 end_vram_tile;
     u16 max_user_tile_end;
     u8 fits_vram;
@@ -103,6 +104,7 @@ u8 resource_plan_battle_vram(
     u16 enemy_tile_count,
     u16 ui_tile_count,
     u16 system2_tile_count,
+    u16 md09_animation_tile_count,
     BattleVramLayout *out
 );
 

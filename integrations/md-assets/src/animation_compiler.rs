@@ -295,6 +295,11 @@ pub struct AnimationMemoryPlan {
     pub vram_bytes: usize,
     pub vram_capacity_bytes: usize,
     pub vram_fits_if_resident: bool,
+    /// Peak number of distinct non-transparent source tile patterns referenced
+    /// by one animation frame. A plane renderer can address these tiles
+    /// independently even though sprite rectangles require contiguous blocks.
+    pub peak_frame_unique_tile_count: usize,
+    pub peak_frame_unique_tile_bytes: usize,
     pub cram_bytes: usize,
     pub cram_capacity_bytes: usize,
     pub cram_fits: bool,
@@ -423,10 +428,12 @@ pub fn plan_animation_memory(
     let cram_capacity_bytes = 4usize * 16 * 2;
     let mut estimated_palette_split_sprite_entries_per_animation_frame = 0usize;
     let mut max_nontransparent_tile_sprites_per_animation_frame = 0usize;
+    let mut peak_frame_unique_tile_count = 0usize;
     for animation in &compiled.animations {
         for (frame_index, frame) in animation.frames.iter().enumerate() {
             let mut palette_split_entries = 0usize;
             let mut nontransparent_tile_entries = 0usize;
+            let mut frame_unique_tiles = BTreeSet::new();
             for cell in &frame.cells {
                 let Some(graphics) = cell.graphics.as_ref() else {
                     continue;
@@ -487,6 +494,7 @@ pub fn plan_animation_memory(
                                     nontransparent_tile_entries = nontransparent_tile_entries
                                         .checked_add(1)
                                         .ok_or("animation SAT count overflow")?;
+                                    frame_unique_tiles.insert(tile_ref.tile_index);
                                 }
                             }
                         }
@@ -500,8 +508,12 @@ pub fn plan_animation_memory(
                 estimated_palette_split_sprite_entries_per_animation_frame.max(palette_split_entries);
             max_nontransparent_tile_sprites_per_animation_frame =
                 max_nontransparent_tile_sprites_per_animation_frame.max(nontransparent_tile_entries);
+            peak_frame_unique_tile_count = peak_frame_unique_tile_count.max(frame_unique_tiles.len());
         }
     }
+    let peak_frame_unique_tile_bytes = peak_frame_unique_tile_count
+        .checked_mul(32)
+        .ok_or("animation frame tile size overflow")?;
     let sat_bytes_per_animation_frame = estimated_palette_split_sprite_entries_per_animation_frame
         .checked_mul(8)
         .ok_or("animation SAT byte count overflow")?;
@@ -521,6 +533,8 @@ pub fn plan_animation_memory(
         vram_bytes,
         vram_capacity_bytes,
         vram_fits_if_resident,
+        peak_frame_unique_tile_count,
+        peak_frame_unique_tile_bytes,
         cram_bytes,
         cram_capacity_bytes,
         cram_fits: cram_bytes <= cram_capacity_bytes,
@@ -1357,6 +1371,7 @@ mod tests {
         let atlas = opaque_animation_atlas(&document);
         let compiled = compile_animations(&document).unwrap();
         let plan = plan_animation_memory(&atlas, &compiled).unwrap();
+        let baseline_peak_frame_unique_tile_count = plan.peak_frame_unique_tile_count;
         assert_eq!(plan.atlas_tile_bytes, atlas[0].deduplicated_tile_count * 32);
         assert_eq!(plan.atlas_reference_count, atlas[0].tile_refs.len());
         assert_eq!(plan.atlas_reference_bytes, atlas[0].tile_refs.len() * 4);
@@ -1364,6 +1379,8 @@ mod tests {
         assert_eq!(plan.vram_bytes, plan.atlas_tile_bytes);
         assert_eq!(plan.vram_capacity_bytes, crate::optimizer::MD_MAX_VRAM_BYTES);
         assert_eq!(plan.vram_fits_if_resident, plan.vram_bytes <= plan.vram_capacity_bytes);
+        assert!(plan.peak_frame_unique_tile_count > 0);
+        assert_eq!(plan.peak_frame_unique_tile_bytes, plan.peak_frame_unique_tile_count * 32);
         assert_eq!(plan.cram_capacity_bytes, 4 * 16 * 2);
         assert_eq!(plan.cram_fits, plan.cram_bytes <= plan.cram_capacity_bytes);
         assert_eq!(plan.dma_limit_bytes_per_frame, crate::optimizer::MD_VBLANK_DMA_BYTES_PER_FRAME);
@@ -1393,6 +1410,7 @@ mod tests {
         let plan = plan_animation_memory(&atlas, &compiled).unwrap();
         assert_eq!(plan.estimated_palette_split_sprite_entries_per_animation_frame, 81);
         assert_eq!(plan.max_nontransparent_tile_sprites_per_animation_frame, 1_296);
+        assert_eq!(plan.peak_frame_unique_tile_count, baseline_peak_frame_unique_tile_count);
         assert_eq!(plan.sat_bytes_per_animation_frame, 648);
         assert!(!plan.palette_split_sat_estimate_fits);
     }

@@ -166,16 +166,25 @@ static void test_resource_budgets_and_telemetry(void) {
     assert(t.dma_bytes_load_scene == 0);
 
     BattleVramLayout bat_layout;
-    /* Baseline battle VRAM fits safely within user tile space (<= 1,440 tiles). */
-    assert(resource_plan_battle_vram(16, MD_VRAM_USER_TILE_LIMIT, 720, MD05_MAX_PARTY, 480, 17, 20, &bat_layout) == 1);
+    /* Battle base plus a small MD09 frame pool fits before the BG_B name table. */
+    assert(resource_plan_battle_vram(16, MD_VRAM_BATTLE_TILE_DATA_LIMIT, 720, MD05_MAX_PARTY, 480, 17, 20, 40, &bat_layout) == 1);
     assert(bat_layout.battle_hero_vram_tile[0] == 736);
     assert(bat_layout.battle_hero_vram_tile[1] == 772);
     assert(bat_layout.battle_enemy_vram_tile == 880);
+    assert(bat_layout.md09_vram_tile == bat_layout.system2_vram_tile + 20);
+    assert(bat_layout.end_vram_tile == bat_layout.md09_vram_tile + 40);
     assert(bat_layout.fits_vram == 1);
+
+    /* Real QA battle footprint plus the measured 253-tile MD09 frame cache ends at tile 1530. */
+    BattleVramLayout md09_peak_frame;
+    assert(resource_plan_battle_vram(16, MD_VRAM_BATTLE_TILE_DATA_LIMIT, 778, MD05_MAX_PARTY, 202, 17, 120, 253, &md09_peak_frame) == 1);
+    assert(md09_peak_frame.md09_vram_tile == 1277);
+    assert(md09_peak_frame.end_vram_tile == 1530);
+    assert(md09_peak_frame.end_vram_tile < MD_VRAM_BATTLE_TILE_DATA_LIMIT);
 
     /* Negative test: battle overflow into reserved VDP tables fails closed. */
     BattleVramLayout overflow_bat;
-    assert(resource_plan_battle_vram(16, MD_VRAM_USER_TILE_LIMIT, 950, MD05_MAX_PARTY, 400, 17, 20, &overflow_bat) == 0);
+    assert(resource_plan_battle_vram(16, MD_VRAM_BATTLE_TILE_DATA_LIMIT, 950, MD05_MAX_PARTY, 400, 17, 20, 260, &overflow_bat) == 0);
     assert(resource_gate_vram_layout(&t, overflow_bat.fits_vram, overflow_bat.end_vram_tile) == 0);
     assert(t.vram_load_aborted_count == 2);
 
