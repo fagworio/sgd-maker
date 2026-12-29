@@ -299,6 +299,8 @@ static const u32 md08_face_tiles[1][36][8] = { { { 0 } } };
 #define MD08_TITLE_TILE_COUNT 0
 #define MD08_FONT_EXT_TILE_COUNT 24
 static const u32 md08_font_ext_tiles[24][8] = { { 0 } };
+#define MD08_SKILL_DESC_COUNT 1
+static const char * const md08_skill_descs[1] = { "Test skill description" };
 #define MD08_PICTURE_COUNT 0
 #define MD08_PICTURE_TILE_COUNT 0
 typedef struct {

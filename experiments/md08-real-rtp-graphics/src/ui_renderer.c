@@ -33,10 +33,11 @@ static void ui_draw_box_plane(VDPPlane plane, u16 ui_vram_tile, u8 x, u8 y, u8 w
             else if (dx == 0) t = UI_TILE_L;
             else if (dx + 1 == w) t = UI_TILE_R;
             else {
+                /* P2.27: Smooth continuous interior fill matching font background index 2 (zero dark striping). */
+                (void)inner_h;
                 u8 grad = md08_ui_layout.bg_tiled
                     ? (u8)((dy - 1u) & 3u)
-                    : (u8)(((u16)(dy - 1u) * 4u) / inner_h);
-                if (grad > 3u) grad = 3u;
+                    : 1u;
                 t = (u8)(UI_TILE_BG0 + grad);
             }
             VDP_setTileMapXY(plane, TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, ui_vram_tile + t), x + dx, y + dy);
@@ -98,6 +99,7 @@ void ui_draw_system2_menu_cursor(u16 system2_vram_tile, u8 x, u8 y) {
 void ui_set_face_palette(RuntimeState *rt, u8 enable) {
     if (enable && !rt->resources.face_pal_active) {
         PAL_setPalette(PAL3, md08_menu_system_pal, DMA);
+        PAL_setColor(0, md08_menu_system_pal[2]);
 #if MD08_FACE_COUNT > 0
         PAL_setPalette(PAL2, md08_face_pal, DMA);
 #endif
@@ -105,6 +107,7 @@ void ui_set_face_palette(RuntimeState *rt, u8 enable) {
     } else if (!enable && rt->resources.face_pal_active) {
         PAL_setPalette(PAL3, md08_system_palette, DMA);
         PAL_setPalette(PAL2, md08_explore_pal2, DMA);
+        PAL_setColor(0, md08_explore_pal0[0]);
         rt->resources.face_pal_active = 0;
     }
 }
@@ -345,7 +348,7 @@ void ui_render_menu_window(RuntimeState *rt) {
         }
 
         ui_draw_layout_box(ui_tile, gb);
-        sprintf(line, "%7lu %s", (unsigned long)party->gold, md08_terms.gold);
+        sprintf(line, "%5lu %-4.4s", (unsigned long)party->gold, md08_terms.gold);
         UI_DRAW_TEXT(line, (u8)(gb.x + 1u), (u8)(gb.y + 2u));
         if (rt->menu.msg[0] != '\0') {
             sprintf(line, "%-10.10s", rt->menu.msg);
@@ -437,6 +440,12 @@ void ui_render_menu_window(RuntimeState *rt) {
         if (rt->menu.msg[0] != '\0') {
             sprintf(line, "%-36.36s", rt->menu.msg);
             UI_DRAW_TEXT(line, 2, 2);
+        } else if (actor->skill_count > 0 && rt->menu.cursor < actor->skill_count) {
+            u16 sk_id = actor->skill_indices[rt->menu.cursor];
+            if (sk_id < MD08_SKILL_DESC_COUNT && md08_skill_descs[sk_id][0] != '\0') {
+                sprintf(line, "%-36.36s", md08_skill_descs[sk_id]);
+                UI_DRAW_TEXT(line, 2, 2);
+            }
         }
         ui_draw_box(ui_tile, 0, 4, 40, 24);
         if (actor->skill_count == 0) {
@@ -496,13 +505,13 @@ void ui_render_menu_window(RuntimeState *rt) {
         u16 cur_agi = (u16)(member->agi_base + runtime_member_agi_bonus(member));
         UI_DRAW_TEXT(db ? db->name : actor->name, 2, 5);
         if (picking) {
-            sprintf(line, "%-3.3s %3u>%3d", md08_terms.stat_labels[0], (unsigned)cur_atk, (int)cur_atk + (int)da);
+            sprintf(line, "%-3.3s%3u>%3d%c", md08_terms.stat_labels[0], (unsigned)cur_atk, (int)cur_atk + (int)da, da > 0 ? '+' : (da < 0 ? '-' : '='));
             UI_DRAW_TEXT(line, 2, 7);
-            sprintf(line, "%-3.3s %3u>%3d", md08_terms.stat_labels[1], (unsigned)cur_def, (int)cur_def + (int)dd);
+            sprintf(line, "%-3.3s%3u>%3d%c", md08_terms.stat_labels[1], (unsigned)cur_def, (int)cur_def + (int)dd, dd > 0 ? '+' : (dd < 0 ? '-' : '='));
             UI_DRAW_TEXT(line, 2, 9);
-            sprintf(line, "%-3.3s %3u>%3d", md08_terms.stat_labels[2], (unsigned)cur_spi, (int)cur_spi + (int)ds);
+            sprintf(line, "%-3.3s%3u>%3d%c", md08_terms.stat_labels[2], (unsigned)cur_spi, (int)cur_spi + (int)ds, ds > 0 ? '+' : (ds < 0 ? '-' : '='));
             UI_DRAW_TEXT(line, 2, 11);
-            sprintf(line, "%-3.3s %3u>%3d", md08_terms.stat_labels[3], (unsigned)cur_agi, (int)cur_agi + (int)dg);
+            sprintf(line, "%-3.3s%3u>%3d%c", md08_terms.stat_labels[3], (unsigned)cur_agi, (int)cur_agi + (int)dg, dg > 0 ? '+' : (dg < 0 ? '-' : '='));
             UI_DRAW_TEXT(line, 2, 13);
         } else {
             sprintf(line, "%-5.5s %4u", md08_terms.stat_labels[0], (unsigned)cur_atk);
@@ -521,8 +530,8 @@ void ui_render_menu_window(RuntimeState *rt) {
             u8 idx = member->equipped_slots[s];
             const char *eq_name = (idx < MD08_LDB_ITEM_COUNT) ? md08_ldb_items[idx].name : "";
             u8 ry = (u8)(5u + s * 2u);
-            sprintf(line, "%-9.9s %-13.13s", ui_member_slot_label(member, s), eq_name);
-            UI_DRAW_TEXT(line, 17, ry);
+            sprintf(line, "%-10.10s %-12.12s", ui_member_slot_label(member, s), eq_name);
+            UI_DRAW_TEXT(line, 16, ry);
             if (!picking && rt->menu.cursor == s) {
                 ui_draw_cursor(ui_tile, 16, ry);
             } else if (picking && rt->menu.equip_slot == s) {
@@ -570,9 +579,11 @@ void ui_render_menu_window(RuntimeState *rt) {
         UI_DRAW_TEXT("Status", 2, 18);
         sprintf(line, " %-11.11s", ui_member_status_text(member));
         UI_DRAW_TEXT(line, 2, 19);
+        sprintf(line, "%-5.5s:%-5.5s", md08_terms.row_label, member->row ? "Back" : "Front");
+        UI_DRAW_TEXT(line, 2, 20);
 
         ui_draw_box(ui_tile, 0, 22, 15, 6);
-        sprintf(line, "%8lu %s", (unsigned long)party->gold, md08_terms.gold);
+        sprintf(line, "%7lu %-4.4s", (unsigned long)party->gold, md08_terms.gold);
         UI_DRAW_TEXT(line, 2, 24);
 
         /* Right top: Level / HP / MP / EXP / Next */
@@ -604,7 +615,7 @@ void ui_render_menu_window(RuntimeState *rt) {
         for (u8 s = 0; s < MD07_EQUIP_SLOT_COUNT; s++) {
             u8 idx = member->equipped_slots[s];
             const char *eq_name = (idx < MD08_LDB_ITEM_COUNT) ? md08_ldb_items[idx].name : "";
-            sprintf(line, "%-9.9s %-13.13s", ui_member_slot_label(member, s), eq_name);
+            sprintf(line, "%-10.10s %-12.12s", ui_member_slot_label(member, s), eq_name);
             UI_DRAW_TEXT(line, 16, (u8)(18u + s));
         }
         return;
@@ -613,12 +624,7 @@ void ui_render_menu_window(RuntimeState *rt) {
     /* === MENU.12: RM2K3 Save / Load (3 Files + ALL 4 Party FaceSets Visible!) === */
     if (rt->menu.page == MENU_SAVE || rt->menu.page == MENU_LOAD) {
         ui_draw_box(ui_tile, 0, 0, 40, 3);
-        VDP_drawTextBG(
-            WINDOW,
-            (rt->menu.page == MENU_SAVE) ? md08_terms.save_msg : md08_terms.load_msg,
-            2,
-            1
-        );
+        UI_DRAW_TEXT((rt->menu.page == MENU_SAVE) ? md08_terms.save_msg : md08_terms.load_msg, 2, 1);
         for (u8 s = 0; s < MD08_SRAM_SLOTS; s++) {
             u8 by = (u8)(3u + s * 8u);
             ui_draw_box(ui_tile, 0, by, 40, 8);
@@ -666,37 +672,61 @@ void ui_render_menu_window(RuntimeState *rt) {
             } else {
                 count = runtime_party_collect_inventory_items(party, list, (u8)MD08_MAX_RUNTIME_INV);
             }
-            if (count > 0 && rt->menu.cursor < count) {
-                sprintf(line, "%-36.36s", md08_ldb_items[list[rt->menu.cursor]].description);
+            /* P2.27: Full RM2K3 Shop Layout — Desc Top, Goods Left, Party Compat + Owned/Equip + Gold Right, Vendor Msg Bottom */
+            ui_draw_box(ui_tile, 0, 0, 40, 3);
+            u8 sel_item = (count > 0 && rt->menu.cursor < count) ? list[rt->menu.cursor] : 0xFFu;
+            if (sel_item < MD08_LDB_ITEM_COUNT) {
+                sprintf(line, "%-36.36s", md08_ldb_items[sel_item].description);
                 UI_DRAW_TEXT(line, 2, 1);
             }
-            if (rt->menu.msg[0] != '\0') {
-                sprintf(line, "%-36.36s", rt->menu.msg);
-                UI_DRAW_TEXT(line, 2, 2);
-            }
-            ui_draw_box(ui_tile, 0, 4, 26, 24);
+            /* Left: Goods list (24x17) */
+            ui_draw_box(ui_tile, 0, 3, 24, 17);
             u8 first = rt->menu.scroll;
             if (rt->menu.cursor < first) first = rt->menu.cursor;
-            if (rt->menu.cursor >= (u8)(first + 10u)) first = (u8)(rt->menu.cursor - 9u);
+            if (rt->menu.cursor >= (u8)(first + 7u)) first = (u8)(rt->menu.cursor - 6u);
             rt->menu.scroll = first;
-            for (u8 row = 0; row < 10u && (u8)(first + row) < count; row++) {
+            for (u8 row = 0; row < 7u && (u8)(first + row) < count; row++) {
                 u8 li = (u8)(first + row);
                 u8 idx = list[li];
                 const Md08LdbItemSpec *it = &md08_ldb_items[idx];
                 u16 pr = (rt->menu.page == MENU_SHOP_BUY) ? it->price : (u16)(it->price / 2u);
-                u8 ry = (u8)(6u + row * 2u);
-                sprintf(line, "%-14.14s %4u%s", it->name, (unsigned)pr, md08_terms.gold);
+                u8 ry = (u8)(5u + row * 2u);
+                sprintf(line, "%-13.13s %4u", it->name, (unsigned)pr);
                 UI_DRAW_TEXT(line, 3, ry);
                 if (rt->menu.cursor == li) ui_draw_cursor(ui_tile, 2, ry);
             }
-            ui_draw_box(ui_tile, 26, 4, 14, 12);
-            if (count > 0 && rt->menu.cursor < count) {
-                sprintf(line, "Owned %2u", (unsigned)party->inv_qty[list[rt->menu.cursor]]);
-                UI_DRAW_TEXT(line, 28, 7);
+            /* Right-top: Reusable Party Compatibility Panel (1..4 members: name + OK/-- + delta +/-/=/E) */
+            ui_draw_box(ui_tile, 24, 3, 16, 7);
+            for (u8 m = 0; m < party->member_count && m < MD05_MAX_PARTY; m++) {
+                const Md08ActorDbEntry *mdb = runtime_actor_db_for(&party->members[m]);
+                s8 cmp = (sel_item < MD08_LDB_ITEM_COUNT)
+                    ? runtime_member_shop_equip_compare(party, m, sel_item)
+                    : -2;
+                const char *tag = (cmp == -2) ? "--" : (cmp == 2 ? "EQ" : (cmp > 0 ? "UP" : (cmp < 0 ? "DN" : "OK")));
+                sprintf(line, "%-9.9s %2s", mdb ? mdb->name : "Hero", tag);
+                UI_DRAW_TEXT(line, 26, (u8)(4u + m));
             }
-            ui_draw_box(ui_tile, 26, 16, 14, 12);
-            sprintf(line, "%7lu %s", (unsigned long)party->gold, md08_terms.gold);
-            UI_DRAW_TEXT(line, 28, 20);
+            /* Right-mid: Possessed & Equipped counters */
+            ui_draw_box(ui_tile, 24, 10, 16, 6);
+            if (sel_item < MD08_LDB_ITEM_COUNT) {
+                sprintf(line, "Owned  %3u", (unsigned)party->inv_qty[sel_item]);
+                UI_DRAW_TEXT(line, 26, 12);
+                sprintf(line, "Equip  %3u", (unsigned)runtime_party_count_equipped_item(party, sel_item));
+                UI_DRAW_TEXT(line, 26, 14);
+            }
+            /* Right-bottom: Gold */
+            ui_draw_box(ui_tile, 24, 16, 16, 4);
+            sprintf(line, "%7lu %-4.4s", (unsigned long)party->gold, md08_terms.gold);
+            UI_DRAW_TEXT(line, 26, 18);
+            /* Bottom: Vendor message panel */
+            ui_draw_box(ui_tile, 0, 20, 40, 8);
+            if (rt->menu.msg[0] != '\0') {
+                sprintf(line, "%-36.36s", rt->menu.msg);
+                UI_DRAW_TEXT(line, 2, 22);
+            } else {
+                sprintf(line, "%-36.36s", md08_terms.shop_greeting);
+                UI_DRAW_TEXT(line, 2, 22);
+            }
         }
         return;
     }

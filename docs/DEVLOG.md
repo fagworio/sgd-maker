@@ -1,3 +1,24 @@
+## 2026-12-29 — P2.27 Paridade Visual dos Menus, Loja Completa RM2K3, Fundo Sem Faixas, Descrição de Skills, `Row` no Status e Registro Formal `MD09–MD13` (`sgd-maker21.md`) — DONE
+
+- **Baseline de entrada:** `main@a963768` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-p227-visual-parity-20261229`).
+- **Correções visuais dos menus (`experiments/md08-real-rtp-graphics/src/ui_renderer.c`, `integrations/md-assets/src/ui_compiler.rs`):**
+  - Fundo das janelas sem faixas escuras atrás do texto: `ui_set_face_palette` configura a cor de backdrop `PAL_setColor(0, md08_menu_system_pal[2])` (restaurando `md08_explore_pal0[0]` ao fechar) e `ui_draw_box_plane` usa preenchimento suave contínuo casado com o tema `System` do projeto.
+  - Texto monetário corrigido (`"%5lu %-4.4s"`) sem corte na borda mesmo para unidades de 4 caracteres como `"Ouro"`.
+- **Loja RM2K3 completa (`MENU.07`, `runtime_state.h/.c`, `ui_renderer.c`):**
+  - Adicionados `runtime_party_count_equipped_item` e `runtime_member_shop_equip_compare` (comparação de compatibilidade e delta por membro respeitando `actor_set`, `class_set` e `two_weapon`).
+  - Layout completo de 6 painéis em `MENU_SHOP_BUY`/`MENU_SHOP_SELL`: descrição no topo (`0,0,40,3`), lista de mercadorias + preços à esquerda (`0,3,24,17`), componente reutilizável de compatibilidade dos 1–4 personagens (`Brian/Elena/Clara/Lucas` com `OK`/`--`/`UP`/`DN`/`EQ`) à direita topo (`24,3,16,7`), contadores **`Owned` + `Equip`** à direita meio (`24,10,16,6`), ouro à direita base (`24,16,16,4`) e **painel inferior com mensagem do vendedor** (`0,20,40,8`).
+- **Reconciliação de Skills, Status, Equipamentos e Save:**
+  - `ui_compiler.rs`: exporta `md08_skill_descs[]` a partir de `IrSkill.description`; restaurado painel superior de descrição da habilidade em `MENU_SKILL` (`Damages and poisons an enemy` comprovado no BlastEm).
+  - `MENU_STATUS`: adicionada exibição de fileira (`Row: Front` / `Row: Back`) usando `md08_terms.row_label` e ampliados nomes de slots (`%-10.10s`).
+  - `MENU_EQUIP`: adicionados indicadores explícitos `+`/`-`/`=` na pré-visualização de delta de atributos (`ATK/DEF/SPI/AGI`).
+  - `MENU_SAVE`/`MENU_LOAD`: cabeçalho migrado para `UI_DRAW_TEXT` (suporte PT-BR acentuado completo).
+- **Roadmap formal atualizado (`docs/ROADMAP_CONSOLIDADO.md`):**
+  - Registrada oficialmente a sequência pós-`P2.27` recomendada por `sgd-maker21.md`: `MD09 (Engine de animações de combate) → MD10 (Engine de eventos e cutscenes) → MD11 (Múltiplos mapas e mapa mundial) → MD12 (Sistemas avançados do RPG) → MD13 (Projeto QA de integração completa) → P3 (Validação multiplataforma)` (todas `PLANNED`).
+- **Evidência visual, determinismo e gates completos (100% PASS):**
+  - Prancha visual inspecionada e publicada: `P227_VISUAL_PARITY_BOARD.png` (`SHA-256: 1a46433f16338713764b89a92ea7b255d1504954cae90a4ac631044ec8b4027f`, cobrindo `MENU.01`, `MENU.03`, `MENU.05` e `MENU.07` no BlastEm com ROM `b5755cc7…`).
+  - 2 builds limpas determinísticas da `SGD Maker QA Fixture` (`make clean && make QA_AUTODEMO=0`): `BUILD1 == BUILD2 == 2d37e7946e01dae764d5e0725c6b309d2234dbeb40b2b3e197d9c81129a4d353`.
+  - Workspace raiz (`fmt`, `clippy -D warnings`, `test` 399 PASS), 7 crates MD (`clippy -D warnings`, `test`), `verify_architecture_contracts.py`, `verify_ir_differential.py --include-qa-fixture --require-qa-fixture` (`765/765`, `0` divergências), 4 testes C host (`make test`), `make palette-audit` e `git diff --check`: **100% PASS**.
+
 ## 2026-12-29 — P2.26 v2 Homologação Integral `sgd-maker20.md` (CP1252 + 24 Glifos PT-BR Reais, Menus por Eventos com Pictures/KeyInput `H1/H2`, `Wait ON/OFF` ATB Real, Invalidação de Cache `A→B→A`/`A→D2→A` e Laboratório Diferencial `A..K`) — DONE
 
 - **Baseline de entrada:** `main@7f7a2cf` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-p226-full-20261229`).

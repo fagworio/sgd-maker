@@ -236,6 +236,7 @@ pub struct CompiledUiData {
     pub pictures: Vec<CompiledPictureAsset>,
     pub picture_chunks: Vec<CompiledPictureChunk>,
     pub picture_tiles: Vec<[u8; 32]>,
+    pub skill_descs: Vec<String>,
 }
 
 fn ptbr_ext_code(ch: char) -> Option<u8> {
@@ -1347,6 +1348,11 @@ pub fn compile_ui_data_from_ir(
 
     let (pictures, picture_chunks, picture_tiles) =
         compile_event_pictures(ir, resolver, &menu_sys_pal);
+    let skill_descs: Vec<String> = ir
+        .skills
+        .iter()
+        .map(|s| sanitize_md_ascii(s.description.as_deref().unwrap_or(""), 36, ""))
+        .collect();
 
     CompiledUiData {
         menu_commands,
@@ -1365,6 +1371,7 @@ pub fn compile_ui_data_from_ir(
         pictures,
         picture_chunks,
         picture_tiles,
+        skill_descs,
     }
 }
 
@@ -1809,6 +1816,7 @@ typedef struct {\n\
     }
 
     // PT-BR Extended 8x8 Font Glyphs (0x80..0x97 = 24 accented characters)
+    // Background uses palette index 2 (System window base fill) so text blends cleanly without dark bars.
     out.push_str("\n#define MD08_FONT_EXT_TILE_COUNT 24\n");
     out.push_str("static const u32 md08_font_ext_tiles[24][8] = {\n");
     for glyph in &PTBR_EXT_GLYPHS_8X8 {
@@ -1819,7 +1827,7 @@ typedef struct {\n\
                 let nibble = if (bits & (0x80 >> col)) != 0 {
                     0xFu32
                 } else {
-                    0u32
+                    0x0u32
                 };
                 word |= nibble << ((7 - col) * 4);
             }
@@ -1829,6 +1837,26 @@ typedef struct {\n\
             }
         }
         out.push_str(" },\n");
+    }
+    out.push_str("};\n\n");
+
+    // Skill descriptions from LDB (P2.27: restored in MENU_SKILL top panel)
+    let _ = writeln!(
+        out,
+        "#define MD08_SKILL_DESC_COUNT {}",
+        ui.skill_descs.len()
+    );
+    let _ = writeln!(
+        out,
+        "static const char * const md08_skill_descs[{}] = {{",
+        ui.skill_descs.len().max(1)
+    );
+    if ui.skill_descs.is_empty() {
+        out.push_str("    \"\",\n");
+    } else {
+        for d in &ui.skill_descs {
+            let _ = writeln!(out, "    \"{}\",", c_escape(d));
+        }
     }
     out.push_str("};\n\n");
 

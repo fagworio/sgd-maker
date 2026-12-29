@@ -455,6 +455,36 @@ u8 runtime_shop_sell(PartyRuntime *party, u8 item_idx, char *out_msg) {
     return 1;
 }
 
+u8 runtime_party_count_equipped_item(const PartyRuntime *party, u8 item_idx) {
+    u8 total = 0;
+    for (u8 i = 0; i < party->member_count && i < MD05_MAX_PARTY; i++) {
+        for (u8 s = 0; s < MD07_EQUIP_SLOT_COUNT; s++) {
+            if (party->members[i].equipped_slots[s] == item_idx) {
+                total++;
+            }
+        }
+    }
+    return total;
+}
+
+s8 runtime_member_shop_equip_compare(const PartyRuntime *party, u8 member_slot, u8 item_idx) {
+    if (member_slot >= party->member_count || item_idx >= MD08_LDB_ITEM_COUNT) return -2;
+    const PartyMemberRuntime *m = &party->members[member_slot];
+    const Md08LdbItemSpec *it = &md08_ldb_items[item_idx];
+    u8 slot = runtime_item_kind_to_equip_slot(it->kind);
+    if (slot == 0xFFu) return 0; /* consumable/non-equipment */
+    if (!runtime_member_can_equip_item(m, item_idx)) return -2;
+    for (u8 s = 0; s < MD07_EQUIP_SLOT_COUNT; s++) {
+        if (m->equipped_slots[s] == item_idx) return 2; /* already equipped */
+    }
+    s16 da = 0, dd = 0, ds = 0, dg = 0;
+    runtime_party_preview_member_equip_delta(party, member_slot, slot, item_idx, &da, &dd, &ds, &dg);
+    s32 net = (s32)da + (s32)dd + (s32)ds + (s32)dg;
+    if (net > 0) return 1;
+    if (net < 0) return -1;
+    return 0;
+}
+
 u8 runtime_inn_rest(PartyRuntime *party, u16 price, char *out_msg) {
     if (party->gold < price) {
         if (out_msg) sprintf(out_msg, "Need %u %s to rest!", (unsigned)price, md08_terms.gold);

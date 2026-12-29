@@ -282,6 +282,8 @@ void runtime_party_toggle_row(PartyRuntime *party, u8 member_slot);
 u8 runtime_party_swap_order(PartyRuntime *party, u8 slot_a, u8 slot_b);
 u8 runtime_shop_buy(PartyRuntime *party, u8 item_idx, char *out_msg);
 u8 runtime_shop_sell(PartyRuntime *party, u8 item_idx, char *out_msg);
+u8 runtime_party_count_equipped_item(const PartyRuntime *party, u8 item_idx);
+s8 runtime_member_shop_equip_compare(const PartyRuntime *party, u8 member_slot, u8 item_idx);
 u8 runtime_inn_rest(PartyRuntime *party, u16 price, char *out_msg);
 void runtime_party_commit_battle_rewards(PartyRuntime *party, const BattleContext *battle);
 

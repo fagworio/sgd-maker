@@ -1,15 +1,17 @@
 {
   "schema": "sgd.rm2k3_menu_compatibility_matrix.v1",
   "generated_at": "2026-12-29",
-  "stage": "P2.26-v2",
+  "stage": "P2.27",
   "rpgrt_reference_manifest": "docs/RM2K3_MENU_CAPTURE_MANIFEST.json",
   "parity_boards": [
     "RM2K3_MD_PARITY_V2_CORE.png",
     "RM2K3_MD_PARITY_V2_EXTENDED.png",
-    "P226_ALL_CASES_A_TO_K_BOARD.png"
+    "P226_ALL_CASES_A_TO_K_BOARD.png",
+    "P227_VISUAL_PARITY_BOARD.png"
   ],
   "verified_roms": {
-    "qa_fixture_sha256": "1f850761d5d9e5c0f01ec3935c10064f60c054b332bd931bba75f61f444ae35b",
+    "qa_fixture_sha256": "2d37e7946e01dae764d5e0725c6b309d2234dbeb40b2b3e197d9c81129a4d353",
+    "p227_lab_sha256": "b5755cc781755f415f7fb8993d201dc893d8a8922c5a8c65a9fe1866ce094ef0",
     "dynamic_labs": {
       "A": "3793b89b15f3fe929c6617b8efc8ca64af3b7de370f7693f14df5a803ca81880",
       "B": "e2548e6513bac3aaadf8f6db02b6e558e253a2a091d68aaf8426803677dab227",
