@@ -6,6 +6,7 @@ TEST_OUT_DIR ?= out
 EXTRA_CFLAGS := $(strip $(if $(filter 1,$(QA_AUTODEMO)),-DQA_AUTODEMO,) $(if $(filter 1,$(QA_SHOW_EXPLORE_HUD)),-DQA_SHOW_EXPLORE_HUD,))
 MD08_SCENE_PALETTE_V2 ?= 1
 SCENE_PALETTE_FLAG := $(if $(filter 1,$(MD08_SCENE_PALETTE_V2)),--scene-palette-v2,)
+MD09_BATTLE_PALETTE_FLAG := $(if $(filter 1,$(MD08_SCENE_PALETTE_V2)),--battle-palette-report build/md06_budget_report.json,)
 MD08_EVENT_SKIP_UNSUPPORTED ?= 0
 EVENT_POLICY_FLAG := $(if $(filter 1,$(MD08_EVENT_SKIP_UNSUPPORTED)),--event-skip-unsupported,)
 RM2K3_PROJECT_DIR ?= $(HOME)/.local/share/sgd-maker/qa-fixtures/SGD Maker QA Fixture
@@ -39,10 +40,14 @@ assets: check-repo-deps
 		--ir build/md09_ir_bundle.json \
 		--project-dir "$(RM2K3_PROJECT_DIR)" \
 		--rtp-dir "$(RM2K3_RTP_DIR)" \
+		$(MD09_BATTLE_PALETTE_FLAG) \
 		--output build/md09_animation_manifest.json
 	python3 "$(REPO_ROOT)/scripts/emit_md09_sgdk_assets.py" \
 		build/md09_animation_manifest.json build/md09_sgdk res/md09_generated.res \
 		build/md09_sgdk_assets.json build/md09_runtime_assets.h
+	python3 "$(REPO_ROOT)/scripts/md09_shared_palette_preview.py" \
+		build/md09_animation_manifest.json "$(RM2K3_RTP_DIR)" \
+		out/captures/md09-shared-battle-palette-preview.png
 	cargo run --quiet --manifest-path ../../integrations/md-audio/Cargo.toml --bin md07_compile -- \
 		res build/md07_inventory.h build/md07_budget_report.json
 	python3 "$(REPO_ROOT)/scripts/link_build_manifest.py" \

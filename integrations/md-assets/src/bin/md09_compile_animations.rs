@@ -1,5 +1,5 @@
 use flate2::{Compression, write::GzEncoder};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sgd_maker_md_assets::ResourceResolver;
 use sgd_maker_md_assets::animation_compiler::{
@@ -13,7 +13,9 @@ use sgd_maker_md_assets::{
     collect_scene_palette_image_regions,
 };
 use sgd_maker_md_gfx::{
-    PaletteAssetCategoryV1, PaletteAssetOriginV1, PaletteTileRegionV1, plan_scene_palettes_v3,
+    MdPalette, PaletteAssetCategoryV1, PaletteAssetOriginV1, PaletteAssignmentPlanV3,
+    PaletteTileRegionV1, ScenePaletteRequestV3, bgr9_weighted_distance_sq,
+    plan_scene_palettes_v3,
 };
 use sgd_maker_md_ir::IrDocument;
 use std::fs;
@@ -59,8 +61,152 @@ struct Manifest {
     pal02_request_tile_count: usize,
     pal02_asset_count: usize,
     pal02_palette_count: usize,
+    pal02_shared_battle_palette: bool,
+    pal02_battle_palette_report_sha256: Option<String>,
+    pal02_total_weighted_distance: u64,
     pal02_diagnostics: Vec<sgd_maker_md_gfx::PaletteDiagnosticV1>,
     pal02_blob: BlobDescriptor,
+}
+
+#[derive(Deserialize)]
+struct BattlePaletteReport {
+    project_id: String,
+    project_revision: String,
+    battle_scene_palette_banks_bgr9: Vec<MdPalette>,
+}
+
+struct PaletteBankCandidate {
+    weighted_distance: u64,
+    bank: u8,
+}
+
+fn palette_sprite_chunk_key(
+    tile: &sgd_maker_md_gfx::TilePaletteRequestV3,
+) -> Result<(sgd_maker_md_gfx::PaletteAssetIdentityV1, usize, usize), String> {
+    let columns = match tile.identity.asset.category {
+        PaletteAssetCategoryV1::Battle => 60usize,
+        PaletteAssetCategoryV1::Battle2 => 80usize,
+        _ => return Err("animation palette request contains a non-Battle asset".to_owned()),
+    };
+    let source_index = usize::from(tile.identity.source_tile_index);
+    if source_index >= columns * columns {
+        return Err(format!(
+            "animation palette tile {} is outside its {}x{} sheet",
+            source_index, columns, columns
+        ));
+    }
+    // RM2K3 cells are 12x12 or 16x16 tiles, so cell edges align to 4x4 VDP sprite chunks.
+    Ok((
+        tile.identity.asset.clone(),
+        (source_index % columns) / 4,
+        (source_index / columns) / 4,
+    ))
+}
+
+fn remap_tile_colors(
+    tile: &sgd_maker_md_gfx::TilePaletteRequestV3,
+    palette: &MdPalette,
+) -> Result<(u64, Vec<(u16, u8)>), String> {
+    let mut color_indices = Vec::with_capacity(tile.color_histogram.len());
+    let mut distance = 0u64;
+    for &(source_color, count) in &tile.color_histogram {
+        let (color_index, color_distance) = palette
+            .colors
+            .iter()
+            .enumerate()
+            .skip(1)
+            .take(palette.used_colors.saturating_sub(1))
+            .map(|(index, target)| {
+                (index, bgr9_weighted_distance_sq(source_color, *target))
+            })
+            .min_by_key(|(index, color_distance)| (*color_distance, *index))
+            .ok_or("battle palette bank has no opaque colors")?;
+        color_indices.push((source_color, color_index as u8));
+        distance = distance.saturating_add(
+            color_distance
+                .saturating_mul(u64::from(count))
+                .saturating_mul(u64::from(tile.constraints.priority.max(1))),
+        );
+    }
+    Ok((distance, color_indices))
+}
+
+fn rebase_palette_plan_to_battle_banks(
+    request: &ScenePaletteRequestV3,
+    plan: &mut PaletteAssignmentPlanV3,
+    palettes: &[MdPalette],
+) -> Result<(), String> {
+    if palettes.len() != 4
+        || palettes.iter().any(|palette| {
+            palette.used_colors == 0
+                || palette.used_colors > 16
+                || palette.colors[0] != 0
+        })
+    {
+        return Err("battle palette report must contain four valid BGR9 palettes".to_owned());
+    }
+    let tiles = request
+        .tiles
+        .iter()
+        .map(|tile| (&tile.identity, tile))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    if tiles.len() != request.tiles.len() || plan.tiles.len() != request.tiles.len() {
+        return Err("PAL.02 animation plan does not exactly cover its request".to_owned());
+    }
+
+    let mut sprite_chunks = std::collections::BTreeMap::new();
+    for tile in &request.tiles {
+        sprite_chunks
+            .entry(palette_sprite_chunk_key(tile)?)
+            .or_insert_with(Vec::new)
+            .push(tile);
+    }
+    let mut bank_by_chunk = std::collections::BTreeMap::new();
+    for (chunk, chunk_tiles) in sprite_chunks {
+        let allowed_banks = chunk_tiles.iter().fold(0b1111u8, |mask, tile| {
+            mask & tile.constraints.allowed_bank_mask
+        });
+        let mut best: Option<PaletteBankCandidate> = None;
+        for (bank, palette) in palettes.iter().enumerate() {
+            if allowed_banks & (1 << bank) == 0 {
+                continue;
+            }
+            let distance = chunk_tiles.iter().try_fold(0u64, |sum, tile| {
+                remap_tile_colors(tile, palette)
+                    .map(|(tile_distance, _)| sum.saturating_add(tile_distance))
+            })?;
+            if best.as_ref().is_none_or(|candidate| {
+                (distance, bank as u8) < (candidate.weighted_distance, candidate.bank)
+            }) {
+                best = Some(PaletteBankCandidate {
+                    weighted_distance: distance,
+                    bank: bank as u8,
+                });
+            }
+        }
+        let candidate =
+            best.ok_or("animation sprite chunk has no common allowed palette bank")?;
+        bank_by_chunk.insert(chunk, candidate.bank);
+    }
+
+    let mut total_weighted_distance = 0u64;
+    for assignment in &mut plan.tiles {
+        let tile = tiles
+            .get(&assignment.identity)
+            .ok_or("PAL.02 animation plan contains an unknown tile")?;
+        let chunk = palette_sprite_chunk_key(tile)?;
+        let bank = *bank_by_chunk
+            .get(&chunk)
+            .ok_or("PAL.02 animation plan has no bank for sprite chunk")?;
+        let (distance, color_indices) = remap_tile_colors(tile, &palettes[usize::from(bank)])?;
+        assignment.bank = bank;
+        assignment.color_indices = color_indices;
+        assignment.weighted_distance = distance;
+        total_weighted_distance = total_weighted_distance.saturating_add(distance);
+    }
+    plan.palettes = palettes.to_vec();
+    plan.total_weighted_distance = total_weighted_distance;
+    Ok(())
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -108,6 +254,7 @@ fn main() -> Result<(), String> {
     let mut project = None;
     let mut rtp = Vec::new();
     let mut output = None;
+    let mut battle_palette_report = None;
     let mut enforce_sat_budget = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -115,10 +262,13 @@ fn main() -> Result<(), String> {
             "--project-dir" => project = args.next().map(PathBuf::from),
             "--rtp-dir" => rtp.push(args.next().ok_or("--rtp-dir requires path")?.into()),
             "--output" => output = args.next().map(PathBuf::from),
+            "--battle-palette-report" => {
+                battle_palette_report = args.next().map(PathBuf::from)
+            }
             "--fail-on-sat-over-budget" => enforce_sat_budget = true,
             "--help" | "-h" => {
                 println!(
-                    "md09_compile_animations --ir <IR-document-or-bundle.json> --project-dir <RM2K3-project> [--rtp-dir <RTP>]... --output <manifest.json> [--fail-on-sat-over-budget]"
+                    "md09_compile_animations --ir <IR-document-or-bundle.json> --project-dir <RM2K3-project> [--rtp-dir <RTP>]... --output <manifest.json> [--battle-palette-report <md06-budget-report.json>] [--fail-on-sat-over-budget]"
                 );
                 return Ok(());
             }
@@ -176,9 +326,34 @@ fn main() -> Result<(), String> {
         })
         .collect::<Vec<_>>();
     let pal02_request = collect_scene_palette_image_regions("md09-animation-effects", &regions)?;
-    let pal02_plan = plan_scene_palettes_v3(&pal02_request).map_err(|diagnostics| {
+    let mut pal02_plan = plan_scene_palettes_v3(&pal02_request).map_err(|diagnostics| {
         format!("PAL.02 animation scene planning failed: {diagnostics:?}")
     })?;
+    let shared_battle_palette_report_sha256 = if let Some(path) = battle_palette_report {
+        let bytes = fs::read(&path)
+            .map_err(|error| format!("read battle palette report {}: {error}", path.display()))?;
+        let report: BattlePaletteReport = serde_json::from_slice(&bytes)
+            .map_err(|error| format!("parse battle palette report {}: {error}", path.display()))?;
+        if report.project_id != document.source.project_id
+            || report.project_revision != document.source.project_revision
+        {
+            return Err(format!(
+                "battle palette report identity/revision mismatch: expected {}/{}, got {}/{}",
+                document.source.project_id,
+                document.source.project_revision,
+                report.project_id,
+                report.project_revision
+            ));
+        }
+        rebase_palette_plan_to_battle_banks(
+            &pal02_request,
+            &mut pal02_plan,
+            &report.battle_scene_palette_banks_bgr9,
+        )?;
+        Some(sha256(&bytes))
+    } else {
+        None
+    };
     let pal02_applied =
         apply_scene_palette_plan_to_image_regions_v3(&pal02_request, &pal02_plan, &regions)?;
     // Keep a single atlas per resolved image identity, deduplicating duplicate references.
@@ -276,6 +451,9 @@ fn main() -> Result<(), String> {
         pal02_request_tile_count: pal02_request.tiles.len(),
         pal02_asset_count: pal02_request.assets.len(),
         pal02_palette_count: pal02_plan.palettes.len(),
+        pal02_shared_battle_palette: shared_battle_palette_report_sha256.is_some(),
+        pal02_battle_palette_report_sha256: shared_battle_palette_report_sha256,
+        pal02_total_weighted_distance: pal02_plan.total_weighted_distance,
         pal02_diagnostics: pal02_plan.diagnostics,
         pal02_blob,
     };
@@ -297,7 +475,15 @@ fn main() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_ir_document_json, validate_sat_budget};
+    use super::{
+        parse_ir_document_json, rebase_palette_plan_to_battle_banks, validate_sat_budget,
+    };
+    use sgd_maker_md_gfx::{
+        MdPalette, PaletteAssetCategoryV1, PaletteAssetIdentityV1, PaletteAssetOriginV1,
+        PaletteConstraintsV1, PaletteTileIdentityV1, PaletteTileRegionV1,
+        SCENE_PALETTE_REQUEST_V3_SCHEMA, ScenePaletteRequestV3, TilePaletteRequestV3,
+        plan_scene_palettes_v3,
+    };
 
     const DOCUMENT: &str = r#"{
         "ir_version":"1.5",
@@ -321,5 +507,94 @@ mod tests {
         assert!(validate_sat_budget(true, 80, 80).is_ok());
         let error = validate_sat_budget(true, 81, 80).unwrap_err();
         assert!(error.contains("estimate 81 exceeds the Mega Drive limit 80"));
+    }
+
+    #[test]
+    fn animation_tiles_choose_the_closest_existing_battle_palette_bank() {
+        let asset = PaletteAssetIdentityV1 {
+            category: PaletteAssetCategoryV1::Battle,
+            logical_name: "2003 Blow".to_owned(),
+            source_sha256: "source-hash".to_owned(),
+            origin: PaletteAssetOriginV1::Rtp { root_index: 0 },
+        };
+        let identity = PaletteTileIdentityV1 {
+            asset: asset.clone(),
+            region: PaletteTileRegionV1::ImageRegion,
+            source_tile_index: 17,
+        };
+        let adjacent_identity = PaletteTileIdentityV1 {
+            asset: asset.clone(),
+            region: PaletteTileRegionV1::ImageRegion,
+            source_tile_index: 18,
+        };
+        let request = ScenePaletteRequestV3 {
+            schema: SCENE_PALETTE_REQUEST_V3_SCHEMA.to_owned(),
+            scene_id: "battle-animation-test".to_owned(),
+            assets: vec![asset],
+            tiles: vec![
+                TilePaletteRequestV3 {
+                    identity,
+                    color_histogram: vec![(0x0200, 64)],
+                    constraints: PaletteConstraintsV1 {
+                        allowed_bank_mask: 0b1111,
+                        transparent_index: Some(0),
+                        priority: 128,
+                    },
+                },
+                TilePaletteRequestV3 {
+                    identity: adjacent_identity,
+                    color_histogram: vec![(0x0400, 64)],
+                    constraints: PaletteConstraintsV1 {
+                        allowed_bank_mask: 0b1111,
+                        transparent_index: Some(0),
+                        priority: 128,
+                    },
+                },
+            ],
+        };
+        let mut plan = plan_scene_palettes_v3(&request).expect("animation palette plan");
+        let palettes = [0x0002, 0x0200, 0x0400, 0x0600].map(|color| MdPalette {
+            colors: [0, color, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            used_colors: 2,
+        });
+
+        rebase_palette_plan_to_battle_banks(&request, &mut plan, &palettes)
+            .expect("shared battle palette remap");
+
+        assert_eq!(plan.palettes, palettes);
+        assert_eq!(plan.tiles[0].bank, 1);
+        assert_eq!(plan.tiles[0].color_indices, vec![(0x0200, 1)]);
+        assert_eq!(plan.tiles[0].weighted_distance, 0);
+        assert_eq!(plan.tiles[1].bank, 1);
+        assert_eq!(plan.tiles[1].color_indices, vec![(0x0400, 1)]);
+        assert!(plan.tiles[1].weighted_distance > 0);
+        assert_eq!(
+            plan.total_weighted_distance,
+            plan.tiles[0].weighted_distance + plan.tiles[1].weighted_distance
+        );
+    }
+
+    #[test]
+    fn shared_battle_palette_requires_four_valid_banks_and_exact_request_coverage() {
+        let asset = PaletteAssetIdentityV1 {
+            category: PaletteAssetCategoryV1::Battle2,
+            logical_name: "empty".to_owned(),
+            source_sha256: "hash".to_owned(),
+            origin: PaletteAssetOriginV1::Project,
+        };
+        let request = ScenePaletteRequestV3 {
+            schema: SCENE_PALETTE_REQUEST_V3_SCHEMA.to_owned(),
+            scene_id: "empty".to_owned(),
+            assets: vec![asset],
+            tiles: Vec::new(),
+        };
+        let mut plan = plan_scene_palettes_v3(&request).expect("empty plan");
+        let invalid = [MdPalette {
+            colors: [0; 16],
+            used_colors: 1,
+        }];
+        let error = rebase_palette_plan_to_battle_banks(&request, &mut plan, &invalid)
+            .expect_err("must reject a report without four battle banks");
+        assert!(error.contains("four valid BGR9 palettes"));
     }
 }

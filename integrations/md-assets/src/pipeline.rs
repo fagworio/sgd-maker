@@ -435,6 +435,7 @@ struct Md08AssetBuildReport {
     scene_palette_v3_shared_colors_minority: usize,
     scene_palette_v3_candidates: Vec<PaletteCandidateReportV3>,
     battle_scene_palette_schema: String,
+    battle_scene_palette_banks_bgr9: Vec<MdPalette>,
     battle_scene_palette_assets: Vec<PaletteAssetIdentityV1>,
     battle_scene_palette_asset_metrics: Vec<ScenePaletteV3AssetMetric>,
     battle_scene_palette_tile_count: usize,
@@ -2953,6 +2954,7 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
             .minority_detail_colors,
         scene_palette_v3_candidates: scene_palette_selection_v3.candidates,
         battle_scene_palette_schema: battle_palette_request.schema.clone(),
+        battle_scene_palette_banks_bgr9: battle_scene_palette_plan_v3.palettes.clone(),
         battle_scene_palette_assets: battle_palette_request.assets.clone(),
         battle_scene_palette_asset_metrics: scene_palette_v3_group_metrics(
             &battle_palette_request,
