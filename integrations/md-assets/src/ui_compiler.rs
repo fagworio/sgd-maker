@@ -567,8 +567,8 @@ fn encode_linear_48x48_tiles(remapped: &[u8]) -> Vec<[u8; 32]> {
                 for px in 0..4 {
                     let y = ty * 8 + py;
                     let x0 = tx * 8 + px * 2;
-                    let c0 = remapped[y * 48 + x0] & 0x0F;
-                    let c1 = remapped[y * 48 + x0 + 1] & 0x0F;
+                    let c0 = (remapped[y * 48 + x0] & 0x0F).max(1);
+                    let c1 = (remapped[y * 48 + x0 + 1] & 0x0F).max(1);
                     tile[py * 4 + px] = (c0 << 4) | c1;
                 }
             }
@@ -1815,30 +1815,13 @@ typedef struct {\n\
         out.push_str("#define MD08_TITLE_TILE_COUNT 0\n");
     }
 
-    // PT-BR Extended 8x8 Font Glyphs (0x80..0x97 = 24 accented characters)
-    // Background uses palette index 2 (System window base fill) so text blends cleanly without dark bars.
-    out.push_str("\n#define MD08_FONT_EXT_TILE_COUNT 24\n");
-    out.push_str("static const u32 md08_font_ext_tiles[24][8] = {\n");
-    for glyph in &PTBR_EXT_GLYPHS_8X8 {
-        out.push_str("    { ");
-        for (row_idx, &bits) in glyph.iter().enumerate() {
-            let mut word = 0u32;
-            for col in 0..8 {
-                let nibble = if (bits & (0x80 >> col)) != 0 {
-                    0xFu32
-                } else {
-                    0x0u32
-                };
-                word |= nibble << ((7 - col) * 4);
-            }
-            let _ = write!(out, "0x{word:08X}");
-            if row_idx < 7 {
-                out.push_str(", ");
-            }
-        }
-        out.push_str(" },\n");
-    }
-    out.push_str("};\n\n");
+    // Opaque 4bpp ASCII (96 tiles) + PT-BR Extended (24 tiles) Font Glyphs (SystemSet-adaptive)
+    crate::ui_font::emit_opaque_ascii_font_c(&mut out, &ui.menu_system_palette);
+    crate::ui_font::emit_opaque_ptbr_font_c(
+        &mut out,
+        &PTBR_EXT_GLYPHS_8X8,
+        &ui.menu_system_palette,
+    );
 
     // Skill descriptions from LDB (P2.27: restored in MENU_SKILL top panel)
     let _ = writeln!(

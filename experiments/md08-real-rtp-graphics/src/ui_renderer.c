@@ -32,12 +32,15 @@ static void ui_draw_box_plane(VDPPlane plane, u16 ui_vram_tile, u8 x, u8 y, u8 w
             else if (dy + 1 == h) t = UI_TILE_B;
             else if (dx == 0) t = UI_TILE_L;
             else if (dx + 1 == w) t = UI_TILE_R;
-            else {
-                /* P2.27: Smooth continuous interior fill matching font background index 2 (zero dark striping). */
+            else if (!md08_ui_layout.bg_tiled) {
+                /* P2.27: Use opaque solid PAL3[2] space tile so interior matches font background seamlessly
+                 * with zero horizontal banding (UI-01) and zero map/tree bleed-through in dialogs (UI-10). */
                 (void)inner_h;
-                u8 grad = md08_ui_layout.bg_tiled
-                    ? (u8)((dy - 1u) & 3u)
-                    : 1u;
+                VDP_setTileMapXY(plane, TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, TILE_FONT_INDEX), x + dx, y + dy);
+                continue;
+            } else {
+                (void)inner_h;
+                u8 grad = (u8)((dy - 1u) & 3u);
                 t = (u8)(UI_TILE_BG0 + grad);
             }
             VDP_setTileMapXY(plane, TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, ui_vram_tile + t), x + dx, y + dy);
@@ -99,7 +102,7 @@ void ui_draw_system2_menu_cursor(u16 system2_vram_tile, u8 x, u8 y) {
 void ui_set_face_palette(RuntimeState *rt, u8 enable) {
     if (enable && !rt->resources.face_pal_active) {
         PAL_setPalette(PAL3, md08_menu_system_pal, DMA);
-        PAL_setColor(0, md08_menu_system_pal[2]);
+        PAL_setColor(0, 0x0000);
 #if MD08_FACE_COUNT > 0
         PAL_setPalette(PAL2, md08_face_pal, DMA);
 #endif

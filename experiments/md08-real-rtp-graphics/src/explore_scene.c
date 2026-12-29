@@ -160,8 +160,12 @@ static void append_event_sprites(RuntimeState *rt, u8 in_front, u8 *sprite_index
 
             if (*sprite_index >= MD_MAX_HARDWARE_SPRITES) continue;
 
+            u8 spr_prio = selection.vdp_priority;
+            if (rt->explore.dialog_open && screen_y + 32 > 152) {
+                spr_prio = 0;
+            }
             const u16 attr = TILE_ATTR_FULL(
-                PAL2, selection.vdp_priority, FALSE, FALSE,
+                PAL2, spr_prio, FALSE, FALSE,
                 (u16)(rt->resources.event_sprite_vram_tile + (u16)sprite_slot * 12)
             );
             VDP_setSpriteFull(
@@ -193,8 +197,12 @@ static void append_event_sprites(RuntimeState *rt, u8 in_front, u8 *sprite_index
         if (*sprite_index >= MD_MAX_HARDWARE_SPRITES) continue;
 
         const u8 tile_pal = md08_event_tile_palettes[tile_sel.tile_asset_id] & 0x03;
+        u8 tile_prio = tile_sel.vdp_priority;
+        if (rt->explore.dialog_open && screen_y + 16 > 152) {
+            tile_prio = 0;
+        }
         const u16 attr = TILE_ATTR_FULL(
-            tile_pal, tile_sel.vdp_priority, FALSE, FALSE,
+            tile_pal, tile_prio, FALSE, FALSE,
             (u16)(rt->resources.event_tile_vram_tile + (u16)tile_sel.tile_asset_id * 4)
         );
         VDP_setSpriteFull(
@@ -973,6 +981,10 @@ u8 explore_scene_step_frame(RuntimeState *rt, u16 joy, u16 edge) {
         rt->vm.state = VM_STATE_WAIT_MENU;
         open_menu_page(rt, MENU_INN, 1);
         return 0;
+    }
+    if (rt->vm.pending_battle_active) {
+        rt->vm.pending_battle_active = 0;
+        return 1; /* Enter SCENE_BATTLE triggered by real CallBattle (10710) event */
     }
     if (rt->vm.pending_open_main_menu) {
         rt->vm.pending_open_main_menu = 0;

@@ -23,8 +23,8 @@
 | P2.16 | Auditoria e expansão do parser/IR de menus | `DONE` | Expandidos `project-core` (`inspect.rs`), `md-ir` (`face_index`, `occasion_field`/`battle`, `recover_hp`/`sp`/`rate`, `actor_set`/`class_set`/`state_set`) e novo `md-assets::ui_compiler` exportando comandos reais `system.menu_commands`, party inicial até 4 atores, todos os 84 itens do LDB com descrições/restrições, `terms` e retratos `FaceSet 48×48` reais. |
 | P2.17–P2.25 | Grupo 4 atores, UI/FaceSets, Menus completos, Shop/Inn, Batalha e Regressão | `DONE` | Sequência concluída e re-homologada após auditoria `sgd-maker18.md`: curvas reais de atributos/EXP do LDB (`Brian 514/43/69/59/45/43`, `Next 718`), `two_weapon` no 2º slot, bitsets sem limite 16/32 bits, `gold=0`/inventário inicial reais alimentados por `AutoStart` (`OP_CHANGE_GOLD`/`OP_CHANGE_ITEMS`/`OP_FULL_HEAL`/`OP_CALL_SHOP`), `SystemB` azul degradê vertical dinâmico em `PAL3`, `FaceSet` resolvido por `(face_name, face_index)` com carga VRAM sob demanda, 4 retratos no Save SRAM v3 (`3×320 B`), `Title1` real no `BG_B` sem branding, 2 pranchas comparativas (`RM2K3_MD_PARITY_V2_CORE.png` e `EXTENDED.png`), ROM QA Fixture determinística `30fbc947…` (`BUILD1 == BUILD2`) e ROM 4-Party Lab `c3a4820a…`. |
 | P2.26 | Interfaces dinâmicas e paridade configurável RM2K3 | `DONE` | Homologação integral (`sgd-maker19.md` + `sgd-maker20.md`): layout compilado `Md08UiLayoutConfig` (`bg_tiled`, altura adaptativa); vocabulário completo `Terms` + CP1252 1:1 com `lcf2xml` (`765/765`, `0` div.) + 24 glifos PT-BR acentuados 8×8 (`Poção`, `Mágica`, `Formação`, `Título`); `ShowInn (10730)` (`OP_SHOW_INN`) e `Wait ON/OFF` ATB real em batalha; menus personalizados por eventos (`ShowPicture`/`MovePicture` com `use_vars`, `ErasePicture`, `KeyInputProcessing 11610`, pool VRAM sob demanda de 112 tiles, `H1/H2` validados sem código C específico → `MENU.20 = VERIFIED`); laboratório diferencial versionado (`scripts/p226_differential_lab.py`) cobrindo casos `A..K`, `D2` mesmo nome e reversão sem limpeza `A→B→A`/`A→D2→A` (`P226_ALL_CASES_A_TO_K_BOARD.png`); ROM QA Fixture determinística `1f850761…` (`BUILD1 == BUILD2`). |
-| P2.27 | Paridade visual dos menus e Loja RM2K3 completa | `DONE` | Eliminação das faixas escuras atrás do texto (`PAL_setColor(0, md08_menu_system_pal[2])` + fundo contínuo suave), correção do corte monetário (`"%5lu %-4.4s"`), Loja RM2K3 completa de 6 painéis (componente reutilizável de compatibilidade dos 1–4 membros `OK/--/UP/DN/EQ`, `Owned` + `Equip`, ouro e painel inferior de mensagem do vendedor), descrição real de habilidades do LDB (`md08_skill_descs[]`) restaurada em `MENU_SKILL`, fileira `Row: Front/Back` em `MENU_STATUS`, indicadores `+`/`-`/`=` em `MENU_EQUIP`; prancha `P227_VISUAL_PARITY_BOARD.png` (`1a46433f…`) e ROM QA Fixture determinística `2d37e794…` (`BUILD1 == BUILD2`). |
-| MD09 | Engine de animações de combate | `PLANNED` | Compilação e player genérico de `IrAnimation` / `IrBattlerAnimation` (frames, células, armas independentes, magias multi-frame, flash/tonalidade e sincronização SFX) para batalha e mapa. |
+| P2.27 | Paridade visual dos menus, componentes gráficos e roadmap MD09–MD13 | `DONE` | Fonte 4bpp opaca SystemSet-adaptativa (`ui_font.rs`: `pick_ui_font_colors`, `0` listras horizontais `UI-01`, métricas 6×8 limpas `UI-02`, `0` vazamento de mapa/árvores em diálogos `UI-10` com clip VDP de prioridade de sprites + FaceSets opacos `.max(1)`), `CallBattle (10710)` → `OP_CALL_BATTLE (0x7F)` ponta a ponta (`UI-11`/`UI-12`), Loja RM2K3 completa de 6 painéis (`OK/--/UP/DN/EQ`, `Owned` + `Equip`, ouro sem corte, mensagem inferior `UI-04`), descrição real de habilidades em `MENU_SKILL` (`UI-05`), `Row: Front/Back` em `MENU_STATUS` e indicadores `+`/`-`/`=` em `MENU_EQUIP` (`UI-06`), registro `docs/UI_GAP_REGISTER.json/.md` (`UI-01..15`), detalhamento formal `MD09–MD13`, prancha `P227_V2_CLEAN_UI_BOARD.png` (`81f158ab…`) e ROM QA Fixture determinística `1ab10b66…` (`BUILD1 == BUILD2`). |
+| MD09 | Engine de animações de combate | `READY` | Compilação e player genérico de `IrAnimation` / `IrBattlerAnimation` (frames, células, armas independentes, magias multi-frame, flash/tonalidade e sincronização SFX) para batalha e mapa. |
 | MD10 | Engine de eventos e cutscenes | `PLANNED` | Execução completa de `CommonEvent`, `MoveRoute`, interpolação progressiva de `MovePicture`, gerenciador dinâmico de VRAM para Pictures, `EnemyEncounter (10710)`, fade/flash/shake/pan de câmera e cutscenes. |
 | MD11 | Múltiplos mapas e mapa mundial | `PLANNED` | Catálogo completo de mapas LMU carregados sob demanda, transferência efetiva entre mapas com troca de ChipSet/paleta/BGM, streaming de mapas maiores que a tela, terrenos, encontros aleatórios e veículos (`IrTerrain`/`IrVehicle`). |
 | MD12 | Sistemas avançados do RPG | `PLANNED` | Entrada de nome (`EnterHeroName 10740`), Teleport/Escape (`MENU.17–18`), alterações de grupo por evento e cobertura estendida de condições/variáveis. |
@@ -519,3 +519,98 @@ No commit `a900c46844656383ae7e522ad457869c440daaa3`, duas builds limpas indepen
 - O caminho local MD04/MD06 emite IDs determinísticos de gráficos de evento, slots VRAM reutilizados por mapa e metadata da página; o runtime C resolve asset/frame pela página ativa. `asset_id` é validado como índice da tabela paralela de frames. `md-map` preserva origem por quadrante; o trace de Map0002 compara 1.720 máscaras 8×8 da primeira região após flips H/V, sem divergências de transparência nem diagnósticos estruturais.
 - Rebuild SGDK diagnóstico completo em worktree Git descartável, com fixture QA/RTP real, `QA_AUTODEMO=0`, PAL.02 opt-in e `--event-skip-unsupported`, passou. ROM SHA-256 `277deaa91c5855848116e36307fdcdfa561bd96d7826a7ea6eb2f06c33594b1d` (262144 bytes), header SHA-256 `21239bea513d219bb0479f5433de670e7f56c4ccbe805759d3d935e77545d000`, relatório SHA-256 `456882c0e36a518835f7bc1221ef77292cf8d7e18b00faf9028cb633709e90d5`. Map0002: 20×15, 19 eventos/20 páginas, 2 assets gráficos; reporta 86 comandos sem suporte.
 - Isso não é PASS de compatibilidade: 86 comandos ainda viram no-op somente no modo diagnóstico; não foi capturada comparação BlastEm/RPG_RT desta ROM; falta cap/culling por scanline para estados dinâmicos e a identidade visual da porta/composição continua sem confirmação. O orçamento inicial estima 2 sprites/48 px por scanline, mas não cobre mudanças de página/rota. PAL.02 permanece opt-in/`IN_PROGRESS`; não alegar paridade.
+
+---
+
+## Planejamento detalhado — MD09 a MD13 e P3 (P2.27.12 — 2026-12-29)
+
+Sequência oficial após o fechamento da `P2.27`. `MD09` passa para `READY` (pré-requisitos de IR, compilador, runtime modular e UI cumpridos); `MD10–MD13` e `P3` permanecem `PLANNED` até sua execução real com evidência verificável.
+
+### Visão geral da sequência
+
+| Etapa | Estado | Objetivo | Dependência principal | Gate de saída |
+| --- | --- | --- | --- | --- |
+| P2.27 | `DONE` | UI dinâmica, componentes e paridade visual/funcional no escopo | P2.26 e auditoria UI-01..15 | Laboratório diferencial, regressões e evidências publicados |
+| MD09 | `READY` | Engine de combate e animações | P2.27, IR, compilador, runtime de batalha | Animações e efeitos orientados pelo LDB em cenários reais |
+| MD10 | `PLANNED` | Eventos, Pictures, rotas e cutscenes | MD09 para serviços de animação; VM existente | Cutscene e eventos gerais executados fielmente |
+| MD11 | `PLANNED` | Múltiplos mapas e mapa mundial | MD10, compilador de mapas e resource manager | Mundo conectado com streaming, transferências, terrenos e veículos |
+| MD12 | `PLANNED` | Sistemas avançados de RPG | MD09–11 | Fluxos de RPG completos e dados persistidos |
+| MD13 | `PLANNED` | Laboratório integrado de compatibilidade | MD09–12 | RPG original QA end-to-end e corpus reproduzível |
+| P3 | `PLANNED` | Validação multiplataforma | MD13 e lacunas pertinentes auditadas | Evidência separada de execução por plataforma |
+
+### MD09 — Motor de animações e combate orientado ao banco de dados (`READY`)
+
+**Propósito:** transformar poses básicas atuais em uma engine de animações genérica orientada a dados, consumindo `IrBattlerAnimation`, `IrBattlerAnimationPose`, `IrBattlerAnimationWeapon`, `IrAnimation`, `IrAnimationFrame` e `IrAnimationCellData`.
+
+| Subetapa | O que implementar | Gate e evidência |
+| --- | --- | --- |
+| MD09.01 | Inventário de BattleCharSet, armas, Animation, Animation2, monstros, poses, frames/células e referências | Matriz LDB/IR/liblcf, casos negativos e hashes |
+| MD09.02 | Compilador de sequências, recursos por identidade, atlas, deduplicação, duração e offsets | Previews por estágio e build reproduzível |
+| MD09.03 | Player de animação de atores e monstros, orientação, camadas e deslocamento | Capturas temporais de idle, ataque, defesa, recebimento de dano, vitória e derrota |
+| MD09.04 | Armas, efeitos de habilidades e magias, posição por alvo, expansão para múltiplos alvos, opacidade/zoom/tom | Mesma ação na origem e ROM, diferenças físicas explicitadas |
+| MD09.05 | Sincronização de eventos de golpe, dano/efeito, áudio autorizado, flash e conclusão de ação | Traço temporal com estado, tempo de efeito e ação |
+| MD09.06 | Estados especiais, KO, reações, animações de vitória e retorno | Casos unitários e jogáveis; nenhuma perda de estado |
+| MD09.07 | Tropas, formação, seleção de alvo, invocações/efeitos aplicáveis e eventos de batalha | Cenários por recurso, IDs e variantes reais; listar suporte parcial |
+| MD09.08 | Planejamento VRAM/DMA/SAT e integração com HUD, mapa e serviço reutilizável de animação | Orçamento por cena, testes de limites, sequências RPG_RT × BlastEm |
+
+### MD10 — Motor de eventos, Pictures, câmera e cutscenes (`PLANNED`)
+
+**Propósito:** executar a narrativa autorada no RPG Maker por meio da VM genérica, fechando pilha de `CommonEvent`, `MoveRoute` completo, interpolação de `MovePicture`, pool dinâmico de Pictures e efeitos de câmera/tela.
+
+| Subetapa | O que implementar | Gate e evidência |
+| --- | --- | --- |
+| MD10.01 | Inventariar todos os comandos do evento e variantes por versão, classificar suporte | Tabela código LCF → IR → bytecode → VM → evidência |
+| MD10.02 | Pilha de chamadas e retorno de CommonEvent, eventos automáticos/paralelos e scheduler cooperativo | Traços de VM, chamadas aninhadas, condição, retorno, limites |
+| MD10.03 | MoveRoute completo: direção, padrão, passos, espera, velocidade, repetição, colisão, pages | NPC e jogador executando a mesma rota com timing e prioridade |
+| MD10.04 | Pictures: show/move/erase, coordenadas por variável, anchors, múltiplas imagens, interpolação, duração, camada, zoom/tom/transparência nos limites físicos | Sequência visual comparada e alocação dinâmica; casos negativos de capacidade |
+| MD10.05 | Câmera, scroll, fade, tonalidade, flash, shake, controle de input e transições | Vídeos/sequências e invariantes de estado |
+| MD10.06 | Diálogo, escolhas, animações de mapa, troca de recursos, mudança de BGM/SFX autorizados | Cena narrativa com eventos encadeados; sincronização |
+| MD10.07 | Cutscene completa original: NPC entra/caminha, diálogo, câmera, imagens, escolha, bifurcação, batalha e retorno onde suportado | Capturas temporais nativas e MD, todos os ramos e restauração de controle |
+| MD10.08 | Persistência, cancelamento, concorrência de eventos e validação estrita | Sem skip silencioso, deadlocks, execução ilimitada por frame ou inconsistência |
+
+### MD11 — Múltiplos mapas, mundo, streaming, terrenos e veículos (`PLANNED`)
+
+**Propósito:** converter o projeto como um conjunto completo de mapas conectados (removendo o limite de mapa único em `pipeline.rs`), com carregamento sob demanda em ROM, streaming, terrenos e veículos.
+
+| Subetapa | O que implementar | Gate e evidência |
+| --- | --- | --- |
+| MD11.01 | Catálogo de LMU/LMT, árvore, identidade, metadados e referências | Inventário de todos os mapas e auditoria de referências |
+| MD11.02 | Compilação de todos os mapas alcançáveis/selecionáveis, ChipSets, autotiles, paletas e recursos por mapa | Dois mapas diferentes e independentes no mesmo build; manifesto |
+| MD11.03 | Map loader, transferência de mapa, direção/posição inicial, camadas, eventos e retorno | Teste de ida, volta e mudança de ChipSet sem ROM distinta |
+| MD11.04 | Mapas grandes, câmera, scroll, streaming de tiles/chunks, looping quando previsto | Percurso contínuo em todas as direções, orçamento e prioridade/colisão |
+| MD11.05 | Terrenos: passabilidade, propriedades, dano, bush, encontros/áudio e efeitos conforme o LDB | Casos de terreno distintos; tabela de efeitos e comparação |
+| MD11.06 | Mapa mundial e encontros por região: tabela, condições, transições, retorno | Vila, interior, cidade, masmorra e mundo conectados em projeto QA original |
+| MD11.07 | Barco/navio/aeronave, posição inicial, embarque/desembarque, passabilidade e rotas válidas | Percursos e negativas por veículo; restauração e save |
+| MD11.08 | Persistência de switches, variáveis, páginas, eventos apagados, posição, mapa, áudio e cenas | Salvar, sair do processo, retornar e continuar no estado correto |
+
+### MD12 — Sistemas avançados e conclusão dos fluxos de RPG (`PLANNED`)
+
+**Propósito:** consolidar os sistemas de RPG completos interagindo entre si, incluindo `EnterHeroName (10740)` (`MENU.17`), `Teleport/Escape` (`MENU.18`), alterações dinâmicas de grupo, cobertura de condições/atributos e reconciliação de LCF/codificações (inclusive CP932).
+
+| Subetapa | O que implementar | Gate e evidência |
+| --- | --- | --- |
+| MD12.01 | Consolidar atores, classes, níveis, curvas, EXP, parâmetros, máscaras, condições, transformação de grupo por eventos | Múltiplos atores/níveis/classes, deltas semânticos comparados |
+| MD12.02 | Habilidades em campo e batalha, itens, recuperação percentual e fixa, estados, atributos, resistência, custo, escopo, alvos e duração | Casos positivos/negativos por tipo; estado final real |
+| MD12.03 | Inventário e equipamentos avançados, economia, compras/vendas, eventos de recompensa e restrições | Fluxos de aquisição, uso, troca, descarte e persistência |
+| MD12.04 | EnterHeroName e Teleport/Escape restantes, destinos condicionais, acesso a menu e eventos associados | Menu, efeito no estado e mapa real, bloqueios e retorno |
+| MD12.05 | Progressão narrativa, quests por switches/vars/itens, ramificações e consequências de batalha | Sequência com múltiplos ramos e retornos |
+| MD12.06 | Save/Load completo do mundo, party, eventos, inventário, progresso, posições, configurações e versão | Cold boot em processo independente, múltiplos slots, recuperação/rejeição segura |
+| MD12.07 | Revisar cobertura de LCF, codificações (incluindo CP932), recursos e regras residuais; decomposição residual de `run_compile` | Matriz geral reconciliada, corpus de casos e diagnóstico para recurso incompatível |
+
+### MD13 — Laboratório integrado de compatibilidade (`PLANNED`)
+
+**Propósito:** criar um RPG QA original e descartável integrando todos os subsistemas (`MD09–MD12`) com variantes reproduzíveis e roteiro jogável ponta a ponta.
+
+| Subetapa | O que implementar | Gate e evidência |
+| --- | --- | --- |
+| MD13.01 | Projeto QA integrado: vila, interiores, cidade, masmorra, mapa mundial, NPCs, comércio, pousada e eventos | Test Play/RPG_RT completo com walkthrough e receitas |
+| MD13.02 | Grupo, classes, equipamentos, skills, monstros, animações, encontros, boss QA, vitória e derrota | Todos os estados de batalha e recuperação |
+| MD13.03 | Cutscenes, ações/rotas, Pictures, escolhas, progressão, teleport e veículos | Capturas de todos os ramos previstos e navegação |
+| MD13.04 | Recompilação com variações de mapa, tema, grupo, itens, eventos e animações | Mesma revisão de conversor/runtime para variantes |
+| MD13.05 | Jogabilidade completa do título ao encerramento narrativo QA, inclusive save/cold boot e retorno | Roteiro jogado, traces, snapshots, vídeos e ROMs |
+| MD13.06 | Suíte de testes de compatibilidade e limites, builds determinísticas, memória, performance e regressão | Relatório e matriz por recurso, sem skip silencioso |
+| MD13.07 | Publicação, documentação de uso, lacunas físicas autorizadas e preparo da P3 | Todo o pacote de evidências verificado no Drive e Git |
+
+### P3 — Validação multiplataforma (`PLANNED`)
+
+Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio), `BlastEm`, `RetroArch / Genesis Plus GX`, `MiSTer` e hardware físico real, registrando versão, vídeo/telemetria, input, áudio e persistência sem equiparar emulação a hardware físico.

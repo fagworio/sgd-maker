@@ -395,6 +395,9 @@ pub enum IrEventCommand {
     ShowInn {
         price: u32,
     },
+    CallBattle {
+        troop_id: u32,
+    },
     OpenMainMenu,
     CallCommonEvent {
         common_event_id: u32,

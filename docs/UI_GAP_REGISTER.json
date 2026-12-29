@@ -1,0 +1,142 @@
+{
+  "schema_version": "sgd.ui_gap_register.v1",
+  "stage": "P2.27",
+  "updated_at": "2026-12-29",
+  "gaps": [
+    {
+      "id": "UI-01",
+      "title": "Faixas horizontais, blocos escuros e degraus no fundo das janelas",
+      "root_cause": "Fonte transparente deixava vazar o backdrop ou padrões 4-row de UI_TILE_BG0..3 criavam listras em janelas com bg_tiled=0.",
+      "fix": "Fonte 4bpp 100% opaca SystemSet-adaptativa em ui_font.rs (pick_ui_font_colors) carregada em TILE_FONT_INDEX + preenchimento sólido uniforme em ui_draw_box_plane quando !bg_tiled + PAL_setColor(0, 0x0000).",
+      "status": "VERIFIED",
+      "residual_owner": null,
+      "evidence": "P227_V2_CLEAN_UI_BOARD.png"
+    },
+    {
+      "id": "UI-02",
+      "title": "Fonte larga, recortes de textos e Gold/Ouro junto à borda",
+      "root_cause": "Fonte SGDK larga de 8px sem sombra própria e formatação de ouro colada na borda direita.",
+      "fix": "Glifos 5-6px nítidos em células 8x8 com drop-shadow e fundo opaco (96 ASCII + 24 PT-BR 0x80..0x97) + formato de ouro \"%5lu %-4.4s\" alinhado com folga.",
+      "status": "VERIFIED",
+      "residual_owner": null,
+      "evidence": "P227_V2_CLEAN_UI_BOARD.png"
+    },
+    {
+      "id": "UI-03",
+      "title": "Cursor e retratos próximos das bordas e organização divergente",
+      "root_cause": "Espaçamento vertical e alinhamento de FaceSets no painel da party em 320x224.",
+      "fix": "Descritor compilado Md08UiLayoutConfig separando geometria de caixas, colunas de texto e FaceSets 48x48 (com recuo de fileira traseira root_face_back_x).",
+      "status": "VERIFIED",
+      "residual_owner": null,
+      "evidence": "P227_V2_CLEAN_UI_BOARD.png"
+    },
+    {
+      "id": "UI-04",
+      "title": "Loja sem miniaturas/indicadores dos personagens, Equipped e mensagem inferior",
+      "root_cause": "Shop de 4 painéis omitia painel de compatibilidade da party, contagem de equipados e caixa inferior de saudação do vendedor.",
+      "fix": "Loja RM2K3 completa de 6 painéis: descrição, lista de mercadorias, painel dos 1..4 personagens com status OK/--/UP/DN/EQ (runtime_member_shop_equip_compare), Owned + Equip (runtime_party_count_equipped_item), ouro e mensagem inferior do vendedor.",
+      "status": "VERIFIED",
+      "residual_owner": "MD12 (miniaturas animadas CharSet 16x24 dedicadas em loja)",
+      "evidence": "P227_V2_CLEAN_UI_BOARD.png"
+    },
+    {
+      "id": "UI-05",
+      "title": "Skill sem descrição completa no painel correspondente",
+      "root_cause": "Compilador não exportava skill.description do LDB para o runtime.",
+      "fix": "Exportado md08_skill_descs[] do LDB em ui_compiler.rs e exibido na linha inferior da janela superior em MENU_SKILL.",
+      "status": "VERIFIED",
+      "residual_owner": null,
+      "evidence": "P227_V2_CLEAN_UI_BOARD.png"
+    },
+    {
+      "id": "UI-06",
+      "title": "Status/Equip com campos, nomes e indicadores divergentes",
+      "root_cause": "MENU_STATUS omitia Row (Front/Back) e MENU_EQUIP não mostrava indicadores +/-/= de variação de atributos.",
+      "fix": "Adicionado Row: Front/Back em MENU_STATUS e indicadores +/-/= por atributo em MENU_EQUIP respeitando two_weapon e máscaras sem limite de bits.",
+      "status": "VERIFIED",
+      "residual_owner": null,
+      "evidence": "P227_V2_CLEAN_UI_BOARD.png"
+    },
+    {
+      "id": "UI-07",
+      "title": "Inventário com quantidade de entradas divergente em capturas anteriores",
+      "root_cause": "Capturas históricas compararam estados iniciais distintos antes do AutoStart de estoque.",
+      "fix": "Inventário dirigido exclusivamente por dados do LDB e eventos OP_CHANGE_ITEMS com 2 colunas, descrição real e quantidades reais.",
+      "status": "VERIFIED",
+      "residual_owner": null,
+      "evidence": "RM2K3_MD_PARITY_V2_CORE.png"
+    },
+    {
+      "id": "UI-08",
+      "title": "Save/Load com composição e campos ainda diferentes",
+      "root_cause": "Save SRAM v3 (3 slots x 320 B) com 4 retratos 48x48 e resumo da party já implementado; diferença de limite de slots (3 vs 15 no PC) é restrição física declarada.",
+      "fix": "Mantido Save SRAM v3 validado com cold boot real e 4 retratos; expansão de slots planejada em MD12.06.",
+      "status": "VERIFIED",
+      "residual_owner": "MD12.06 (expansão de slots e persistência de mundo completo)",
+      "evidence": "RM2K3_MD_PARITY_V2_EXTENDED.png"
+    },
+    {
+      "id": "UI-09",
+      "title": "Título com quantização severa em áreas de nuvens",
+      "root_cause": "Title1 convertido para banco único 15 cores BGR9 (limitação física de 1 paleta para BG_B de tela cheia).",
+      "fix": "Preservada estrutura do recurso autorizado Title1 sem branding; alocação multi-banco PAL.02 para telas de título planejada como evolução opcional.",
+      "status": "PARTIAL",
+      "residual_owner": "MD13 (polish multi-banco opcional de Title/GameOver)",
+      "evidence": "RM2K3_MD_PARITY_V2_EXTENDED.png"
+    },
+    {
+      "id": "UI-10",
+      "title": "Diálogos com vegetação/tiles interferindo na janela",
+      "root_cause": "Dois fatores combinados: pixels índice 0 transparentes em FaceSets e sprites de copas de árvores com VDP priority=1 desenhando acima do plano WINDOW (y >= 152).",
+      "fix": "FaceSets forçados opacos (.max(1)) em ui_compiler.rs + clip hardware VDP em explore_scene.c reduzindo priority=0 para sprites que interseccionam y >= 152 enquanto dialog_open==1.",
+      "status": "VERIFIED",
+      "residual_owner": null,
+      "evidence": "P227_V2_CLEAN_UI_BOARD.png"
+    },
+    {
+      "id": "UI-11",
+      "title": "Batalha com formação e HUD diferentes da referência + CallBattle (10710)",
+      "root_cause": "Opcode 10710 (CallBattle) ainda não compilado no pipeline IR->Event->VM; animações/efeitos completos pertencem a MD09.",
+      "fix": "Implementado IrEventCommand::CallBattle (10710) -> OP_CALL_BATTLE (0x7F) -> pending_battle_active/troop_id em explore_scene.c. Engine completa de animações e HUD avançado de batalha rastreados em MD09.",
+      "status": "PARTIAL",
+      "residual_owner": "MD09 (engine de animações e HUD completo de batalha)",
+      "evidence": "RM2K3_BATTLE_MENU_REFERENCE_BOARD.png"
+    },
+    {
+      "id": "UI-12",
+      "title": "Laboratório P2.26 sem pares RPG_RT por variante e com skip de comandos",
+      "root_cause": "Menu Lab P2.15 contém evento 25 com EnterHeroName (10740), exigindo --event-skip-unsupported apenas nessa fixture; QA Fixture principal compila 100% estrita.",
+      "fix": "CallBattle (10710) removido da lista de skip (compilado estritamente). EnterHeroName (10740) permanece rastreado explicitamente em MD12.04; QA Fixture principal mantém 0 skips em modo estrito.",
+      "status": "PARTIAL",
+      "residual_owner": "MD12.04 (EnterHeroName 10740) e MD10 (MoveRoute/CommonEvent completos)",
+      "evidence": "P226_ALL_CASES_A_TO_K_BOARD.png"
+    },
+    {
+      "id": "UI-13",
+      "title": "Pictures com 2 slots físicos e movimento instantâneo",
+      "root_cause": "Subconjunto UI P2.26 implementa pool VRAM de 112 tiles (2 slots físicos) e MovePicture imediato.",
+      "fix": "Limites mantidos explícitos e fail-closed para menus de evento (H1/H2); interpolação temporal e pool expandido formalmente alocados em MD10.04.",
+      "status": "PARTIAL",
+      "residual_owner": "MD10.04 (interpolação MovePicture e pool dinâmico completo)",
+      "evidence": "P226_ALL_CASES_A_TO_K_BOARD.png"
+    },
+    {
+      "id": "UI-14",
+      "title": "Layout formalizado no compilador com boxes ainda fixos em partes do renderer",
+      "root_cause": "Md08UiLayoutConfig já governa as janelas principais; sub-boxes internos de texto/painéis auxiliares ainda usam offsets relativos em ui_renderer.c.",
+      "fix": "Consolidado consumo de Md08UiLayoutConfig e adicionado layout de 6 painéis da Loja; unificação residual acompanhada junto a MD12.",
+      "status": "PARTIAL",
+      "residual_owner": "MD12 (unificação completa de offsets internos)",
+      "evidence": "P227_V2_CLEAN_UI_BOARD.png"
+    },
+    {
+      "id": "UI-15",
+      "title": "Entrada de nome (MENU.17) e Teleport/Escape (MENU.18) não implementados",
+      "root_cause": "Dependem de catálogo multi-mapa (MD11) e sistemas avançados de entrada/eventos (MD12).",
+      "fix": "Mantidos honestamente como PENDING na matriz de menus e formalmente atribuídos a MD11/MD12.04 no roadmap consolidado.",
+      "status": "PENDING",
+      "residual_owner": "MD11 / MD12.04",
+      "evidence": "docs/RM2K3_MENU_COMPATIBILITY_MATRIX.json"
+    }
+  ]
+}

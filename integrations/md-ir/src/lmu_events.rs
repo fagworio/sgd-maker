@@ -210,6 +210,9 @@ fn parse_raw_command(code: i32, indent: i32, text: String, params: Vec<i32>) -> 
             amount: p(4).max(1) as u32,
         },
         10490 => IrEventCommand::FullHeal,
+        10710 => IrEventCommand::CallBattle {
+            troop_id: p(1).max(1) as u32,
+        },
         10720 => IrEventCommand::CallShop {
             goods: params
                 .iter()

@@ -222,6 +222,10 @@ u8 resource_load_explore_vram(VdpResourceState *res) {
     resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_UI_TILE_COUNT * MD_VRAM_TILE_BYTES));
     VDP_loadTileData((const u32 *)md08_system2_tiles, res->system2_vram_tile, MD08_SYSTEM2_TILE_COUNT, DMA);
     resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_SYSTEM2_TILE_COUNT * MD_VRAM_TILE_BYTES));
+#if MD08_FONT_ASCII_TILE_COUNT > 0
+    VDP_loadTileData((const u32 *)md08_font_ascii_tiles, TILE_FONT_INDEX, MD08_FONT_ASCII_TILE_COUNT, DMA);
+    resource_telemetry_record_load_dma(&res->telemetry, (u16)(MD08_FONT_ASCII_TILE_COUNT * MD_VRAM_TILE_BYTES));
+#endif
 
     u16 dyn_cursor = layout.end_vram_tile;
     res->font_ext_vram_tile = 0;

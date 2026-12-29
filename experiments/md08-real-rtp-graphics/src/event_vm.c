@@ -495,6 +495,14 @@ static void execute_bytecode_slice(EventVm *vm) {
                 break;
             }
 #endif
+#ifdef OP_CALL_BATTLE
+            case OP_CALL_BATTLE: {
+                vm->pending_battle_troop_id = read_u16_be(&bc[vm->pc]);
+                vm->pc += 2;
+                vm->pending_battle_active = 1;
+                break;
+            }
+#endif
 #ifdef OP_OPEN_MAIN_MENU
             case OP_OPEN_MAIN_MENU: {
                 vm->pending_open_main_menu = 1;

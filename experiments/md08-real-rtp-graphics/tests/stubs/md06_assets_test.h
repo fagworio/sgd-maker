@@ -297,6 +297,8 @@ static const Md08FaceLookupDef md08_face_lookup[1] = { { "", 0u, 0xFFu } };
 static const u32 md08_face_tiles[1][36][8] = { { { 0 } } };
 #define MD08_HAS_TITLE_GFX 0
 #define MD08_TITLE_TILE_COUNT 0
+#define MD08_FONT_ASCII_TILE_COUNT 96
+static const u32 md08_font_ascii_tiles[96][8] = { { 0 } };
 #define MD08_FONT_EXT_TILE_COUNT 24
 static const u32 md08_font_ext_tiles[24][8] = { { 0 } };
 #define MD08_SKILL_DESC_COUNT 1

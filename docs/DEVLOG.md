@@ -1,3 +1,24 @@
+## 2026-12-29 — P2.27 v2 Paridade Visual Limpa (Fonte 4bpp Opaca SystemSet-Adaptativa, Fim das Listras `UI-01` e Vazamento em Diálogos `UI-10`, `CallBattle 10710`, `UI_GAP_REGISTER` e Detalhamento `MD09–MD13`) (`sgd-maker22.md`) — DONE
+
+- **Baseline de entrada:** `main@ff145d0` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-p227-full-20261229`).
+- **Fonte 4bpp 100% opaca SystemSet-adaptativa e eliminação total de listras (`UI-01`, `UI-02`):**
+  - Criado `integrations/md-assets/src/ui_font.rs`: glifos limpos 5–6px em células 8×8 (`96 ASCII + 24 PT-BR 0x80..0x97`) com `pick_ui_font_colors(&MdPalette)` selecionando dinamicamente `(bg_idx, shadow_idx, fg_idx)` para qualquer `SystemSet` (sem índice hardcoded).
+  - `experiments/md08-real-rtp-graphics/src/resource_mgr.c`: carrega `md08_font_ascii_tiles` diretamente em `TILE_FONT_INDEX` (**0 bytes extras de VRAM**).
+  - `experiments/md08-real-rtp-graphics/src/ui_renderer.c`: preenchimento sólido uniforme em `ui_draw_box_plane` quando `!md08_ui_layout.bg_tiled` + `PAL_setColor(0, 0x0000)`.
+- **Eliminação 100% do vazamento de árvores/tiles em diálogos (`UI-10`):**
+  - `integrations/md-assets/src/ui_compiler.rs`: `encode_linear_48x48_tiles` força `.max(1)` em todos os pixels dos FaceSets `48×48` (eliminando transparência espúria atrás de retratos).
+  - `experiments/md08-real-rtp-graphics/src/explore_scene.c`: clip hardware VDP em `append_event_sprites` reduzindo `vdp_priority = 0` para sprites de mapa/evento com `screen_y + h > 152` enquanto `rt->explore.dialog_open == 1`, garantindo recorte pixel-perfect atrás da janela `WINDOW (priority = 1)`.
+- **`CallBattle (10710)` → `OP_CALL_BATTLE (0x7F)` ponta a ponta (`UI-11`, `UI-12`):**
+  - `integrations/md-ir` (`model.rs`, `lmu_events.rs`), `integrations/md-event` (`bytecode.rs`, `lib.rs`, `codegen.rs`, `compiler.rs`) e runtime C (`event_vm.h/.c`, `explore_scene.c`): `IrEventCommand::CallBattle { troop_id }` compilado estritamente em `OP_CALL_BATTLE = 0x7F` e despachado para `SCENE_BATTLE`.
+- **Documentação e roadmap formal `MD09–MD13` (`P2.27.12`):**
+  - Criados `docs/UI_GAP_REGISTER.json` e `docs/UI_GAP_REGISTER.md` rastreando `UI-01` a `UI-15`.
+  - Detalhadas as subtabelas `MD09.01–08`, `MD10.01–08`, `MD11.01–08`, `MD12.01–07`, `MD13.01–07` e `P3` em `docs/ROADMAP_CONSOLIDADO.md`, com `MD09` promovida para `READY` e `MD10–MD13`/`P3` mantidas como `PLANNED`.
+- **Evidências, orçamentos reais, determinismo e gates completos (100% PASS):**
+  - Prancha visual inspecionada ao vivo no BlastEm: `P227_V2_CLEAN_UI_BOARD.png` (`1984×1060`, SHA-256 `81f158abf89e81f5c19f3e8944e0ceb9a254dc87a34f610c738929683f4a049b`) cobrindo `MENU.01`, `MENU.02`, `MENU.03`, `MENU.09` (6 painéis completos), `MENU.14` (diálogo com FaceSet e 0 vazamento de árvores) e `MENU.11` (batalha 4×3) sobre `Menu Lab P2.15` (ROM `40fc891fdb462726b44fd73d0db2c15cfba5db207b3070f6b9521ce5cfb0d170`).
+  - 2 builds limpas determinísticas da `SGD Maker QA Fixture` (modo estrito, 0 skips, `make clean && make QA_AUTODEMO=0`): `BUILD1 == BUILD2 == 1ab10b66ba5a462517b569789bb58aca281052debb07aec3096ebaa3e4953e58`.
+  - Orçamentos reais medidos (`p227_v2_qa_budget_report.json`): exploração `32.992 B VRAM / 1.920 B DMA`, batalha `54.944 B VRAM / 7.040 B DMA` (margem preservada de `640 B/frame`), `11 sprites / 280 px` scanline (`vram_fits=true`, `dma_fits=true`, `scanline_fits=true`).
+  - Workspace raiz (`fmt`, `clippy -D warnings`, `test`), todos os 7 crates MD (`fmt`, `clippy -D warnings`, `test`), `verify_architecture_contracts.py`, `verify_ir_differential.py --include-qa-fixture --require-qa-fixture`, 4 testes C host (`make test`), `make palette-audit` e `git diff --check`: **100% PASS**.
+
 ## 2026-12-29 — P2.27 Paridade Visual dos Menus, Loja Completa RM2K3, Fundo Sem Faixas, Descrição de Skills, `Row` no Status e Registro Formal `MD09–MD13` (`sgd-maker21.md`) — DONE
 
 - **Baseline de entrada:** `main@a963768` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-p227-visual-parity-20261229`).
