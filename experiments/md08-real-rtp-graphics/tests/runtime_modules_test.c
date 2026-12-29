@@ -287,12 +287,19 @@ static void test_persistence_pack_unpack_abi(void) {
     assert(vm_get_switch(&dst.vm, 1) == 1);
     assert(vm_get_variable(&dst.vm, 1) == 777);
 
-    /* P2.17/P2.21 domain checks: Row, Order, Shop Buy/Sell, Inn Rest. */
+    /* P2.17/P2.21/P2.27.1 domain checks: Row, Order, Shop Buy/Sell, Equip Compare, Inn Rest. */
     char msg[36];
     u32 gold_before = dst.party.gold;
     assert(runtime_shop_buy(&dst.party, 0, msg) == 1);
     assert(dst.party.gold == gold_before - md08_ldb_items[0].price);
     assert(runtime_shop_sell(&dst.party, 0, msg) == 1);
+    /* P2.27.1 RM2K3 primary-stat shop comparison: +10 ATK / -10 DEF sword must rank UP (+1), not equal (0). */
+    assert(runtime_member_shop_equip_compare(&dst.party, 0, 9) == 1);
+    /* Elena (non-two_weapon, empty weapon slot) also ranks CursedBlade UP (+1) and LeatherArm UP (+1). */
+    assert(runtime_member_shop_equip_compare(&dst.party, 1, 9) == 1);
+    assert(runtime_member_shop_equip_compare(&dst.party, 1, 6) == 1);
+    /* Consumable returns neutral (0). */
+    assert(runtime_member_shop_equip_compare(&dst.party, 0, 0) == 0);
     assert(runtime_inn_rest(&dst.party, 50, msg) == 1);
     assert(dst.party.members[0].hp == (s16)dst.party.members[0].max_hp);
     if (dst.party.member_count > 1) {

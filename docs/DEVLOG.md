@@ -1,3 +1,22 @@
+## 2026-12-29 — P2.27.1 Fechamento Diferencial da Paridade Visual (Miniaturas CharSet 24×32 Reais na Loja, Termos LDB `0x2B..0x5D`, Regra Primária de Equipamentos + `two_weapon`, `ui_draw_kv_clipped` e Liberação de `MD09`) (`sgd-maker23.md`) — DONE
+
+- **Baseline de entrada:** `main@8734799` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-p227-1-20261229`).
+- **Miniaturas gráficas reais dos personagens na Loja (`UI-04`, `sgd-maker23.md §2.2`):**
+  - `integrations/md-assets/src/ui_compiler.rs`: adicionados `extract_charset_front_24x32_rgba` (frame frontal parado `dir=2, pat=1`, preservando transparência índice `0`) e `encode_sprite_3x4_tiles` (12 tiles column-major para `SPRITE_SIZE(3, 4)`), quantizados na `face_palette` (`PAL2`) e emitidos em `md08_shop_thumb_tiles[N][12][8]` (`char_thumb_slot` em `Md08ActorDbEntry`).
+  - `experiments/md08-real-rtp-graphics/src/ui_renderer.c` / `explore_scene.c`: renderiza as 1–4 miniaturas `CharSet 24×32` reais dos membros ativos do grupo como sprites hardware (`PAL2`, `priority=1`) sobre `shop_party_box`, reutilizando o buffer `face_vram_tile` (**0 bytes extras de VRAM**), com indicadores `OK`/`--`/`UP`/`DN`/`EQ` alinhados logo abaixo de cada personagem.
+- **Termos reais de Loja no parser LCF e layout 100% declarativo (`sgd-maker23.md §3.3`):**
+  - `crates/project-core/src/lcf_parser.rs`: corrigidos os tags LCF de `Terms` (`0x2b => shop_buy`, `0x2c => shop_sell`, `0x2d => shop_leave`) e adicionados `0x2e => shop_buy_select` (`"What will you be buying?"`), `0x31 => shop_sell_select` (`"What will you be selling?"`), `0x5c => possessed_items` (`"Owned"`) e `0x5d => equipped_items` (`"Equipped"`).
+  - Propagados em `integrations/md-ir` (`IrTerms`, `reader.rs`) e `md08_terms`; adicionados `shop_desc_box`, `shop_party_box` e `shop_msg_box` em `Md08UiLayoutConfig` (todos os 6 painéis da Loja consumidos via `ui_draw_layout_box`).
+- **Semântica real de comparação de equipamentos na Loja (`sgd-maker23.md §3.2`):**
+  - `experiments/md08-real-rtp-graphics/src/runtime_state.c`: `runtime_member_shop_equip_compare` agora aplica a regra primária por categoria RM2K3 (`Weapon` → `ATK`, `Shield`/`Armor`/`Helmet` → `DEF`, `Accessory` → soma) e respeita `two_weapon` (comparando contra 2º slot vazio ou de menor ATK).
+  - Novo teste unitário C em `tests/runtime_modules_test.c` valida o contraexemplo exato da auditoria (`CursedBlade +10 ATK / -10 DEF` → `+1` UP, não `0`).
+- **Eliminação de cortes de texto (`sgd-maker23.md §3.4`):**
+  - `ui_renderer.c`: criado helper reutilizável `ui_draw_kv_clipped` medindo a largura útil do painel; aplicado em `MENU_STATUS` e `MENU_EQUIP` (`Bodygear Leather Armor` exibido integralmente sem corte `Leather Armo`).
+- **Evidência visual, determinismo e gates completos (100% PASS):**
+  - Prancha visual inspecionada ao vivo no BlastEm: `P227_1_SHOP_EQUIP_PARITY_BOARD.png` (`1984×1060`, SHA-256 `3514b1658d4371e28db96ce910ee24c6e8d1f41160728d0570c39dc594bcbff0`) sobre `Menu Lab P2.15` (ROM `f4171be2f89fe40265f9a253dc1a70b004da86fc8b9e5971b498ae84ecf87583`), comparando `Hi-Potion` no mesmo estado da referência `RM2K3_SHOP_REFERENCE_BOARD.png` (`Recovers 250 HP`, 4 miniaturas CharSet reais, `Owned 2`, `Equipped 0`, `500 G`, `What will you be buying?`).
+  - 2 builds limpas determinísticas da `SGD Maker QA Fixture` (modo estrito, 0 skips): `BUILD1 == BUILD2 == cd2f614108f276e55b3ada31a21769ac2a46514cc3f77fce65d8aa550d171ee3`.
+  - Workspace raiz (`fmt`, `clippy -D warnings`, `test`), todos os 7 crates MD (`fmt`, `clippy -D warnings`, `test`), `verify_architecture_contracts.py`, `verify_ir_differential.py --include-qa-fixture --require-qa-fixture`, 4 testes C host (`make test`), `make palette-audit` e `git diff --check`: **100% PASS**. **`MD09` liberada como `READY`.**
+
 ## 2026-12-29 — P2.27 v2 Paridade Visual Limpa (Fonte 4bpp Opaca SystemSet-Adaptativa, Fim das Listras `UI-01` e Vazamento em Diálogos `UI-10`, `CallBattle 10710`, `UI_GAP_REGISTER` e Detalhamento `MD09–MD13`) (`sgd-maker22.md`) — DONE
 
 - **Baseline de entrada:** `main@ff145d0` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-p227-full-20261229`).

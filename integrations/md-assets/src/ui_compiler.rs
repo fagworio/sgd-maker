@@ -16,6 +16,7 @@ use std::fmt::Write as _;
 pub const MD08_MAX_MENU_COMMANDS: usize = 10;
 pub const MD08_MAX_ITEMS: usize = 96;
 pub const MD08_FACE_TILES_PER_PORTRAIT: usize = 36; // 6x6 tiles = 48x48 px
+pub const MD08_SHOP_THUMB_TILES: usize = 12; // 3x4 tiles = 24x32 px (SPRITE_SIZE(3, 4) column-major)
 pub const MD08_TITLE_WIDTH: usize = 320;
 pub const MD08_TITLE_HEIGHT: usize = 224;
 pub const MD08_TITLE_TILES_W: usize = 40;
@@ -55,6 +56,7 @@ pub struct CompiledActorDbEntry {
     pub exp_inflation: i32,
     pub exp_correction: i32,
     pub face_slot: u8,
+    pub char_thumb_slot: u8,
     pub base_hp: u16,
     pub base_mp: u16,
     pub base_atk: u16,
@@ -105,6 +107,13 @@ pub struct CompiledFacePortrait {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledShopThumb {
+    pub charset_name: String,
+    pub charset_index: u8,
+    pub tiles: Vec<[u8; 32]>, // 12 column-major 8x8 tiles (3x4 = 24x32 px)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledTitleGraphic {
     pub palette: MdPalette,
     pub tiles: Vec<[u8; 32]>,
@@ -152,9 +161,12 @@ pub struct CompiledUiLayout {
     pub shop_header_box: CompiledUiBox,
     pub shop_cmd_box: CompiledUiBox,
     pub shop_gold_box: CompiledUiBox,
+    pub shop_desc_box: CompiledUiBox,
     pub shop_list_box: CompiledUiBox,
+    pub shop_party_box: CompiledUiBox,
     pub shop_owned_box: CompiledUiBox,
     pub shop_buy_gold_box: CompiledUiBox,
+    pub shop_msg_box: CompiledUiBox,
     pub inn_msg_box: CompiledUiBox,
     pub inn_choice_box: CompiledUiBox,
     pub title_cmd_box: CompiledUiBox,
@@ -192,6 +204,11 @@ pub struct CompiledTerms {
     pub shop_buy: String,
     pub shop_sell: String,
     pub shop_leave: String,
+    pub shop_buy_select: String,
+    pub shop_sell_select: String,
+    pub owned_label: String,
+    pub equipped_label: String,
+    pub level_label: String,
     pub inn_greeting_1: String,
     pub inn_greeting_2: String,
     pub inn_accept: String,
@@ -230,6 +247,7 @@ pub struct CompiledUiData {
     pub layout: CompiledUiLayout,
     pub diagnostics: Vec<UiCompileDiagnostic>,
     pub faces: Vec<CompiledFacePortrait>,
+    pub shop_thumbs: Vec<CompiledShopThumb>,
     pub face_palette: MdPalette,
     pub menu_system_palette: MdPalette,
     pub title_graphic: Option<CompiledTitleGraphic>,
@@ -578,6 +596,58 @@ fn encode_linear_48x48_tiles(remapped: &[u8]) -> Vec<[u8; 32]> {
     tiles
 }
 
+/// Extracts the RM2K3 standing front-facing 24x32 CharSet frame (dir=Down(2), pattern=Center(1))
+/// preserving index 0 transparency as `None`.
+fn extract_charset_front_24x32_rgba(
+    img: &DecodedAssetImage,
+    char_index: u8,
+) -> Vec<Option<[u8; 3]>> {
+    let cell_col = (char_index as usize) % 4;
+    let cell_row = (char_index as usize) / 4;
+    let ox = cell_col * 72 + 24; // pattern 1 (center)
+    let oy = cell_row * 128 + 64; // direction 2 (down/front)
+    let mut out = Vec::with_capacity(24 * 32);
+    for y in 0..32usize {
+        for x in 0..24usize {
+            let sx = ox + x;
+            let sy = oy + y;
+            let px = if sx < img.width && sy < img.height {
+                let idx = img.indices[sy * img.width + sx] as usize;
+                if idx == 0 {
+                    None
+                } else {
+                    Some(img.palette_rgb.get(idx).copied().unwrap_or([0, 0, 0]))
+                }
+            } else {
+                None
+            };
+            out.push(px);
+        }
+    }
+    out
+}
+
+/// Encodes 24x32 remapped indices into 12 column-major 8x8 tiles matching MD `SPRITE_SIZE(3, 4)`.
+fn encode_sprite_3x4_tiles(remapped: &[u8]) -> Vec<[u8; 32]> {
+    let mut tiles = Vec::with_capacity(MD08_SHOP_THUMB_TILES);
+    for tx in 0..3usize {
+        for ty in 0..4usize {
+            let mut tile = [0u8; 32];
+            for py in 0..8usize {
+                for px in 0..4usize {
+                    let y = ty * 8 + py;
+                    let x0 = tx * 8 + px * 2;
+                    let c0 = remapped[y * 24 + x0] & 0x0F;
+                    let c1 = remapped[y * 24 + x0 + 1] & 0x0F;
+                    tile[py * 4 + px] = (c0 << 4) | c1;
+                }
+            }
+            tiles.push(tile);
+        }
+    }
+    tiles
+}
+
 fn tile_from_indices(indices: &[u8], width: usize, ox: usize, oy: usize) -> [u8; 32] {
     let mut tile = [0u8; 32];
     for py in 0..8 {
@@ -704,6 +774,19 @@ pub fn compile_ui_data_from_ir(
         shop_buy: t_or(terms_ir.map(|t| t.shop_buy.as_str()), 10, "Buy"),
         shop_sell: t_or(terms_ir.map(|t| t.shop_sell.as_str()), 10, "Sell"),
         shop_leave: t_or(terms_ir.map(|t| t.shop_leave.as_str()), 10, "Leave"),
+        shop_buy_select: t_or(
+            terms_ir.map(|t| t.shop_buy_select.as_str()),
+            34,
+            "What will you be buying?",
+        ),
+        shop_sell_select: t_or(
+            terms_ir.map(|t| t.shop_sell_select.as_str()),
+            34,
+            "What will you be selling?",
+        ),
+        owned_label: t_or(terms_ir.map(|t| t.possessed_items.as_str()), 8, "Owned"),
+        equipped_label: t_or(terms_ir.map(|t| t.equipped_items.as_str()), 8, "Equipped"),
+        level_label: t_or(terms_ir.map(|t| t.level.as_str()), 8, "Level"),
         inn_greeting_1: t_or(terms_ir.map(|t| t.inn_greeting_1.as_str()), 24, "Rest for"),
         inn_greeting_2: t_or(
             terms_ir.map(|t| t.inn_greeting_2.as_str()),
@@ -918,6 +1001,26 @@ pub fn compile_ui_data_from_ir(
         slot
     };
 
+    let mut char_thumb_requests: Vec<(String, u8)> = Vec::new();
+    let mut char_thumb_map: BTreeMap<(String, u8), u8> = BTreeMap::new();
+    let mut register_char_thumb = |name: &str, idx: u8| -> u8 {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return 0xFF;
+        }
+        let key = (trimmed.to_owned(), idx);
+        if let Some(&slot) = char_thumb_map.get(&key) {
+            return slot;
+        }
+        if char_thumb_requests.len() >= 64 {
+            return 0xFF;
+        }
+        let slot = char_thumb_requests.len() as u8;
+        char_thumb_requests.push(key.clone());
+        char_thumb_map.insert(key, slot);
+        slot
+    };
+
     // First register starting party faces so slots 0..3 match active party order deterministically.
     let party_ids: Vec<u32> = if let Some(sys) = &ir.system {
         if !sys.party.is_empty() {
@@ -954,6 +1057,11 @@ pub fn compile_ui_data_from_ir(
         let face_slot = match (&actor.face, actor.face_index) {
             (Some(fname), Some(fidx)) => register_face(fname, fidx.clamp(0, 15) as u8),
             (Some(fname), None) => register_face(fname, 0),
+            _ => 0xFF,
+        };
+        let char_thumb_slot = match (&actor.character, actor.character_index) {
+            (Some(cname), Some(cidx)) => register_char_thumb(cname, cidx.clamp(0, 7) as u8),
+            (Some(cname), None) => register_char_thumb(cname, 0),
             _ => 0xFF,
         };
         let class_id = actor.class_id.unwrap_or(0);
@@ -1019,6 +1127,7 @@ pub fn compile_ui_data_from_ir(
             exp_inflation,
             exp_correction,
             face_slot,
+            char_thumb_slot,
             base_hp: base_stats[0].clamp(1, 9999) as u16,
             base_mp: base_stats[1].clamp(0, 9999) as u16,
             base_atk: base_stats[2].clamp(1, 999) as u16,
@@ -1087,14 +1196,15 @@ pub fn compile_ui_data_from_ir(
         });
     }
 
-    // 4. Decode and quantize all requested 48x48 FaceSets into a shared 15-color BGR9 palette
+    // 4. Decode and quantize all requested 48x48 FaceSets + 24x32 Shop CharSet thumbnails into PAL2
     let mut face_palette = MdPalette {
         colors: [0u16; 16],
         used_colors: 0,
     };
     let mut faces = Vec::new();
+    let mut shop_thumbs = Vec::new();
     if let Some(res) = resolver
-        && !face_requests.is_empty()
+        && (!face_requests.is_empty() || !char_thumb_requests.is_empty())
     {
         let mut sheet_cache: BTreeMap<String, Option<DecodedAssetImage>> = BTreeMap::new();
         let mut raw_rgb_portraits: Vec<(String, u8, Vec<[u8; 3]>)> = Vec::new();
@@ -1106,39 +1216,68 @@ pub fn compile_ui_data_from_ir(
                 raw_rgb_portraits.push((fname.clone(), *fidx, extract_face_48x48_rgb(img, *fidx)));
             }
         }
-        if !raw_rgb_portraits.is_empty() {
+        let mut char_cache: BTreeMap<String, Option<DecodedAssetImage>> = BTreeMap::new();
+        type RawThumbEntry = (String, u8, Vec<Option<[u8; 3]>>);
+        let mut raw_rgb_thumbs: Vec<RawThumbEntry> = Vec::new();
+        for (cname, cidx) in &char_thumb_requests {
+            let sheet = char_cache
+                .entry(cname.clone())
+                .or_insert_with(|| res.load_indexed_image(AssetCategory::CharSet, cname).ok());
+            if let Some(img) = sheet.as_ref() {
+                raw_rgb_thumbs.push((
+                    cname.clone(),
+                    *cidx,
+                    extract_charset_front_24x32_rgba(img, *cidx),
+                ));
+            }
+        }
+        if !raw_rgb_portraits.is_empty() || !raw_rgb_thumbs.is_empty() {
             let mut pal_map: BTreeMap<[u8; 3], u8> = BTreeMap::new();
             let mut pal_rgb: Vec<[u8; 3]> = vec![[0, 0, 0]];
-            let mut combined_indices = Vec::with_capacity(raw_rgb_portraits.len() * 48 * 48);
+            let mut combined_indices = Vec::with_capacity(
+                raw_rgb_portraits.len() * 48 * 48 + raw_rgb_thumbs.len() * 24 * 32,
+            );
+            let mut intern_rgb = |rgb: [u8; 3]| -> u8 {
+                if let Some(&existing) = pal_map.get(&rgb) {
+                    existing
+                } else if pal_rgb.len() < 256 {
+                    let next = pal_rgb.len() as u8;
+                    pal_rgb.push(rgb);
+                    pal_map.insert(rgb, next);
+                    next
+                } else {
+                    let mut best = 1u8;
+                    let mut best_d = i32::MAX;
+                    for (ci, c) in pal_rgb.iter().enumerate().skip(1) {
+                        let dr = i32::from(c[0]) - i32::from(rgb[0]);
+                        let dg = i32::from(c[1]) - i32::from(rgb[1]);
+                        let db = i32::from(c[2]) - i32::from(rgb[2]);
+                        let d = dr * dr + dg * dg + db * db;
+                        if d < best_d {
+                            best_d = d;
+                            best = ci as u8;
+                        }
+                    }
+                    best
+                }
+            };
             for (_, _, rgb_vec) in &raw_rgb_portraits {
                 for &rgb in rgb_vec {
-                    let idx = if let Some(&existing) = pal_map.get(&rgb) {
-                        existing
-                    } else if pal_rgb.len() < 256 {
-                        let next = pal_rgb.len() as u8;
-                        pal_rgb.push(rgb);
-                        pal_map.insert(rgb, next);
-                        next
+                    combined_indices.push(intern_rgb(rgb));
+                }
+            }
+            for (_, _, rgba_vec) in &raw_rgb_thumbs {
+                for &opt_rgb in rgba_vec {
+                    if let Some(rgb) = opt_rgb {
+                        combined_indices.push(intern_rgb(rgb));
                     } else {
-                        let mut best = 1u8;
-                        let mut best_d = i32::MAX;
-                        for (ci, c) in pal_rgb.iter().enumerate().skip(1) {
-                            let dr = i32::from(c[0]) - i32::from(rgb[0]);
-                            let dg = i32::from(c[1]) - i32::from(rgb[1]);
-                            let db = i32::from(c[2]) - i32::from(rgb[2]);
-                            let d = dr * dr + dg * dg + db * db;
-                            if d < best_d {
-                                best_d = d;
-                                best = ci as u8;
-                            }
-                        }
-                        best
-                    };
-                    combined_indices.push(idx);
+                        combined_indices.push(0); // transparent index 0 preserved for CharSet sprites
+                    }
                 }
             }
             let (q_pal, q_indices) = quantize_to_md_palette15(&pal_rgb, &combined_indices);
             face_palette = q_pal;
+            let face_total_px = raw_rgb_portraits.len() * 48 * 48;
             for (pi, (fname, fidx, _)) in raw_rgb_portraits.into_iter().enumerate() {
                 let start = pi * 48 * 48;
                 let end = start + 48 * 48;
@@ -1146,6 +1285,16 @@ pub fn compile_ui_data_from_ir(
                 faces.push(CompiledFacePortrait {
                     face_name: fname,
                     face_index: fidx,
+                    tiles,
+                });
+            }
+            for (ti, (cname, cidx, _)) in raw_rgb_thumbs.into_iter().enumerate() {
+                let start = face_total_px + ti * 24 * 32;
+                let end = start + 24 * 32;
+                let tiles = encode_sprite_3x4_tiles(&q_indices[start..end]);
+                shop_thumbs.push(CompiledShopThumb {
+                    charset_name: cname,
+                    charset_index: cidx,
                     tiles,
                 });
             }
@@ -1296,23 +1445,41 @@ pub fn compile_ui_data_from_ir(
             w: 24,
             h: 16,
         },
+        shop_desc_box: CompiledUiBox {
+            x: 0,
+            y: 0,
+            w: 40,
+            h: 3,
+        },
         shop_list_box: CompiledUiBox {
             x: 0,
-            y: 4,
-            w: 26,
-            h: 24,
+            y: 3,
+            w: 24,
+            h: 17,
+        },
+        shop_party_box: CompiledUiBox {
+            x: 24,
+            y: 3,
+            w: 16,
+            h: 7,
         },
         shop_owned_box: CompiledUiBox {
-            x: 26,
-            y: 4,
-            w: 14,
-            h: 12,
+            x: 24,
+            y: 10,
+            w: 16,
+            h: 6,
         },
         shop_buy_gold_box: CompiledUiBox {
-            x: 26,
+            x: 24,
             y: 16,
-            w: 14,
-            h: 12,
+            w: 16,
+            h: 4,
+        },
+        shop_msg_box: CompiledUiBox {
+            x: 0,
+            y: 20,
+            w: 40,
+            h: 8,
         },
         inn_msg_box: CompiledUiBox {
             x: 0,
@@ -1365,6 +1532,7 @@ pub fn compile_ui_data_from_ir(
         layout,
         diagnostics,
         faces,
+        shop_thumbs,
         face_palette,
         menu_system_palette: menu_sys_pal,
         title_graphic,
@@ -1422,7 +1590,7 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
     // Full Actor DB (decoupled from starting party order)
     let _ = writeln!(out, "#define MD08_ACTOR_DB_COUNT {}", ui.actors_db.len());
     out.push_str(
-        "typedef struct {\n    u16 actor_id;\n    u16 actor_spec_index;\n    const char *name;\n    const char *title;\n    u16 class_id;\n    const char *class_name;\n    u8 two_weapon;\n    u16 initial_level;\n    s32 exp_base;\n    s32 exp_inflation;\n    s32 exp_correction;\n    u8 face_slot;\n    u16 base_hp;\n    u16 base_mp;\n    u16 base_atk;\n    u16 base_def;\n    u16 base_spi;\n    u16 base_agi;\n    u8 initial_equip_idx[5];\n} Md08ActorDbEntry;\n",
+        "typedef struct {\n    u16 actor_id;\n    u16 actor_spec_index;\n    const char *name;\n    const char *title;\n    u16 class_id;\n    const char *class_name;\n    u8 two_weapon;\n    u16 initial_level;\n    s32 exp_base;\n    s32 exp_inflation;\n    s32 exp_correction;\n    u8 face_slot;\n    u8 char_thumb_slot;\n    u16 base_hp;\n    u16 base_mp;\n    u16 base_atk;\n    u16 base_def;\n    u16 base_spi;\n    u16 base_agi;\n    u8 initial_equip_idx[5];\n} Md08ActorDbEntry;\n",
     );
     let _ = writeln!(
         out,
@@ -1430,12 +1598,12 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
         ui.actors_db.len().max(1)
     );
     if ui.actors_db.is_empty() {
-        out.push_str("    { 1, 0, \"Hero\", \"\", 1, \"Hero\", 0, 1, 300, 300, 0, 0xFF, 120, 30, 18, 14, 16, 22, { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF } },\n");
+        out.push_str("    { 1, 0, \"Hero\", \"\", 1, \"Hero\", 0, 1, 300, 300, 0, 0xFF, 0xFF, 120, 30, 18, 14, 16, 22, { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF } },\n");
     } else {
         for a in &ui.actors_db {
             let _ = writeln!(
                 out,
-                "    {{ {}, {}, \"{}\", \"{}\", {}, \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {{ {}, {}, {}, {}, {} }} }},",
+                "    {{ {}, {}, \"{}\", \"{}\", {}, \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {{ {}, {}, {}, {}, {} }} }},",
                 a.actor_id,
                 a.actor_spec_index,
                 c_escape(&a.name),
@@ -1448,6 +1616,7 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
                 a.exp_inflation,
                 a.exp_correction,
                 a.face_slot,
+                a.char_thumb_slot,
                 a.base_hp,
                 a.base_mp,
                 a.base_atk,
@@ -1563,11 +1732,11 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
     out.push_str("};\n\n");
 
     out.push_str(
-        "typedef struct {\n    const char *gold;\n    const char *status;\n    const char *normal_status;\n    const char *new_game;\n    const char *load_game;\n    const char *exit_game;\n    const char *save_msg;\n    const char *load_msg;\n    const char *file_label;\n    const char *yes_label;\n    const char *no_label;\n    const char *row_label;\n    const char *order_label;\n    const char *wait_on_label;\n    const char *wait_off_label;\n    const char *shop_greeting;\n    const char *shop_buy;\n    const char *shop_sell;\n    const char *shop_leave;\n    const char *inn_greeting_1;\n    const char *inn_greeting_2;\n    const char *inn_accept;\n    const char *inn_cancel;\n    const char *slot_labels[5];\n    const char *stat_labels[4];\n} Md08TermsDef;\n",
+        "typedef struct {\n    const char *gold;\n    const char *status;\n    const char *normal_status;\n    const char *new_game;\n    const char *load_game;\n    const char *exit_game;\n    const char *save_msg;\n    const char *load_msg;\n    const char *file_label;\n    const char *yes_label;\n    const char *no_label;\n    const char *row_label;\n    const char *order_label;\n    const char *wait_on_label;\n    const char *wait_off_label;\n    const char *shop_greeting;\n    const char *shop_buy;\n    const char *shop_sell;\n    const char *shop_leave;\n    const char *shop_buy_select;\n    const char *shop_sell_select;\n    const char *owned_label;\n    const char *equipped_label;\n    const char *level_label;\n    const char *inn_greeting_1;\n    const char *inn_greeting_2;\n    const char *inn_accept;\n    const char *inn_cancel;\n    const char *slot_labels[5];\n    const char *stat_labels[4];\n} Md08TermsDef;\n",
     );
     let _ = writeln!(
         out,
-        "static const Md08TermsDef md08_terms = {{\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    {{ \"{}\", \"{}\", \"{}\", \"{}\", \"{}\" }},\n    {{ \"{}\", \"{}\", \"{}\", \"{}\" }}\n}};\n",
+        "static const Md08TermsDef md08_terms = {{\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    {{ \"{}\", \"{}\", \"{}\", \"{}\", \"{}\" }},\n    {{ \"{}\", \"{}\", \"{}\", \"{}\" }}\n}};\n",
         c_escape(&ui.terms.gold),
         c_escape(&ui.terms.status),
         c_escape(&ui.terms.normal_status),
@@ -1587,6 +1756,11 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
         c_escape(&ui.terms.shop_buy),
         c_escape(&ui.terms.shop_sell),
         c_escape(&ui.terms.shop_leave),
+        c_escape(&ui.terms.shop_buy_select),
+        c_escape(&ui.terms.shop_sell_select),
+        c_escape(&ui.terms.owned_label),
+        c_escape(&ui.terms.equipped_label),
+        c_escape(&ui.terms.level_label),
         c_escape(&ui.terms.inn_greeting_1),
         c_escape(&ui.terms.inn_greeting_2),
         c_escape(&ui.terms.inn_accept),
@@ -1639,9 +1813,12 @@ typedef struct {\n\
     Md08UiBox shop_header_box;\n\
     Md08UiBox shop_cmd_box;\n\
     Md08UiBox shop_gold_box;\n\
+    Md08UiBox shop_desc_box;\n\
     Md08UiBox shop_list_box;\n\
+    Md08UiBox shop_party_box;\n\
     Md08UiBox shop_owned_box;\n\
     Md08UiBox shop_buy_gold_box;\n\
+    Md08UiBox shop_msg_box;\n\
     Md08UiBox inn_msg_box;\n\
     Md08UiBox inn_choice_box;\n\
     Md08UiBox title_cmd_box;\n\
@@ -1658,7 +1835,7 @@ typedef struct {\n\
     {}, {}, {}, {},\n\
     {}, {}, {}, {}, {},\n\
     {}, {}, {}, {},\n\
-    {}, {}, {}, {}, {}, {},\n\
+    {}, {}, {}, {}, {}, {}, {}, {}, {},\n\
     {}, {},\n\
     {}, {}, {}\n\
 }};\n",
@@ -1693,9 +1870,12 @@ typedef struct {\n\
         bfmt(ly.shop_header_box),
         bfmt(ly.shop_cmd_box),
         bfmt(ly.shop_gold_box),
+        bfmt(ly.shop_desc_box),
         bfmt(ly.shop_list_box),
+        bfmt(ly.shop_party_box),
         bfmt(ly.shop_owned_box),
         bfmt(ly.shop_buy_gold_box),
+        bfmt(ly.shop_msg_box),
         bfmt(ly.inn_msg_box),
         bfmt(ly.inn_choice_box),
         bfmt(ly.title_cmd_box),
@@ -1748,6 +1928,44 @@ typedef struct {\n\
         for face in &ui.faces {
             out.push_str("    {\n");
             for tile in &face.tiles {
+                out.push_str("        { ");
+                for row in 0..8 {
+                    let b0 = tile[row * 4] as u32;
+                    let b1 = tile[row * 4 + 1] as u32;
+                    let b2 = tile[row * 4 + 2] as u32;
+                    let b3 = tile[row * 4 + 3] as u32;
+                    let word = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
+                    let _ = write!(out, "0x{word:08X}");
+                    if row < 7 {
+                        out.push_str(", ");
+                    }
+                }
+                out.push_str(" },\n");
+            }
+            out.push_str("    },\n");
+        }
+    }
+    out.push_str("};\n\n");
+
+    // P2.27.1 Shop CharSet 24x32 thumbnails (3x4 column-major sprites sharing PAL2 face_palette)
+    let _ = writeln!(
+        out,
+        "#define MD08_SHOP_THUMB_COUNT {}",
+        ui.shop_thumbs.len()
+    );
+    let _ = writeln!(out, "#define MD08_SHOP_THUMB_TILES {MD08_SHOP_THUMB_TILES}");
+    let _ = writeln!(
+        out,
+        "static const u32 md08_shop_thumb_tiles[{}][{}][8] = {{",
+        ui.shop_thumbs.len().max(1),
+        MD08_SHOP_THUMB_TILES
+    );
+    if ui.shop_thumbs.is_empty() {
+        out.push_str("    { { 0 } }\n");
+    } else {
+        for thumb in &ui.shop_thumbs {
+            out.push_str("    {\n");
+            for tile in &thumb.tiles {
                 out.push_str("        { ");
                 for row in 0..8 {
                     let b0 = tile[row * 4] as u32;

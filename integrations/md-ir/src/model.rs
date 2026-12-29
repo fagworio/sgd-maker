@@ -999,6 +999,14 @@ pub struct IrTerms {
     #[serde(default)]
     pub shop_leave: String,
     #[serde(default)]
+    pub shop_buy_select: String,
+    #[serde(default)]
+    pub shop_sell_select: String,
+    #[serde(default)]
+    pub possessed_items: String,
+    #[serde(default)]
+    pub equipped_items: String,
+    #[serde(default)]
     pub inn_greeting_1: String,
     #[serde(default)]
     pub inn_greeting_2: String,

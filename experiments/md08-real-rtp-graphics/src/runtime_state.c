@@ -477,11 +477,35 @@ s8 runtime_member_shop_equip_compare(const PartyRuntime *party, u8 member_slot, 
     for (u8 s = 0; s < MD07_EQUIP_SLOT_COUNT; s++) {
         if (m->equipped_slots[s] == item_idx) return 2; /* already equipped */
     }
+    /* RM2K3 two_weapon rule: compare against empty off-hand or the weaker weapon slot. */
+    if (slot == EQUIP_SLOT_WEAPON && runtime_member_has_two_weapon(m)) {
+        u8 w0 = m->equipped_slots[EQUIP_SLOT_WEAPON];
+        u8 w1 = m->equipped_slots[EQUIP_SLOT_SHIELD];
+        if (w1 >= MD08_LDB_ITEM_COUNT) {
+            slot = EQUIP_SLOT_SHIELD;
+        } else if (w0 < MD08_LDB_ITEM_COUNT && md08_ldb_items[w1].atk_bonus < md08_ldb_items[w0].atk_bonus) {
+            slot = EQUIP_SLOT_SHIELD;
+        }
+    }
     s16 da = 0, dd = 0, ds = 0, dg = 0;
     runtime_party_preview_member_equip_delta(party, member_slot, slot, item_idx, &da, &dd, &ds, &dg);
-    s32 net = (s32)da + (s32)dd + (s32)ds + (s32)dg;
-    if (net > 0) return 1;
-    if (net < 0) return -1;
+    /* RM2K3 category primary stat rule: Weapon(1) -> ATK, Shield/Armor/Helmet(2..4) -> DEF, Accessory(5) -> net sum. */
+    s32 primary = 0;
+    if (it->kind == 1u) {
+        primary = da;
+        if (primary == 0) primary = dd;
+        if (primary == 0) primary = ds;
+        if (primary == 0) primary = dg;
+    } else if (it->kind >= 2u && it->kind <= 4u) {
+        primary = dd;
+        if (primary == 0) primary = da;
+        if (primary == 0) primary = ds;
+        if (primary == 0) primary = dg;
+    } else {
+        primary = (s32)da + (s32)dd + (s32)ds + (s32)dg;
+    }
+    if (primary > 0) return 1;
+    if (primary < 0) return -1;
     return 0;
 }
 

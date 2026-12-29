@@ -5,9 +5,8 @@ use crate::model::{
     IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon, IrBundle, IrChipset,
     IrClass, IrCommonEvent, IrDocument, IrEnemy, IrEquipmentStats, IrInitialEquipment, IrItem,
     IrItemKind, IrLearnedSkill, IrMap, IrMapKind, IrMusic, IrPlayerStart, IrProjectMetadata,
-    IrSkill, IrSound, IrStatCurves, IrState, IrSystemConfig, IrTerrain, IrTerms, IrTroop,
-    IrTroopMember,
-    IrUnknownChunk, IrVehicle, IrVehicleKind,
+    IrSkill, IrSound, IrStatCurves, IrState, IrSystemConfig, IrTerms, IrTerrain, IrTroop,
+    IrTroopMember, IrUnknownChunk, IrVehicle, IrVehicleKind,
 };
 use serde_json::Value;
 use sgd_maker_project_core::ProjectSession;
@@ -128,8 +127,9 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
         let lmt_bytes = std::fs::read(&lmt_path).map_err(|e| {
             IrError::InvalidProjectReport(format!("failed to read {}: {e}", lmt_path.display()))
         })?;
-        let starts = parse_lmt_starts(&lmt_bytes)
-            .map_err(|e| IrError::InvalidProjectReport(format!("failed to parse LMT starts: {e}")))?;
+        let starts = parse_lmt_starts(&lmt_bytes).map_err(|e| {
+            IrError::InvalidProjectReport(format!("failed to parse LMT starts: {e}"))
+        })?;
         for tag in &starts.unknown_chunks {
             unknown_chunks.push(IrUnknownChunk {
                 source_file: "RPG_RT.lmt".to_owned(),
@@ -157,237 +157,239 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
         tempo: s.tempo,
         balance: s.balance,
     };
-    let (mut chipsets, mut common_events, system, mut terrains, vehicles, terms) =
-        if ldb_path.is_file() {
-            let ldb_bytes = std::fs::read(&ldb_path).map_err(|e| {
-                IrError::InvalidProjectReport(format!("failed to read {}: {e}", ldb_path.display()))
-            })?;
-            let parsed_chipsets = parse_ldb_chipsets(&ldb_bytes).map_err(|e| {
-                IrError::InvalidProjectReport(format!("failed to parse chipsets: {e}"))
-            })?;
-            let mut chipsets = Vec::with_capacity(parsed_chipsets.len());
-            for c in parsed_chipsets.into_values() {
-                for tag in c.unknown_chunks {
-                    unknown_chunks.push(IrUnknownChunk {
-                        source_file: "RPG_RT.ldb".to_owned(),
-                        scope: "chipset".to_owned(),
-                        record_id: Some(c.id),
-                        chunk_tag: tag,
-                    });
-                }
-                chipsets.push(IrChipset {
-                    id: c.id,
-                    name: c.name,
-                    chipset_name: c.chipset_name,
-                    terrain_data: c.terrain_data,
-                    lower_masks: c.lower_masks,
-                    upper_masks: c.upper_masks,
-                    animation_type: c.animation_type,
-                    animation_speed: c.animation_speed,
-                });
-            }
-
-            let parsed_common_events = parse_ldb_common_events(&ldb_bytes).map_err(|e| {
-                IrError::InvalidProjectReport(format!("failed to parse common events: {e}"))
-            })?;
-            let mut common_events = Vec::with_capacity(parsed_common_events.len());
-            for ce in parsed_common_events {
-                for tag in ce.unknown_chunks {
-                    unknown_chunks.push(IrUnknownChunk {
-                        source_file: "RPG_RT.ldb".to_owned(),
-                        scope: "common_event".to_owned(),
-                        record_id: Some(ce.id),
-                        chunk_tag: tag,
-                    });
-                }
-                let commands = lower_event_commands(&ce.commands).map_err(|e| {
-                    IrError::InvalidProjectReport(format!(
-                        "failed to lower common event {}: {e}",
-                        ce.id
-                    ))
-                })?;
-                common_events.push(IrCommonEvent {
-                    id: ce.id,
-                    name: ce.name,
-                    trigger: ce.trigger,
-                    switch_flag: ce.switch_flag,
-                    switch_id: ce.switch_id,
-                    commands,
-                });
-            }
-
-            let parsed_terrains = parse_ldb_terrains(&ldb_bytes).map_err(|e| {
-                IrError::InvalidProjectReport(format!("failed to parse terrains: {e}"))
-            })?;
-            let mut terrains = Vec::with_capacity(parsed_terrains.len());
-            for t in parsed_terrains {
-                for tag in t.unknown_chunks {
-                    unknown_chunks.push(IrUnknownChunk {
-                        source_file: "RPG_RT.ldb".to_owned(),
-                        scope: "terrain".to_owned(),
-                        record_id: Some(t.id),
-                        chunk_tag: tag,
-                    });
-                }
-                terrains.push(IrTerrain {
-                    id: t.id,
-                    name: t.name,
-                    damage: t.damage,
-                    encounter_rate: t.encounter_rate,
-                    background_name: t.background_name,
-                    boat_pass: t.boat_pass,
-                    ship_pass: t.ship_pass,
-                    airship_pass: t.airship_pass,
-                    airship_land: t.airship_land,
-                    bush_depth: t.bush_depth,
-                    footstep: t.footstep.map(map_sound),
-                    on_damage_se: t.on_damage_se,
-                    background_type: t.background_type,
-                });
-            }
-
-            let parsed_terms = parse_ldb_terms(&ldb_bytes)
-                .map_err(|e| IrError::InvalidProjectReport(format!("failed to parse terms: {e}")))?;
-            for tag in &parsed_terms.unknown_chunks {
+    let (mut chipsets, mut common_events, system, mut terrains, vehicles, terms) = if ldb_path
+        .is_file()
+    {
+        let ldb_bytes = std::fs::read(&ldb_path).map_err(|e| {
+            IrError::InvalidProjectReport(format!("failed to read {}: {e}", ldb_path.display()))
+        })?;
+        let parsed_chipsets = parse_ldb_chipsets(&ldb_bytes)
+            .map_err(|e| IrError::InvalidProjectReport(format!("failed to parse chipsets: {e}")))?;
+        let mut chipsets = Vec::with_capacity(parsed_chipsets.len());
+        for c in parsed_chipsets.into_values() {
+            for tag in c.unknown_chunks {
                 unknown_chunks.push(IrUnknownChunk {
                     source_file: "RPG_RT.ldb".to_owned(),
-                    scope: "terms".to_owned(),
-                    record_id: None,
-                    chunk_tag: *tag,
+                    scope: "chipset".to_owned(),
+                    record_id: Some(c.id),
+                    chunk_tag: tag,
                 });
             }
-            let terms = Some(IrTerms {
-                encounter: parsed_terms.encounter,
-                special_combat: parsed_terms.special_combat,
-                escape_success: parsed_terms.escape_success,
-                escape_failure: parsed_terms.escape_failure,
-                victory: parsed_terms.victory,
-                defeat: parsed_terms.defeat,
-                exp_received: parsed_terms.exp_received,
-                gold_received_a: parsed_terms.gold_received_a,
-                gold_received_b: parsed_terms.gold_received_b,
-                item_received: parsed_terms.item_received,
-                attacking: parsed_terms.attacking,
-                gold: parsed_terms.gold,
-                battle_fight: parsed_terms.battle_fight,
-                battle_auto: parsed_terms.battle_auto,
-                battle_escape: parsed_terms.battle_escape,
-                command_attack: parsed_terms.command_attack,
-                command_defend: parsed_terms.command_defend,
-                command_item: parsed_terms.command_item,
-                command_skill: parsed_terms.command_skill,
-                menu_equipment: parsed_terms.menu_equipment,
-                menu_save: parsed_terms.menu_save,
-                menu_quit: parsed_terms.menu_quit,
-                new_game: parsed_terms.new_game,
-                load_game: parsed_terms.load_game,
-                exit_game: parsed_terms.exit_game,
-                status: parsed_terms.status,
-                level: parsed_terms.level,
-                health_points: parsed_terms.health_points,
-                spirit_points: parsed_terms.spirit_points,
-                normal_status: parsed_terms.normal_status,
-                exp_short: parsed_terms.exp_short,
-                lvl_short: parsed_terms.lvl_short,
-                hp_short: parsed_terms.hp_short,
-                sp_short: parsed_terms.sp_short,
-                sp_cost: parsed_terms.sp_cost,
-                attack: parsed_terms.attack,
-                defense: parsed_terms.defense,
-                spirit: parsed_terms.spirit,
-                agility: parsed_terms.agility,
-                weapon: parsed_terms.weapon,
-                shield: parsed_terms.shield,
-                armor: parsed_terms.armor,
-                helmet: parsed_terms.helmet,
-                accessory: parsed_terms.accessory,
-                save_game_message: parsed_terms.save_game_message,
-                load_game_message: parsed_terms.load_game_message,
-                file: parsed_terms.file,
-                exit_game_message: parsed_terms.exit_game_message,
-                yes: parsed_terms.yes,
-                no: parsed_terms.no,
-                row: parsed_terms.row,
-                order: parsed_terms.order,
-                wait_on: parsed_terms.wait_on,
-                wait_off: parsed_terms.wait_off,
-                shop_greeting: parsed_terms.shop_greeting,
-                shop_buy: parsed_terms.shop_buy,
-                shop_sell: parsed_terms.shop_sell,
-                shop_leave: parsed_terms.shop_leave,
-                inn_greeting_1: parsed_terms.inn_greeting_1,
-                inn_greeting_2: parsed_terms.inn_greeting_2,
-                inn_accept: parsed_terms.inn_accept,
-                inn_cancel: parsed_terms.inn_cancel,
+            chipsets.push(IrChipset {
+                id: c.id,
+                name: c.name,
+                chipset_name: c.chipset_name,
+                terrain_data: c.terrain_data,
+                lower_masks: c.lower_masks,
+                upper_masks: c.upper_masks,
+                animation_type: c.animation_type,
+                animation_speed: c.animation_speed,
             });
+        }
 
-            let parsed_system = parse_ldb_system(&ldb_bytes).map_err(|e| {
-                IrError::InvalidProjectReport(format!("failed to parse system: {e}"))
-            })?;
-            for tag in &parsed_system.unknown_chunks {
+        let parsed_common_events = parse_ldb_common_events(&ldb_bytes).map_err(|e| {
+            IrError::InvalidProjectReport(format!("failed to parse common events: {e}"))
+        })?;
+        let mut common_events = Vec::with_capacity(parsed_common_events.len());
+        for ce in parsed_common_events {
+            for tag in ce.unknown_chunks {
                 unknown_chunks.push(IrUnknownChunk {
                     source_file: "RPG_RT.ldb".to_owned(),
-                    scope: "system".to_owned(),
-                    record_id: None,
-                    chunk_tag: *tag,
+                    scope: "common_event".to_owned(),
+                    record_id: Some(ce.id),
+                    chunk_tag: tag,
                 });
             }
-            let starts = parsed_starts.as_ref();
-            let vehicles = vec![
-                IrVehicle {
-                    kind: IrVehicleKind::Boat,
-                    character_name: parsed_system.boat_name.clone(),
-                    character_index: parsed_system.boat_index,
-                    bgm: map_music(parsed_system.boat_music.clone()),
-                    start_map_id: starts.map_or(0, |s| s.boat_map_id),
-                    start_x: starts.map_or(0, |s| s.boat_x),
-                    start_y: starts.map_or(0, |s| s.boat_y),
-                },
-                IrVehicle {
-                    kind: IrVehicleKind::Ship,
-                    character_name: parsed_system.ship_name.clone(),
-                    character_index: parsed_system.ship_index,
-                    bgm: map_music(parsed_system.ship_music.clone()),
-                    start_map_id: starts.map_or(0, |s| s.ship_map_id),
-                    start_x: starts.map_or(0, |s| s.ship_x),
-                    start_y: starts.map_or(0, |s| s.ship_y),
-                },
-                IrVehicle {
-                    kind: IrVehicleKind::Airship,
-                    character_name: parsed_system.airship_name.clone(),
-                    character_index: parsed_system.airship_index,
-                    bgm: map_music(parsed_system.airship_music.clone()),
-                    start_map_id: starts.map_or(0, |s| s.airship_map_id),
-                    start_x: starts.map_or(0, |s| s.airship_x),
-                    start_y: starts.map_or(0, |s| s.airship_y),
-                },
-            ];
-            let system = Some(IrSystemConfig {
-                ldb_id: parsed_system.ldb_id,
-                boat_name: parsed_system.boat_name,
-                ship_name: parsed_system.ship_name,
-                airship_name: parsed_system.airship_name,
-                title_name: parsed_system.title_name,
-                gameover_name: parsed_system.gameover_name,
-                system_name: parsed_system.system_name,
-                system2_name: parsed_system.system2_name,
-                party: parsed_system.party,
-                menu_commands: parsed_system.menu_commands,
-                title_music: map_music(parsed_system.title_music),
-                battle_music: map_music(parsed_system.battle_music),
-                battle_end_music: map_music(parsed_system.battle_end_music),
-                inn_music: map_music(parsed_system.inn_music),
-                cursor_se: map_sound(parsed_system.cursor_se),
-                decision_se: map_sound(parsed_system.decision_se),
-                cancel_se: map_sound(parsed_system.cancel_se),
-                buzzer_se: map_sound(parsed_system.buzzer_se),
-                message_stretch: parsed_system.message_stretch,
-                font_id: parsed_system.font_id,
+            let commands = lower_event_commands(&ce.commands).map_err(|e| {
+                IrError::InvalidProjectReport(format!(
+                    "failed to lower common event {}: {e}",
+                    ce.id
+                ))
+            })?;
+            common_events.push(IrCommonEvent {
+                id: ce.id,
+                name: ce.name,
+                trigger: ce.trigger,
+                switch_flag: ce.switch_flag,
+                switch_id: ce.switch_id,
+                commands,
             });
-            (chipsets, common_events, system, terrains, vehicles, terms)
-        } else {
-            (Vec::new(), Vec::new(), None, Vec::new(), Vec::new(), None)
-        };
+        }
+
+        let parsed_terrains = parse_ldb_terrains(&ldb_bytes)
+            .map_err(|e| IrError::InvalidProjectReport(format!("failed to parse terrains: {e}")))?;
+        let mut terrains = Vec::with_capacity(parsed_terrains.len());
+        for t in parsed_terrains {
+            for tag in t.unknown_chunks {
+                unknown_chunks.push(IrUnknownChunk {
+                    source_file: "RPG_RT.ldb".to_owned(),
+                    scope: "terrain".to_owned(),
+                    record_id: Some(t.id),
+                    chunk_tag: tag,
+                });
+            }
+            terrains.push(IrTerrain {
+                id: t.id,
+                name: t.name,
+                damage: t.damage,
+                encounter_rate: t.encounter_rate,
+                background_name: t.background_name,
+                boat_pass: t.boat_pass,
+                ship_pass: t.ship_pass,
+                airship_pass: t.airship_pass,
+                airship_land: t.airship_land,
+                bush_depth: t.bush_depth,
+                footstep: t.footstep.map(map_sound),
+                on_damage_se: t.on_damage_se,
+                background_type: t.background_type,
+            });
+        }
+
+        let parsed_terms = parse_ldb_terms(&ldb_bytes)
+            .map_err(|e| IrError::InvalidProjectReport(format!("failed to parse terms: {e}")))?;
+        for tag in &parsed_terms.unknown_chunks {
+            unknown_chunks.push(IrUnknownChunk {
+                source_file: "RPG_RT.ldb".to_owned(),
+                scope: "terms".to_owned(),
+                record_id: None,
+                chunk_tag: *tag,
+            });
+        }
+        let terms = Some(IrTerms {
+            encounter: parsed_terms.encounter,
+            special_combat: parsed_terms.special_combat,
+            escape_success: parsed_terms.escape_success,
+            escape_failure: parsed_terms.escape_failure,
+            victory: parsed_terms.victory,
+            defeat: parsed_terms.defeat,
+            exp_received: parsed_terms.exp_received,
+            gold_received_a: parsed_terms.gold_received_a,
+            gold_received_b: parsed_terms.gold_received_b,
+            item_received: parsed_terms.item_received,
+            attacking: parsed_terms.attacking,
+            gold: parsed_terms.gold,
+            battle_fight: parsed_terms.battle_fight,
+            battle_auto: parsed_terms.battle_auto,
+            battle_escape: parsed_terms.battle_escape,
+            command_attack: parsed_terms.command_attack,
+            command_defend: parsed_terms.command_defend,
+            command_item: parsed_terms.command_item,
+            command_skill: parsed_terms.command_skill,
+            menu_equipment: parsed_terms.menu_equipment,
+            menu_save: parsed_terms.menu_save,
+            menu_quit: parsed_terms.menu_quit,
+            new_game: parsed_terms.new_game,
+            load_game: parsed_terms.load_game,
+            exit_game: parsed_terms.exit_game,
+            status: parsed_terms.status,
+            level: parsed_terms.level,
+            health_points: parsed_terms.health_points,
+            spirit_points: parsed_terms.spirit_points,
+            normal_status: parsed_terms.normal_status,
+            exp_short: parsed_terms.exp_short,
+            lvl_short: parsed_terms.lvl_short,
+            hp_short: parsed_terms.hp_short,
+            sp_short: parsed_terms.sp_short,
+            sp_cost: parsed_terms.sp_cost,
+            attack: parsed_terms.attack,
+            defense: parsed_terms.defense,
+            spirit: parsed_terms.spirit,
+            agility: parsed_terms.agility,
+            weapon: parsed_terms.weapon,
+            shield: parsed_terms.shield,
+            armor: parsed_terms.armor,
+            helmet: parsed_terms.helmet,
+            accessory: parsed_terms.accessory,
+            save_game_message: parsed_terms.save_game_message,
+            load_game_message: parsed_terms.load_game_message,
+            file: parsed_terms.file,
+            exit_game_message: parsed_terms.exit_game_message,
+            yes: parsed_terms.yes,
+            no: parsed_terms.no,
+            row: parsed_terms.row,
+            order: parsed_terms.order,
+            wait_on: parsed_terms.wait_on,
+            wait_off: parsed_terms.wait_off,
+            shop_greeting: parsed_terms.shop_greeting,
+            shop_buy: parsed_terms.shop_buy,
+            shop_sell: parsed_terms.shop_sell,
+            shop_leave: parsed_terms.shop_leave,
+            shop_buy_select: parsed_terms.shop_buy_select,
+            shop_sell_select: parsed_terms.shop_sell_select,
+            possessed_items: parsed_terms.possessed_items,
+            equipped_items: parsed_terms.equipped_items,
+            inn_greeting_1: parsed_terms.inn_greeting_1,
+            inn_greeting_2: parsed_terms.inn_greeting_2,
+            inn_accept: parsed_terms.inn_accept,
+            inn_cancel: parsed_terms.inn_cancel,
+        });
+
+        let parsed_system = parse_ldb_system(&ldb_bytes)
+            .map_err(|e| IrError::InvalidProjectReport(format!("failed to parse system: {e}")))?;
+        for tag in &parsed_system.unknown_chunks {
+            unknown_chunks.push(IrUnknownChunk {
+                source_file: "RPG_RT.ldb".to_owned(),
+                scope: "system".to_owned(),
+                record_id: None,
+                chunk_tag: *tag,
+            });
+        }
+        let starts = parsed_starts.as_ref();
+        let vehicles = vec![
+            IrVehicle {
+                kind: IrVehicleKind::Boat,
+                character_name: parsed_system.boat_name.clone(),
+                character_index: parsed_system.boat_index,
+                bgm: map_music(parsed_system.boat_music.clone()),
+                start_map_id: starts.map_or(0, |s| s.boat_map_id),
+                start_x: starts.map_or(0, |s| s.boat_x),
+                start_y: starts.map_or(0, |s| s.boat_y),
+            },
+            IrVehicle {
+                kind: IrVehicleKind::Ship,
+                character_name: parsed_system.ship_name.clone(),
+                character_index: parsed_system.ship_index,
+                bgm: map_music(parsed_system.ship_music.clone()),
+                start_map_id: starts.map_or(0, |s| s.ship_map_id),
+                start_x: starts.map_or(0, |s| s.ship_x),
+                start_y: starts.map_or(0, |s| s.ship_y),
+            },
+            IrVehicle {
+                kind: IrVehicleKind::Airship,
+                character_name: parsed_system.airship_name.clone(),
+                character_index: parsed_system.airship_index,
+                bgm: map_music(parsed_system.airship_music.clone()),
+                start_map_id: starts.map_or(0, |s| s.airship_map_id),
+                start_x: starts.map_or(0, |s| s.airship_x),
+                start_y: starts.map_or(0, |s| s.airship_y),
+            },
+        ];
+        let system = Some(IrSystemConfig {
+            ldb_id: parsed_system.ldb_id,
+            boat_name: parsed_system.boat_name,
+            ship_name: parsed_system.ship_name,
+            airship_name: parsed_system.airship_name,
+            title_name: parsed_system.title_name,
+            gameover_name: parsed_system.gameover_name,
+            system_name: parsed_system.system_name,
+            system2_name: parsed_system.system2_name,
+            party: parsed_system.party,
+            menu_commands: parsed_system.menu_commands,
+            title_music: map_music(parsed_system.title_music),
+            battle_music: map_music(parsed_system.battle_music),
+            battle_end_music: map_music(parsed_system.battle_end_music),
+            inn_music: map_music(parsed_system.inn_music),
+            cursor_se: map_sound(parsed_system.cursor_se),
+            decision_se: map_sound(parsed_system.decision_se),
+            cancel_se: map_sound(parsed_system.cancel_se),
+            buzzer_se: map_sound(parsed_system.buzzer_se),
+            message_stretch: parsed_system.message_stretch,
+            font_id: parsed_system.font_id,
+        });
+        (chipsets, common_events, system, terrains, vehicles, terms)
+    } else {
+        (Vec::new(), Vec::new(), None, Vec::new(), Vec::new(), None)
+    };
     let mut actors = parse_actors(report.get("actors").and_then(Value::as_array));
     let mut classes = parse_classes(report.get("classes").and_then(Value::as_array));
     let mut skills = parse_skills(report.get("skills").and_then(Value::as_array));

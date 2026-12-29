@@ -78,6 +78,37 @@ static void ui_draw_text_ext(VDPPlane plane, u16 font_ext_tile, const char *str,
 
 #define UI_DRAW_TEXT(str, x, y) ui_draw_text_ext(WINDOW, rt->resources.font_ext_vram_tile, (str), (x), (y))
 
+/* Reusable key-value text layout helper: allocates available panel width dynamically
+ * so long equipment/item names (e.g. "Leather Armor") are never truncated prematurely. */
+static void ui_draw_kv_clipped(
+    VDPPlane plane,
+    u16 font_ext_tile,
+    u8 x,
+    u8 y,
+    u8 max_w,
+    const char *label,
+    const char *value
+) {
+    char buf[40];
+    if (max_w == 0 || max_w >= 40u) max_w = 38u;
+    u8 vlen = value ? (u8)strlen(value) : 0u;
+    u8 llen = label ? (u8)strlen(label) : 0u;
+    u8 max_lbl = (vlen + 1u < max_w) ? (u8)(max_w - vlen - 1u) : 6u;
+    if (max_lbl > 9u) max_lbl = 9u;
+    if (max_lbl < 4u) max_lbl = 4u;
+    u8 pos = 0;
+    for (u8 i = 0; i < max_lbl && pos < max_w; i++) {
+        buf[pos++] = (i < llen) ? label[i] : ' ';
+    }
+    if (pos < max_w) buf[pos++] = ' ';
+    for (u8 i = 0; i < vlen && pos < max_w; i++) {
+        buf[pos++] = value[i];
+    }
+    while (pos < max_w) buf[pos++] = ' ';
+    buf[pos] = '\0';
+    ui_draw_text_ext(plane, font_ext_tile, buf, x, y);
+}
+
 void ui_draw_bar(u16 ui_vram_tile, u8 x, u8 y, u8 w, u16 cur, u16 max_val, u8 fill_tile) {
     u8 filled = ui_calc_bar_filled(w, cur, max_val);
     for (u8 i = 0; i < w; i++) {
@@ -330,6 +361,10 @@ void ui_render_menu_window(RuntimeState *rt) {
 
     ui_set_face_palette(rt, 1);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
+    if (rt->menu.page != MENU_SHOP_BUY && rt->menu.page != MENU_SHOP_SELL) {
+        VDP_clearSprites();
+        VDP_updateSprites(0, DMA);
+    }
 
     /* === MENU.01: RM2K3 Root Menu (Compiled Layout + Data-Driven Commands + GOLD + 1..4 Party Members) === */
     if (rt->menu.page == MENU_ROOT || rt->menu.page == MENU_PICK_ACTOR || rt->menu.page == MENU_ORDER) {
@@ -528,13 +563,20 @@ void ui_render_menu_window(RuntimeState *rt) {
         }
 
         /* Mid-right: 5 Equipment slots (2nd slot shows Weapon when actor has two_weapon) */
-        ui_draw_box(ui_tile, 15, 4, 25, 12);
+        ui_draw_layout_box(ui_tile, md08_ui_layout.equip_slots_box);
         for (u8 s = 0; s < MD07_EQUIP_SLOT_COUNT; s++) {
             u8 idx = member->equipped_slots[s];
             const char *eq_name = (idx < MD08_LDB_ITEM_COUNT) ? md08_ldb_items[idx].name : "";
             u8 ry = (u8)(5u + s * 2u);
-            sprintf(line, "%-10.10s %-12.12s", ui_member_slot_label(member, s), eq_name);
-            UI_DRAW_TEXT(line, 16, ry);
+            ui_draw_kv_clipped(
+                WINDOW,
+                rt->resources.font_ext_vram_tile,
+                17,
+                ry,
+                22,
+                ui_member_slot_label(member, s),
+                eq_name
+            );
             if (!picking && rt->menu.cursor == s) {
                 ui_draw_cursor(ui_tile, 16, ry);
             } else if (picking && rt->menu.equip_slot == s) {
@@ -590,8 +632,8 @@ void ui_render_menu_window(RuntimeState *rt) {
         UI_DRAW_TEXT(line, 2, 24);
 
         /* Right top: Level / HP / MP / EXP / Next */
-        ui_draw_box(ui_tile, 15, 0, 25, 9);
-        sprintf(line, "Level %4u", (unsigned)member->level);
+        ui_draw_layout_box(ui_tile, md08_ui_layout.status_top_box);
+        sprintf(line, "%-5.5s %4u", md08_terms.level_label, (unsigned)member->level);
         UI_DRAW_TEXT(line, 17, 1);
         sprintf(line, "HP    %4d / %4u", (int)member->hp, (unsigned)member->max_hp);
         UI_DRAW_TEXT(line, 17, 3);
@@ -603,7 +645,7 @@ void ui_render_menu_window(RuntimeState *rt) {
         UI_DRAW_TEXT(line, 17, 7);
 
         /* Right mid: ATK/DEF/INT/AGI */
-        ui_draw_box(ui_tile, 15, 9, 25, 8);
+        ui_draw_layout_box(ui_tile, md08_ui_layout.status_stats_box);
         sprintf(line, "%-8.8s %4u", md08_terms.stat_labels[0], (unsigned)(member->atk_base + runtime_member_atk_bonus(member)));
         UI_DRAW_TEXT(line, 17, 10);
         sprintf(line, "%-8.8s %4u", md08_terms.stat_labels[1], (unsigned)(member->def_base + runtime_member_def_bonus(member)));
@@ -613,13 +655,20 @@ void ui_render_menu_window(RuntimeState *rt) {
         sprintf(line, "%-8.8s %4u", md08_terms.stat_labels[3], (unsigned)(member->agi_base + runtime_member_agi_bonus(member)));
         UI_DRAW_TEXT(line, 17, 14);
 
-        /* Right bottom: 5 Equipment slots */
-        ui_draw_box(ui_tile, 15, 17, 25, 11);
+        /* Right bottom: 5 Equipment slots (dynamic width avoids truncating "Leather Armor") */
+        ui_draw_layout_box(ui_tile, md08_ui_layout.status_equip_box);
         for (u8 s = 0; s < MD07_EQUIP_SLOT_COUNT; s++) {
             u8 idx = member->equipped_slots[s];
             const char *eq_name = (idx < MD08_LDB_ITEM_COUNT) ? md08_ldb_items[idx].name : "";
-            sprintf(line, "%-10.10s %-12.12s", ui_member_slot_label(member, s), eq_name);
-            UI_DRAW_TEXT(line, 16, (u8)(18u + s));
+            ui_draw_kv_clipped(
+                WINDOW,
+                rt->resources.font_ext_vram_tile,
+                (u8)(md08_ui_layout.status_equip_box.x + 1u),
+                (u8)(md08_ui_layout.status_equip_box.y + 1u + s),
+                (u8)(md08_ui_layout.status_equip_box.w - 2u),
+                ui_member_slot_label(member, s),
+                eq_name
+            );
         }
         return;
     }
@@ -675,15 +724,22 @@ void ui_render_menu_window(RuntimeState *rt) {
             } else {
                 count = runtime_party_collect_inventory_items(party, list, (u8)MD08_MAX_RUNTIME_INV);
             }
-            /* P2.27: Full RM2K3 Shop Layout — Desc Top, Goods Left, Party Compat + Owned/Equip + Gold Right, Vendor Msg Bottom */
-            ui_draw_box(ui_tile, 0, 0, 40, 3);
+            /* P2.27.1: Data-driven 6-panel RM2K3 Shop Layout (all boxes from md08_ui_layout) */
+            Md08UiBox dbx = md08_ui_layout.shop_desc_box;
+            Md08UiBox lbx = md08_ui_layout.shop_list_box;
+            Md08UiBox pbx = md08_ui_layout.shop_party_box;
+            Md08UiBox obx = md08_ui_layout.shop_owned_box;
+            Md08UiBox gbx = md08_ui_layout.shop_buy_gold_box;
+            Md08UiBox mbx = md08_ui_layout.shop_msg_box;
+
+            ui_draw_layout_box(ui_tile, dbx);
             u8 sel_item = (count > 0 && rt->menu.cursor < count) ? list[rt->menu.cursor] : 0xFFu;
             if (sel_item < MD08_LDB_ITEM_COUNT) {
                 sprintf(line, "%-36.36s", md08_ldb_items[sel_item].description);
-                UI_DRAW_TEXT(line, 2, 1);
+                UI_DRAW_TEXT(line, (u8)(dbx.x + 2u), (u8)(dbx.y + 1u));
             }
-            /* Left: Goods list (24x17) */
-            ui_draw_box(ui_tile, 0, 3, 24, 17);
+            /* Left: Goods list */
+            ui_draw_layout_box(ui_tile, lbx);
             u8 first = rt->menu.scroll;
             if (rt->menu.cursor < first) first = rt->menu.cursor;
             if (rt->menu.cursor >= (u8)(first + 7u)) first = (u8)(rt->menu.cursor - 6u);
@@ -693,42 +749,81 @@ void ui_render_menu_window(RuntimeState *rt) {
                 u8 idx = list[li];
                 const Md08LdbItemSpec *it = &md08_ldb_items[idx];
                 u16 pr = (rt->menu.page == MENU_SHOP_BUY) ? it->price : (u16)(it->price / 2u);
-                u8 ry = (u8)(5u + row * 2u);
+                u8 ry = (u8)(lbx.y + 2u + row * 2u);
                 sprintf(line, "%-13.13s %4u", it->name, (unsigned)pr);
-                UI_DRAW_TEXT(line, 3, ry);
-                if (rt->menu.cursor == li) ui_draw_cursor(ui_tile, 2, ry);
+                UI_DRAW_TEXT(line, (u8)(lbx.x + 3u), ry);
+                if (rt->menu.cursor == li) ui_draw_cursor(ui_tile, (u8)(lbx.x + 2u), ry);
             }
-            /* Right-top: Reusable Party Compatibility Panel (1..4 members: name + OK/-- + delta +/-/=/E) */
-            ui_draw_box(ui_tile, 24, 3, 16, 7);
+            /* Right-top: Real CharSet 24x32 thumbnails (hardware sprites) + equip indicator underneath */
+            ui_draw_layout_box(ui_tile, pbx);
+            u8 shop_spr = 0;
             for (u8 m = 0; m < party->member_count && m < MD05_MAX_PARTY; m++) {
-                const Md08ActorDbEntry *mdb = runtime_actor_db_for(&party->members[m]);
                 s8 cmp = (sel_item < MD08_LDB_ITEM_COUNT)
                     ? runtime_member_shop_equip_compare(party, m, sel_item)
                     : -2;
                 const char *tag = (cmp == -2) ? "--" : (cmp == 2 ? "EQ" : (cmp > 0 ? "UP" : (cmp < 0 ? "DN" : "OK")));
-                sprintf(line, "%-9.9s %2s", mdb ? mdb->name : "Hero", tag);
-                UI_DRAW_TEXT(line, 26, (u8)(4u + m));
+                u8 tx = (u8)(pbx.x + 1u + m * 3u + (m > 1u ? 1u : 0u));
+                UI_DRAW_TEXT(tag, tx, (u8)(pbx.y + pbx.h - 2u));
+#if MD08_SHOP_THUMB_COUNT > 0
+                const Md08ActorDbEntry *mdb = runtime_actor_db_for(&party->members[m]);
+                if (mdb && mdb->char_thumb_slot < MD08_SHOP_THUMB_COUNT) {
+                    u16 base_vram = (u16)(rt->resources.face_vram_tile + (u16)m * MD08_SHOP_THUMB_TILES);
+                    u8 cache_tag = (u8)(0x80u | mdb->char_thumb_slot);
+                    if (rt->resources.loaded_face_rom_slot[m] != cache_tag) {
+                        VDP_loadTileData(
+                            (const u32 *)md08_shop_thumb_tiles[mdb->char_thumb_slot],
+                            base_vram,
+                            MD08_SHOP_THUMB_TILES,
+                            DMA
+                        );
+                        resource_telemetry_record_dma(&rt->resources.telemetry, (u16)(MD08_SHOP_THUMB_TILES * MD_VRAM_TILE_BYTES));
+                        rt->resources.loaded_face_rom_slot[m] = cache_tag;
+                    }
+                    s16 sx = (s16)((pbx.x + 1u) * 8u + m * 28u);
+                    s16 sy = (s16)((pbx.y + 1u) * 8u);
+                    VDP_setSpriteFull(
+                        shop_spr,
+                        sx,
+                        sy,
+                        SPRITE_SIZE(3, 4),
+                        TILE_ATTR_FULL(PAL2, TRUE, FALSE, FALSE, base_vram),
+                        (u8)(shop_spr + 1u)
+                    );
+                    shop_spr++;
+                }
+#endif
             }
-            /* Right-mid: Possessed & Equipped counters */
-            ui_draw_box(ui_tile, 24, 10, 16, 6);
+            if (shop_spr > 0) {
+                VDP_setSpriteLink((u8)(shop_spr - 1u), 0);
+                VDP_updateSprites(shop_spr, DMA);
+                resource_telemetry_record_dma(&rt->resources.telemetry, (u16)((u16)shop_spr * MD_SAT_ENTRY_BYTES));
+            } else {
+                VDP_clearSprites();
+                VDP_updateSprites(0, DMA);
+            }
+            /* Right-mid: Possessed & Equipped counters (LDB Terms) */
+            ui_draw_layout_box(ui_tile, obx);
             if (sel_item < MD08_LDB_ITEM_COUNT) {
-                sprintf(line, "Owned  %3u", (unsigned)party->inv_qty[sel_item]);
-                UI_DRAW_TEXT(line, 26, 12);
-                sprintf(line, "Equip  %3u", (unsigned)runtime_party_count_equipped_item(party, sel_item));
-                UI_DRAW_TEXT(line, 26, 14);
+                sprintf(line, "%-8.8s %3u", md08_terms.owned_label, (unsigned)party->inv_qty[sel_item]);
+                UI_DRAW_TEXT(line, (u8)(obx.x + 2u), (u8)(obx.y + 2u));
+                sprintf(line, "%-8.8s %3u", md08_terms.equipped_label, (unsigned)runtime_party_count_equipped_item(party, sel_item));
+                UI_DRAW_TEXT(line, (u8)(obx.x + 2u), (u8)(obx.y + 4u));
             }
             /* Right-bottom: Gold */
-            ui_draw_box(ui_tile, 24, 16, 16, 4);
+            ui_draw_layout_box(ui_tile, gbx);
             sprintf(line, "%7lu %-4.4s", (unsigned long)party->gold, md08_terms.gold);
-            UI_DRAW_TEXT(line, 26, 18);
-            /* Bottom: Vendor message panel */
-            ui_draw_box(ui_tile, 0, 20, 40, 8);
+            UI_DRAW_TEXT(line, (u8)(gbx.x + 2u), (u8)(gbx.y + 2u));
+            /* Bottom: Contextual vendor message from LDB Terms */
+            ui_draw_layout_box(ui_tile, mbx);
+            const char *default_msg = (rt->menu.page == MENU_SHOP_BUY)
+                ? md08_terms.shop_buy_select
+                : md08_terms.shop_sell_select;
             if (rt->menu.msg[0] != '\0') {
                 sprintf(line, "%-36.36s", rt->menu.msg);
-                UI_DRAW_TEXT(line, 2, 22);
+                UI_DRAW_TEXT(line, (u8)(mbx.x + 2u), (u8)(mbx.y + 2u));
             } else {
-                sprintf(line, "%-36.36s", md08_terms.shop_greeting);
-                UI_DRAW_TEXT(line, 2, 22);
+                sprintf(line, "%-36.36s", default_msg);
+                UI_DRAW_TEXT(line, (u8)(mbx.x + 2u), (u8)(mbx.y + 2u));
             }
         }
         return;
@@ -786,6 +881,10 @@ void ui_render_gameover_screen(RuntimeState *rt) {
     u16 ui_tile = rt->resources.ui_vram_tile;
     ui_set_face_palette(rt, 1);
     VDP_clearTextAreaBG(WINDOW, 0, 0, 40, 28);
+    if (rt->menu.page != MENU_SHOP_BUY && rt->menu.page != MENU_SHOP_SELL) {
+        VDP_clearSprites();
+        VDP_updateSprites(0, DMA);
+    }
     ui_draw_layout_box(ui_tile, md08_ui_layout.gameover_box);
     UI_DRAW_TEXT("G A M E   O V E R", (u8)(md08_ui_layout.gameover_box.x + 4u), (u8)(md08_ui_layout.gameover_box.y + 3u));
 }

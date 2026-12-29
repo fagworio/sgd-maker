@@ -270,6 +270,54 @@ static void append_event_pictures(RuntimeState *rt, u8 *sprite_index) {
 }
 
 void explore_scene_update_sprites_and_hud(RuntimeState *rt) {
+    /* P2.27.1: In Shop Buy/Sell, display the 1..4 real CharSet 24x32 party thumbnails inside shop_party_box. */
+    if (rt->menu.page == MENU_SHOP_BUY || rt->menu.page == MENU_SHOP_SELL) {
+#if MD08_SHOP_THUMB_COUNT > 0
+        u8 spr_idx = 0;
+        Md08UiBox pbx = md08_ui_layout.shop_party_box;
+        for (u8 m = 0; m < rt->party.member_count && m < MD05_MAX_PARTY; m++) {
+            const Md08ActorDbEntry *mdb = runtime_actor_db_for(&rt->party.members[m]);
+            if (!mdb || mdb->char_thumb_slot >= MD08_SHOP_THUMB_COUNT) continue;
+            u16 base_vram = (u16)(rt->resources.face_vram_tile + (u16)m * MD08_SHOP_THUMB_TILES);
+            u8 cache_tag = (u8)(0x80u | mdb->char_thumb_slot);
+            if (rt->resources.loaded_face_rom_slot[m] != cache_tag) {
+                VDP_loadTileData(
+                    (const u32 *)md08_shop_thumb_tiles[mdb->char_thumb_slot],
+                    base_vram,
+                    MD08_SHOP_THUMB_TILES,
+                    DMA
+                );
+                resource_telemetry_record_dma(&rt->resources.telemetry, (u16)(MD08_SHOP_THUMB_TILES * MD_VRAM_TILE_BYTES));
+                rt->resources.loaded_face_rom_slot[m] = cache_tag;
+            }
+            s16 sx = (s16)((pbx.x + 1u) * 8u + m * 28u);
+            s16 sy = (s16)((pbx.y + 1u) * 8u);
+            VDP_setSpriteFull(
+                spr_idx,
+                sx,
+                sy,
+                SPRITE_SIZE(3, 4),
+                TILE_ATTR_FULL(PAL2, TRUE, FALSE, FALSE, base_vram),
+                (u8)(spr_idx + 1u)
+            );
+            spr_idx++;
+        }
+        resource_telemetry_record_sprites(&rt->resources.telemetry, spr_idx);
+        if (spr_idx > 0) {
+            VDP_setSpriteLink((u8)(spr_idx - 1u), 0);
+            VDP_updateSprites(spr_idx, DMA);
+            resource_telemetry_record_dma(&rt->resources.telemetry, (u16)((u16)spr_idx * MD_SAT_ENTRY_BYTES));
+        } else {
+            VDP_clearSprites();
+            VDP_updateSprites(0, DMA);
+        }
+#else
+        VDP_clearSprites();
+        VDP_updateSprites(0, DMA);
+#endif
+        return;
+    }
+
     static const u8 walk_seq[4] = { 0, 1, 2, 1 };
     u8 pat = rt->explore.moving ? walk_seq[(rt->explore.walk_tick >> 2) & 3] : 1;
     u8 frame_idx = (u8)(rt->explore.facing_dir * 3 + pat);
