@@ -89,21 +89,36 @@ fn parse_ir_document_json(bytes: &[u8]) -> Result<IrDocument, String> {
     serde_json::from_value(document).map_err(|e| format!("parse IR document: {e}"))
 }
 
+fn validate_sat_budget(
+    enforce: bool,
+    estimated_entries: usize,
+    entry_limit: usize,
+) -> Result<(), String> {
+    if enforce && estimated_entries > entry_limit {
+        return Err(format!(
+            "animation frame SAT estimate {estimated_entries} exceeds the Mega Drive limit {entry_limit}"
+        ));
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let mut ir_path = None;
     let mut project = None;
     let mut rtp = Vec::new();
     let mut output = None;
+    let mut enforce_sat_budget = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--ir" => ir_path = args.next().map(PathBuf::from),
             "--project-dir" => project = args.next().map(PathBuf::from),
             "--rtp-dir" => rtp.push(args.next().ok_or("--rtp-dir requires path")?.into()),
             "--output" => output = args.next().map(PathBuf::from),
+            "--fail-on-sat-over-budget" => enforce_sat_budget = true,
             "--help" | "-h" => {
                 println!(
-                    "md09_compile_animations --ir <IR-document-or-bundle.json> --project-dir <RM2K3-project> [--rtp-dir <RTP>]... --output <manifest.json>"
+                    "md09_compile_animations --ir <IR-document-or-bundle.json> --project-dir <RM2K3-project> [--rtp-dir <RTP>]... --output <manifest.json> [--fail-on-sat-over-budget]"
                 );
                 return Ok(());
             }
@@ -213,6 +228,11 @@ fn main() -> Result<(), String> {
         })
         .collect::<Result<Vec<_>, String>>()?;
     let memory = plan_animation_memory(&atlases, &compiled)?;
+    validate_sat_budget(
+        enforce_sat_budget,
+        memory.estimated_palette_split_sprite_entries_per_animation_frame,
+        memory.sat_entry_limit,
+    )?;
     let output_parent = output.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
     fs::create_dir_all(output_parent).map_err(|e| format!("create {}: {e}", output_parent.display()))?;
     let stem = output.file_stem().and_then(|value| value.to_str()).ok_or("output file name is not UTF-8")?;
@@ -277,7 +297,7 @@ fn main() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_ir_document_json;
+    use super::{parse_ir_document_json, validate_sat_budget};
 
     const DOCUMENT: &str = r#"{
         "ir_version":"1.5",
@@ -293,5 +313,13 @@ mod tests {
         let bundle = format!("{{\"document\":{DOCUMENT},\"compatibility_diagnostics\":[]}}");
         let document = parse_ir_document_json(bundle.as_bytes()).unwrap();
         assert_eq!(document.source.project_revision, "r1");
+    }
+
+    #[test]
+    fn sat_budget_gate_is_opt_in_and_rejects_over_limit_estimates() {
+        assert!(validate_sat_budget(false, 81, 80).is_ok());
+        assert!(validate_sat_budget(true, 80, 80).is_ok());
+        let error = validate_sat_budget(true, 81, 80).unwrap_err();
+        assert!(error.contains("estimate 81 exceeds the Mega Drive limit 80"));
     }
 }
