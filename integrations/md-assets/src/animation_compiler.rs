@@ -286,10 +286,22 @@ pub struct CompiledAnimationAtlas {
 pub struct AnimationMemoryPlan {
     pub atlas_count: usize,
     pub unique_tiles: usize,
+    /// Minimum raw ROM payload for unique 4bpp tiles plus one packed 4-byte
+    /// lookup reference per source tile. Does not include sequence metadata.
     pub rom_bytes: usize,
+    pub atlas_tile_bytes: usize,
+    pub atlas_reference_count: usize,
+    pub atlas_reference_bytes: usize,
     pub vram_bytes: usize,
+    pub vram_capacity_bytes: usize,
+    pub vram_fits_if_resident: bool,
     pub cram_bytes: usize,
+    pub cram_capacity_bytes: usize,
+    pub cram_fits: bool,
     pub dma_bytes_per_full_upload: usize,
+    pub dma_limit_bytes_per_frame: usize,
+    pub dma_frames_for_full_upload: usize,
+    pub full_upload_fits_single_frame: bool,
     /// Peak 32x32-pixel hardware-sprite pieces after splitting each piece by its
     /// nontransparent source-tile palette banks. Rendering must recompose each
     /// piece per bank before using this SAT estimate.
@@ -303,6 +315,8 @@ pub struct AnimationMemoryPlan {
     /// The animation runtime has not defined this buffer's ABI yet.
     pub work_ram_sat_staging_bytes_if_compact: usize,
     pub sat_entry_limit: usize,
+    pub scanline_sprite_limit: usize,
+    pub scanline_sprite_pixel_limit: usize,
     pub palette_split_sat_estimate_fits: bool,
 }
 
@@ -376,10 +390,24 @@ pub fn plan_animation_memory(
         sum.checked_add(atlas.deduplicated_tile_count)
             .ok_or("animation tile count overflow")
     })?;
-    let rom_bytes = unique_tiles
+    let atlas_tile_bytes = unique_tiles
         .checked_mul(32)
         .ok_or("animation ROM size overflow")?;
-    let vram_bytes = rom_bytes;
+    let atlas_reference_count = atlases.iter().try_fold(0usize, |sum, atlas| {
+        sum.checked_add(atlas.tile_refs.len())
+            .ok_or("animation tile reference count overflow")
+    })?;
+    // The compact runtime reference wire format is u16 tile index, u8 palette,
+    // and one packed flip-flags byte (also used by the refs gzip sidecars).
+    let atlas_reference_bytes = atlas_reference_count
+        .checked_mul(4)
+        .ok_or("animation reference ROM size overflow")?;
+    let rom_bytes = atlas_tile_bytes
+        .checked_add(atlas_reference_bytes)
+        .ok_or("animation ROM size overflow")?;
+    let vram_bytes = atlas_tile_bytes;
+    let vram_capacity_bytes = crate::optimizer::MD_MAX_VRAM_BYTES;
+    let vram_fits_if_resident = vram_bytes <= vram_capacity_bytes;
     let mut palettes = BTreeSet::new();
     for atlas in atlases {
         if atlas.palette_banks_bgr9.is_empty() {
@@ -392,6 +420,7 @@ pub fn plan_animation_memory(
         .len()
         .checked_mul(32)
         .ok_or("animation CRAM size overflow")?;
+    let cram_capacity_bytes = 4usize * 16 * 2;
     let mut estimated_palette_split_sprite_entries_per_animation_frame = 0usize;
     let mut max_nontransparent_tile_sprites_per_animation_frame = 0usize;
     for animation in &compiled.animations {
@@ -477,18 +506,35 @@ pub fn plan_animation_memory(
         .checked_mul(8)
         .ok_or("animation SAT byte count overflow")?;
     let sat_entry_limit = crate::optimizer::MD_MAX_SPRITES_TOTAL;
+    let dma_limit_bytes_per_frame = crate::optimizer::MD_VBLANK_DMA_BYTES_PER_FRAME;
+    let dma_frames_for_full_upload = vram_bytes
+        .checked_add(dma_limit_bytes_per_frame - 1)
+        .ok_or("animation DMA frame count overflow")?
+        / dma_limit_bytes_per_frame;
     Ok(AnimationMemoryPlan {
         atlas_count: atlases.len(),
         unique_tiles,
         rom_bytes,
+        atlas_tile_bytes,
+        atlas_reference_count,
+        atlas_reference_bytes,
         vram_bytes,
+        vram_capacity_bytes,
+        vram_fits_if_resident,
         cram_bytes,
+        cram_capacity_bytes,
+        cram_fits: cram_bytes <= cram_capacity_bytes,
         dma_bytes_per_full_upload: vram_bytes,
+        dma_limit_bytes_per_frame,
+        dma_frames_for_full_upload,
+        full_upload_fits_single_frame: vram_bytes <= dma_limit_bytes_per_frame,
         estimated_palette_split_sprite_entries_per_animation_frame,
         max_nontransparent_tile_sprites_per_animation_frame,
         sat_bytes_per_animation_frame,
         work_ram_sat_staging_bytes_if_compact: sat_bytes_per_animation_frame,
         sat_entry_limit,
+        scanline_sprite_limit: crate::optimizer::MD_MAX_SPRITES_PER_SCANLINE,
+        scanline_sprite_pixel_limit: crate::optimizer::MD_MAX_SPRITE_PIXELS_PER_SCANLINE,
         palette_split_sat_estimate_fits:
             estimated_palette_split_sprite_entries_per_animation_frame <= sat_entry_limit,
     })
@@ -1311,6 +1357,26 @@ mod tests {
         let atlas = opaque_animation_atlas(&document);
         let compiled = compile_animations(&document).unwrap();
         let plan = plan_animation_memory(&atlas, &compiled).unwrap();
+        assert_eq!(plan.atlas_tile_bytes, atlas[0].deduplicated_tile_count * 32);
+        assert_eq!(plan.atlas_reference_count, atlas[0].tile_refs.len());
+        assert_eq!(plan.atlas_reference_bytes, atlas[0].tile_refs.len() * 4);
+        assert_eq!(plan.rom_bytes, plan.atlas_tile_bytes + plan.atlas_reference_bytes);
+        assert_eq!(plan.vram_bytes, plan.atlas_tile_bytes);
+        assert_eq!(plan.vram_capacity_bytes, crate::optimizer::MD_MAX_VRAM_BYTES);
+        assert_eq!(plan.vram_fits_if_resident, plan.vram_bytes <= plan.vram_capacity_bytes);
+        assert_eq!(plan.cram_capacity_bytes, 4 * 16 * 2);
+        assert_eq!(plan.cram_fits, plan.cram_bytes <= plan.cram_capacity_bytes);
+        assert_eq!(plan.dma_limit_bytes_per_frame, crate::optimizer::MD_VBLANK_DMA_BYTES_PER_FRAME);
+        assert_eq!(
+            plan.dma_frames_for_full_upload,
+            plan.vram_bytes.div_ceil(plan.dma_limit_bytes_per_frame)
+        );
+        assert_eq!(plan.full_upload_fits_single_frame, plan.vram_bytes <= plan.dma_limit_bytes_per_frame);
+        assert_eq!(plan.scanline_sprite_limit, crate::optimizer::MD_MAX_SPRITES_PER_SCANLINE);
+        assert_eq!(
+            plan.scanline_sprite_pixel_limit,
+            crate::optimizer::MD_MAX_SPRITE_PIXELS_PER_SCANLINE
+        );
         assert_eq!(plan.estimated_palette_split_sprite_entries_per_animation_frame, 9);
         assert_eq!(plan.max_nontransparent_tile_sprites_per_animation_frame, 144);
         assert_eq!(plan.sat_bytes_per_animation_frame, 72);
