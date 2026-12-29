@@ -1047,6 +1047,87 @@ mod tests {
     }
 
     #[test]
+    fn preserves_timeline_order_duration_and_all_cell_timing_fields() {
+        let mut document = fixture();
+        let first_cell = IrAnimationCellData {
+            id: Some(1),
+            valid: Some(1),
+            cell_id: Some(2),
+            x: Some(-31),
+            y: Some(17),
+            zoom: Some(125),
+            tone_red: Some(12),
+            tone_green: Some(-7),
+            tone_blue: Some(33),
+            tone_gray: Some(4),
+            transparency: Some(61),
+        };
+        let second_cell = IrAnimationCellData {
+            id: Some(2),
+            valid: Some(1),
+            cell_id: Some(8),
+            x: Some(44),
+            y: Some(-19),
+            zoom: Some(75),
+            tone_red: Some(-20),
+            tone_green: Some(0),
+            tone_blue: Some(20),
+            tone_gray: Some(8),
+            transparency: Some(10),
+        };
+        document.animations[0].frames = vec![
+            IrAnimationFrame {
+                id: Some(1),
+                cells: vec![first_cell.clone()],
+            },
+            IrAnimationFrame {
+                id: Some(2),
+                cells: vec![second_cell.clone()],
+            },
+        ];
+        let first_timing = IrAnimationTiming {
+            id: Some(10),
+            frame: Some(3),
+            se_name: Some("first source timing".into()),
+            se_volume: Some(70),
+            se_tempo: Some(115),
+            se_balance: Some(-10),
+            flash_scope: Some(2),
+            flash_red: Some(64),
+            flash_green: Some(32),
+            flash_blue: Some(16),
+            flash_power: Some(45),
+            screen_shake: Some(5),
+        };
+        let second_timing = IrAnimationTiming {
+            id: Some(11),
+            frame: Some(1),
+            se_name: Some("second source timing".into()),
+            se_volume: Some(35),
+            se_tempo: Some(90),
+            se_balance: Some(12),
+            flash_scope: Some(1),
+            flash_red: Some(1),
+            flash_green: Some(2),
+            flash_blue: Some(3),
+            flash_power: Some(4),
+            screen_shake: Some(2),
+        };
+        // Preserve authoring order even when timing frame numbers are non-monotonic.
+        document.animations[0].timings = vec![first_timing.clone(), second_timing.clone()];
+
+        let compiled = compile_animations(&document).unwrap();
+        let animation = &compiled.animations[0];
+        assert_eq!(animation.frames.len(), 2);
+        assert_eq!(animation.frames[0].source_frame_id, Some(1));
+        assert_eq!(animation.frames[1].source_frame_id, Some(2));
+        assert_eq!(animation.frames[0].cells[0].source, first_cell);
+        assert_eq!(animation.frames[1].cells[0].source, second_cell);
+        assert_eq!(animation.timings, vec![first_timing, second_timing]);
+        assert_eq!(animation.duration_ticks, 3);
+    }
+
+    #[test]
     fn rejects_invalid_timing_and_cell_indices() {
         let mut document = fixture();
         document.animations[0].timings[0].frame = Some(-1);
