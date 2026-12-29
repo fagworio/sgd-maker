@@ -1,5 +1,20 @@
 # Checkpoint MD09.02 — compilador e compatibilidade de animações
 
+## Retomada de validação (2026-12-29)
+
+- Revalidação no HEAD `32afd7f2785d0327f0c1292f6d8c0dcc3d412ba4`, worktree `feat/md09-animation-compiler`: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` passaram; `cargo test --manifest-path integrations/md-assets/Cargo.toml --workspace` passou (81 testes de lib, 2 CLI, 6 testes de integração; sem falhas).
+- `make test` passou na pasta `experiments/md08-real-rtp-graphics`: layout, battle FSM, event VM, runtime modules, linker (7) e empacotador MD09 (4). `make build` passou; ROM SHA-256 `b6df9cf6505e8b9c5a979c328d5d9b5c953f54e8ad2af3cfa3275e7628a3b7b9`.
+- `git diff --check` passou. `m68k-elf-size` não está instalado no host nesta retomada; BSS/text citados na entrada anterior não foram revalidados aqui.
+- O runtime ainda descompacta atlas e expõe metadata, mas não percorre/renderiza frames/células/timings. Não houve Test Play nem captura BlastEm com a animação. Paletas de animação e batalha continuam sem plano harmonizado; LAB-A..K não têm edição/readback implementada. Estado permanece `IN_PROGRESS`.
+
+## Continuação: empacotamento SGDK e cache C (2026-12-29)
+
+- Baseline `98aea78d257894765f426e36b9f71a013ebcb397`, branch `feat/md09-animation-compiler`, HEAD de trabalho `32afd7f2785d0327f0c1292f6d8c0dcc3d412ba4`. Locks atuais `shared-architecture` (`sess-d7cd2a79e7d4`) e `megadrive` (`sess-dc146ed5742c`) permanecem ativos até o próximo checkpoint. O `git status` da worktree principal `/home/joaofagner/workfolder/sgd-maker` tinha somente `?? md08-Map0002.emu`; foi preservado.
+- **Implementado nesta continuação:** `scripts/emit_md09_sgdk_assets.py` valida sidecars gzip e emite 52 resources `BIN FAST` para 26 atlas, header C com 140 animações/3.901 frames/9.886 células e metadata de timing, e descritor hashado. `resource_mgr.c` descomprime um atlas sob demanda em cache estático; battle scene chama esse loader quando uma skill com animation ID entra em execução. Limite máximo calculado do cache: 26.496 B de tiles + 14.400 B de refs = 40.896 B.
+- **Gates e ROM:** empacotador 4 testes, linker 7 testes; `make test` passou. `make build`/rescomp SGDK compilou os 52 recursos e registrou 556.928 B crus -> 122.748 B no relatório de packing. `m68k-elf-size out/rom.out`: text 489.472 B, data 72 B, BSS 44.138 B; ROM SHA-256 `b6df9cf6505e8b9c5a979c328d5d9b5c953f54e8ad2af3cfa3275e7628a3b7b9`. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` passaram antes da última expansão Python/C; não houve alteração Rust depois. O pipeline linker valida hash dos sidecars, payloads crus, lista `.res`, header runtime e identidade/revisão. `git diff --check` foi verificado antes das alterações documentais atuais.
+- **Limite funcional comprovado:** `md09_animations` está ligado e o loader tem chamada de batalha, mas não existe desenho de frames ainda. `md09_frames`, `md09_cells` e `md09_timings` ainda são tabelas não usadas pelo renderizador, e a ROM/Build não é evidência de Test Play. Quatro paletas MD09 PAL.02 não coincidem com nenhuma das quatro paletas Battle atuais do MD06; precisa de plano compartilhado e recompilação das imagens Battle antes de desenhar. Composição de cells sobrepostas, zoom/transparency/tone, sincronização de timings e paridade visual ainda faltam. LAB-A..K exigem editor/readback, com adaptador de transação de animação ainda ausente; LAB-L permanece segunda compilação sem edição. Objetivo completo continua ativo.
+- `docs/DEVLOG.md` e `docs/ROADMAP_CONSOLIDADO.md` foram atualizados com estes resultados e pendências. Sem push.
+
 ## Continuação: ABI de referência de skill e gates (2026-12-29)
 
 - Estado permanece `IN_PROGRESS`. Nesta continuação, `CompiledSkill.animation_id: Option<u16>` propaga o ID de animação para `Md05SkillSpec` com `has_animation_id`; IDs negativos e acima de u16 falham no compilador. O teste fixture C mantém ABI alinhado. Commit local `7416d7da88c43d4a8dd42db9c8331cb126c8477d` (`feat(md09): preserve skill animation references in C ABI`); sem push.

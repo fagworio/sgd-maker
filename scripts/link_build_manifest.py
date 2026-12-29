@@ -47,6 +47,9 @@ def main() -> int:
     md07_header_path = exp / "build/md07_inventory.h"
     runtime_header_path = exp / "src/runtime_state.h"
     md09_manifest_path = exp / "build/md09_animation_manifest.json"
+    md09_sgdk_manifest_path = exp / "build/md09_sgdk_assets.json"
+    md09_runtime_header_path = exp / "build/md09_runtime_assets.h"
+    md09_sgdk_res_path = exp / "res/md09_generated.res"
     res_manifest_path = exp / "res/resources.res"
 
     for required in (
@@ -56,6 +59,9 @@ def main() -> int:
         md07_header_path,
         runtime_header_path,
         md09_manifest_path,
+        md09_sgdk_manifest_path,
+        md09_runtime_header_path,
+        md09_sgdk_res_path,
         res_manifest_path,
     ):
         if not required.is_file():
@@ -65,6 +71,7 @@ def main() -> int:
     md06_report = json.loads(md06_report_path.read_text(encoding="utf-8"))
     md07_report = json.loads(md07_report_path.read_text(encoding="utf-8"))
     md09_manifest = json.loads(md09_manifest_path.read_text(encoding="utf-8"))
+    md09_sgdk_manifest = json.loads(md09_sgdk_manifest_path.read_text(encoding="utf-8"))
     try:
         abi_version = runtime_abi_version(runtime_header_path)
     except (OSError, ValueError) as exc:
@@ -78,6 +85,50 @@ def main() -> int:
         or md09_manifest.get("project_revision") != md06_report.get("project_revision")
     ):
         print("MD09 animation manifest project identity/revision differs from MD06", file=sys.stderr)
+        return 2
+
+    if md09_sgdk_manifest.get("schema") != "sgd.md09_sgdk_assets.v1":
+        print("unsupported MD09 SGDK asset manifest schema", file=sys.stderr)
+        return 2
+    if (
+        md09_sgdk_manifest.get("project_id") != md06_report.get("project_id")
+        or md09_sgdk_manifest.get("project_revision") != md06_report.get("project_revision")
+    ):
+        print("MD09 SGDK assets project identity/revision differs from MD06", file=sys.stderr)
+        return 2
+    if md09_sgdk_manifest.get("resources_file") != md09_sgdk_res_path.name:
+        print("MD09 SGDK asset manifest references an unexpected resource file", file=sys.stderr)
+        return 2
+    if sha256_file(md09_sgdk_res_path) != md09_sgdk_manifest.get("resources_sha256"):
+        print("MD09 SGDK resource list hash mismatch", file=sys.stderr)
+        return 2
+    if (
+        md09_sgdk_manifest.get("runtime_header") != md09_runtime_header_path.name
+        or sha256_file(md09_runtime_header_path) != md09_sgdk_manifest.get("runtime_header_sha256")
+    ):
+        print("MD09 runtime header missing or changed", file=sys.stderr)
+        return 2
+    md09_sgdk_payload_hashes = {}
+    for atlas in md09_sgdk_manifest.get("atlases", []):
+        if not isinstance(atlas, dict):
+            print("MD09 SGDK asset manifest contains an invalid atlas", file=sys.stderr)
+            return 2
+        for kind in ("tiles", "refs"):
+            payload = atlas.get(kind)
+            if not isinstance(payload, dict):
+                print(f"MD09 SGDK atlas is missing {kind}", file=sys.stderr)
+                return 2
+            name = payload.get("file")
+            if not isinstance(name, str) or pathlib.Path(name).name != name:
+                print("MD09 SGDK atlas has an invalid payload filename", file=sys.stderr)
+                return 2
+            path = exp / "build/md09_sgdk" / name
+            if not path.is_file() or sha256_file(path) != payload.get("raw_sha256"):
+                print(f"MD09 SGDK atlas payload missing or changed: {path}", file=sys.stderr)
+                return 2
+            md09_sgdk_payload_hashes[f"build/md09_sgdk/{name}"] = payload["raw_sha256"]
+    if len(md09_sgdk_manifest.get("atlases", [])) != len(md09_manifest.get("atlases", [])):
+        print("MD09 SGDK atlas count differs from MD09 compiler manifest", file=sys.stderr)
         return 2
 
     md09_sidecars = []
@@ -176,6 +227,21 @@ def main() -> int:
                     "palette_count": md09_manifest.get("pal02_palette_count", 0),
                 },
                 "sidecars_sha256": md09_sidecar_hashes,
+                "sgdk_assets": {
+                    "manifest": "build/md09_sgdk_assets.json",
+                    "manifest_sha256": sha256_file(md09_sgdk_manifest_path),
+                    "resources": "res/md09_generated.res",
+                    "resources_sha256": sha256_file(md09_sgdk_res_path),
+                    "runtime_header": "build/md09_runtime_assets.h",
+                    "runtime_header_sha256": sha256_file(md09_runtime_header_path),
+                    "runtime_cache_work_ram_bytes": md09_sgdk_manifest.get(
+                        "runtime_cache_work_ram_bytes", 0
+                    ),
+                    "runtime_rom_resource_bytes_uncompressed": md09_sgdk_manifest.get(
+                        "runtime_rom_resource_bytes_uncompressed", 0
+                    ),
+                    "raw_payloads_sha256": md09_sgdk_payload_hashes,
+                },
             },
         },
         "sram_abi": {

@@ -40,6 +40,9 @@ assets: check-repo-deps
 		--project-dir "$(RM2K3_PROJECT_DIR)" \
 		--rtp-dir "$(RM2K3_RTP_DIR)" \
 		--output build/md09_animation_manifest.json
+	python3 "$(REPO_ROOT)/scripts/emit_md09_sgdk_assets.py" \
+		build/md09_animation_manifest.json build/md09_sgdk res/md09_generated.res \
+		build/md09_sgdk_assets.json build/md09_runtime_assets.h
 	cargo run --quiet --manifest-path ../../integrations/md-audio/Cargo.toml --bin md07_compile -- \
 		res build/md07_inventory.h build/md07_budget_report.json
 	python3 "$(REPO_ROOT)/scripts/link_build_manifest.py" \
@@ -88,8 +91,10 @@ test-runtime-modules:
 
 test-build-manifest:
 	python3 "$(REPO_ROOT)/scripts/test_link_build_manifest.py"
+	python3 "$(REPO_ROOT)/scripts/test_emit_md09_sgdk_assets.py"
 
 test: test-layout test-battle-fsm test-event-vm test-runtime-modules test-build-manifest
 
 clean:
 	rm -rf out build
+	rm -f res/md09_generated.res res/md09_generated.h

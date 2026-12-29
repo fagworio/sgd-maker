@@ -419,6 +419,16 @@ void battle_scene_enter(RuntimeState *rt) {
 
 u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
     battle_step_frame(&rt->battle, joy, rt->prev_joy);
+    if (rt->battle.state == BATTLE_EXECUTE_ACTION
+        && rt->battle.chosen_action == ACT_SKILL
+        && rt->battle.chosen_skill_idx < MD05_SKILL_COUNT
+        && md05_skills[rt->battle.chosen_skill_idx].has_animation_id
+        && !rt->resources.telemetry.md09_atlas_load_failed) {
+        (void)resource_load_md09_animation(
+            &rt->resources,
+            md05_skills[rt->battle.chosen_skill_idx].animation_id
+        );
+    }
     if (rt->battle.state == BATTLE_EXIT) {
         u8 any_alive = 0;
         for (u8 i = 0; i < rt->party.member_count && i < MD05_MAX_PARTY; i++) {

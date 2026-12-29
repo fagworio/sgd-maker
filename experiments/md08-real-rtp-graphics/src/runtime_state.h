@@ -185,6 +185,8 @@ typedef struct {
     u8 vram_budget_exceeded;
     u8 dma_budget_exceeded;
     u8 vram_load_aborted_count;
+    u16 md09_atlas_load_count;
+    u8 md09_atlas_load_failed;
 } ResourceTelemetry;
 
 typedef struct {

@@ -29,6 +29,60 @@ typedef struct {
     u8 fits_vram;
 } BattleVramLayout;
 
+typedef struct {
+    u16 atlas_index;
+    u16 first_frame;
+    u16 frame_count;
+    u16 duration_ticks;
+    u16 first_timing;
+    u16 timing_count;
+} Md09AnimationInfo;
+
+typedef struct {
+    u16 frame_index;
+    u16 first_cell;
+    u8 cell_count;
+    u16 source_frame_id;
+} Md09FrameInfo;
+
+typedef struct {
+    u16 first_tile;
+    s16 x;
+    s16 y;
+    s16 zoom;
+    s16 tone_red;
+    s16 tone_green;
+    s16 tone_blue;
+    s16 tone_gray;
+    s16 transparency;
+    u8 cell_id;
+    u8 valid;
+    u8 tile_columns;
+    u8 row_stride;
+    u8 rows;
+} Md09CellInfo;
+
+typedef struct {
+    u16 tile_index;
+    u8 palette_index;
+    u8 flip_flags;
+} Md09TileRefInfo;
+
+typedef struct {
+    u16 frame;
+    u16 presence;
+    const char *se_name;
+    s16 se_volume;
+    s16 se_tempo;
+    s16 se_balance;
+    s16 flash_scope;
+    s16 flash_red;
+    s16 flash_green;
+    s16 flash_blue;
+    s16 flash_power;
+    s16 screen_shake;
+} Md09TimingInfo;
+
 /* Pure VRAM layout planners (enforcing VDP table/font boundary, host-testable). */
 u8 resource_plan_explore_vram(
     u16 tile_user_index,
@@ -62,6 +116,16 @@ void resource_telemetry_record_dma(ResourceTelemetry *t, u16 bytes);
 void resource_telemetry_record_load_dma(ResourceTelemetry *t, u16 bytes);
 void resource_telemetry_record_sprites(ResourceTelemetry *t, u8 sprite_count);
 void resource_telemetry_set_vram_usage(ResourceTelemetry *t, u16 tiles_used, u16 limit_tiles);
+
+/* MD09 compiled animation metadata and one-at-a-time decompressed atlas cache. */
+u8 resource_md09_animation_info(u16 animation_id, Md09AnimationInfo *out);
+u8 resource_md09_frame_info(u16 animation_id, u16 frame_offset, Md09FrameInfo *out);
+u8 resource_md09_timing_info(u16 animation_id, u16 timing_offset, Md09TimingInfo *out);
+u8 resource_md09_cell_info(u16 cell_index, Md09CellInfo *out);
+u8 resource_load_md09_animation(VdpResourceState *res, u16 animation_id);
+u16 resource_md09_loaded_atlas(void);
+u8 resource_md09_source_tile(u16 source_tile_index, Md09TileRefInfo *out);
+const u8 *resource_md09_tile_data(u16 tile_index);
 
 #if !defined(MD08_RUNTIME_HOST_TEST)
 /* SGDK VDP resource transfer helpers (fail-closed on VRAM overflow, DMA-accounted). */

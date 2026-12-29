@@ -1,5 +1,7 @@
 /target/
 /build/
+/experiments/md08-real-rtp-graphics/res/md09_generated.res
+/experiments/md08-real-rtp-graphics/res/md09_generated.h
 /out/
 /projects/
 /fixtures/local/

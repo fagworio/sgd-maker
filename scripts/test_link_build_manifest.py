@@ -39,6 +39,8 @@ class LinkBuildManifestTests(unittest.TestCase):
             encoding="utf-8",
         )
         (res / "resources.res").write_text("", encoding="utf-8")
+        (res / "md09_generated.res").write_text("generated md09 resources\n", encoding="utf-8")
+        (build / "md09_runtime_assets.h").write_text("/* runtime data */\n", encoding="utf-8")
         self.sidecar_bytes = b"test gzip sidecar"
         self.sidecar_sha = hashlib.sha256(self.sidecar_bytes).hexdigest()
         (build / "tiles.gz").write_bytes(self.sidecar_bytes)
@@ -58,6 +60,32 @@ class LinkBuildManifestTests(unittest.TestCase):
                     "pal02_palette_count": 1,
                 }
             ),
+            encoding="utf-8",
+        )
+        md09_sgdk_dir = build / "md09_sgdk"
+        md09_sgdk_dir.mkdir()
+        staged_tiles = b"t" * 32
+        staged_refs = b"r" * 4
+        (md09_sgdk_dir / "atlas_tiles.bin").write_bytes(staged_tiles)
+        (md09_sgdk_dir / "atlas_refs.bin").write_bytes(staged_refs)
+        (build / "md09_sgdk_assets.json").write_text(
+            json.dumps({
+                "schema": "sgd.md09_sgdk_assets.v1",
+                "project_id": "qa",
+                "project_revision": "r1",
+                "resources_file": "md09_generated.res",
+                "resources_sha256": hashlib.sha256(
+                    b"generated md09 resources\n"
+                ).hexdigest(),
+                "runtime_header": "md09_runtime_assets.h",
+                "runtime_header_sha256": hashlib.sha256(b"/* runtime data */\n").hexdigest(),
+                "runtime_cache_work_ram_bytes": 36,
+                "runtime_rom_resource_bytes_uncompressed": 36,
+                "atlases": [{
+                    "tiles": {"file": "atlas_tiles.bin", "raw_sha256": hashlib.sha256(staged_tiles).hexdigest()},
+                    "refs": {"file": "atlas_refs.bin", "raw_sha256": hashlib.sha256(staged_refs).hexdigest()},
+                }],
+            }),
             encoding="utf-8",
         )
 
@@ -86,6 +114,11 @@ class LinkBuildManifestTests(unittest.TestCase):
         producer = unified["producers"]["md09_compile_animations"]
         self.assertEqual(producer["animation_count"], 1)
         self.assertEqual(producer["sidecars_sha256"]["build/tiles.gz"], self.sidecar_sha)
+        self.assertEqual(
+            producer["sgdk_assets"]["raw_payloads_sha256"]["build/md09_sgdk/atlas_tiles.bin"],
+            hashlib.sha256(b"t" * 32).hexdigest(),
+        )
+        self.assertEqual(producer["sgdk_assets"]["runtime_cache_work_ram_bytes"], 36)
         self.assertEqual(unified["runtime_abi_version"], 3)
 
     def test_rejects_missing_runtime_abi_declaration(self) -> None:
@@ -113,6 +146,30 @@ class LinkBuildManifestTests(unittest.TestCase):
         result = self.run_linker()
         self.assertEqual(result.returncode, 2)
         self.assertIn("sidecar hash mismatch", result.stderr)
+
+    def test_rejects_tampered_sgdk_payload(self) -> None:
+        (self.exp / "build/md09_sgdk/atlas_tiles.bin").write_bytes(b"tampered")
+
+        result = self.run_linker()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("MD09 SGDK atlas payload missing or changed", result.stderr)
+
+    def test_rejects_sgdk_project_revision_mismatch(self) -> None:
+        path = self.exp / "build/md09_sgdk_assets.json"
+        staged = json.loads(path.read_text(encoding="utf-8"))
+        staged["project_revision"] = "stale"
+        path.write_text(json.dumps(staged), encoding="utf-8")
+
+        result = self.run_linker()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("SGDK assets project identity/revision differs", result.stderr)
+
+    def test_rejects_tampered_runtime_header(self) -> None:
+        (self.exp / "build/md09_runtime_assets.h").write_text("/* tampered */\n", encoding="utf-8")
+
+        result = self.run_linker()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("MD09 runtime header missing or changed", result.stderr)
 
 
 if __name__ == "__main__":

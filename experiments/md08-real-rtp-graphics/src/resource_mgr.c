@@ -1,5 +1,12 @@
 #include "resource_mgr.h"
 #include <string.h>
+#if !defined(MD08_RUNTIME_HOST_TEST)
+#include "../build/md09_runtime_assets.h"
+#define MD09_NO_ATLAS 0xFFFFu
+static u8 md09_cached_tiles[MD09_MAX_ATLAS_TILE_BYTES];
+static u8 md09_cached_refs[MD09_MAX_ATLAS_REF_BYTES];
+static u16 md09_cached_atlas_index = MD09_NO_ATLAS;
+#endif
 
 u8 resource_plan_explore_vram(
     u16 tile_user_index,
@@ -130,6 +137,163 @@ void resource_telemetry_set_vram_usage(ResourceTelemetry *t, u16 tiles_used, u16
     if (tiles_used > limit_tiles) {
         t->vram_budget_exceeded = 1;
     }
+}
+
+u8 resource_md09_animation_info(u16 animation_id, Md09AnimationInfo *out) {
+    if (!out) return 0;
+#if !defined(MD08_RUNTIME_HOST_TEST)
+    for (u16 i = 0; i < MD09_ANIMATION_COUNT; i++) {
+        const Md09AnimationSpec *animation = &md09_animations[i];
+        if (animation->id != animation_id || animation->atlas_index >= MD09_ATLAS_COUNT) continue;
+        out->atlas_index = animation->atlas_index;
+        out->first_frame = animation->first_frame;
+        out->frame_count = animation->frame_count;
+        out->duration_ticks = animation->duration_ticks;
+        out->first_timing = animation->first_timing;
+        out->timing_count = animation->timing_count;
+        return 1;
+    }
+#else
+    (void)animation_id;
+#endif
+    return 0;
+}
+
+u8 resource_md09_timing_info(u16 animation_id, u16 timing_offset, Md09TimingInfo *out) {
+    Md09AnimationInfo animation;
+    if (!out || !resource_md09_animation_info(animation_id, &animation)
+        || timing_offset >= animation.timing_count) return 0;
+#if !defined(MD08_RUNTIME_HOST_TEST)
+    u16 index = (u16)(animation.first_timing + timing_offset);
+    if (index >= MD09_TIMING_COUNT) return 0;
+    const Md09TimingSpec *timing = &md09_timings[index];
+    out->frame = timing->frame;
+    out->presence = timing->presence;
+    out->se_name = NULL;
+    if ((timing->presence & 1u) != 0) {
+        if (timing->se_name_offset >= MD09_TIMING_NAME_BYTES) return 0;
+        out->se_name = (const char *)&md09_timing_se_names[timing->se_name_offset];
+    }
+    out->se_volume = timing->se_volume;
+    out->se_tempo = timing->se_tempo;
+    out->se_balance = timing->se_balance;
+    out->flash_scope = timing->flash_scope;
+    out->flash_red = timing->flash_red;
+    out->flash_green = timing->flash_green;
+    out->flash_blue = timing->flash_blue;
+    out->flash_power = timing->flash_power;
+    out->screen_shake = timing->screen_shake;
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+u8 resource_md09_frame_info(u16 animation_id, u16 frame_offset, Md09FrameInfo *out) {
+    Md09AnimationInfo animation;
+    if (!out || !resource_md09_animation_info(animation_id, &animation)
+        || frame_offset >= animation.frame_count) return 0;
+#if !defined(MD08_RUNTIME_HOST_TEST)
+    u16 index = (u16)(animation.first_frame + frame_offset);
+    if (index >= MD09_FRAME_COUNT) return 0;
+    const Md09FrameSpec *frame = &md09_frames[index];
+    if ((u32)frame->first_cell + frame->cell_count > MD09_CELL_COUNT) return 0;
+    out->frame_index = index;
+    out->first_cell = frame->first_cell;
+    out->cell_count = frame->cell_count;
+    out->source_frame_id = frame->source_frame_id;
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+u8 resource_md09_cell_info(u16 cell_index, Md09CellInfo *out) {
+    if (!out) return 0;
+#if !defined(MD08_RUNTIME_HOST_TEST)
+    if (cell_index >= MD09_CELL_COUNT) return 0;
+    const Md09CellSpec *cell = &md09_cells[cell_index];
+    out->first_tile = cell->first_tile;
+    out->x = cell->x;
+    out->y = cell->y;
+    out->zoom = cell->zoom;
+    out->tone_red = cell->tone_red;
+    out->tone_green = cell->tone_green;
+    out->tone_blue = cell->tone_blue;
+    out->tone_gray = cell->tone_gray;
+    out->transparency = cell->transparency;
+    out->cell_id = cell->cell_id;
+    out->valid = cell->valid;
+    out->tile_columns = cell->tile_columns;
+    out->row_stride = cell->row_stride;
+    out->rows = cell->rows;
+    return 1;
+#else
+    (void)cell_index;
+    return 0;
+#endif
+}
+
+u8 resource_load_md09_animation(VdpResourceState *res, u16 animation_id) {
+    Md09AnimationInfo animation;
+    if (!res || !resource_md09_animation_info(animation_id, &animation)) return 0;
+#if !defined(MD08_RUNTIME_HOST_TEST)
+    if (md09_cached_atlas_index == animation.atlas_index) return 1;
+    const Md09AtlasSpec *atlas = &md09_atlases[animation.atlas_index];
+    if (atlas->tile_raw_bytes > sizeof(md09_cached_tiles)
+        || atlas->refs_raw_bytes > sizeof(md09_cached_refs)) {
+        res->telemetry.md09_atlas_load_failed = 1;
+        return 0;
+    }
+    md09_cached_atlas_index = MD09_NO_ATLAS;
+    u32 tile_bytes = unpack(COMPRESSION_LZ4W, (u8 *)atlas->packed_tiles, md09_cached_tiles);
+    u32 ref_bytes = unpack(COMPRESSION_LZ4W, (u8 *)atlas->packed_refs, md09_cached_refs);
+    if (tile_bytes != atlas->tile_raw_bytes || ref_bytes != atlas->refs_raw_bytes) {
+        res->telemetry.md09_atlas_load_failed = 1;
+        return 0;
+    }
+    md09_cached_atlas_index = animation.atlas_index;
+    if (res->telemetry.md09_atlas_load_count < 0xFFFFu) res->telemetry.md09_atlas_load_count++;
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+u16 resource_md09_loaded_atlas(void) {
+#if !defined(MD08_RUNTIME_HOST_TEST)
+    return md09_cached_atlas_index;
+#else
+    return 0xFFFFu;
+#endif
+}
+
+u8 resource_md09_source_tile(u16 source_tile_index, Md09TileRefInfo *out) {
+    if (!out) return 0;
+#if !defined(MD08_RUNTIME_HOST_TEST)
+    if (md09_cached_atlas_index >= MD09_ATLAS_COUNT) return 0;
+    const Md09AtlasSpec *atlas = &md09_atlases[md09_cached_atlas_index];
+    if ((u32)source_tile_index * 4u + 4u > atlas->refs_raw_bytes) return 0;
+    const u8 *raw = &md09_cached_refs[(u32)source_tile_index * 4u];
+    out->tile_index = (u16)(raw[0] | ((u16)raw[1] << 8));
+    out->palette_index = raw[2];
+    out->flip_flags = raw[3];
+    return (u8)(out->tile_index < atlas->unique_tile_count && out->palette_index < 4u);
+#else
+    (void)source_tile_index;
+    return 0;
+#endif
+}
+
+const u8 *resource_md09_tile_data(u16 tile_index) {
+#if !defined(MD08_RUNTIME_HOST_TEST)
+    if (md09_cached_atlas_index >= MD09_ATLAS_COUNT) return NULL;
+    if (tile_index >= md09_atlases[md09_cached_atlas_index].unique_tile_count) return NULL;
+    return &md09_cached_tiles[(u32)tile_index * MD_VRAM_TILE_BYTES];
+#else
+    (void)tile_index;
+    return NULL;
+#endif
 }
 
 #if !defined(MD08_RUNTIME_HOST_TEST)
