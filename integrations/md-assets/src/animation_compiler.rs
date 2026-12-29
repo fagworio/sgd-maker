@@ -7,7 +7,7 @@ use sgd_maker_md_gfx::{Tile8x8, TileRef, deduplicate_tiles_with_flips};
 use sgd_maker_md_ir::{IrAnimationCellData, IrDocument};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const ANIMATION_COMPILER_VERSION: &str = "md09.02.v2";
+pub const ANIMATION_COMPILER_VERSION: &str = "md09.02.v3";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompiledAnimationSet {
@@ -220,6 +220,7 @@ fn animation_cell_graphics_ref(
         first_source_tile: u32::try_from(first_source_tile)
             .map_err(|_| "animation cell tile offset overflow")?,
         tile_columns: (cell_size / 8) as u16,
+        sheet_tile_columns: (sheet_width / 8) as u16,
     })
 }
 
@@ -244,6 +245,9 @@ pub struct AnimationGraphicCellRef {
     pub width: u16,
     pub height: u16,
     pub first_source_tile: u32,
+    /// Tile columns in the full source sheet, used to step between cell rows.
+    pub sheet_tile_columns: u16,
+    /// Tile columns inside the selected cell crop.
     pub tile_columns: u16,
 }
 
@@ -286,16 +290,20 @@ pub struct AnimationMemoryPlan {
     pub vram_bytes: usize,
     pub cram_bytes: usize,
     pub dma_bytes_per_full_upload: usize,
-    /// Peak hardware-sprite entries for one authored animation frame, splitting
-    /// cells into the VDP's maximum 32x32-pixel sprite pieces.
-    pub max_sprite_entries_per_animation_frame: usize,
+    /// Peak 32x32-pixel hardware-sprite pieces after splitting each piece by its
+    /// nontransparent source-tile palette banks. Rendering must recompose each
+    /// piece per bank before using this SAT estimate.
+    pub estimated_palette_split_sprite_entries_per_animation_frame: usize,
+    /// Conservative upper bound when each nontransparent source tile uses its
+    /// own 8x8 hardware sprite. This may exceed the VDP's 80-entry SAT limit.
+    pub max_nontransparent_tile_sprites_per_animation_frame: usize,
     /// Mega Drive SAT uses one 8-byte record per hardware sprite entry.
     pub sat_bytes_per_animation_frame: usize,
     /// Conditional Work RAM estimate for a compact 8-byte-per-entry SAT shadow.
     /// The animation runtime has not defined this buffer's ABI yet.
     pub work_ram_sat_staging_bytes_if_compact: usize,
     pub sat_entry_limit: usize,
-    pub sat_fits: bool,
+    pub palette_split_sat_estimate_fits: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -384,26 +392,88 @@ pub fn plan_animation_memory(
         .len()
         .checked_mul(32)
         .ok_or("animation CRAM size overflow")?;
-    let max_sprite_entries_per_animation_frame = compiled
-        .animations
-        .iter()
-        .flat_map(|animation| &animation.frames)
-        .map(|frame| {
-            frame.cells.iter().try_fold(0usize, |sum, cell| {
+    let mut estimated_palette_split_sprite_entries_per_animation_frame = 0usize;
+    let mut max_nontransparent_tile_sprites_per_animation_frame = 0usize;
+    for animation in &compiled.animations {
+        for (frame_index, frame) in animation.frames.iter().enumerate() {
+            let mut palette_split_entries = 0usize;
+            let mut nontransparent_tile_entries = 0usize;
+            for cell in &frame.cells {
                 let Some(graphics) = cell.graphics.as_ref() else {
-                    return Ok(sum);
+                    continue;
                 };
-                let across = usize::from(graphics.width).div_ceil(32);
-                let down = usize::from(graphics.height).div_ceil(32);
-                sum.checked_add(across.checked_mul(down).ok_or("animation SAT count overflow")?)
-                    .ok_or("animation SAT count overflow")
-            })
-        })
-        .collect::<Result<Vec<_>, &str>>()?
-        .into_iter()
-        .max()
-        .unwrap_or(0);
-    let sat_bytes_per_animation_frame = max_sprite_entries_per_animation_frame
+                let family = animation.asset_family.ok_or_else(|| {
+                    format!("animation {} frame {frame_index} has cell graphics without asset family", animation.id)
+                })?;
+                let asset_name = animation.asset_name.as_deref().ok_or_else(|| {
+                    format!("animation {} frame {frame_index} has cell graphics without asset name", animation.id)
+                })?;
+                let atlas = atlases
+                    .iter()
+                    .find(|atlas| atlas.family == family && atlas.asset_name == asset_name)
+                    .ok_or_else(|| {
+                        format!("animation {} frame {frame_index} has no compiled atlas for {:?}/{}", animation.id, family, asset_name)
+                    })?;
+                let tile_width = usize::from(graphics.width / 8);
+                let tile_height = usize::from(graphics.height / 8);
+                let cell_columns = usize::from(graphics.tile_columns);
+                let sheet_columns = usize::from(graphics.sheet_tile_columns);
+                if tile_width != cell_columns || sheet_columns == 0 || cell_columns > sheet_columns {
+                    return Err(format!(
+                        "animation {} frame {frame_index} has invalid cell tile geometry",
+                        animation.id
+                    ));
+                }
+                for chunk_y in (0..tile_height).step_by(4) {
+                    for chunk_x in (0..tile_width).step_by(4) {
+                        let mut palette_banks = BTreeSet::new();
+                        for tile_y in chunk_y..(chunk_y + 4).min(tile_height) {
+                            for tile_x in chunk_x..(chunk_x + 4).min(tile_width) {
+                                let source_index = usize::try_from(graphics.first_source_tile)
+                                    .map_err(|_| "animation source tile offset overflow")?
+                                    .checked_add(
+                                        tile_y
+                                            .checked_mul(sheet_columns)
+                                            .ok_or("animation source tile offset overflow")?,
+                                    )
+                                    .and_then(|index| index.checked_add(tile_x))
+                                    .ok_or("animation source tile offset overflow")?;
+                                let tile_ref = atlas.tile_refs.get(source_index).ok_or_else(|| {
+                                    format!(
+                                        "animation {} frame {frame_index} source tile {source_index} is outside atlas {:?}/{}",
+                                        animation.id, family, asset_name
+                                    )
+                                })?;
+                                let tile = atlas
+                                    .tiles_4bpp
+                                    .get(usize::from(tile_ref.tile_index))
+                                    .ok_or_else(|| {
+                                        format!(
+                                            "animation {} frame {frame_index} tile index {} is outside atlas {:?}/{}",
+                                            animation.id, tile_ref.tile_index, family, asset_name
+                                        )
+                                    })?;
+                                if tile.iter().any(|byte| *byte != 0) {
+                                    palette_banks.insert(tile_ref.palette_index);
+                                    nontransparent_tile_entries = nontransparent_tile_entries
+                                        .checked_add(1)
+                                        .ok_or("animation SAT count overflow")?;
+                                }
+                            }
+                        }
+                        palette_split_entries = palette_split_entries
+                            .checked_add(palette_banks.len())
+                            .ok_or("animation SAT count overflow")?;
+                    }
+                }
+            }
+            estimated_palette_split_sprite_entries_per_animation_frame =
+                estimated_palette_split_sprite_entries_per_animation_frame.max(palette_split_entries);
+            max_nontransparent_tile_sprites_per_animation_frame =
+                max_nontransparent_tile_sprites_per_animation_frame.max(nontransparent_tile_entries);
+        }
+    }
+    let sat_bytes_per_animation_frame = estimated_palette_split_sprite_entries_per_animation_frame
         .checked_mul(8)
         .ok_or("animation SAT byte count overflow")?;
     let sat_entry_limit = crate::optimizer::MD_MAX_SPRITES_TOTAL;
@@ -414,11 +484,13 @@ pub fn plan_animation_memory(
         vram_bytes,
         cram_bytes,
         dma_bytes_per_full_upload: vram_bytes,
-        max_sprite_entries_per_animation_frame,
+        estimated_palette_split_sprite_entries_per_animation_frame,
+        max_nontransparent_tile_sprites_per_animation_frame,
         sat_bytes_per_animation_frame,
         work_ram_sat_staging_bytes_if_compact: sat_bytes_per_animation_frame,
         sat_entry_limit,
-        sat_fits: max_sprite_entries_per_animation_frame <= sat_entry_limit,
+        palette_split_sat_estimate_fits:
+            estimated_palette_split_sprite_entries_per_animation_frame <= sat_entry_limit,
     })
 }
 
@@ -1027,6 +1099,36 @@ mod tests {
         }
     }
 
+    fn opaque_animation_atlas(document: &IrDocument) -> Vec<CompiledAnimationAtlas> {
+        let animation = &document.animations[0];
+        let family = animation_asset_category(animation.large, animation.animation_name.as_deref().unwrap());
+        let (width, height) = animation_sheet_dimensions(family);
+        let tile_count = width / 8 * height / 8;
+        vec![CompiledAnimationAtlas {
+            family,
+            asset_name: animation.animation_name.clone().unwrap(),
+            source_sha256: "fixture".into(),
+            width,
+            height,
+            palette_bgr9: [0; 16],
+            palette_banks_bgr9: vec![[0; 16]; 2],
+            tiles_4bpp: vec![[0; 32], [0x11; 32]],
+            tile_refs: vec![
+                TileRef {
+                    tile_index: 1,
+                    palette_index: 0,
+                    h_flip: false,
+                    v_flip: false,
+                };
+                tile_count
+            ],
+            input_tile_count: tile_count,
+            deduplicated_tile_count: 1,
+            rom_bytes: 32,
+            vram_bytes: 32,
+        }]
+    }
+
     #[test]
     fn preserves_cell_transform_timing_order_and_identity() {
         let out = compile_animations(&fixture()).unwrap();
@@ -1041,6 +1143,7 @@ mod tests {
         assert_eq!(graphics.width, 96);
         assert_eq!(graphics.first_source_tile, 0);
         assert_eq!(graphics.tile_columns, 12);
+        assert_eq!(graphics.sheet_tile_columns, 60);
         assert_eq!(out.animations[0].timings[0].se_name.as_deref(), Some("hit"));
         assert_eq!(out.animations[0].duration_ticks, 1);
         assert!(!out.project_id.is_empty());
@@ -1160,12 +1263,29 @@ mod tests {
         assert_eq!((cell.source_x, cell.source_y, cell.width), (512, 512, 128));
         assert_eq!(cell.first_source_tile, 5_184);
         assert_eq!(cell.tile_columns, 16);
+        assert_eq!(cell.sheet_tile_columns, 80);
         document.animations[0].frames[0].cells[0].cell_id = None;
         assert!(
             compile_animations(&document)
                 .unwrap_err()
                 .contains("active cell without cell_id")
         );
+    }
+
+    #[test]
+    fn maps_battle_cell_rows_using_full_sheet_stride() {
+        let mut document = fixture();
+        document.animations[0].frames[0].cells[0].cell_id = Some(5);
+        let graphics = compile_animations(&document).unwrap().animations[0].frames[0].cells[0]
+            .graphics
+            .clone()
+            .unwrap();
+        assert_eq!(graphics.source_x, 0);
+        assert_eq!(graphics.source_y, 96);
+        assert_eq!(graphics.first_source_tile, 720);
+        assert_eq!(graphics.sheet_tile_columns, 60);
+        assert_eq!(graphics.tile_columns, 12);
+        assert_eq!(graphics.first_source_tile + u32::from(graphics.sheet_tile_columns), 780);
     }
 
     #[test]
@@ -1187,23 +1307,41 @@ mod tests {
 
     #[test]
     fn plans_sat_and_work_ram_for_peak_animation_frame() {
-        let compiled = compile_animations(&fixture()).unwrap();
-        let plan = plan_animation_memory(&[], &compiled).unwrap();
-        assert_eq!(plan.max_sprite_entries_per_animation_frame, 9);
+        let document = fixture();
+        let atlas = opaque_animation_atlas(&document);
+        let compiled = compile_animations(&document).unwrap();
+        let plan = plan_animation_memory(&atlas, &compiled).unwrap();
+        assert_eq!(plan.estimated_palette_split_sprite_entries_per_animation_frame, 9);
+        assert_eq!(plan.max_nontransparent_tile_sprites_per_animation_frame, 144);
         assert_eq!(plan.sat_bytes_per_animation_frame, 72);
         assert_eq!(plan.work_ram_sat_staging_bytes_if_compact, 72);
         assert_eq!(plan.sat_entry_limit, 80);
-        assert!(plan.sat_fits);
+        assert!(plan.palette_split_sat_estimate_fits);
 
         let mut document = fixture();
         let mut cells = document.animations[0].frames[0].cells.clone();
         cells.resize(9, cells[0].clone());
         document.animations[0].frames[0].cells = cells;
+        let atlas = opaque_animation_atlas(&document);
         let compiled = compile_animations(&document).unwrap();
-        let plan = plan_animation_memory(&[], &compiled).unwrap();
-        assert_eq!(plan.max_sprite_entries_per_animation_frame, 81);
+        let plan = plan_animation_memory(&atlas, &compiled).unwrap();
+        assert_eq!(plan.estimated_palette_split_sprite_entries_per_animation_frame, 81);
+        assert_eq!(plan.max_nontransparent_tile_sprites_per_animation_frame, 1_296);
         assert_eq!(plan.sat_bytes_per_animation_frame, 648);
-        assert!(!plan.sat_fits);
+        assert!(!plan.palette_split_sat_estimate_fits);
+    }
+
+    #[test]
+    fn plans_extra_sat_entries_when_one_piece_uses_multiple_palette_banks() {
+        let document = fixture();
+        let mut atlas = opaque_animation_atlas(&document);
+        atlas[0].tile_refs[0].palette_index = 1;
+        let compiled = compile_animations(&document).unwrap();
+
+        let plan = plan_animation_memory(&atlas, &compiled).unwrap();
+
+        assert_eq!(plan.estimated_palette_split_sprite_entries_per_animation_frame, 10);
+        assert_eq!(plan.max_nontransparent_tile_sprites_per_animation_frame, 144);
     }
 
     #[test]
