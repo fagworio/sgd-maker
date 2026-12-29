@@ -872,6 +872,18 @@ pub fn compile_animations(document: &IrDocument) -> Result<CompiledAnimationSet,
         if !ids.insert(animation.id) {
             return Err(format!("duplicate animation id {}", animation.id));
         }
+        if animation.scope.is_some_and(|scope| !(0..=1).contains(&scope)) {
+            return Err(format!(
+                "animation {} has unsupported scope {:?}; expected enum value 0 or 1",
+                animation.id, animation.scope
+            ));
+        }
+        if animation.position.is_some_and(|position| !(0..=2).contains(&position)) {
+            return Err(format!(
+                "animation {} has invalid Y position {:?}; expected enum value 0, 1, or 2",
+                animation.id, animation.position
+            ));
+        }
         let cell_category = animation
             .animation_name
             .as_deref()
@@ -1337,6 +1349,25 @@ mod tests {
             compile_animations(&document)
                 .unwrap_err()
                 .contains("active cell without cell_id")
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_animation_scope_and_position_enums() {
+        let mut document = fixture();
+        document.animations[0].scope = Some(2);
+        assert!(
+            compile_animations(&document)
+                .unwrap_err()
+                .contains("expected enum value 0 or 1")
+        );
+
+        document = fixture();
+        document.animations[0].position = Some(3);
+        assert!(
+            compile_animations(&document)
+                .unwrap_err()
+                .contains("expected enum value 0, 1, or 2")
         );
     }
 
