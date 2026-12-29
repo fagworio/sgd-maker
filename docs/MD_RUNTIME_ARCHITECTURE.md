@@ -100,6 +100,7 @@ flowchart TD
 ## 4. Contrato Compilador ↔ Runtime (ABI v1)
 
 - **Identidade unificada de build:** `scripts/link_build_manifest.py` gera `build/md08_build_manifest.json` (`sgd.md_unified_build_manifest.v1`) vinculando `md06_compile` (`build/md06_assets.h`, `build/md06_budget_report.json`) e `md07_compile` (`build/md07_inventory.h`, `build/md07_budget_report.json`, `res/*.vgm`, `res/*.wav`, `res/resources.res`) ao mesmo `project_id`, `project_revision` e `runtime_abi_version = 1`.
+- **Artefato MD09.02:** o alvo `make assets` também exporta a IR, gera `build/md09_animation_manifest.json` e atlas/refs/PAL.02 em sidecars gzip. O linker vincula seu schema v2, versão do compilador, budget e SHA-256 de cada sidecar ao mesmo projeto/revisão; divergência de identidade ou hash falha o build. Este pacote ainda não é consumido pelo renderer/runtime, portanto não altera o conteúdo da ROM até existir a integração de execução MD09.
 - **Endianness:** m68k big-endian na ROM/SRAM; dados em `md06_assets.h` e `md07_inventory.h` são emitidos como arrays C tipados (`u8`/`u16`/`s16`/`u32`), compilados nativamente pelo `m68k-elf-gcc`.
 - **Formato SRAM preservado:** magic `"SGD7"`, versão `1`, 2 slots × 96 bytes, stride ímpar 2, CRC-16/CCITT — **0 alterações na ABI SRAM**.
 - **IR neutra preservada:** nenhuma informação de hardware Mega Drive foi adicionada em `integrations/md-ir`.

@@ -15,7 +15,7 @@ MD_ASSETS_MANIFEST := $(REPO_ROOT)/integrations/md-assets/Cargo.toml
 MD_IR_MANIFEST := $(REPO_ROOT)/integrations/md-ir/Cargo.toml
 PROJECT_CORE_MANIFEST := $(REPO_ROOT)/crates/project-core/Cargo.toml
 
-.PHONY: all assets build palette-audit clean test-layout test-battle-fsm test-event-vm test-runtime-modules test check-repo-deps
+.PHONY: all assets build palette-audit clean test-layout test-battle-fsm test-event-vm test-runtime-modules test-build-manifest test check-repo-deps
 
 all: assets build
 
@@ -86,7 +86,10 @@ test-runtime-modules:
 		-o "$(TEST_OUT_DIR)/runtime_modules_test"
 	"$(TEST_OUT_DIR)/runtime_modules_test"
 
-test: test-layout test-battle-fsm test-event-vm test-runtime-modules
+test-build-manifest:
+	python3 "$(REPO_ROOT)/scripts/test_link_build_manifest.py"
+
+test: test-layout test-battle-fsm test-event-vm test-runtime-modules test-build-manifest
 
 clean:
 	rm -rf out build
