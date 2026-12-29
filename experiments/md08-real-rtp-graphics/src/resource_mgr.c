@@ -150,6 +150,24 @@ void resource_telemetry_set_vram_usage(ResourceTelemetry *t, u16 tiles_used, u16
     }
 }
 
+u8 resource_md09_add_frame_tile(
+    u16 tile_index,
+    u8 opaque,
+    u16 *tile_indices,
+    u16 *tile_count,
+    u16 capacity
+) {
+    if (!tile_indices || !tile_count || *tile_count > capacity) return 0;
+    if (!opaque) return 1;
+    for (u16 i = 0; i < *tile_count; i++) {
+        if (tile_indices[i] == tile_index) return 1;
+    }
+    if (*tile_count >= capacity) return 0;
+    tile_indices[*tile_count] = tile_index;
+    (*tile_count)++;
+    return 1;
+}
+
 u8 resource_md09_animation_info(u16 animation_id, Md09AnimationInfo *out) {
     if (!out) return 0;
 #if !defined(MD08_RUNTIME_HOST_TEST)
@@ -353,20 +371,18 @@ u8 resource_load_md09_frame_tiles(
                         if (tile[byte] != 0) { opaque = 1; break; }
                     }
                     if (!opaque) continue;
-                    u8 seen = 0;
-                    for (u16 j = 0; j < md09_frame_upload.tile_count; j++) {
-                        if (md09_frame_upload.tile_indices[j] == tile_ref.tile_index) {
-                            seen = 1;
-                            break;
-                        }
-                    }
-                    if (seen) continue;
-                    if (md09_frame_upload.tile_count >= res->md09_animation_vram_capacity
-                        || md09_frame_upload.tile_count >= MD09_MAX_FRAME_UNIQUE_TILES) {
+                    u16 capacity = res->md09_animation_vram_capacity;
+                    if (capacity > MD09_MAX_FRAME_UNIQUE_TILES) capacity = MD09_MAX_FRAME_UNIQUE_TILES;
+                    if (!resource_md09_add_frame_tile(
+                            tile_ref.tile_index,
+                            1,
+                            md09_frame_upload.tile_indices,
+                            &md09_frame_upload.tile_count,
+                            capacity
+                        )) {
                         res->telemetry.md09_atlas_load_failed = 1;
                         return 0;
                     }
-                    md09_frame_upload.tile_indices[md09_frame_upload.tile_count++] = tile_ref.tile_index;
                 }
             }
         }

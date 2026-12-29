@@ -121,6 +121,15 @@ void resource_telemetry_record_load_dma(ResourceTelemetry *t, u16 bytes);
 void resource_telemetry_record_sprites(ResourceTelemetry *t, u8 sprite_count);
 void resource_telemetry_set_vram_usage(ResourceTelemetry *t, u16 tiles_used, u16 limit_tiles);
 
+/* Deduplicates an opaque atlas tile into a bounded per-frame upload set. */
+u8 resource_md09_add_frame_tile(
+    u16 tile_index,
+    u8 opaque,
+    u16 *tile_indices,
+    u16 *tile_count,
+    u16 capacity
+);
+
 /* MD09 compiled animation metadata and one-at-a-time decompressed atlas cache. */
 u8 resource_md09_animation_info(u16 animation_id, Md09AnimationInfo *out);
 u8 resource_md09_frame_info(u16 animation_id, u16 frame_offset, Md09FrameInfo *out);

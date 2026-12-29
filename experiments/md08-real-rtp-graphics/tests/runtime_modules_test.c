@@ -182,6 +182,20 @@ static void test_resource_budgets_and_telemetry(void) {
     assert(md09_peak_frame.end_vram_tile == 1530);
     assert(md09_peak_frame.end_vram_tile < MD_VRAM_BATTLE_TILE_DATA_LIMIT);
 
+    /* MD09 frame sets omit transparent tiles, deduplicate repeats, and fail closed at capacity. */
+    u16 frame_tile_ids[2] = { 0 };
+    u16 frame_tile_count = 0;
+    assert(resource_md09_add_frame_tile(12, 1, frame_tile_ids, &frame_tile_count, 2) == 1);
+    assert(frame_tile_count == 1 && frame_tile_ids[0] == 12);
+    assert(resource_md09_add_frame_tile(12, 1, frame_tile_ids, &frame_tile_count, 2) == 1);
+    assert(frame_tile_count == 1);
+    assert(resource_md09_add_frame_tile(99, 0, frame_tile_ids, &frame_tile_count, 2) == 1);
+    assert(frame_tile_count == 1);
+    assert(resource_md09_add_frame_tile(7, 1, frame_tile_ids, &frame_tile_count, 2) == 1);
+    assert(frame_tile_count == 2 && frame_tile_ids[1] == 7);
+    assert(resource_md09_add_frame_tile(5, 1, frame_tile_ids, &frame_tile_count, 2) == 0);
+    assert(frame_tile_count == 2);
+
     /* Negative test: battle overflow into reserved VDP tables fails closed. */
     BattleVramLayout overflow_bat;
     assert(resource_plan_battle_vram(16, MD_VRAM_BATTLE_TILE_DATA_LIMIT, 950, MD05_MAX_PARTY, 400, 17, 20, 260, &overflow_bat) == 0);
