@@ -435,6 +435,24 @@ static void test_ui_and_battle_pose_helpers(void) {
     assert(battle_scene_select_hero_pose(&bc, 1) == 0);
 }
 
+static void test_battle_md09_animation_request(void) {
+    BattleContext battle = { 0 };
+    u16 animation_id = 0;
+    battle.state = BATTLE_EXECUTE_ACTION;
+    battle.chosen_action = ACT_SKILL;
+    battle.chosen_skill_idx = 0;
+    assert(battle_scene_requested_animation(&battle, &animation_id) == 1);
+    assert(animation_id == 7);
+
+    battle.chosen_action = ACT_ATTACK;
+    assert(battle_scene_requested_animation(&battle, &animation_id) == 0);
+    battle.chosen_action = ACT_SKILL;
+    battle.chosen_skill_idx = MD05_SKILL_COUNT;
+    assert(battle_scene_requested_animation(&battle, &animation_id) == 0);
+    assert(battle_scene_requested_animation(NULL, &animation_id) == 0);
+    assert(battle_scene_requested_animation(&battle, NULL) == 0);
+}
+
 int main(void) {
     test_party_domain();
     test_resource_budgets_and_telemetry();
@@ -442,6 +460,7 @@ int main(void) {
     test_persistence_pack_unpack_abi();
     test_explore_camera_priority_and_movement();
     test_ui_and_battle_pose_helpers();
+    test_battle_md09_animation_request();
     printf("runtime modules: state, resource_mgr, audio_mgr, persistence_mgr, ui_renderer, explore_scene and battle_scene passed\n");
     return 0;
 }

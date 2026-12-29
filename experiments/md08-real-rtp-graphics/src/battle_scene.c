@@ -17,6 +17,17 @@ u8 battle_scene_select_hero_pose(const BattleContext *battle, u8 party_slot) {
     return desired_pose;
 }
 
+u8 battle_scene_requested_animation(const BattleContext *battle, u16 *animation_id) {
+    if (!battle || !animation_id
+        || battle->state != BATTLE_EXECUTE_ACTION
+        || battle->chosen_action != ACT_SKILL
+        || battle->chosen_skill_idx >= MD05_SKILL_COUNT) return 0;
+    const Md05SkillSpec *skill = &md05_skills[battle->chosen_skill_idx];
+    if (!skill->has_animation_id) return 0;
+    *animation_id = skill->animation_id;
+    return 1;
+}
+
 #if !defined(MD08_RUNTIME_HOST_TEST)
 static u8 append_battle_monster(
     const RuntimeState *rt,
@@ -419,15 +430,17 @@ void battle_scene_enter(RuntimeState *rt) {
 
 u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
     battle_step_frame(&rt->battle, joy, rt->prev_joy);
-    if (rt->battle.state == BATTLE_EXECUTE_ACTION
-        && rt->battle.chosen_action == ACT_SKILL
-        && rt->battle.chosen_skill_idx < MD05_SKILL_COUNT
-        && md05_skills[rt->battle.chosen_skill_idx].has_animation_id
+    u16 animation_id;
+    if (battle_scene_requested_animation(&rt->battle, &animation_id)
         && !rt->resources.telemetry.md09_atlas_load_failed) {
-        (void)resource_load_md09_animation(
+        /* First-frame DMA is staged during the action; frame rendering is a separate MD09 step. */
+        if (resource_load_md09_frame_tiles(
             &rt->resources,
-            md05_skills[rt->battle.chosen_skill_idx].animation_id
-        );
+            animation_id,
+            0
+        ) == 0u) {
+            rt->resources.telemetry.md09_atlas_load_failed = 1;
+        }
     }
     if (rt->battle.state == BATTLE_EXIT) {
         u8 any_alive = 0;

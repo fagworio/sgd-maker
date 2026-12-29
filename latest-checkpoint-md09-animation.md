@@ -74,3 +74,10 @@
 - **Commit:** `0a9bd404fe1d3849c38fc248124dfd8e2a6d434f` (`feat(md09): preserve animation scope and position`); sem push.
 - **Follow-up commit:** `bd5ee2337008432890ae0b42f3f674a7e9cf6b66` (`fix(md09): reject invalid animation scope values`); teste negativo de enum passou; sem push.
 - **Planner C:** `resource_md09_add_frame_tile()` agora é exercitado por teste host para transparência, deduplicação e overflow sem mutação parcial. `make test` passou e `make build` repetiu ROM `538971cca0482829aa2f5652bd839a1a0febf6f38b642c956dcdf2ac97191c84`. O hash idêntico mostra que o helper permanece não referenciado e removido pelo linker; ainda não existe upload/playback ativo.
+
+## Continuação: preload do frame 0 por skill no runtime (2026-12-29)
+
+- `battle_scene_requested_animation()` extraiu/testa a decisão de skill e retorna ID quando a ação pede animação. `battle_scene_step_frame()` agora pede `resource_load_md09_frame_tiles(animation_id, 0)` durante essa ação. O frame 0 é o único carregado até agora; nada o desenha na tela.
+- Cada chamada monta no máximo 128 tiles em staging `u32[128][8]` (4.096 B) e emite uma única chamada DMA; conjuntos maiores continuam na próxima iteração. Isso evita uma chamada DMA individual por tile. `m68k-elf-size` reporta text `745728`, data `72`, BSS `47570`; `md09_frame_upload_staging` aparece no mapa de símbolos. Esse orçamento BSS não prova margem de stack em execução.
+- `make test` passou (runtime C, layout, FSM, event VM, 7 linker e 4 emitter); `make build` passou com ROM SHA-256 `041771a133158352d60a6b1d8765cce729d1f336f48c6dd75c6e3d3788ca3512`. O build mudou de hash com o caminho de upload agora referenciado, mas não há readback VDP, renderização nem captura visual.
+- Falta selecionar/renderizar a timeline completa, compor células com posição/scope/zoom/tom/transparência, reproduzir áudio/flash/shake e homologar SAT/scanline/DMA. BlastEm/Test Play e LAB-A..L seguem pendentes; objetivo continua `IN_PROGRESS`.

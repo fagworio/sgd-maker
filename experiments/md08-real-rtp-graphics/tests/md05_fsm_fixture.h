@@ -86,7 +86,7 @@ static const Md05ActorSpec md05_actors[MD05_ACTOR_COUNT] = {
 };
 
 static const Md05SkillSpec md05_skills[MD05_SKILL_COUNT] = {
-    { "TestSpell", 0, 4, 20, 100, 0, 3, 4, 2, 0, 0, 0 }
+    { "TestSpell", 0, 4, 20, 100, 0, 3, 4, 2, 0, 7, 1 }
 };
 
 static const Md05StateSpec md05_states[MD05_STATE_COUNT] = {

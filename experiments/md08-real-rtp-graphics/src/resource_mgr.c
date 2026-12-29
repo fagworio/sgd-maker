@@ -3,8 +3,10 @@
 #if !defined(MD08_RUNTIME_HOST_TEST)
 #include "../build/md09_runtime_assets.h"
 #define MD09_NO_ATLAS 0xFFFFu
+#define MD09_FRAME_UPLOAD_TILES_PER_CALL 128u
 static u8 md09_cached_tiles[MD09_MAX_ATLAS_TILE_BYTES];
 static u8 md09_cached_refs[MD09_MAX_ATLAS_REF_BYTES];
+static u32 md09_frame_upload_staging[MD09_FRAME_UPLOAD_TILES_PER_CALL][8];
 static u16 md09_cached_atlas_index = MD09_NO_ATLAS;
 static struct {
     u16 animation_id;
@@ -391,7 +393,7 @@ u8 resource_load_md09_frame_tiles(
 
     if (md09_frame_upload.upload_cursor < md09_frame_upload.tile_count) {
         u16 count = (u16)(md09_frame_upload.tile_count - md09_frame_upload.upload_cursor);
-        if (count > MD_ASSET_DMA_TILES_PER_FRAME) count = MD_ASSET_DMA_TILES_PER_FRAME;
+        if (count > MD09_FRAME_UPLOAD_TILES_PER_CALL) count = MD09_FRAME_UPLOAD_TILES_PER_CALL;
         for (u16 i = 0; i < count; i++) {
             u16 source_tile = md09_frame_upload.tile_indices[md09_frame_upload.upload_cursor + i];
             const u8 *tile = resource_md09_tile_data(source_tile);
@@ -400,13 +402,14 @@ u8 resource_load_md09_frame_tiles(
                 res->telemetry.md09_atlas_load_failed = 1;
                 return 0;
             }
-            VDP_loadTileData(
-                (const u32 *)tile,
-                (u16)(res->md09_animation_vram_tile + md09_frame_upload.upload_cursor + i),
-                1,
-                DMA
-            );
+            memcpy(md09_frame_upload_staging[i], tile, MD_VRAM_TILE_BYTES);
         }
+        VDP_loadTileData(
+            md09_frame_upload_staging[0],
+            (u16)(res->md09_animation_vram_tile + md09_frame_upload.upload_cursor),
+            count,
+            DMA
+        );
         u16 bytes = (u16)(count * MD_VRAM_TILE_BYTES);
         resource_telemetry_record_dma(&res->telemetry, bytes);
         md09_frame_upload.upload_cursor = (u16)(md09_frame_upload.upload_cursor + count);

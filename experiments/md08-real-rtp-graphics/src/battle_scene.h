@@ -5,6 +5,7 @@
 
 /* Pure battle pose selector (host-testable). */
 u8 battle_scene_select_hero_pose(const BattleContext *battle, u8 party_slot);
+u8 battle_scene_requested_animation(const BattleContext *battle, u16 *animation_id);
 
 #if !defined(MD08_RUNTIME_HOST_TEST)
 void battle_scene_enter(RuntimeState *rt);
