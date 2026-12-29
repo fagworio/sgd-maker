@@ -1,0 +1,1298 @@
+use crate::{
+    AssetCategory, DecodedAssetImage, ResourceResolver, extract_battlecharset_pose_48x48,
+    quantize_to_md_palette15_local_contrast,
+};
+use serde::{Deserialize, Serialize};
+use sgd_maker_md_gfx::{Tile8x8, TileRef, deduplicate_tiles_with_flips};
+use sgd_maker_md_ir::{IrAnimationCellData, IrDocument};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const ANIMATION_COMPILER_VERSION: &str = "md09.02.v2";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledAnimationSet {
+    pub compiler_version: String,
+    pub project_id: String,
+    pub project_revision: String,
+    pub animations: Vec<CompiledAnimation>,
+    pub battler_animations: Vec<CompiledBattlerAnimation>,
+    pub references: CompiledAnimationReferences,
+    pub diagnostics: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct CompiledAnimationReferences {
+    pub actors: Vec<ActorAnimationReference>,
+    pub classes: Vec<ClassAnimationReference>,
+    pub items: Vec<ItemAnimationReference>,
+    pub skills: Vec<SkillAnimationReference>,
+    pub states: Vec<StateAnimationReference>,
+    pub enemies: Vec<EnemyAnimationReference>,
+    pub troops: Vec<TroopAnimationReference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActorAnimationReference {
+    pub actor_id: u32,
+    pub class_id: Option<u32>,
+    pub battler_animation_id: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassAnimationReference {
+    pub class_id: u32,
+    pub battler_animation_id: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemAnimationReference {
+    pub item_id: u32,
+    pub animation_id: Option<u32>,
+    pub weapon_animation: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillAnimationReference {
+    pub skill_id: u32,
+    pub animation_id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StateAnimationReference {
+    pub state_id: u32,
+    pub battler_animation_id: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnemyAnimationReference {
+    pub enemy_id: u32,
+    pub battler_name: Option<String>,
+    pub battler_hue: Option<i32>,
+    pub transparent: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TroopAnimationReference {
+    pub troop_id: u32,
+    pub members: Vec<TroopAnimationMemberReference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TroopAnimationMemberReference {
+    pub member_id: u32,
+    pub enemy_id: u32,
+    pub x: i32,
+    pub y: i32,
+    pub invisible: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledBattlerAnimation {
+    pub id: u32,
+    pub name: String,
+    pub speed: Option<i32>,
+    pub poses: Vec<CompiledBattlerPose>,
+    pub weapons: Vec<CompiledBattleWeapon>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledBattlerPose {
+    pub id: Option<u32>,
+    pub name: Option<String>,
+    pub asset_name: Option<String>,
+    pub asset_index: Option<i32>,
+    pub animation_type: Option<i32>,
+    pub battle_animation_id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledBattleWeapon {
+    pub id: Option<u32>,
+    pub name: Option<String>,
+    pub asset_name: Option<String>,
+    pub asset_index: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledAnimation {
+    pub id: u32,
+    pub name: String,
+    pub asset_name: Option<String>,
+    pub asset_family: Option<AssetCategory>,
+    pub duration_ticks: u32,
+    pub frames: Vec<CompiledAnimationFrame>,
+    pub timings: Vec<sgd_maker_md_ir::IrAnimationTiming>,
+}
+
+/// Resolve all common-animation sheets using the explicit RM2K3 `large` flag.
+pub fn resolve_animation_graphics(
+    document: &IrDocument,
+    resolver: &ResourceResolver,
+) -> Result<Vec<CompiledBattlerGraphic>, String> {
+    let mut graphics = Vec::new();
+    for animation in &document.animations {
+        let Some(name) = animation.animation_name.as_deref() else {
+            let has_visual_cells = animation
+                .frames
+                .iter()
+                .any(|frame| frame.cells.iter().any(|cell| cell.valid.unwrap_or(0) != 0));
+            if has_visual_cells || !animation.timings.is_empty() {
+                return Err(format!(
+                    "animation {} has active cells or timings but no required animation_name",
+                    animation.id
+                ));
+            }
+            continue;
+        };
+        let category = animation_asset_category(animation.large, name);
+        let image = resolver
+            .load_indexed_image(category, name)
+            .map_err(|error| {
+                format!(
+                    "required {:?} graphic '{}' for animation {}: {error}",
+                    category, name, animation.id
+                )
+            })?;
+        if image.width == 0 || image.height == 0 {
+            return Err(format!(
+                "{:?} graphic '{}' for animation {} is empty",
+                category, name, animation.id
+            ));
+        }
+        let expected = animation_sheet_dimensions(category);
+        if (image.width, image.height) != expected {
+            return Err(format!(
+                "{:?} graphic '{}' for animation {} has dimensions {}x{}, expected {}x{}",
+                category, name, animation.id, image.width, image.height, expected.0, expected.1
+            ));
+        }
+        graphics.push(compiled_battler_graphic(&image));
+    }
+    Ok(graphics)
+}
+
+fn animation_asset_category(large: Option<bool>, name: &str) -> AssetCategory {
+    if name.to_ascii_lowercase().starts_with("battle2/") {
+        AssetCategory::Battle2
+    } else if name.to_ascii_lowercase().starts_with("battle/") {
+        AssetCategory::Battle
+    } else if large == Some(true) {
+        AssetCategory::Battle2
+    } else {
+        AssetCategory::Battle
+    }
+}
+
+fn animation_sheet_dimensions(category: AssetCategory) -> (usize, usize) {
+    match category {
+        AssetCategory::Battle => (480, 480),
+        AssetCategory::Battle2 => (640, 640),
+        _ => (0, 0),
+    }
+}
+
+fn animation_cell_graphics_ref(
+    cell_id: i32,
+    category: AssetCategory,
+) -> Result<AnimationGraphicCellRef, String> {
+    if !(0..25).contains(&cell_id) {
+        return Err(format!("animation cell index {cell_id} is outside 0..25"));
+    }
+    let (sheet_width, _) = animation_sheet_dimensions(category);
+    let cell_size = match category {
+        AssetCategory::Battle => 96usize,
+        AssetCategory::Battle2 => 128usize,
+        _ => return Err(format!("unsupported animation graphic family {category:?}")),
+    };
+    let cell_id = cell_id as usize;
+    let x = (cell_id % 5) * cell_size;
+    let y = (cell_id / 5) * cell_size;
+    let first_source_tile = (y / 8)
+        .checked_mul(sheet_width / 8)
+        .and_then(|row| row.checked_add(x / 8))
+        .ok_or("animation cell source tile offset overflow")?;
+    Ok(AnimationGraphicCellRef {
+        cell_id: cell_id as u8,
+        source_x: u16::try_from(x).map_err(|_| "animation cell x offset overflow")?,
+        source_y: u16::try_from(y).map_err(|_| "animation cell y offset overflow")?,
+        width: cell_size as u16,
+        height: cell_size as u16,
+        first_source_tile: u32::try_from(first_source_tile)
+            .map_err(|_| "animation cell tile offset overflow")?,
+        tile_columns: (cell_size / 8) as u16,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledAnimationFrame {
+    pub source_frame_id: Option<u32>,
+    pub cells: Vec<CompiledAnimationCell>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledAnimationCell {
+    pub source: IrAnimationCellData,
+    pub graphics: Option<AnimationGraphicCellRef>,
+}
+
+/// Geometry linking an RM2K3 cell ID to the sheet and row-major 8x8 tile atlas.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnimationGraphicCellRef {
+    pub cell_id: u8,
+    pub source_x: u16,
+    pub source_y: u16,
+    pub width: u16,
+    pub height: u16,
+    pub first_source_tile: u32,
+    pub tile_columns: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledBattlerGraphic {
+    pub family: AssetCategory,
+    pub asset_name: String,
+    pub source_sha256: String,
+    pub width: usize,
+    pub height: usize,
+    pub palette_rgb: Vec<[u8; 3]>,
+    pub indices: Vec<u8>,
+    pub origin: crate::AssetOrigin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledAnimationAtlas {
+    pub family: AssetCategory,
+    pub asset_name: String,
+    pub source_sha256: String,
+    pub width: usize,
+    pub height: usize,
+    pub palette_bgr9: [u16; 16],
+    /// Distinct CRAM banks referenced by this atlas; empty means `palette_bgr9` only.
+    #[serde(default)]
+    pub palette_banks_bgr9: Vec<[u16; 16]>,
+    pub tiles_4bpp: Vec<[u8; 32]>,
+    pub tile_refs: Vec<TileRef>,
+    pub input_tile_count: usize,
+    pub deduplicated_tile_count: usize,
+    pub rom_bytes: usize,
+    pub vram_bytes: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnimationMemoryPlan {
+    pub atlas_count: usize,
+    pub unique_tiles: usize,
+    pub rom_bytes: usize,
+    pub vram_bytes: usize,
+    pub cram_bytes: usize,
+    pub dma_bytes_per_full_upload: usize,
+    /// Peak hardware-sprite entries for one authored animation frame, splitting
+    /// cells into the VDP's maximum 32x32-pixel sprite pieces.
+    pub max_sprite_entries_per_animation_frame: usize,
+    /// Mega Drive SAT uses one 8-byte record per hardware sprite entry.
+    pub sat_bytes_per_animation_frame: usize,
+    /// Conditional Work RAM estimate for a compact 8-byte-per-entry SAT shadow.
+    /// The animation runtime has not defined this buffer's ABI yet.
+    pub work_ram_sat_staging_bytes_if_compact: usize,
+    pub sat_entry_limit: usize,
+    pub sat_fits: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledMonsterGraphic {
+    pub enemy_id: u32,
+    pub enemy_name: String,
+    pub asset_name: String,
+    pub battler_hue: Option<i32>,
+    pub transparent: Option<bool>,
+    pub source_sha256: String,
+    pub width: usize,
+    pub height: usize,
+    pub palette_rgb: Vec<[u8; 3]>,
+    pub indices: Vec<u8>,
+    pub origin: crate::AssetOrigin,
+}
+
+pub fn resolve_monster_graphics(
+    document: &IrDocument,
+    resolver: &ResourceResolver,
+) -> Result<Vec<CompiledMonsterGraphic>, String> {
+    let mut output = Vec::new();
+    for enemy in &document.enemies {
+        let Some(name) = enemy
+            .battler_name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+        else {
+            continue;
+        };
+        if enemy
+            .battler_hue
+            .is_some_and(|hue| !(0..=359).contains(&hue))
+        {
+            return Err(format!(
+                "enemy {} ({}) has invalid monster hue {:?}",
+                enemy.id, enemy.name, enemy.battler_hue
+            ));
+        }
+        let image = resolver
+            .load_indexed_image(AssetCategory::Monster, name)
+            .map_err(|error| {
+                format!(
+                    "required Monster '{}' for enemy {}: {error}",
+                    name, enemy.id
+                )
+            })?;
+        output.push(CompiledMonsterGraphic {
+            enemy_id: enemy.id,
+            enemy_name: enemy.name.clone(),
+            asset_name: name.to_owned(),
+            battler_hue: enemy.battler_hue,
+            transparent: enemy.transparent,
+            source_sha256: image.source_sha256,
+            width: image.width,
+            height: image.height,
+            palette_rgb: image.palette_rgb,
+            indices: image.indices,
+            origin: image.origin,
+        });
+    }
+    Ok(output)
+}
+
+pub fn plan_animation_memory(
+    atlases: &[CompiledAnimationAtlas],
+    compiled: &CompiledAnimationSet,
+) -> Result<AnimationMemoryPlan, String> {
+    let unique_tiles = atlases.iter().try_fold(0usize, |sum, atlas| {
+        sum.checked_add(atlas.deduplicated_tile_count)
+            .ok_or("animation tile count overflow")
+    })?;
+    let rom_bytes = unique_tiles
+        .checked_mul(32)
+        .ok_or("animation ROM size overflow")?;
+    let vram_bytes = rom_bytes;
+    let mut palettes = BTreeSet::new();
+    for atlas in atlases {
+        if atlas.palette_banks_bgr9.is_empty() {
+            palettes.insert(atlas.palette_bgr9);
+        } else {
+            palettes.extend(atlas.palette_banks_bgr9.iter().copied());
+        }
+    }
+    let cram_bytes = palettes
+        .len()
+        .checked_mul(32)
+        .ok_or("animation CRAM size overflow")?;
+    let max_sprite_entries_per_animation_frame = compiled
+        .animations
+        .iter()
+        .flat_map(|animation| &animation.frames)
+        .map(|frame| {
+            frame.cells.iter().try_fold(0usize, |sum, cell| {
+                let Some(graphics) = cell.graphics.as_ref() else {
+                    return Ok(sum);
+                };
+                let across = usize::from(graphics.width).div_ceil(32);
+                let down = usize::from(graphics.height).div_ceil(32);
+                sum.checked_add(across.checked_mul(down).ok_or("animation SAT count overflow")?)
+                    .ok_or("animation SAT count overflow")
+            })
+        })
+        .collect::<Result<Vec<_>, &str>>()?
+        .into_iter()
+        .max()
+        .unwrap_or(0);
+    let sat_bytes_per_animation_frame = max_sprite_entries_per_animation_frame
+        .checked_mul(8)
+        .ok_or("animation SAT byte count overflow")?;
+    let sat_entry_limit = crate::optimizer::MD_MAX_SPRITES_TOTAL;
+    Ok(AnimationMemoryPlan {
+        atlas_count: atlases.len(),
+        unique_tiles,
+        rom_bytes,
+        vram_bytes,
+        cram_bytes,
+        dma_bytes_per_full_upload: vram_bytes,
+        max_sprite_entries_per_animation_frame,
+        sat_bytes_per_animation_frame,
+        work_ram_sat_staging_bytes_if_compact: sat_bytes_per_animation_frame,
+        sat_entry_limit,
+        sat_fits: max_sprite_entries_per_animation_frame <= sat_entry_limit,
+    })
+}
+
+pub fn compile_animation_atlas(
+    image: &CompiledBattlerGraphic,
+) -> Result<CompiledAnimationAtlas, String> {
+    if image.width == 0
+        || image.height == 0
+        || !image.width.is_multiple_of(8)
+        || !image.height.is_multiple_of(8)
+    {
+        return Err(format!(
+            "animation asset '{}' dimensions {}x{} must be non-zero multiples of 8",
+            image.asset_name, image.width, image.height
+        ));
+    }
+    if image.indices.len()
+        != image
+            .width
+            .checked_mul(image.height)
+            .ok_or("animation asset dimensions overflow")?
+    {
+        return Err(format!(
+            "animation asset '{}' has inconsistent indexed pixel buffer",
+            image.asset_name
+        ));
+    }
+    let (palette, remapped) = quantize_to_md_palette15_local_contrast(
+        &image.palette_rgb,
+        &image.indices,
+        image.width,
+        image.height,
+    )?;
+    let mut tiles = Vec::with_capacity((image.width / 8) * (image.height / 8));
+    for y in (0..image.height).step_by(8) {
+        for x in (0..image.width).step_by(8) {
+            let mut bytes = [0u8; 32];
+            for row in 0..8 {
+                for pair in 0..4 {
+                    let left = remapped[(y + row) * image.width + x + pair * 2];
+                    let right = remapped[(y + row) * image.width + x + pair * 2 + 1];
+                    if left > 15 || right > 15 {
+                        return Err(format!(
+                            "animation asset '{}' remap exceeds 4bpp",
+                            image.asset_name
+                        ));
+                    }
+                    bytes[row * 4 + pair] = (left << 4) | right;
+                }
+            }
+            tiles.push((Tile8x8 { bytes }, 0));
+        }
+    }
+    let deduplicated = deduplicate_tiles_with_flips(&tiles);
+    let tile_bytes = deduplicated
+        .unique_tiles
+        .iter()
+        .map(|tile| tile.bytes)
+        .collect::<Vec<_>>();
+    let unique_count = tile_bytes.len();
+    let size = unique_count
+        .checked_mul(32)
+        .ok_or("animation atlas byte size overflow")?;
+    Ok(CompiledAnimationAtlas {
+        family: image.family,
+        asset_name: image.asset_name.clone(),
+        source_sha256: image.source_sha256.clone(),
+        width: image.width,
+        height: image.height,
+        palette_bgr9: palette.colors,
+        palette_banks_bgr9: Vec::new(),
+        tiles_4bpp: tile_bytes,
+        tile_refs: deduplicated.tile_refs,
+        input_tile_count: tiles.len(),
+        deduplicated_tile_count: unique_count,
+        rom_bytes: size,
+        vram_bytes: size,
+    })
+}
+
+/// Builds an atlas from indices already assigned by PAL.02, preserving each tile's CRAM bank.
+pub fn compile_animation_atlas_pal02(
+    image: &DecodedAssetImage,
+    banks_by_source_tile: &BTreeMap<u16, u8>,
+    palette_banks: &[[u16; 16]],
+) -> Result<CompiledAnimationAtlas, String> {
+    if palette_banks.len() != 4
+        || image.width == 0
+        || image.height == 0
+        || !image.width.is_multiple_of(8)
+        || !image.height.is_multiple_of(8)
+        || image.indices.len()
+            != image
+                .width
+                .checked_mul(image.height)
+                .ok_or("animation dimensions overflow")?
+    {
+        return Err(format!(
+            "PAL.02 image '{}' has invalid indexed dimensions",
+            image.name
+        ));
+    }
+    let mut tiles = Vec::with_capacity((image.width / 8) * (image.height / 8));
+    for ty in 0..image.height / 8 {
+        for tx in 0..image.width / 8 {
+            let index = ty * (image.width / 8) + tx;
+            let source_tile = u16::try_from(index)
+                .map_err(|_| format!("asset '{}' exceeds 65535 source tiles", image.name))?;
+            let bank = *banks_by_source_tile.get(&source_tile).ok_or_else(|| {
+                format!(
+                    "PAL.02 omitted bank for '{}' source tile {source_tile}",
+                    image.name
+                )
+            })?;
+            if bank >= 4 {
+                return Err(format!(
+                    "PAL.02 assigned invalid bank {bank} to '{}' tile {source_tile}",
+                    image.name
+                ));
+            }
+            let mut bytes = [0u8; 32];
+            for y in 0..8 {
+                for pair in 0..4 {
+                    let l = image.indices[(ty * 8 + y) * image.width + tx * 8 + pair * 2];
+                    let r = image.indices[(ty * 8 + y) * image.width + tx * 8 + pair * 2 + 1];
+                    if l > 15 || r > 15 {
+                        return Err(format!(
+                            "PAL.02 output index exceeds 4bpp in '{}' tile {source_tile}",
+                            image.name
+                        ));
+                    }
+                    bytes[y * 4 + pair] = (l << 4) | r;
+                }
+            }
+            tiles.push((Tile8x8 { bytes }, bank));
+        }
+    }
+    let dedup = deduplicate_tiles_with_flips(&tiles);
+    let unique = dedup
+        .unique_tiles
+        .iter()
+        .map(|t| t.bytes)
+        .collect::<Vec<_>>();
+    let size = unique
+        .len()
+        .checked_mul(32)
+        .ok_or("PAL.02 atlas size overflow")?;
+    Ok(CompiledAnimationAtlas {
+        family: image.category,
+        asset_name: image.name.clone(),
+        source_sha256: image.source_sha256.clone(),
+        width: image.width,
+        height: image.height,
+        palette_bgr9: [0; 16],
+        palette_banks_bgr9: palette_banks.to_vec(),
+        tiles_4bpp: unique,
+        tile_refs: dedup.tile_refs,
+        input_tile_count: tiles.len(),
+        deduplicated_tile_count: dedup.unique_tiles_count,
+        rom_bytes: size,
+        vram_bytes: size,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractedBattleCharPose {
+    pub battler_animation_id: u32,
+    pub pose_id: Option<u32>,
+    pub asset_name: String,
+    pub pose_row: usize,
+    pub frames_48x48: Vec<Vec<u8>>,
+    pub source_sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractedBattleWeapon {
+    pub battler_animation_id: u32,
+    pub weapon_id: Option<u32>,
+    pub asset_name: String,
+    pub weapon_index: usize,
+    pub frames_24x24: Vec<Vec<u8>>,
+    pub source_sha256: String,
+}
+
+/// Extract independent 24x24 weapon graphics from the RM2K3 BattleWeapon sheet.
+pub fn extract_battle_weapons(
+    document: &IrDocument,
+    resolver: &ResourceResolver,
+) -> Result<Vec<ExtractedBattleWeapon>, String> {
+    let mut output = Vec::new();
+    for animation in &document.battler_animations {
+        for weapon in &animation.weapons {
+            let Some(asset_name) = weapon.weapon_name.as_deref() else {
+                continue;
+            };
+            let index = weapon.weapon_index.ok_or_else(|| {
+                format!(
+                    "battler animation {} weapon {:?} references '{}' without weapon_index",
+                    animation.id, weapon.id, asset_name
+                )
+            })?;
+            let index = usize::try_from(index).map_err(|_| {
+                format!(
+                    "battler animation {} weapon {:?} has invalid BattleWeapon index {index}",
+                    animation.id, weapon.id
+                )
+            })?;
+            let image = resolver
+                .load_indexed_image(AssetCategory::Weapon, asset_name)
+                .map_err(|error| {
+                    format!(
+                        "required BattleWeapon '{}' for battler animation {} weapon {:?}: {error}",
+                        asset_name, animation.id, weapon.id
+                    )
+                })?;
+            const CELL: usize = 24;
+            let columns = image.width / CELL;
+            let rows = image.height / CELL;
+            let count = columns
+                .checked_mul(rows)
+                .ok_or("BattleWeapon sheet dimensions overflow")?;
+            if index >= count {
+                return Err(format!(
+                    "BattleWeapon '{}' index {index} is outside {}x{} sheet grid {}x{}",
+                    asset_name, image.width, image.height, columns, rows
+                ));
+            }
+            let x = (index % columns) * CELL;
+            let y = (index / columns) * CELL;
+            let mut pixels = vec![0; CELL * CELL];
+            for row in 0..CELL {
+                let src = (y + row) * image.width + x;
+                pixels[row * CELL..(row + 1) * CELL]
+                    .copy_from_slice(&image.indices[src..src + CELL]);
+            }
+            output.push(ExtractedBattleWeapon {
+                battler_animation_id: animation.id,
+                weapon_id: weapon.id,
+                asset_name: asset_name.to_owned(),
+                weapon_index: index,
+                frames_24x24: vec![pixels],
+                source_sha256: image.source_sha256,
+            });
+        }
+    }
+    Ok(output)
+}
+
+/// Resolve and extract every BattleCharSet pose declared by the IR, preserving all three frames.
+pub fn extract_battlecharset_poses(
+    document: &IrDocument,
+    resolver: &ResourceResolver,
+) -> Result<Vec<ExtractedBattleCharPose>, String> {
+    let mut output = Vec::new();
+    for animation in &document.battler_animations {
+        for pose in &animation.poses {
+            let Some(asset_name) = pose.battler_name.as_deref() else {
+                continue;
+            };
+            let row = pose.battler_index.ok_or_else(|| {
+                format!(
+                    "battler animation {} pose {:?} references '{}' without battler_index",
+                    animation.id, pose.id, asset_name
+                )
+            })?;
+            let row = usize::try_from(row).map_err(|_| {
+                format!(
+                    "battler animation {} pose {:?} has invalid BattleCharSet row {row}",
+                    animation.id, pose.id
+                )
+            })?;
+            let image = resolver
+                .load_indexed_image(AssetCategory::BattleCharSet, asset_name)
+                .map_err(|error| {
+                    format!(
+                        "required BattleCharSet '{}' for battler animation {} pose {:?}: {error}",
+                        asset_name, animation.id, pose.id
+                    )
+                })?;
+            let mut frames = Vec::with_capacity(3);
+            for frame in 0..3 {
+                let pixels = extract_battlecharset_pose_48x48(&image, row, frame)?;
+                frames.push(pixels.to_vec());
+            }
+            output.push(ExtractedBattleCharPose {
+                battler_animation_id: animation.id,
+                pose_id: pose.id,
+                asset_name: asset_name.to_owned(),
+                pose_row: row,
+                frames_48x48: frames,
+                source_sha256: image.source_sha256,
+            });
+        }
+    }
+    Ok(output)
+}
+
+pub fn compiled_battler_graphic(image: &DecodedAssetImage) -> CompiledBattlerGraphic {
+    CompiledBattlerGraphic {
+        family: image.category,
+        asset_name: image.name.clone(),
+        source_sha256: image.source_sha256.clone(),
+        width: image.width,
+        height: image.height,
+        palette_rgb: image.palette_rgb.clone(),
+        indices: image.indices.clone(),
+        origin: image.origin.clone(),
+    }
+}
+
+/// Compile the animation portion of an IR document while preserving source ordering and values.
+/// Invalid cell references and malformed indices fail the whole compilation.
+pub fn compile_animations(document: &IrDocument) -> Result<CompiledAnimationSet, String> {
+    let mut ids = BTreeSet::new();
+    let mut animations = Vec::with_capacity(document.animations.len());
+    for animation in &document.animations {
+        if !ids.insert(animation.id) {
+            return Err(format!("duplicate animation id {}", animation.id));
+        }
+        let cell_category = animation
+            .animation_name
+            .as_deref()
+            .map(|name| animation_asset_category(animation.large, name));
+        let mut duration = 0_u32;
+        let mut frames = Vec::with_capacity(animation.frames.len());
+        for (frame_index, frame) in animation.frames.iter().enumerate() {
+            let mut cells = Vec::with_capacity(frame.cells.len());
+            for cell in &frame.cells {
+                if let Some(valid) = cell.valid
+                    && valid != 0
+                    && valid != 1
+                {
+                    return Err(format!(
+                        "animation {} frame {} has invalid cell valid flag {valid}",
+                        animation.id, frame_index
+                    ));
+                }
+                if let Some(cell_id) = cell.cell_id && cell_id < 0 {
+                    return Err(format!(
+                        "animation {} frame {} has negative cell index {cell_id}",
+                        animation.id, frame_index
+                    ));
+                }
+                let graphics = if cell.valid == Some(1) {
+                    let cell_id = cell.cell_id.ok_or_else(|| {
+                        format!(
+                            "animation {} frame {} has an active cell without cell_id",
+                            animation.id, frame_index
+                        )
+                    })?;
+                    let category = cell_category.ok_or_else(|| {
+                        format!(
+                            "animation {} frame {} has an active cell without animation asset",
+                            animation.id, frame_index
+                        )
+                    })?;
+                    Some(animation_cell_graphics_ref(cell_id, category).map_err(|error| {
+                        format!("animation {} frame {}: {error}", animation.id, frame_index)
+                    })?)
+                } else {
+                    None
+                };
+                cells.push(CompiledAnimationCell { source: cell.clone(), graphics });
+            }
+            frames.push(CompiledAnimationFrame {
+                source_frame_id: frame.id,
+                cells,
+            });
+            duration = duration
+                .checked_add(1)
+                .ok_or_else(|| format!("animation {} duration overflow", animation.id))?;
+        }
+        for timing in &animation.timings {
+            let frame = timing.frame.ok_or_else(|| {
+                format!("animation {} has timing without frame index", animation.id)
+            })?;
+            // Timings may extend beyond the last authored graphic frame and still
+            // contribute to the runtime duration (observed in the QA fixture).
+            if frame < 0 {
+                return Err(format!(
+                    "animation {} timing has negative frame {frame}",
+                    animation.id
+                ));
+            }
+            duration = duration.max(frame as u32);
+        }
+        let asset_name = animation.animation_name.clone();
+        if asset_name
+            .as_deref()
+            .is_some_and(|name| name.trim().is_empty())
+        {
+            return Err(format!(
+                "animation {} has an empty required asset name",
+                animation.id
+            ));
+        }
+        animations.push(CompiledAnimation {
+            id: animation.id,
+            name: animation.name.clone(),
+            asset_name,
+            asset_family: cell_category,
+            duration_ticks: duration,
+            frames,
+            timings: animation.timings.clone(),
+        });
+    }
+    let battler_animations = document
+        .battler_animations
+        .iter()
+        .map(|animation| {
+            let poses = animation
+                .poses
+                .iter()
+                .map(|pose| {
+                    if pose.battler_index.is_some_and(|index| index < 0) {
+                        return Err(format!(
+                            "battler animation {} pose {:?} has negative BattleCharSet index",
+                            animation.id, pose.id
+                        ));
+                    }
+                    Ok(CompiledBattlerPose {
+                        id: pose.id,
+                        name: pose.name.clone(),
+                        asset_name: pose.battler_name.clone(),
+                        asset_index: pose.battler_index,
+                        animation_type: pose.animation_type,
+                        battle_animation_id: pose.battle_animation_id,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let weapons = animation
+                .weapons
+                .iter()
+                .map(|weapon| {
+                    if weapon.weapon_index.is_some_and(|index| index < 0) {
+                        return Err(format!(
+                            "battler animation {} weapon {:?} has negative BattleWeapon index",
+                            animation.id, weapon.id
+                        ));
+                    }
+                    Ok(CompiledBattleWeapon {
+                        id: weapon.id,
+                        name: weapon.name.clone(),
+                        asset_name: weapon.weapon_name.clone(),
+                        asset_index: weapon.weapon_index,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            Ok(CompiledBattlerAnimation {
+                id: animation.id,
+                name: animation.name.clone(),
+                speed: animation.speed,
+                poses,
+                weapons,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(CompiledAnimationSet {
+        compiler_version: ANIMATION_COMPILER_VERSION.into(),
+        project_id: document.source.project_id.clone(),
+        project_revision: document.source.project_revision.clone(),
+        animations,
+        battler_animations,
+        references: compile_animation_references(document),
+        diagnostics: Vec::new(),
+    })
+}
+
+fn compile_animation_references(document: &IrDocument) -> CompiledAnimationReferences {
+    CompiledAnimationReferences {
+        actors: document
+            .actors
+            .iter()
+            .map(|actor| ActorAnimationReference {
+                actor_id: actor.id,
+                class_id: actor.class_id,
+                battler_animation_id: actor.battler_animation_id,
+            })
+            .collect(),
+        classes: document
+            .classes
+            .iter()
+            .map(|class| ClassAnimationReference {
+                class_id: class.id,
+                battler_animation_id: class.battler_animation_id,
+            })
+            .collect(),
+        items: document
+            .items
+            .iter()
+            .filter_map(|item| {
+                item.equipment_stats.as_ref().map(|stats| ItemAnimationReference {
+                    item_id: item.id,
+                    animation_id: stats.animation_id,
+                    weapon_animation: stats.weapon_animation,
+                })
+            })
+            .collect(),
+        skills: document
+            .skills
+            .iter()
+            .map(|skill| SkillAnimationReference {
+                skill_id: skill.id,
+                animation_id: skill.animation_id,
+            })
+            .collect(),
+        states: document
+            .states
+            .iter()
+            .map(|state| StateAnimationReference {
+                state_id: state.id,
+                battler_animation_id: state.battler_animation_id,
+            })
+            .collect(),
+        enemies: document
+            .enemies
+            .iter()
+            .map(|enemy| EnemyAnimationReference {
+                enemy_id: enemy.id,
+                battler_name: enemy.battler_name.clone(),
+                battler_hue: enemy.battler_hue,
+                transparent: enemy.transparent,
+            })
+            .collect(),
+        troops: document
+            .troops
+            .iter()
+            .map(|troop| TroopAnimationReference {
+                troop_id: troop.id,
+                members: troop
+                    .members
+                    .iter()
+                    .map(|member| TroopAnimationMemberReference {
+                        member_id: member.id,
+                        enemy_id: member.enemy_id,
+                        x: member.x,
+                        y: member.y,
+                        invisible: member.invisible,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sgd_maker_md_ir::{
+        IrActor, IrAnimation, IrAnimationCellData, IrAnimationFrame, IrAnimationTiming,
+        IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon, IrClass,
+        IrDocument, IrEnemy, IrProjectMetadata, IrSkill, IrState, IrTroop, IrTroopMember,
+    };
+
+    fn fixture() -> IrDocument {
+        IrDocument {
+            ir_version: "1.5".into(),
+            source: IrProjectMetadata {
+                project_id: "fixture".into(),
+                project_revision: "revision".into(),
+                project_name: None,
+                source_engine: "RPG Maker 2003".into(),
+                player_start: None,
+                starting_party_actor_ids: vec![],
+            },
+            maps: vec![],
+            actors: vec![],
+            classes: vec![],
+            skills: vec![],
+            items: vec![],
+            states: vec![],
+            attributes: vec![],
+            enemies: vec![],
+            troops: vec![],
+            battler_animations: vec![],
+            chipsets: vec![],
+            common_events: vec![],
+            system: None,
+            terrains: vec![],
+            vehicles: vec![],
+            terms: None,
+            unknown_chunks: vec![],
+            animations: vec![IrAnimation {
+                id: 4,
+                name: "test".into(),
+                animation_name: Some("spell".into()),
+                frames: vec![IrAnimationFrame {
+                    id: Some(1),
+                    cells: vec![IrAnimationCellData {
+                        valid: Some(1),
+                        cell_id: Some(0),
+                        x: Some(-12),
+                        zoom: Some(80),
+                        transparency: Some(20),
+                        ..Default::default()
+                    }],
+                }],
+                timings: vec![IrAnimationTiming {
+                    frame: Some(1),
+                    se_name: Some("hit".into()),
+                    flash_power: Some(3),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        }
+    }
+
+    #[test]
+    fn preserves_cell_transform_timing_order_and_identity() {
+        let out = compile_animations(&fixture()).unwrap();
+        assert_eq!(out.animations[0].frames[0].cells[0].source.x, Some(-12));
+        assert_eq!(out.animations[0].frames[0].cells[0].source.zoom, Some(80));
+        let graphics = out.animations[0].frames[0].cells[0]
+            .graphics
+            .as_ref()
+            .unwrap();
+        assert_eq!(graphics.source_x, 0);
+        assert_eq!(graphics.source_y, 0);
+        assert_eq!(graphics.width, 96);
+        assert_eq!(graphics.first_source_tile, 0);
+        assert_eq!(graphics.tile_columns, 12);
+        assert_eq!(out.animations[0].timings[0].se_name.as_deref(), Some("hit"));
+        assert_eq!(out.animations[0].duration_ticks, 1);
+        assert!(!out.project_id.is_empty());
+    }
+
+    #[test]
+    fn rejects_invalid_timing_and_cell_indices() {
+        let mut document = fixture();
+        document.animations[0].timings[0].frame = Some(-1);
+        assert!(
+            compile_animations(&document)
+                .unwrap_err()
+                .contains("negative frame")
+        );
+        document = fixture();
+        document.animations[0].frames[0].cells[0].cell_id = Some(-1);
+        assert!(
+            compile_animations(&document)
+                .unwrap_err()
+                .contains("negative cell index")
+        );
+        document = fixture();
+        document.animations[0].frames[0].cells[0].cell_id = Some(25);
+        assert!(
+            compile_animations(&document)
+                .unwrap_err()
+                .contains("outside 0..25")
+        );
+        document = fixture();
+        document.animations[0].large = Some(true);
+        document.animations[0].frames[0].cells[0].cell_id = Some(24);
+        let cell = compile_animations(&document).unwrap().animations[0].frames[0].cells[0]
+            .graphics
+            .clone()
+            .unwrap();
+        assert_eq!((cell.source_x, cell.source_y, cell.width), (512, 512, 128));
+        assert_eq!(cell.first_source_tile, 5_184);
+        assert_eq!(cell.tile_columns, 16);
+        document.animations[0].frames[0].cells[0].cell_id = None;
+        assert!(
+            compile_animations(&document)
+                .unwrap_err()
+                .contains("active cell without cell_id")
+        );
+    }
+
+    #[test]
+    fn rejects_missing_required_animation_graphics() {
+        let root = std::env::temp_dir().join(format!(
+            "sgd_md09_missing_asset_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let resolver = ResourceResolver::new(root.clone(), vec![]);
+        let error = resolve_animation_graphics(&fixture(), &resolver).unwrap_err();
+        assert!(error.contains("required Battle graphic 'spell'"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn plans_sat_and_work_ram_for_peak_animation_frame() {
+        let compiled = compile_animations(&fixture()).unwrap();
+        let plan = plan_animation_memory(&[], &compiled).unwrap();
+        assert_eq!(plan.max_sprite_entries_per_animation_frame, 9);
+        assert_eq!(plan.sat_bytes_per_animation_frame, 72);
+        assert_eq!(plan.work_ram_sat_staging_bytes_if_compact, 72);
+        assert_eq!(plan.sat_entry_limit, 80);
+        assert!(plan.sat_fits);
+
+        let mut document = fixture();
+        let mut cells = document.animations[0].frames[0].cells.clone();
+        cells.resize(9, cells[0].clone());
+        document.animations[0].frames[0].cells = cells;
+        let compiled = compile_animations(&document).unwrap();
+        let plan = plan_animation_memory(&[], &compiled).unwrap();
+        assert_eq!(plan.max_sprite_entries_per_animation_frame, 81);
+        assert_eq!(plan.sat_bytes_per_animation_frame, 648);
+        assert!(!plan.sat_fits);
+    }
+
+    #[test]
+    fn preserves_battler_pose_and_independent_weapon_references() {
+        let mut document = fixture();
+        document.battler_animations.push(IrBattlerAnimation {
+            id: 9,
+            name: "Hero".into(),
+            speed: Some(4),
+            poses: vec![IrBattlerAnimationPose {
+                id: Some(2),
+                name: Some("Attack".into()),
+                battler_name: Some("HeroBattle".into()),
+                battler_index: Some(1),
+                animation_type: Some(3),
+                battle_animation_id: Some(21),
+            }],
+            weapons: vec![IrBattlerAnimationWeapon {
+                id: Some(7),
+                name: Some("Sword".into()),
+                weapon_name: Some("SwordBattle".into()),
+                weapon_index: Some(4),
+            }],
+        });
+        let out = compile_animations(&document).unwrap();
+        let battler = &out.battler_animations[0];
+        assert_eq!(battler.speed, Some(4));
+        assert_eq!(battler.poses[0].asset_name.as_deref(), Some("HeroBattle"));
+        assert_eq!(battler.poses[0].battle_animation_id, Some(21));
+        assert_eq!(
+            battler.weapons[0].asset_name.as_deref(),
+            Some("SwordBattle")
+        );
+        assert_eq!(battler.weapons[0].asset_index, Some(4));
+    }
+
+    #[test]
+    fn preserves_project_animation_reference_graph() {
+        let mut document = fixture();
+        document.actors.push(IrActor {
+            id: 3,
+            class_id: Some(7),
+            battler_animation_id: Some(9),
+            ..Default::default()
+        });
+        document.classes.push(IrClass {
+            id: 7,
+            battler_animation_id: Some(10),
+            ..Default::default()
+        });
+        document.skills.push(IrSkill {
+            id: 12,
+            name: "Spark".into(),
+            description: None,
+            kind: None,
+            scope: None,
+            sp_cost: None,
+            power: None,
+            hit: None,
+            animation_id: Some(21),
+            switch_id: None,
+            occasion_field: None,
+            occasion_battle: None,
+        });
+        document.states.push(IrState {
+            id: 14,
+            battler_animation_id: Some(11),
+            ..Default::default()
+        });
+        document.enemies.push(IrEnemy {
+            id: 15,
+            name: "Slime".into(),
+            battler_name: Some("Slime".into()),
+            battler_hue: Some(35),
+            transparent: Some(true),
+            max_hp: 1,
+            max_sp: 0,
+            attack: 1,
+            defense: 1,
+            spirit: 1,
+            agility: 1,
+            exp: 0,
+            gold: 0,
+            drop_id: None,
+            action_count: 0,
+        });
+        document.troops.push(IrTroop {
+            id: 16,
+            members: vec![IrTroopMember {
+                id: 2,
+                enemy_id: 15,
+                x: 72,
+                y: 44,
+                invisible: false,
+            }],
+            ..Default::default()
+        });
+
+        let references = compile_animations(&document).unwrap().references;
+        assert_eq!(references.actors[0].class_id, Some(7));
+        assert_eq!(references.actors[0].battler_animation_id, Some(9));
+        assert_eq!(references.classes[0].battler_animation_id, Some(10));
+        assert_eq!(references.skills[0].animation_id, Some(21));
+        assert_eq!(references.states[0].battler_animation_id, Some(11));
+        assert_eq!(references.enemies[0].battler_hue, Some(35));
+        assert_eq!(references.enemies[0].transparent, Some(true));
+        assert_eq!(references.troops[0].members[0].enemy_id, 15);
+        assert_eq!(references.troops[0].members[0].x, 72);
+    }
+
+    #[test]
+    fn rejects_negative_battler_graphic_indices() {
+        let mut document = fixture();
+        document.battler_animations.push(IrBattlerAnimation {
+            id: 1,
+            poses: vec![IrBattlerAnimationPose {
+                battler_index: Some(-1),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        assert!(
+            compile_animations(&document)
+                .unwrap_err()
+                .contains("negative BattleCharSet index")
+        );
+        document.battler_animations[0].poses.clear();
+        document.battler_animations[0]
+            .weapons
+            .push(IrBattlerAnimationWeapon {
+                weapon_index: Some(-1),
+                ..Default::default()
+            });
+        assert!(
+            compile_animations(&document)
+                .unwrap_err()
+                .contains("negative BattleWeapon index")
+        );
+    }
+
+    #[test]
+    fn atlas_quantizes_to_4bpp_and_deduplicates_flip_variants() {
+        let mut indices = vec![0u8; 16 * 8];
+        for y in 0..8 {
+            for x in 0..8 {
+                indices[y * 16 + x] = if x < 4 { 1 } else { 2 };
+            }
+        }
+        for y in 0..8 {
+            for x in 0..8 {
+                indices[y * 16 + 8 + x] = indices[y * 16 + (7 - x)];
+            }
+        }
+        let image = DecodedAssetImage {
+            category: AssetCategory::Battle,
+            name: "synthetic".into(),
+            width: 16,
+            height: 8,
+            palette_rgb: vec![[0, 0, 0], [255, 32, 16], [16, 64, 255]],
+            indices,
+            origin: crate::AssetOrigin::ProjectLocal,
+            source_path: "synthetic.png".into(),
+            source_sha256: "test-hash".into(),
+        };
+        let atlas = compile_animation_atlas(&compiled_battler_graphic(&image)).unwrap();
+        assert_eq!(atlas.input_tile_count, 2);
+        assert_eq!(atlas.deduplicated_tile_count, 1);
+        assert_eq!(atlas.tile_refs.len(), 2);
+        assert!(atlas.tile_refs[1].h_flip);
+        assert_eq!(atlas.rom_bytes, 32);
+        assert_eq!(atlas.vram_bytes, 32);
+    }
+}

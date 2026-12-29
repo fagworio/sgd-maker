@@ -175,19 +175,43 @@ def main() -> int:
         iframes = ia.get("frames", [])
         cmp("animation", aid, "frame_count", len(xframes), len(iframes))
         for xf, inf in zip(xframes, iframes):
+            frame_id = int(xf.attrib.get("id", "0"))
+            cmp("animation_frame", aid, f"frame_{frame_id}.id", frame_id, inf.get("id", 0))
             xcells = xf.findall("./cells/AnimationCellData")
             icells = inf.get("cells", [])
-            cmp("animation_frame", aid, f"frame_{xf.attrib.get('id')}_cell_count", len(xcells), len(icells))
+            cmp("animation_frame", aid, f"frame_{frame_id}.cell_count", len(xcells), len(icells))
+            for xc, ic in zip(xcells, icells):
+                cell_id = int(xc.attrib.get("id", "0"))
+                prefix = f"frame_{frame_id}.cell_{cell_id}"
+                cmp("animation_cell", aid, f"{prefix}.id", cell_id, ic.get("id", 0))
+                for field, default in (
+                    ("valid", 0),
+                    ("cell_id", 0),
+                    ("x", 0),
+                    ("y", 0),
+                    ("zoom", 100),
+                    ("tone_red", 100),
+                    ("tone_green", 100),
+                    ("tone_blue", 100),
+                    ("tone_gray", 100),
+                    ("transparency", 0),
+                ):
+                    cmp("animation_cell", aid, f"{prefix}.{field}", xml_int(xc, field, default), ic.get(field, default))
         xtimings = xa.findall("./timings/AnimationTiming")
         itimings = ia.get("timings", [])
         cmp("animation", aid, "timing_count", len(xtimings), len(itimings))
         for xt, it in zip(xtimings, itimings):
             tid = int(xt.attrib.get("id", "0"))
+            cmp("animation_timing", aid, f"t{tid}.id", tid, it.get("id", 0))
             cmp("animation_timing", aid, f"t{tid}.frame", xml_int(xt, "frame", 0), it.get("frame", 0))
             xse = xt.find("./se/Sound")
             xse_name = (xml_text(xse, "name") or None) if xse is not None else None
             cmp("animation_timing", aid, f"t{tid}.se_name", xse_name, it.get("se_name"))
+            for field, default in (("volume", 100), ("tempo", 100), ("balance", 50)):
+                cmp("animation_timing", aid, f"t{tid}.se_{field}", xml_int(xse, field, default) if xse is not None else default, it.get(f"se_{field}", default))
             cmp("animation_timing", aid, f"t{tid}.flash_scope", xml_int(xt, "flash_scope", 0), it.get("flash_scope", 0))
+            for field in ("flash_red", "flash_green", "flash_blue"):
+                cmp("animation_timing", aid, f"t{tid}.{field}", xml_int(xt, field, 0), it.get(field, 0))
             cmp("animation_timing", aid, f"t{tid}.flash_power", xml_int(xt, "flash_power", 31), it.get("flash_power", 31))
             cmp("animation_timing", aid, f"t{tid}.screen_shake", xml_int(xt, "screen_shake", 0), it.get("screen_shake", 0))
 
@@ -218,6 +242,89 @@ def main() -> int:
             wid = int(xw.attrib.get("id", "0"))
             cmp("battler_weapon", bid, f"w{wid}.weapon_name", xml_text(xw, "weapon_name") or None, iw.get("weapon_name"))
             cmp("battler_weapon", bid, f"w{wid}.weapon_index", xml_int(xw, "weapon_index", 0), iw.get("weapon_index", 0))
+
+    # 1b. Differential the animation-bearing references outside Animation records.
+    def compare_record_count(scope: str, xml_nodes: list[ET.Element], ir_records: list[dict]):
+        cmp(scope, 0, "count", len(xml_nodes), len(ir_records))
+        by_id = {record["id"]: record for record in ir_records}
+        for node in xml_nodes:
+            record_id = int(node.attrib.get("id", "0"))
+            if record_id not in by_id:
+                diffs.append({"scope": scope, "id": record_id, "field": "record", "lcf": "present", "ir": "missing"})
+        return by_id
+
+    xml_actors = ldb_root.findall(".//Actor")
+    ir_actors_by_id = compare_record_count("actors", xml_actors, ir_doc.get("actors", []))
+    for xa in xml_actors:
+        actor_id = int(xa.attrib.get("id", "0"))
+        ia = ir_actors_by_id.get(actor_id)
+        if ia is not None:
+            cmp("actor_reference", actor_id, "class_id", xml_int(xa, "class_id", 1), ia.get("class_id", 1))
+            cmp("actor_reference", actor_id, "battler_animation_id", xml_int(xa, "battler_animation", 0), ia.get("battler_animation_id", 0))
+
+    xml_classes = ldb_root.findall(".//Class")
+    ir_classes_by_id = compare_record_count("classes", xml_classes, ir_doc.get("classes", []))
+    for xc in xml_classes:
+        class_id = int(xc.attrib.get("id", "0"))
+        ic = ir_classes_by_id.get(class_id)
+        if ic is not None:
+            cmp("class_reference", class_id, "battler_animation_id", xml_int(xc, "battler_animation", 0), ic.get("battler_animation_id", 0))
+
+    xml_items = ldb_root.findall(".//Item")
+    ir_items_by_id = compare_record_count("items", xml_items, ir_doc.get("items", []))
+    for xi in xml_items:
+        item_id = int(xi.attrib.get("id", "0"))
+        ii = ir_items_by_id.get(item_id)
+        if ii is None or ii.get("equipment_stats") is None:
+            continue
+        stats = ii["equipment_stats"]
+        cmp("item_animation_reference", item_id, "animation_id", xml_int(xi, "animation_id", 0), stats.get("animation_id"))
+        cmp("item_animation_reference", item_id, "weapon_animation", xml_int(xi, "weapon_animation", 0), stats.get("weapon_animation"))
+
+    xml_skills = ldb_root.findall(".//Skill")
+    ir_skills_by_id = compare_record_count("skills", xml_skills, ir_doc.get("skills", []))
+    for xs in xml_skills:
+        skill_id = int(xs.attrib.get("id", "0"))
+        ins = ir_skills_by_id.get(skill_id)
+        if ins is not None:
+            cmp("skill_animation_reference", skill_id, "animation_id", xml_int(xs, "animation_id", 0), ins.get("animation_id", 0))
+
+    xml_states = ldb_root.findall(".//State")
+    ir_states_by_id = compare_record_count("states", xml_states, ir_doc.get("states", []))
+    for xs in xml_states:
+        state_id = int(xs.attrib.get("id", "0"))
+        ist = ir_states_by_id.get(state_id)
+        if ist is not None:
+            cmp("state_animation_reference", state_id, "battler_animation_id", xml_int(xs, "battler_animation_id", 0), ist.get("battler_animation_id", 0))
+
+    xml_enemies = ldb_root.findall(".//Enemy")
+    ir_enemies_by_id = compare_record_count("enemies", xml_enemies, ir_doc.get("enemies", []))
+    for xe in xml_enemies:
+        enemy_id = int(xe.attrib.get("id", "0"))
+        ie = ir_enemies_by_id.get(enemy_id)
+        if ie is None:
+            continue
+        cmp("enemy_graphic_reference", enemy_id, "battler_name", xml_text(xe, "battler_name") or None, ie.get("battler_name"))
+        cmp("enemy_graphic_reference", enemy_id, "battler_hue", xml_int(xe, "battler_hue", 0), ie.get("battler_hue", 0))
+        cmp("enemy_graphic_reference", enemy_id, "transparent", xml_bool(xe, "transparent", False), ie.get("transparent", False))
+
+    xml_troops = ldb_root.findall(".//Troop")
+    ir_troops_by_id = compare_record_count("troops", xml_troops, ir_doc.get("troops", []))
+    for xt in xml_troops:
+        troop_id = int(xt.attrib.get("id", "0"))
+        itr = ir_troops_by_id.get(troop_id)
+        if itr is None:
+            continue
+        xml_members = xt.findall("./members/TroopMember")
+        ir_members = itr.get("members", [])
+        cmp("troop_enemy_reference", troop_id, "member_count", len(xml_members), len(ir_members))
+        for xm, im in zip(xml_members, ir_members):
+            member_id = int(xm.attrib.get("id", "0"))
+            prefix = f"member_{member_id}"
+            cmp("troop_enemy_reference", troop_id, f"{prefix}.id", member_id, im.get("id", 0))
+            for field, default in (("enemy_id", 0), ("x", 0), ("y", 0)):
+                cmp("troop_enemy_reference", troop_id, f"{prefix}.{field}", xml_int(xm, field, default), im.get(field, default))
+            cmp("troop_enemy_reference", troop_id, f"{prefix}.invisible", xml_bool(xm, "invisible", False), im.get("invisible", False))
 
     # 2. Collect all graphic references across BattleCharSet, BattleWeapon, Battle, Battle2, Monster
     referenced: dict[tuple[str, str], list[str]] = {}
@@ -350,13 +457,13 @@ def main() -> int:
         "schema_version": "sgd.md09_animation_compatibility_matrix.v1",
         "stage": "MD09.01",
         "items": [
-            {"id": "ANIM.01", "feature": "BattleCharSet poses (idle, attack, defend, damage, skill, victory, KO)", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "PLANNED_MD09.02", "runtime": "PARTIAL_MD08"},
-            {"id": "ANIM.02", "feature": "BattleWeapon independent weapon sprites and indices", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "PLANNED_MD09.02", "runtime": "PLANNED_MD09.04"},
-            {"id": "ANIM.03", "feature": "Animation frames & cells (cell_id, x, y, zoom, tone, transparency)", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "PLANNED_MD09.02", "runtime": "PLANNED_MD09.04"},
-            {"id": "ANIM.04", "feature": "AnimationTiming (frame, SE sound, flash_scope/RGB/power, screen_shake)", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "PLANNED_MD09.02", "runtime": "PLANNED_MD09.05"},
-            {"id": "ANIM.05", "feature": "Actor/Class/Weapon/Skill/State/Enemy/Troop animation references", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "PLANNED_MD09.02", "runtime": "PLANNED_MD09.06"},
-            {"id": "ANIM.06", "feature": "Enemy battler_hue & transparent flags", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "PLANNED_MD09.02", "runtime": "PLANNED_MD09.03"},
-            {"id": "ANIM.07", "feature": "Battle2 large animations (192x192 cells)", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "PLANNED_MD09.02", "runtime": "PLANNED_MD09.04"},
+            {"id": "ANIM.01", "feature": "BattleCharSet poses (idle, attack, defend, damage, skill, victory, KO)", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "VERIFIED_MD09.02", "runtime": "PARTIAL_MD08"},
+            {"id": "ANIM.02", "feature": "BattleWeapon independent weapon sprites and indices", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "VERIFIED_MD09.02", "runtime": "PLANNED_MD09.04"},
+            {"id": "ANIM.03", "feature": "Animation frames & cells (cell_id, x, y, zoom, tone, transparency)", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "VERIFIED_MD09.02", "runtime": "PLANNED_MD09.04"},
+            {"id": "ANIM.04", "feature": "AnimationTiming (frame, SE sound, flash_scope/RGB/power, screen_shake)", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "VERIFIED_MD09.02", "runtime": "PLANNED_MD09.05"},
+            {"id": "ANIM.05", "feature": "Actor/Class/Weapon/Skill/State/Enemy/Troop animation references", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "VERIFIED_MD09.02", "runtime": "PLANNED_MD09.06"},
+            {"id": "ANIM.06", "feature": "Enemy battler_hue & transparent flags", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "VERIFIED_MD09.02", "runtime": "PLANNED_MD09.03"},
+            {"id": "ANIM.07", "feature": "Battle2 large animations (128x128 cells in a 5x5, 640x640 sheet)", "parser": "VERIFIED", "ir": "VERIFIED", "compiler": "PARTIAL_MD09.02_BATTLE2_FIXTURE_GAP", "runtime": "PLANNED_MD09.04"},
         ],
     }
 

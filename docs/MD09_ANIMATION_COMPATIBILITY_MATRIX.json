@@ -7,7 +7,7 @@
       "feature": "BattleCharSet poses (idle, attack, defend, damage, skill, victory, KO)",
       "parser": "VERIFIED",
       "ir": "VERIFIED",
-      "compiler": "PLANNED_MD09.02",
+      "compiler": "VERIFIED_MD09.02",
       "runtime": "PARTIAL_MD08"
     },
     {
@@ -15,7 +15,7 @@
       "feature": "BattleWeapon independent weapon sprites and indices",
       "parser": "VERIFIED",
       "ir": "VERIFIED",
-      "compiler": "PLANNED_MD09.02",
+      "compiler": "VERIFIED_MD09.02",
       "runtime": "PLANNED_MD09.04"
     },
     {
@@ -23,7 +23,7 @@
       "feature": "Animation frames & cells (cell_id, x, y, zoom, tone, transparency)",
       "parser": "VERIFIED",
       "ir": "VERIFIED",
-      "compiler": "PLANNED_MD09.02",
+      "compiler": "VERIFIED_MD09.02",
       "runtime": "PLANNED_MD09.04"
     },
     {
@@ -31,7 +31,7 @@
       "feature": "AnimationTiming (frame, SE sound, flash_scope/RGB/power, screen_shake)",
       "parser": "VERIFIED",
       "ir": "VERIFIED",
-      "compiler": "PLANNED_MD09.02",
+      "compiler": "VERIFIED_MD09.02",
       "runtime": "PLANNED_MD09.05"
     },
     {
@@ -39,7 +39,7 @@
       "feature": "Actor/Class/Weapon/Skill/State/Enemy/Troop animation references",
       "parser": "VERIFIED",
       "ir": "VERIFIED",
-      "compiler": "PLANNED_MD09.02",
+      "compiler": "VERIFIED_MD09.02",
       "runtime": "PLANNED_MD09.06"
     },
     {
@@ -47,15 +47,15 @@
       "feature": "Enemy battler_hue & transparent flags",
       "parser": "VERIFIED",
       "ir": "VERIFIED",
-      "compiler": "PLANNED_MD09.02",
+      "compiler": "VERIFIED_MD09.02",
       "runtime": "PLANNED_MD09.03"
     },
     {
       "id": "ANIM.07",
-      "feature": "Battle2 large animations (192x192 cells)",
+      "feature": "Battle2 large animations (128x128 cells in a 5x5, 640x640 sheet)",
       "parser": "VERIFIED",
       "ir": "VERIFIED",
-      "compiler": "PLANNED_MD09.02",
+      "compiler": "PARTIAL_MD09.02_BATTLE2_FIXTURE_GAP",
       "runtime": "PLANNED_MD09.04"
     }
   ]

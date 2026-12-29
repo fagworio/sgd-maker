@@ -2,7 +2,7 @@
 
 - **Projeto QA auditado:** `SGD Maker QA Fixture` (`RPG_RT.ldb` SHA-256: `f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`)
 - **Versão da IR:** `1.5`
-- **Diferencial LCF (`lcf2xml`) × IR (`md01_dump_ir`):** **18550 comparações, 0 divergências (`PASS`)**
+- **Diferencial LCF (`lcf2xml`) × IR (`md01_dump_ir`):** **143855 comparações, 0 divergências (`PASS`)**
 
 ## 1. Resumo Quantitativo do Banco de Dados
 
@@ -23,13 +23,13 @@
 
 | ID | Capacidade | Parser | IR | Compilador | Runtime |
 | --- | --- | --- | --- | --- | --- |
-| `ANIM.01` | BattleCharSet poses (idle, attack, defend, damage, skill, victory, KO) | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PARTIAL_MD08` |
-| `ANIM.02` | BattleWeapon independent weapon sprites and indices | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.04` |
-| `ANIM.03` | Animation frames & cells (cell_id, x, y, zoom, tone, transparency) | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.04` |
-| `ANIM.04` | AnimationTiming (frame, SE sound, flash_scope/RGB/power, screen_shake) | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.05` |
-| `ANIM.05` | Actor/Class/Weapon/Skill/State/Enemy/Troop animation references | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.06` |
-| `ANIM.06` | Enemy battler_hue & transparent flags | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.03` |
-| `ANIM.07` | Battle2 large animations (192x192 cells) | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.04` |
+| `ANIM.01` | BattleCharSet poses (idle, attack, defend, damage, skill, victory, KO) | `VERIFIED` | `VERIFIED` | `VERIFIED_MD09.02` | `PARTIAL_MD08` |
+| `ANIM.02` | BattleWeapon independent weapon sprites and indices | `VERIFIED` | `VERIFIED` | `VERIFIED_MD09.02` | `PLANNED_MD09.04` |
+| `ANIM.03` | Animation frames & cells (cell_id, x, y, zoom, tone, transparency) | `VERIFIED` | `VERIFIED` | `VERIFIED_MD09.02` | `PLANNED_MD09.04` |
+| `ANIM.04` | AnimationTiming (frame, SE sound, flash_scope/RGB/power, screen_shake) | `VERIFIED` | `VERIFIED` | `VERIFIED_MD09.02` | `PLANNED_MD09.05` |
+| `ANIM.05` | Actor/Class/Weapon/Skill/State/Enemy/Troop animation references | `VERIFIED` | `VERIFIED` | `VERIFIED_MD09.02` | `PLANNED_MD09.06` |
+| `ANIM.06` | Enemy battler_hue & transparent flags | `VERIFIED` | `VERIFIED` | `VERIFIED_MD09.02` | `PLANNED_MD09.03` |
+| `ANIM.07` | Battle2 large animations (128x128 cells in a 5x5, 640x640 sheet) | `VERIFIED` | `VERIFIED` | `PARTIAL_MD09.02_BATTLE2_FIXTURE_GAP` | `PLANNED_MD09.04` |
 
 ## 3. Artefatos Gerados
 
