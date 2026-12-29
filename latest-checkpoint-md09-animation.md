@@ -1,6 +1,6 @@
 # Checkpoint MD09.02 — compilador e compatibilidade de animações
 
-- **Estado:** `IN_PROGRESS`; o objetivo completo permanece ativo. Há 11 commits MD09 na branch isolada antes desta alteração local. Nenhum push ao remoto.
+- **Estado:** `IN_PROGRESS`; o objetivo completo permanece ativo. Há 13 commits MD09 na branch isolada após este checkpoint (incluindo `519b91d` para corrigir o orçamento de atlas e a atualização documental abaixo). Nenhum push ao remoto.
 - **Baseline/branch/worktree:** `98aea78d257894765f426e36b9f71a013ebcb397`, `feat/md09-animation-compiler`, `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`. Nesta fatia, locks `shared-architecture` e `megadrive` foram adquiridos antes da edição; serão liberados após commit/readback do checkpoint.
 - **Implementado:** contrato `md09.02.v3`, integrado a `experiments/md08-real-rtp-graphics/Makefile` e ao manifesto unificado; preserva identidade, frames/células/timings e referências de ator/classe/item/equipamento/skill/state/enemy/troop; resolve assets pelo resolver canônico; extrai BattleCharSet, BattleWeapon e Monster; compila Battle/Battle2 para referências de célula, PAL.02, atlas 4bpp e deduplicação com flips. Cell refs distinguem largura do recorte e stride da folha.
 - **Diferencial LCF×IR:** fixture `SGD Maker QA Fixture`, `RPG_RT.ldb` SHA-256 `f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`; 143.855 comparações de todos os campos de células/timings/referências, zero divergências e 206/206 assets resolvidos.
