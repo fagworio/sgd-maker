@@ -38,6 +38,8 @@ struct InspectReport {
     battler_animations: Vec<BattlerAnimationInfo>,
     #[serde(skip)]
     animation_frames: BTreeMap<u32, Vec<AnimationFrameInfo>>,
+    #[serde(skip)]
+    animation_timings: BTreeMap<u32, Vec<AnimationTimingInfo>>,
     switches: Vec<SwitchInfo>,
     variables: Vec<VariableInfo>,
     events: Vec<EventInfo>,
@@ -68,6 +70,7 @@ pub(crate) struct InspectionSnapshot {
     pub battler_animation_poses: BTreeMap<u32, Vec<BattlerAnimationPoseInfo>>,
     pub battler_animation_weapons: BTreeMap<u32, Vec<BattlerAnimationWeaponInfo>>,
     pub animation_frames: BTreeMap<u32, Vec<AnimationFrameInfo>>,
+    pub animation_timings: BTreeMap<u32, Vec<AnimationTimingInfo>>,
     pub troop_members: BTreeMap<u32, Vec<TroopMemberInfo>>,
 }
 
@@ -468,6 +471,22 @@ pub(crate) struct AnimationFrameInfo {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub(crate) struct AnimationTimingInfo {
+    pub(crate) id: Option<u32>,
+    pub(crate) frame: Option<i32>,
+    pub(crate) se_name: Option<String>,
+    pub(crate) se_volume: Option<i32>,
+    pub(crate) se_tempo: Option<i32>,
+    pub(crate) se_balance: Option<i32>,
+    pub(crate) flash_scope: Option<i32>,
+    pub(crate) flash_red: Option<i32>,
+    pub(crate) flash_green: Option<i32>,
+    pub(crate) flash_blue: Option<i32>,
+    pub(crate) flash_power: Option<i32>,
+    pub(crate) screen_shake: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct AnimationCellDataInfo {
     pub(crate) id: Option<u32>,
     pub(crate) valid: Option<i32>,
@@ -693,6 +712,7 @@ pub(crate) fn inspect_snapshot_with_encoding(
         .map(|animation| (animation.id, animation.weapons.clone()))
         .collect();
     let animation_frames = report.animation_frames.clone();
+    let animation_timings = report.animation_timings.clone();
     let troop_members = report
         .troops
         .iter()
@@ -717,6 +737,7 @@ pub(crate) fn inspect_snapshot_with_encoding(
         battler_animation_poses,
         battler_animation_weapons,
         animation_frames,
+        animation_timings,
         troop_members,
     }
 }
@@ -1829,7 +1850,32 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
                     .collect(),
             })
             .collect::<Vec<_>>();
+        let timings = node
+            .descendants()
+            .filter(|child| child.has_tag_name("AnimationTiming"))
+            .map(|timing| {
+                let sound_node = timing
+                    .children()
+                    .find(|c| c.has_tag_name("se"))
+                    .and_then(|se| se.children().find(|c| c.has_tag_name("Sound")));
+                AnimationTimingInfo {
+                    id: timing.attribute("id").and_then(parse_id),
+                    frame: child_i32_with_default(timing, "frame", 0),
+                    se_name: sound_node.and_then(|s| child_text(s, "name")),
+                    se_volume: sound_node.and_then(|s| child_i32_with_default(s, "volume", 100)),
+                    se_tempo: sound_node.and_then(|s| child_i32_with_default(s, "tempo", 100)),
+                    se_balance: sound_node.and_then(|s| child_i32_with_default(s, "balance", 50)),
+                    flash_scope: child_i32_with_default(timing, "flash_scope", 0),
+                    flash_red: child_i32_with_default(timing, "flash_red", 31),
+                    flash_green: child_i32_with_default(timing, "flash_green", 31),
+                    flash_blue: child_i32_with_default(timing, "flash_blue", 31),
+                    flash_power: child_i32_with_default(timing, "flash_power", 31),
+                    screen_shake: child_i32_with_default(timing, "screen_shake", 0),
+                }
+            })
+            .collect::<Vec<_>>();
         report.animation_frames.insert(id, frames.clone());
+        report.animation_timings.insert(id, timings.clone());
         report.animations.push(AnimationInfo {
             id,
             name: child_text(node, "name").unwrap_or_default(),
@@ -1838,10 +1884,7 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             scope: child_i32(node, "scope"),
             position: child_i32(node, "position"),
             frame_count: frames.len(),
-            timing_count: node
-                .descendants()
-                .filter(|child| child.has_tag_name("AnimationTiming"))
-                .count(),
+            timing_count: timings.len(),
         });
     }
 

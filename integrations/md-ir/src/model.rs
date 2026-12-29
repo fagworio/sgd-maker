@@ -552,6 +552,24 @@ pub struct IrAnimation {
     pub position: Option<i32>,
     #[serde(default)]
     pub frames: Vec<IrAnimationFrame>,
+    #[serde(default)]
+    pub timings: Vec<IrAnimationTiming>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrAnimationTiming {
+    pub id: Option<u32>,
+    pub frame: Option<i32>,
+    pub se_name: Option<String>,
+    pub se_volume: Option<i32>,
+    pub se_tempo: Option<i32>,
+    pub se_balance: Option<i32>,
+    pub flash_scope: Option<i32>,
+    pub flash_red: Option<i32>,
+    pub flash_green: Option<i32>,
+    pub flash_blue: Option<i32>,
+    pub flash_power: Option<i32>,
+    pub screen_shake: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -727,6 +745,8 @@ pub struct IrClass {
     pub exp_correction: Option<i32>,
     #[serde(default)]
     pub parameters: Option<IrStatCurves>,
+    #[serde(default)]
+    pub battler_animation_id: Option<u32>,
     pub skill_count: usize,
 }
 
@@ -745,6 +765,8 @@ pub struct IrState {
     pub affect_defense: bool,
     pub affect_spirit: bool,
     pub affect_agility: bool,
+    #[serde(default)]
+    pub battler_animation_id: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -771,6 +793,10 @@ pub struct IrEnemy {
     pub id: u32,
     pub name: String,
     pub battler_name: Option<String>,
+    #[serde(default)]
+    pub battler_hue: Option<i32>,
+    #[serde(default)]
+    pub transparent: Option<bool>,
     pub max_hp: i32,
     pub max_sp: i32,
     pub attack: i32,

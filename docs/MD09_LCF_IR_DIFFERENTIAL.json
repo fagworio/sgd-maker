@@ -1,0 +1,10 @@
+{
+  "schema_version": "sgd.md09_lcf_ir_differential.v1",
+  "stage": "MD09.01",
+  "source_project": "SGD Maker QA Fixture",
+  "ldb_sha256": "f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde",
+  "comparisons": 18550,
+  "divergences_count": 0,
+  "status": "PASS",
+  "divergences": []
+}

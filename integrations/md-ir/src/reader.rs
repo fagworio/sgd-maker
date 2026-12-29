@@ -2,11 +2,11 @@ use crate::compatibility::evaluate_compatibility;
 use crate::lmu_events::{lower_event_commands, parse_lmu_events_with_unknowns};
 use crate::model::{
     IR_SCHEMA_VERSION, IrActor, IrAnimation, IrAnimationCellData, IrAnimationFrame,
-    IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon, IrBundle, IrChipset,
-    IrClass, IrCommonEvent, IrDocument, IrEnemy, IrEquipmentStats, IrInitialEquipment, IrItem,
-    IrItemKind, IrLearnedSkill, IrMap, IrMapKind, IrMusic, IrPlayerStart, IrProjectMetadata,
-    IrSkill, IrSound, IrStatCurves, IrState, IrSystemConfig, IrTerms, IrTerrain, IrTroop,
-    IrTroopMember, IrUnknownChunk, IrVehicle, IrVehicleKind,
+    IrAnimationTiming, IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon,
+    IrBundle, IrChipset, IrClass, IrCommonEvent, IrDocument, IrEnemy, IrEquipmentStats,
+    IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap, IrMapKind, IrMusic,
+    IrPlayerStart, IrProjectMetadata, IrSkill, IrSound, IrStatCurves, IrState, IrSystemConfig,
+    IrTerms, IrTerrain, IrTroop, IrTroopMember, IrUnknownChunk, IrVehicle, IrVehicleKind,
 };
 use serde_json::Value;
 use sgd_maker_project_core::ProjectSession;
@@ -762,6 +762,7 @@ fn parse_classes(arr: Option<&Vec<Value>>) -> Vec<IrClass> {
                 exp_inflation: as_i32(entry.get("exp_inflation")),
                 exp_correction: as_i32(entry.get("exp_correction")),
                 parameters: parse_stat_curves(entry.get("parameters")),
+                battler_animation_id: as_u32(entry.get("battler_animation_id")),
                 skill_count: entry
                     .get("skill_count")
                     .and_then(Value::as_u64)
@@ -783,6 +784,7 @@ fn parse_states(arr: Option<&Vec<Value>>) -> Vec<IrState> {
                 priority: as_i32(entry.get("priority")),
                 restriction: as_i32(entry.get("restriction")),
                 persistence: as_i32(entry.get("persistence")),
+                battler_animation_id: as_u32(entry.get("battler_animation_id")),
                 ..Default::default()
             })
         })
@@ -798,6 +800,8 @@ fn parse_enemies(arr: Option<&Vec<Value>>) -> Vec<IrEnemy> {
                 id,
                 name: as_opt_str(entry.get("name")).unwrap_or_default(),
                 battler_name: as_opt_str(entry.get("battler_name")),
+                battler_hue: as_i32(entry.get("battler_hue")),
+                transparent: entry.get("transparent").and_then(Value::as_bool),
                 max_hp: as_i32(entry.get("max_hp")).unwrap_or(10),
                 max_sp: as_i32(entry.get("max_sp")).unwrap_or(0),
                 attack: as_i32(entry.get("attack")).unwrap_or(10),
@@ -1063,6 +1067,61 @@ fn parse_animation_record(entry: &Value, record: &Value) -> Result<IrAnimation, 
             })
         })
         .collect::<Result<Vec<_>, IrError>>()?;
+    let raw_timings = record
+        .get("timings")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let declared_timing_count = entry
+        .get("timing_count")
+        .and_then(Value::as_u64)
+        .and_then(|count| usize::try_from(count).ok())
+        .unwrap_or(0);
+    if raw_timings.len() != declared_timing_count {
+        return Err(IrError::InvalidProjectReport(format!(
+            "animation id={id} declares {declared_timing_count} timings but Project Core returned {} decoded timing records",
+            raw_timings.len()
+        )));
+    }
+    let timings = raw_timings
+        .iter()
+        .enumerate()
+        .map(|(index, timing)| {
+            let context = format!("animation id={id} timing index={index}");
+            Ok(IrAnimationTiming {
+                id: optional_u32(timing.get("id"), &format!("{context} id"))?,
+                frame: optional_i32(timing.get("frame"), &format!("{context} frame"))?,
+                se_name: optional_string(timing.get("se_name"), &format!("{context} se_name"))?,
+                se_volume: optional_i32(timing.get("se_volume"), &format!("{context} se_volume"))?,
+                se_tempo: optional_i32(timing.get("se_tempo"), &format!("{context} se_tempo"))?,
+                se_balance: optional_i32(
+                    timing.get("se_balance"),
+                    &format!("{context} se_balance"),
+                )?,
+                flash_scope: optional_i32(
+                    timing.get("flash_scope"),
+                    &format!("{context} flash_scope"),
+                )?,
+                flash_red: optional_i32(timing.get("flash_red"), &format!("{context} flash_red"))?,
+                flash_green: optional_i32(
+                    timing.get("flash_green"),
+                    &format!("{context} flash_green"),
+                )?,
+                flash_blue: optional_i32(
+                    timing.get("flash_blue"),
+                    &format!("{context} flash_blue"),
+                )?,
+                flash_power: optional_i32(
+                    timing.get("flash_power"),
+                    &format!("{context} flash_power"),
+                )?,
+                screen_shake: optional_i32(
+                    timing.get("screen_shake"),
+                    &format!("{context} screen_shake"),
+                )?,
+            })
+        })
+        .collect::<Result<Vec<_>, IrError>>()?;
     Ok(IrAnimation {
         id,
         name: as_opt_str(entry.get("name")).unwrap_or_default(),
@@ -1084,6 +1143,7 @@ fn parse_animation_record(entry: &Value, record: &Value) -> Result<IrAnimation, 
             &format!("animation id={id} position"),
         )?,
         frames,
+        timings,
     })
 }
 
@@ -1449,5 +1509,60 @@ mod battle_database_tests {
         )
         .expect_err("malformed cell indices must remain an explicit IR diagnostic");
         assert!(malformed_cell.to_string().contains("cell_id"));
+    }
+
+    #[test]
+    fn animation_ir_preserves_timings_sfx_flash_shake_and_fails_closed() {
+        let summary = json!({
+            "id": 12,
+            "name": "Fire Slash",
+            "animation_name": "Slash",
+            "large": false,
+            "scope": 0,
+            "position": 1,
+            "frame_count": 1,
+            "timing_count": 1
+        });
+        let record = json!({
+            "frames": [{"id": 1, "cells": []}],
+            "timings": [{
+                "id": 1,
+                "frame": 3,
+                "se_name": "Slash1",
+                "se_volume": 90,
+                "se_tempo": 110,
+                "se_balance": 50,
+                "flash_scope": 1,
+                "flash_red": 31,
+                "flash_green": 12,
+                "flash_blue": 0,
+                "flash_power": 24,
+                "screen_shake": 2
+            }]
+        });
+
+        let anim =
+            parse_animation_record(&summary, &record).expect("decoded animation with timings");
+        assert_eq!(anim.timings.len(), 1);
+        assert_eq!(anim.timings[0].frame, Some(3));
+        assert_eq!(anim.timings[0].se_name.as_deref(), Some("Slash1"));
+        assert_eq!(anim.timings[0].se_volume, Some(90));
+        assert_eq!(anim.timings[0].flash_scope, Some(1));
+        assert_eq!(anim.timings[0].flash_power, Some(24));
+        assert_eq!(anim.timings[0].screen_shake, Some(2));
+
+        let timing_mismatch = parse_animation_record(
+            &summary,
+            &json!({"frames": [{"id": 1, "cells": []}], "timings": []}),
+        )
+        .expect_err("timing count mismatch must fail closed");
+        assert!(timing_mismatch.to_string().contains("declares 1 timings"));
+
+        let bad_timing = parse_animation_record(
+            &summary,
+            &json!({"frames": [{"id": 1, "cells": []}], "timings": [{"id": 1, "frame": "oops"}]}),
+        )
+        .expect_err("malformed timing frame must fail closed");
+        assert!(bad_timing.to_string().contains("frame"));
     }
 }

@@ -1,0 +1,3824 @@
+{
+  "schema_version": "sgd.md09_asset_manifest.v1",
+  "stage": "MD09.01",
+  "source_project": "SGD Maker QA Fixture",
+  "ldb_sha256": "f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde",
+  "resolved": 206,
+  "missing": 0,
+  "assets": [
+    {
+      "category": "Battle",
+      "logical_name": "2003 Absorb",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5495,
+      "sha256": "be8e43b34935d35c96bfe62cd8c3d39940824d438fd3e1fe3d33feac5ff46cbe",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 4,
+      "referenced_by_sample": [
+        "animation:38",
+        "animation:39",
+        "animation:74",
+        "animation:75"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Axe",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4869,
+      "sha256": "3499a7cb0817748acd90dcccdfd1052ffcd84bf686768fd2e8cb08ea8eee7aa5",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 2,
+      "referenced_by_sample": [
+        "animation:13",
+        "animation:14"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Barrier",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 6232,
+      "sha256": "1fd0af85893c5a8f0244012ac29a46805d20093d94b399236c58bad98151f43a",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 2,
+      "referenced_by_sample": [
+        "animation:72",
+        "animation:73"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Blow",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8269,
+      "sha256": "ea9cc6758dc405ea2feb03167a56e302a7930825ca849710953b58f8e7e51a90",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 7,
+      "referenced_by_sample": [
+        "animation:1",
+        "animation:2",
+        "animation:3",
+        "animation:4",
+        "animation:41",
+        "animation:42"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Bow",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4135,
+      "sha256": "34e11238e5c6e9c81a26b9137cf32caa986a69a47ad52b9b67007a6ac67066ce",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 2,
+      "referenced_by_sample": [
+        "animation:15",
+        "animation:16"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Breath",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8559,
+      "sha256": "ba6ae205170defeee838af790b6f8f2456ac37c64264c20642654bbd8405c1f8",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "animation:24",
+        "animation:25",
+        "animation:56"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Claw",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4863,
+      "sha256": "bc5e24bb640050713e55dc11172a4403ab4d55d3265767fa51e200e42d5f1ef7",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 2,
+      "referenced_by_sample": [
+        "animation:17",
+        "animation:18"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Cold",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 7769,
+      "sha256": "95e6d61fc6ab4a0e854e852f0ac6728ecbede8b3b9c205a8fb531e3253ee6ecd",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 8,
+      "referenced_by_sample": [
+        "animation:23",
+        "animation:83",
+        "animation:84",
+        "animation:85",
+        "animation:86",
+        "animation:87"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Cure",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4727,
+      "sha256": "ad83be68b353a3c29f4678462860fd53c4d6830bc4a36ddbdecf334752a20679",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "animation:48",
+        "animation:49",
+        "animation:50"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Dark",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 16845,
+      "sha256": "059fc721f3a63d5d56f321341af1697377541277c1d86db070e5debb538a15ad",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 7,
+      "referenced_by_sample": [
+        "animation:119",
+        "animation:120",
+        "animation:121",
+        "animation:122",
+        "animation:123",
+        "animation:124"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Earth",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 7222,
+      "sha256": "89b39c4899517c045f6cf27842a2f11fb12648a6ae9c1f4e2f7a5083c77d6287",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 6,
+      "referenced_by_sample": [
+        "animation:101",
+        "animation:102",
+        "animation:103",
+        "animation:104",
+        "animation:105",
+        "animation:106"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Explosion",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 11391,
+      "sha256": "9267cdb3b6ff9a20b48b28728bf2aeb76938da383c05bbbece5b950175b606cb",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 6,
+      "referenced_by_sample": [
+        "animation:125",
+        "animation:126",
+        "animation:127",
+        "animation:128",
+        "animation:129",
+        "animation:130"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Fire",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 19855,
+      "sha256": "e21f08809e7db1edc3a78ed70060f855900682dd6f3a69f9df5d23c7c04fb68b",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 8,
+      "referenced_by_sample": [
+        "animation:22",
+        "animation:77",
+        "animation:78",
+        "animation:79",
+        "animation:80",
+        "animation:81"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Holy",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4929,
+      "sha256": "88f0e9a4646df341ae1f9dde2d3fb413181b3f89cdee61b3720590a973b93b0c",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 7,
+      "referenced_by_sample": [
+        "animation:113",
+        "animation:114",
+        "animation:115",
+        "animation:116",
+        "animation:117",
+        "animation:118"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Light Pillar",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4582,
+      "sha256": "f1eaff9f8a8150b14ad80feee746ada99214161edf0d778c3204ed4fde6267e5",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 8,
+      "referenced_by_sample": [
+        "animation:64",
+        "animation:65",
+        "animation:66",
+        "animation:67",
+        "animation:68",
+        "animation:69"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Other1",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 15788,
+      "sha256": "074e391323f7b386dedcb3f00513f8c1625d6fb81fcaa5f3b3ef08e3a67873b7",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 16,
+      "referenced_by_sample": [
+        "animation:26",
+        "animation:27",
+        "animation:28",
+        "animation:29",
+        "animation:30",
+        "animation:31"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Other2",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5218,
+      "sha256": "40a331b4b66463488f2ae82f2acd9d64051bed5948802f55a89cfa436683344d",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "animation:59"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Paralysis",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8972,
+      "sha256": "bdec27bbb7876271d3aa9510bdee897b3b226d1aa318dfe3d8db450698b47b73",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "animation:37",
+        "animation:40",
+        "animation:62"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Recovery",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5691,
+      "sha256": "58a4b0e0a8e048523372fed27037e44bfcb9baabcd571c47b6ed3f5fc3224477",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "animation:45",
+        "animation:46",
+        "animation:47"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Revive",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5749,
+      "sha256": "766bb8a3c87ee21d0479094d067dd865cfccbe11e963c2b8c629567160737268",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "animation:51",
+        "animation:52",
+        "animation:53"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Spear",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 6101,
+      "sha256": "761d1d502b8b82c529869a39743cd5887b0f645242e56502adb0f2f1508538b5",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 4,
+      "referenced_by_sample": [
+        "animation:9",
+        "animation:10",
+        "animation:11",
+        "animation:12"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Sword",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5242,
+      "sha256": "b9748c4f7a02cd1aeb939427fc9939dee16c2e2974d129cda09ee742930bd6f3",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 4,
+      "referenced_by_sample": [
+        "animation:5",
+        "animation:6",
+        "animation:7",
+        "animation:8"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Thunder",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 7437,
+      "sha256": "3a04c3d0f8a1746945a553ff55d7e6fa431d80ad7604c00e94d92cf5e3ea9768",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 7,
+      "referenced_by_sample": [
+        "animation:89",
+        "animation:90",
+        "animation:91",
+        "animation:92",
+        "animation:93",
+        "animation:94"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Water",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 17370,
+      "sha256": "7b1cc9455361b69b8952ee5903302df26674808feb35519e3ecd6b1aef2ecc29",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 7,
+      "referenced_by_sample": [
+        "animation:95",
+        "animation:96",
+        "animation:97",
+        "animation:98",
+        "animation:99",
+        "animation:100"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Whip",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5575,
+      "sha256": "00138ab18dbae942d6600b68415a828fc0ac0e2bcb7c6d531cbb98bc97f4f778",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 2,
+      "referenced_by_sample": [
+        "animation:19",
+        "animation:20"
+      ]
+    },
+    {
+      "category": "Battle",
+      "logical_name": "2003 Wind",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8547,
+      "sha256": "2c1ba12d6b7487c782007c0aa9f4a44c26699cdeab7189c6c1ddc761e5d063ea",
+      "width": 480,
+      "height": 480,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 6,
+      "referenced_by_sample": [
+        "animation:107",
+        "animation:108",
+        "animation:109",
+        "animation:110",
+        "animation:111",
+        "animation:112"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Armored Warror A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9665,
+      "sha256": "eae18e3fb7b1b3a37fdf9d0c0ceabe96a6b2b3aa6716a192ec38a481b95c5efa",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:17:pose:4",
+        "battler_animation:17:pose:5",
+        "battler_animation:17:pose:6",
+        "battler_animation:17:pose:7",
+        "battler_animation:17:pose:8",
+        "battler_animation:17:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Armored Warror B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5836,
+      "sha256": "f07b9a2f1e4e239bbf04c7af7aaa746f232f5562ceff7a03a2420093db7f5eb2",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:17:pose:1",
+        "battler_animation:17:pose:2",
+        "battler_animation:17:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Chinese Man A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9193,
+      "sha256": "719e49dff2533275dd977f0befbce8d48f5012299c27373f06b93b7909d0d027",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:23:pose:4",
+        "battler_animation:23:pose:5",
+        "battler_animation:23:pose:6",
+        "battler_animation:23:pose:7",
+        "battler_animation:23:pose:8",
+        "battler_animation:23:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Chinese Man B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5803,
+      "sha256": "f152cbe07312371936c5b4941d97b043577b4c9518fc2679f2a66068cd5217c3",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:23:pose:1",
+        "battler_animation:23:pose:2",
+        "battler_animation:23:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Chinese Woman A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8375,
+      "sha256": "13f2ac67562e4f9fe43445c9cae004b00705b56fbf066270bdd87411e67906a8",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:24:pose:4",
+        "battler_animation:24:pose:5",
+        "battler_animation:24:pose:6",
+        "battler_animation:24:pose:7",
+        "battler_animation:24:pose:8",
+        "battler_animation:24:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Chinese Woman B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5214,
+      "sha256": "44c96a1b2bade1558d2532a10c984ddb39877500fd059a67b8053640a76e26ea",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:24:pose:1",
+        "battler_animation:24:pose:2",
+        "battler_animation:24:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Bandit A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8951,
+      "sha256": "3229896832c64f96beb3ca4e4aef9837b398a4faaea94b3a55a67d25c130b296",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:12:pose:4",
+        "battler_animation:12:pose:5",
+        "battler_animation:12:pose:6",
+        "battler_animation:12:pose:7",
+        "battler_animation:12:pose:8",
+        "battler_animation:12:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Bandit B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5467,
+      "sha256": "75b189ccea33998540dbfd6625d7cae7ccb7df426e6cfde906513e84d9665d73",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:12:pose:1",
+        "battler_animation:12:pose:2",
+        "battler_animation:12:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Elf A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8701,
+      "sha256": "42e9848f33bfc987ca10c856eb8cb529884182f1794c4d042a1c29fd358b26d7",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:16:pose:4",
+        "battler_animation:16:pose:5",
+        "battler_animation:16:pose:6",
+        "battler_animation:16:pose:7",
+        "battler_animation:16:pose:8",
+        "battler_animation:16:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Elf B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5349,
+      "sha256": "251427fe13661dac0fc29ace71a4a294412f446a097ad28f5c5f7cb3a9f1fc7a",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:16:pose:1",
+        "battler_animation:16:pose:2",
+        "battler_animation:16:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Fighter A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9050,
+      "sha256": "5015c3158ff8e3c79ed927839e7a48183a7413bc6fdcabac8b80fd3624f34589",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:10:pose:4",
+        "battler_animation:10:pose:5",
+        "battler_animation:10:pose:6",
+        "battler_animation:10:pose:7",
+        "battler_animation:10:pose:8",
+        "battler_animation:10:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Fighter B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5564,
+      "sha256": "8a2b656a86a59edb5c5c2968b143b4cf13b3064beb31cce2dc529a711ad135b7",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:10:pose:1",
+        "battler_animation:10:pose:2",
+        "battler_animation:10:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Hero A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9093,
+      "sha256": "268524c9c1da3f959cd03b3b5129a28fa1119dc8309407d78427cae74a60eb1f",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:2:pose:4",
+        "battler_animation:2:pose:5",
+        "battler_animation:2:pose:6",
+        "battler_animation:2:pose:7",
+        "battler_animation:2:pose:8",
+        "battler_animation:2:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Hero B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5305,
+      "sha256": "9acb0ae37a7ef7f47d539bfe22baf683ec1071e492f957320ed775bbab851fa4",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:2:pose:1",
+        "battler_animation:2:pose:2",
+        "battler_animation:2:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Mage A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9631,
+      "sha256": "f5df247d7a2e7ba1b437125616dbbb3a03fdde985fb473cacee34d932306b3e7",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:6:pose:4",
+        "battler_animation:6:pose:5",
+        "battler_animation:6:pose:6",
+        "battler_animation:6:pose:7",
+        "battler_animation:6:pose:8",
+        "battler_animation:6:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Mage B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5641,
+      "sha256": "b8875921175e84d5815410e4eb776e7c8f58ea473b83862ecb7f799c0349fb85",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:6:pose:1",
+        "battler_animation:6:pose:2",
+        "battler_animation:6:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Monk A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9234,
+      "sha256": "15ad6092d1888156e7d2319d9fb8f2b87ed0d6277e4115b3490ffb18abbdc55a",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:8:pose:4",
+        "battler_animation:8:pose:5",
+        "battler_animation:8:pose:6",
+        "battler_animation:8:pose:7",
+        "battler_animation:8:pose:8",
+        "battler_animation:8:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Monk B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5297,
+      "sha256": "4a7476be2536b4e224328e39e3313fc5afafe37c270578027e3642e5c76e4954",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:8:pose:1",
+        "battler_animation:8:pose:2",
+        "battler_animation:8:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Ninja A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8469,
+      "sha256": "49b31bb4e4dc60af42eaac7862a6b3accf1479781daaa6bc42cbbeb5d24c8875",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:20:pose:4",
+        "battler_animation:20:pose:5",
+        "battler_animation:20:pose:6",
+        "battler_animation:20:pose:7",
+        "battler_animation:20:pose:8",
+        "battler_animation:20:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Ninja B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5230,
+      "sha256": "c8d4ead41d40fe642e3cab3e637b38e3ec20fef180ec7e1cef97531c84198aaa",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:20:pose:1",
+        "battler_animation:20:pose:2",
+        "battler_animation:20:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Pirate A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8557,
+      "sha256": "f13298f3f89bc817848caa3a0990114f0703eec73725cde60cf7ad2dcf15c92e",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:14:pose:4",
+        "battler_animation:14:pose:5",
+        "battler_animation:14:pose:6",
+        "battler_animation:14:pose:7",
+        "battler_animation:14:pose:8",
+        "battler_animation:14:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Pirate B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5452,
+      "sha256": "cbb2d125e7044cdfd1da9decef3a922dd6b3e7ef1ddbc40a3894414e7618861b",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:14:pose:1",
+        "battler_animation:14:pose:2",
+        "battler_animation:14:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Warrior A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9496,
+      "sha256": "0cd984cb9aae6591e7f8946d6941cf1bf27cb24eee9e6d9cc568e600cdcdd33c",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:4:pose:4",
+        "battler_animation:4:pose:5",
+        "battler_animation:4:pose:6",
+        "battler_animation:4:pose:7",
+        "battler_animation:4:pose:8",
+        "battler_animation:4:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Female Warrior B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5723,
+      "sha256": "6fb00f633332727bc39eaaf6fe57343fde52625aed3dfc200a87f7bfb5689e0a",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:4:pose:1",
+        "battler_animation:4:pose:2",
+        "battler_animation:4:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Bandit A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8531,
+      "sha256": "a8ec07d9d542b2303c1b295dddbd8e87e6265e4895ace29a8a27f276191b83e9",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:11:pose:4",
+        "battler_animation:11:pose:5",
+        "battler_animation:11:pose:6",
+        "battler_animation:11:pose:7",
+        "battler_animation:11:pose:8",
+        "battler_animation:11:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Bandit B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5349,
+      "sha256": "24489c9c4e19527609662674555512818bd4a225276827456705045249cca375",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:11:pose:1",
+        "battler_animation:11:pose:2",
+        "battler_animation:11:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Elf A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8903,
+      "sha256": "a620b593183d7e1bbc98715af1175b8ff723e09b5e541306e14fe29d811c1d0d",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:15:pose:4",
+        "battler_animation:15:pose:5",
+        "battler_animation:15:pose:6",
+        "battler_animation:15:pose:7",
+        "battler_animation:15:pose:8",
+        "battler_animation:15:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Elf B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5549,
+      "sha256": "7a5421ff5c5e12576d769cfe3ee46a14d7e8c1fc7d374090a3b5971a2e07ad19",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:15:pose:1",
+        "battler_animation:15:pose:2",
+        "battler_animation:15:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Fighter A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9299,
+      "sha256": "43b34bfd5cb92495333de886fd865ef6a05f09dbc39f38174cedd0b6ab62669f",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:9:pose:4",
+        "battler_animation:9:pose:5",
+        "battler_animation:9:pose:6",
+        "battler_animation:9:pose:7",
+        "battler_animation:9:pose:8",
+        "battler_animation:9:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Fighter B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5573,
+      "sha256": "b1834bba20e150d530e2744ccb097b6e9a2f15a1c10feffa2d56593a2cb2715e",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:9:pose:1",
+        "battler_animation:9:pose:2",
+        "battler_animation:9:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Hero A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 10428,
+      "sha256": "dc7dc80f79a708c55fe6661e94c6b437386c285aeee6b6ab9aa7418492266433",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:1:pose:4",
+        "battler_animation:1:pose:5",
+        "battler_animation:1:pose:6",
+        "battler_animation:1:pose:7",
+        "battler_animation:1:pose:8",
+        "battler_animation:1:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Hero B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5941,
+      "sha256": "4e7ac76c14ca93e683cacaef27a8958bc9c3fd4c517f27188fce17a0569ea737",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:1:pose:1",
+        "battler_animation:1:pose:2",
+        "battler_animation:1:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Mage A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 10034,
+      "sha256": "e8d8589369fa30ccd6b17efee8e65316e845ac2e8efb0fcb4b53cc2e6fcec831",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:5:pose:4",
+        "battler_animation:5:pose:5",
+        "battler_animation:5:pose:6",
+        "battler_animation:5:pose:7",
+        "battler_animation:5:pose:8",
+        "battler_animation:5:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Mage B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 6188,
+      "sha256": "d7cb5c87d21403f6e49c6399288d375c1f81e828f8c0ce706e09037f061b1b57",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:5:pose:1",
+        "battler_animation:5:pose:2",
+        "battler_animation:5:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Monk A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9255,
+      "sha256": "50bb0219365eaad9ebea8c53ed72a7a084d54166d15700db59a980d9a610f056",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:7:pose:4",
+        "battler_animation:7:pose:5",
+        "battler_animation:7:pose:6",
+        "battler_animation:7:pose:7",
+        "battler_animation:7:pose:8",
+        "battler_animation:7:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Monk B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5438,
+      "sha256": "d50d251c613389afd89051da02a2eef3818fc1a962b06ad419bd7328c74400e2",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:7:pose:1",
+        "battler_animation:7:pose:2",
+        "battler_animation:7:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Ninja A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8388,
+      "sha256": "95e3a46dd896b3e6c8527a6efbaa339fa68378135848c1e47f953309b35f651b",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:19:pose:4",
+        "battler_animation:19:pose:5",
+        "battler_animation:19:pose:6",
+        "battler_animation:19:pose:7",
+        "battler_animation:19:pose:8",
+        "battler_animation:19:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Ninja B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5162,
+      "sha256": "1673f306d9b6a1d991e922f6a922b362905d06f836f637c216c429419b2454e2",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:19:pose:1",
+        "battler_animation:19:pose:2",
+        "battler_animation:19:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Pirate A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9121,
+      "sha256": "9b47c559a4e8076f9dbb6d6d952854a7980c20efa8a749d3f5925a579bccf2bc",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:13:pose:4",
+        "battler_animation:13:pose:5",
+        "battler_animation:13:pose:6",
+        "battler_animation:13:pose:7",
+        "battler_animation:13:pose:8",
+        "battler_animation:13:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Pirate B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5430,
+      "sha256": "130163b9073a11540173829aa5712a92f3d0ea90129ca288d1c96bf61d4aaf58",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:13:pose:1",
+        "battler_animation:13:pose:2",
+        "battler_animation:13:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Warrior A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9539,
+      "sha256": "e7ca7f85dab9a35181765fe04296cf25a802268f93dd5b104ee72f709f20b902",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:3:pose:4",
+        "battler_animation:3:pose:5",
+        "battler_animation:3:pose:6",
+        "battler_animation:3:pose:7",
+        "battler_animation:3:pose:8",
+        "battler_animation:3:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Male Warrior B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5616,
+      "sha256": "70e3d82e5b99579896dfab76ae5f2ae21501b6c33999438b05d33a917b5f3f73",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:3:pose:1",
+        "battler_animation:3:pose:2",
+        "battler_animation:3:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Man1 A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9051,
+      "sha256": "d41d075df501af84e8ae34a36daf42dd574a841c416cbaf79f6e9d7ccf2ebc02",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:21:pose:4",
+        "battler_animation:21:pose:5",
+        "battler_animation:21:pose:6",
+        "battler_animation:21:pose:7",
+        "battler_animation:21:pose:8",
+        "battler_animation:21:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Man1 B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5563,
+      "sha256": "f4cedf018c6fa6b66c33b626e3fa09da3b8a72e147c1ccf5d4d96ade42853cd8",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:21:pose:1",
+        "battler_animation:21:pose:2",
+        "battler_animation:21:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Man2 A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8922,
+      "sha256": "3ff4e092aa2de07b92eabe4c45620f7881ebe31dbef10df7c1a1025390c3c7dd",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:25:pose:4",
+        "battler_animation:25:pose:5",
+        "battler_animation:25:pose:6",
+        "battler_animation:25:pose:7",
+        "battler_animation:25:pose:8",
+        "battler_animation:25:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Man2 B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5790,
+      "sha256": "580adedab1eddfc93031aa3cdf945cbc5c9666a7ffbfd6569cc43964752cb2c4",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:25:pose:1",
+        "battler_animation:25:pose:2",
+        "battler_animation:25:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Man3 A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9274,
+      "sha256": "f7c0c0743363a76e515582ad635af0d8fefefc5c654a556376ad8990a2b2a8b4",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:26:pose:4",
+        "battler_animation:26:pose:5",
+        "battler_animation:26:pose:6",
+        "battler_animation:26:pose:7",
+        "battler_animation:26:pose:8",
+        "battler_animation:26:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Man3 B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5655,
+      "sha256": "ac5b93b5bb8d99545617bc109856fb88831ce090c2c99e91146f8c7fb16424c4",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:26:pose:1",
+        "battler_animation:26:pose:2",
+        "battler_animation:26:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Man4 A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8832,
+      "sha256": "2b5b1721952daed2b91365ec26126bb3135e056484e24a7dc93e266cf2f82e35",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:27:pose:4",
+        "battler_animation:27:pose:5",
+        "battler_animation:27:pose:6",
+        "battler_animation:27:pose:7",
+        "battler_animation:27:pose:8",
+        "battler_animation:27:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Man4 B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5300,
+      "sha256": "ccb436169f0b46844cd6b64b788f9327bb98fab1f7329f156e1b3bee97dc61a5",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:27:pose:1",
+        "battler_animation:27:pose:2",
+        "battler_animation:27:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Man5 A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9144,
+      "sha256": "157e37769a69ef4ceb53d4717958acc33c64b74ffbb478a4e828634376597d2d",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:28:pose:4",
+        "battler_animation:28:pose:5",
+        "battler_animation:28:pose:6",
+        "battler_animation:28:pose:7",
+        "battler_animation:28:pose:8",
+        "battler_animation:28:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Man5 B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5466,
+      "sha256": "2fc95f1e9042072216f1f9525a349df659dfdc7e6a549022bf9e94cf2461d54b",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:28:pose:1",
+        "battler_animation:28:pose:2",
+        "battler_animation:28:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Samurai A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8781,
+      "sha256": "c3a03106a3f091b4f3bad03f1db9049f86b801a595053f0d3c460f37cc5da6ed",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:18:pose:4",
+        "battler_animation:18:pose:5",
+        "battler_animation:18:pose:6",
+        "battler_animation:18:pose:7",
+        "battler_animation:18:pose:8",
+        "battler_animation:18:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Samurai B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5409,
+      "sha256": "edbf194e05497e9f1e09ccbdbbe56394cf7066925cd0f0eb7eb78557e0e09ed9",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:18:pose:1",
+        "battler_animation:18:pose:2",
+        "battler_animation:18:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Woman1 A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8711,
+      "sha256": "4b67c389fc25da62872b67d45e167d1e830ea9580255fb8ab9d652fd77d020cc",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 10,
+      "referenced_by_sample": [
+        "battler_animation:22:pose:2",
+        "battler_animation:22:pose:4",
+        "battler_animation:22:pose:5",
+        "battler_animation:22:pose:6",
+        "battler_animation:22:pose:7",
+        "battler_animation:22:pose:8"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Woman1 B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5403,
+      "sha256": "19da210e49455de762a335e6115cc94705a1bb9b1f4bfce231836b4f357862ce",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 2,
+      "referenced_by_sample": [
+        "battler_animation:22:pose:1",
+        "battler_animation:22:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Woman2 A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8733,
+      "sha256": "03a8f62841b78635e1cd013e9c99726d65f18aeaffc56c96af4229bd5a8cd702",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:29:pose:4",
+        "battler_animation:29:pose:5",
+        "battler_animation:29:pose:6",
+        "battler_animation:29:pose:7",
+        "battler_animation:29:pose:8",
+        "battler_animation:29:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Woman2 B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5306,
+      "sha256": "dadeff0fdef15992f07b9268c88c0a787ea357f486acb2d4cbee2743f0c89082",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:29:pose:1",
+        "battler_animation:29:pose:2",
+        "battler_animation:29:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Woman3 A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8450,
+      "sha256": "ffc7fca2a99a8b2ca1a1ea774c55dbe0af21196a8885c2eab04dbb26f527cbf3",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:30:pose:4",
+        "battler_animation:30:pose:5",
+        "battler_animation:30:pose:6",
+        "battler_animation:30:pose:7",
+        "battler_animation:30:pose:8",
+        "battler_animation:30:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Woman3 B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5119,
+      "sha256": "44c1bab309bb2ab0727013825d660c21dcbe845a5d00edde95f02be629afaf52",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:30:pose:1",
+        "battler_animation:30:pose:2",
+        "battler_animation:30:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Woman4 A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8929,
+      "sha256": "8fed557505dc959af2d4751cd622f93f146acd113070a9e97fa9cbad9c5a2876",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:31:pose:4",
+        "battler_animation:31:pose:5",
+        "battler_animation:31:pose:6",
+        "battler_animation:31:pose:7",
+        "battler_animation:31:pose:8",
+        "battler_animation:31:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Woman4 B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5298,
+      "sha256": "96eba7f80c940597449f135f778f97d36f2f4a8f0bc2ee4f96e5ec30d9883638",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:31:pose:1",
+        "battler_animation:31:pose:2",
+        "battler_animation:31:pose:3"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Woman5 A",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9261,
+      "sha256": "82a65b0a8bd2d70271e94f1a05f3ea5f0e77a91303c59df432dee1f8333b3572",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 9,
+      "referenced_by_sample": [
+        "battler_animation:32:pose:4",
+        "battler_animation:32:pose:5",
+        "battler_animation:32:pose:6",
+        "battler_animation:32:pose:7",
+        "battler_animation:32:pose:8",
+        "battler_animation:32:pose:9"
+      ]
+    },
+    {
+      "category": "BattleCharSet",
+      "logical_name": "Woman5 B",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5393,
+      "sha256": "15f02d8e6ba8f62531ece61a2b476d5d99bbc2fb5a9139c2e97599b49f9dd296",
+      "width": 144,
+      "height": 384,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 3,
+      "referenced_by_sample": [
+        "battler_animation:32:pose:1",
+        "battler_animation:32:pose:2",
+        "battler_animation:32:pose:3"
+      ]
+    },
+    {
+      "category": "BattleWeapon",
+      "logical_name": "Weapon",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5665,
+      "sha256": "719519cb675c8b2198b9296167aa95b55cac1a0ab1bf7ca2a2691f9ba4114a4b",
+      "width": 192,
+      "height": 512,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 256,
+      "referenced_by_sample": [
+        "battler_animation:1:weapon:1",
+        "battler_animation:1:weapon:2",
+        "battler_animation:1:weapon:3",
+        "battler_animation:1:weapon:4",
+        "battler_animation:1:weapon:5",
+        "battler_animation:1:weapon:6"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Ahriman",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3882,
+      "sha256": "b7d6f4f7029c599a414ca71bc6c937487560a645ac367f7a2f14e1245cf30514",
+      "width": 65,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:92"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Alligator",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3067,
+      "sha256": "f18aa20431c1f8cb2156f09ed609cd9f02871926269e674588325aad4dfedf94",
+      "width": 70,
+      "height": 56,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:39"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Anaconda",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4559,
+      "sha256": "7ccd640e7d14fcfd13b21ae0d06a0a4181da74e38a220e048cb6ec9c850fdca7",
+      "width": 85,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:47"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Asura",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8599,
+      "sha256": "78ee0cdd01ffdd9609dfcee88af74efa08ec24b10d166ef1ccb3b3a1ba37479c",
+      "width": 103,
+      "height": 160,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:100"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Bahamut",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 13132,
+      "sha256": "1356165559ec0a31eef13fe910d1b84fc29356a54f5e699701c3e3e4f5d4f11f",
+      "width": 175,
+      "height": 160,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:111"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Basilisk",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3060,
+      "sha256": "3c6393eea4507ebec5f5986d485fa315d1c74f55a13c29c66df13b42ab709ddd",
+      "width": 65,
+      "height": 64,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:41"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Bat",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 1551,
+      "sha256": "d1f04955582ea407381b2721788a3ed03aeb877f5e9cd265d52ce0b3ca87f802",
+      "width": 53,
+      "height": 36,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:5"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Behemoth",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 10026,
+      "sha256": "8985b44dd7f786ec35dd6215dd1a5037429a008f95d42698cc836d6a01df2177",
+      "width": 168,
+      "height": 107,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:110"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Berserker",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4663,
+      "sha256": "56ab781e9f6100815e0ae51345f814158b0c04f2ebe677b3e76e2ed6a2cd91df",
+      "width": 65,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:59"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Big Foot",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3870,
+      "sha256": "fde5232e271de4ed0cf163489c336519759f5ec312c62fe2d66f731bce2eb841",
+      "width": 66,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:60"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Byakko",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 6876,
+      "sha256": "64079d7860f6524d0adf8d38a446b26800319470d32b710a361968848551f39c",
+      "width": 125,
+      "height": 111,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:98"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Cait Sith",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 1958,
+      "sha256": "f6d5de94021bea85f0c8220077358b891be30d565d7e21090b03a4328364d899",
+      "width": 50,
+      "height": 57,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:19"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Carbuncle",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2385,
+      "sha256": "9467d154d38e687ab5606d723dcde319404d36df39404f8eac8b91ddaecced0a",
+      "width": 47,
+      "height": 63,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:15"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Carmilla",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3562,
+      "sha256": "991e33fbac00ab955651d9a866fd0a4a5c62c52a3bffd8a4b5d3b837f0cd8271",
+      "width": 60,
+      "height": 75,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:48"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Catoblepas",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3979,
+      "sha256": "303b339dee4c1225f7491b487bc7473860f2b28ba195032c6ea41edfe1b1d67c",
+      "width": 68,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:54"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Centaur",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3126,
+      "sha256": "78fd1fe5328edff941b0ec7f78dc5760316486afe2422bfcd25ce2e97fcf04e8",
+      "width": 71,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:31"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Centipede",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2232,
+      "sha256": "a6b4794bd5583a1d81ebaf441b303124d7adc2473c2437a35ed1e2dab3c0f8ba",
+      "width": 50,
+      "height": 69,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:22"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Cerberus",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 7698,
+      "sha256": "4c71c99c74f2af76c6a9f004b12ddbac0634012827b72337fc6127f49ec2cbbf",
+      "width": 131,
+      "height": 110,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:74"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Chimera",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5386,
+      "sha256": "51fd23ab36014d09a881c893cf4377644c181603f1565d995ccc16f38ad5132a",
+      "width": 101,
+      "height": 77,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:83"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Cockatorice",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3686,
+      "sha256": "b750194e191c246bd5d23754c0c735c5a02f3b3f46187135971fcb9aa3f527e1",
+      "width": 70,
+      "height": 75,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:21"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Crab",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3164,
+      "sha256": "f86dbdca1ec9e3e8f148e7bb0b0516916cc14dae0b104796b520f5f74cd5a55d",
+      "width": 68,
+      "height": 77,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:12"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Crawler",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3565,
+      "sha256": "ac3c76c8f29aa899b49aa8a94809004544b4299167ec4b78774d0c6fc9d403fb",
+      "width": 69,
+      "height": 77,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:46"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Cyclops",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8400,
+      "sha256": "73d77d66186fd08763c646edd9a5b865c96d6d5bce661d9847d47c63a4733201",
+      "width": 99,
+      "height": 160,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:80"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Dark Elf",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2892,
+      "sha256": "416ff94b6ed275c3fb94c90abc2cd68d30cec6ff458d37f46578f5c1ffd23e71",
+      "width": 64,
+      "height": 82,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:44"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Dark Knight",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4112,
+      "sha256": "b94913061a7fc89e8e8879c3e55c644d9c2e13fc2de710be2c1b1fd10b8c4593",
+      "width": 97,
+      "height": 85,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:77"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Demon",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3932,
+      "sha256": "93d30a744c68201e0bc5c1590de692959d0520b9613b5a6bcfe88ccefa38fef6",
+      "width": 86,
+      "height": 84,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:67"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Dragon",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 10210,
+      "sha256": "7d1f8561276320b9951cca4e60a6287c2878f5cf1fbc8a08bc99057113ac7cf1",
+      "width": 148,
+      "height": 118,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:103"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Dragon Knight",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4556,
+      "sha256": "b5edbacc958bee578789a703b5736d1319e4fdd3b74d2611b041b04e7c22d785",
+      "width": 100,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:84"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Elf",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2875,
+      "sha256": "fb3b990b946917e33b62d91931edaf47c7bac64676a64ac34a84bf9826eda0a9",
+      "width": 51,
+      "height": 72,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:43"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Fenrir",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2547,
+      "sha256": "0ba1891bbc407702271a768dfee06be1e41e4077410d1790893d05d2d8d65add",
+      "width": 66,
+      "height": 82,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:101"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Gargoyle",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3432,
+      "sha256": "8be56af1b92cb542fe7558171b0052d970d1e7cead58cc8028c1c28478167f7c",
+      "width": 65,
+      "height": 84,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:40"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Garuda",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8981,
+      "sha256": "f0512cb279c3fc8beb1c3fc9beca8c18db5a57f271acfe8dd188098c1a4a33a6",
+      "width": 115,
+      "height": 150,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:75"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Gazer",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2076,
+      "sha256": "7a6a790d771fe395b4d27cb3c49a875164a733f6a0d36daf5379cda82d8714cf",
+      "width": 50,
+      "height": 72,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:49"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Genbu",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8048,
+      "sha256": "30dcb4726b2a9d06bf4689f73268f0d75f39daa5c663475bc7ea3efe779409bd",
+      "width": 142,
+      "height": 105,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:94"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Ghost",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2649,
+      "sha256": "b2ca51d7298a4ec9d60a17e25305f52e5986baedfa7a4f288e3b0e4689386ff1",
+      "width": 61,
+      "height": 76,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:38"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Ghoul",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2584,
+      "sha256": "ddddf418bc080f81250a5631fa0bd2c9e3e1fe39ba080f64cabd5331e97a506b",
+      "width": 56,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:16"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Giant",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 10328,
+      "sha256": "0fd2670ecf40506f389a3f0a351b95c40c29888978bbbf2641925020a8dad88c",
+      "width": 102,
+      "height": 159,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:85"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Goblin",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2715,
+      "sha256": "3b3454e2fa40476bfc0760d0d4709c62d6cef67857207509855a17362273861d",
+      "width": 46,
+      "height": 73,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:2"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Golem",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9261,
+      "sha256": "ff116ede7d9a88b9558f8fd2209a8a8a4ca9e1687c571ec77efb1668a54f0e93",
+      "width": 100,
+      "height": 151,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:96"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Gorgon",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2857,
+      "sha256": "c549771ffef81c261b98c58d2568b33b228b786a9f2d057f3153f24a1f59ff66",
+      "width": 79,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:63"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Grell",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2050,
+      "sha256": "49a28ae349860cf289f0c0d7b7f8a2aaa4034ef6737ad35bb1218a73a8e8b96b",
+      "width": 54,
+      "height": 61,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:42"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Griffon",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3267,
+      "sha256": "6ed0bd4d9db00ea5742b3155220f54560c8373ea510f35c1ff34d70bbef382c2",
+      "width": 90,
+      "height": 82,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:76"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Harpy",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3218,
+      "sha256": "46351afc0fb5be4d1e2e73f49cb41e246cc24a598b568791796a68eaa4533f7d",
+      "width": 68,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:24"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Hornet",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 1953,
+      "sha256": "8c20df8154703c85981775b0a8f2523bdf4c887b0bdf2ce194e61971cf115ea9",
+      "width": 48,
+      "height": 61,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:4"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Horse",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3692,
+      "sha256": "08b5b47d555e01b0d80394e8dae2ba1fb727128192fabbe309daaa12b53cba8f",
+      "width": 85,
+      "height": 82,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:18"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Hydra",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9630,
+      "sha256": "2f5bfc71a83e2b390cf20d801815bbc1dccf545dc6189fbf6fa35bd2d79b18a8",
+      "width": 154,
+      "height": 116,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:99"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Ifreet",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8592,
+      "sha256": "f81001c69995122c67d699c33610553b3cd0a582083dcf75d555b715019f7048",
+      "width": 110,
+      "height": 155,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:102"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Imp",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2047,
+      "sha256": "a5c970a5676da089dad32b2fc441ae6a28cf6d75783660c42bb189a804773de4",
+      "width": 45,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:35"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Jack-O-Lantern",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2188,
+      "sha256": "f98f9c0dcb03bdd981cd6be56b712aaf56c4ba04710eada94388fea3067394c8",
+      "width": 50,
+      "height": 50,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:13"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Kappa",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2486,
+      "sha256": "35120c6f7ee6245b27c4ccd5a813f7ce6b15c8d2e22d82d059e5c927204ac3a1",
+      "width": 45,
+      "height": 69,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:20"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Kirin",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4006,
+      "sha256": "34166b9fbfbe375ed6e5cd78f2bf605ff1254a6b6b5456e2be0914172f3ad0de",
+      "width": 86,
+      "height": 83,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:95"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Kobold",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2798,
+      "sha256": "4ed12838fdce5754c33ac44cc3063efb13900c5cb5108eaa1b4954c666a40947",
+      "width": 47,
+      "height": 63,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:3"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Kraken",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 10263,
+      "sha256": "510f9ffcf3bfe2a1becafbf8801e82a49de2bcd09d6b85f193d973be1378ff56",
+      "width": 105,
+      "height": 152,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:86"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Kyuubi",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9815,
+      "sha256": "86073b34e4069662580f03f101642b55c416455b85f685663b5d602b8cb2d9a4",
+      "width": 150,
+      "height": 125,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:64"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Lakshmi",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8524,
+      "sha256": "cfc3326e124bf790e1f75bb549b09478540d93d55eb8565c5fbc929d33c9065d",
+      "width": 100,
+      "height": 158,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:107"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Lamia",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3688,
+      "sha256": "1ea25900c19b5a0572fe9d077081d053f6ea98e60799ba95d0770da0029348a5",
+      "width": 65,
+      "height": 76,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:53"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Leviathan",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 6055,
+      "sha256": "833ca59a9a67ce7640d2b89e4a40e06cbb2ef1f1ca5966447ba6400b9b4c805b",
+      "width": 102,
+      "height": 145,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:109"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Lich",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 10247,
+      "sha256": "80b424176919ef012f5b8cf5bf30d31499ed4161b15ffa4111b5a32d52ee2366",
+      "width": 112,
+      "height": 160,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:93"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Lilith",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9359,
+      "sha256": "1f5564263c379030d709ea8769c262444898bc228948c2f71ae14d53ec483d8a",
+      "width": 100,
+      "height": 139,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:88"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Lizard",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2944,
+      "sha256": "db8ac3c35356760d148c4c72ad7fafcdc27b083360b536ee09fefaade1312657",
+      "width": 71,
+      "height": 64,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:36"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Lizardman",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3145,
+      "sha256": "e78053dd76d28f1da167947f4d52a721aa06786b3bf211d2ec0c07e8b788230a",
+      "width": 62,
+      "height": 81,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:68"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Mammoth",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9920,
+      "sha256": "62efdeb517e709f9d9143953054f826469be0b1b22e6872ea6909352822d004d",
+      "width": 150,
+      "height": 115,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:69"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Manticore",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5263,
+      "sha256": "142bd6be76e97f1156fc7feeea26dffa6d4e60ce742739323b871c3d39b5056c",
+      "width": 97,
+      "height": 82,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:78"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Mantis",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2655,
+      "sha256": "2d9dd67ae17df50b43c17a87aa5a619c041cec2d0c291b07ffb7155618350cf9",
+      "width": 66,
+      "height": 70,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:7"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Medusa",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3020,
+      "sha256": "9cad63f4c71e7b645dd881cbf5e0017beaaec9d04b859d1386faa0f7b5f8a9a1",
+      "width": 69,
+      "height": 76,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:70"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Midgardsormr",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 9657,
+      "sha256": "fea7cb612e74cd9278baa376b7838af8b9980adaec2ccf47ccf8176f59ef8970",
+      "width": 145,
+      "height": 108,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:104"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Mimic",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2774,
+      "sha256": "05c930fb23478d0fd53991d458cdc0591a2631cb413a023b0718a9a6ccaa1fb8",
+      "width": 52,
+      "height": 67,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:34"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Minotaur",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4346,
+      "sha256": "1dc30bc7a11bb0d10a72bf26536d0f3b5253e7eaaab759a36025fd4911f1a3b6",
+      "width": 82,
+      "height": 82,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:79"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Mummy",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2492,
+      "sha256": "2bd79c6dd863c432648daa7f2848ee34c17aacd54c833a34d775d6ddd359fe23",
+      "width": 57,
+      "height": 72,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:30"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Necromancer",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3656,
+      "sha256": "d5f70e31f100cea025f97d6a71694c4ebb5c26a5a3575bddd8e310af9b463efe",
+      "width": 66,
+      "height": 83,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:73"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Nepenthes",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3527,
+      "sha256": "639af54e3dc042590c374403a1e115ca32eb8b1dbd606350f293794104776a0a",
+      "width": 68,
+      "height": 75,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:27"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Octopus",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3096,
+      "sha256": "49ee72e7522a1d52baba5805138e2fac702b7c71c4f6ed3859094db42585b070",
+      "width": 68,
+      "height": 66,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:57"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Odin",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5499,
+      "sha256": "4d3b5869f6e3d3bb42f92811ca58514865b268f379e49a94156fd3bfca741fdc",
+      "width": 87,
+      "height": 120,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:108"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Ogre",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3989,
+      "sha256": "4d8e5f45bbd56265416e413028ddbcd059cf0491eeedf81ddfda2faba2643af7",
+      "width": 70,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:50"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Oni",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3575,
+      "sha256": "20a1635d72659ac7ef3c0f5312cd0b068a0000b8777556540395132502028c17",
+      "width": 64,
+      "height": 81,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:33"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Orc",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3347,
+      "sha256": "a66bd28d64d4666882b48119c7a6223597b4a711d24538dc93869c62b08d97d4",
+      "width": 53,
+      "height": 71,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:8"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Ouroboros",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8514,
+      "sha256": "4ecd5ed5379bfba13d45cae177605b559e71e2349284e5cec19d9ffae55841b7",
+      "width": 155,
+      "height": 96,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:87"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Parasite",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2379,
+      "sha256": "47e77a23b572f7e22da022437625f6a5e6b1b8c03187000bc43b24cfcdb2928c",
+      "width": 52,
+      "height": 79,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:23"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Phoenix",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5071,
+      "sha256": "38524e07800905b9efbff42dcea6b70f25a8f4875adf82dfc39c6ed6a67a2e58",
+      "width": 140,
+      "height": 67,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:106"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Quetzalcoatl",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8628,
+      "sha256": "0bdeca31fcbec75e35e84d01d709749b35c3b36e69a455aea473790ba6da3662",
+      "width": 103,
+      "height": 144,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:114"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Remora",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 1789,
+      "sha256": "b4952af56d8390e7bea382cec3853ff18fb0ea3bd06456fea724873acbdd41dc",
+      "width": 55,
+      "height": 59,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:10"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Ryuu",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 8024,
+      "sha256": "1be6b2948fb1b4e40298ed47cf87353502e0b36547d1c1bec421b6f38acc2884",
+      "width": 100,
+      "height": 148,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:112"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Sahagin",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3894,
+      "sha256": "bbd7561aef2a26e526f29e9c3a6ec140922606a876db7480ca6d478982158ee8",
+      "width": 66,
+      "height": 82,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:56"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Salamander",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2809,
+      "sha256": "239bc8c6bbd57a55e3e58bdf074a54afb78a55a704f3b8282ff95095827c4ccf",
+      "width": 66,
+      "height": 81,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:26"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Satan",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 13874,
+      "sha256": "9b8d10b4d01e416a07a1bdba6c1f3cc25da3bdfcd5d97bec3799ab0f2e5d8461",
+      "width": 195,
+      "height": 158,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:115"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Scorpion",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2774,
+      "sha256": "aa8cba3e0786940130a2e17719e641ca9a4f2f19a696b674f4865f0341636dcf",
+      "width": 70,
+      "height": 64,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:28"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Scylla",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4454,
+      "sha256": "9b187205bbeba89301c5b5ac4ca13b6698227e359abf435c0eeadbe95bafdfac",
+      "width": 72,
+      "height": 75,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:52"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Seraphim",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5213,
+      "sha256": "718eee0d7a2de739a50f642871017f0241ae0d6bbf9b264d7544c48fde261f07",
+      "width": 120,
+      "height": 79,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:90"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Shadow",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2131,
+      "sha256": "cc49416a2a1c8f0fa37370dff8cdceb70de0c12ed5db2adadb1802791ae1fcf2",
+      "width": 54,
+      "height": 65,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:65"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Shark",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2863,
+      "sha256": "ebf6604015b9318af3e4363da08d96a9e61e2a3de7bbabacf4307f5626e72bad",
+      "width": 71,
+      "height": 78,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:62"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Siren",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4246,
+      "sha256": "14e75a7d56f8f63f244c0bde98f2eb4608c259557aa411936526e448c1c4e596",
+      "width": 72,
+      "height": 77,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:58"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Skeleton",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2421,
+      "sha256": "82c8a5f2bf4d13f4ffe4870898a623c537acaab7c4100ca16df17146b6ff0510",
+      "width": 50,
+      "height": 73,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:45"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Slime",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 1773,
+      "sha256": "81913726d14e50e84b56e0f33274658e23b3d586ccacedd4d694dd219c063915",
+      "width": 53,
+      "height": 34,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:1"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Snake",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2441,
+      "sha256": "9ef9ef6859375c0f344b5464f9e3b047b8381841b701cfc95219e14fdebab817",
+      "width": 48,
+      "height": 63,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:25"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Sorcerer",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2979,
+      "sha256": "41a01b8628b0bcb5b3119c51fe4dfc0d894d9f04fdb634772074d588bb3690e6",
+      "width": 53,
+      "height": 80,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:72"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Spectre",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2926,
+      "sha256": "75d05e641b0e49972145ceaa61e7928ee358ff57ad037d95cdac03fe3dcef88b",
+      "width": 50,
+      "height": 68,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:17"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Sphinx",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4678,
+      "sha256": "9b0bc4afad7554bde42db38ae33a2d8260e0c6629ae36b414f2e1e7da8246497",
+      "width": 95,
+      "height": 83,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:81"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Spirit",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2051,
+      "sha256": "a494584a4482ab9f174e4a6cab36caed430e13f246a31febc1148c259317c8ae",
+      "width": 45,
+      "height": 69,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:11"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Suzaku",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 7718,
+      "sha256": "97f1d772e6663480890c4a1913527b4dbb4ab78db55c7d99c00f27b098521602",
+      "width": 107,
+      "height": 158,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:97"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Sylph",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2643,
+      "sha256": "92451f4f7ceaad15e458933d0293046c629e60669fbea60d2574c3b254828cbf",
+      "width": 50,
+      "height": 78,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:9"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Tarantula",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 1736,
+      "sha256": "0e8c7a3419d3e3e6914faeec9d4ed906e7ec7fc4465d7a1c74c54f5e71fde36b",
+      "width": 52,
+      "height": 54,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:14"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Tiamat",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 12500,
+      "sha256": "3765af9a0c4d60a5257896d0b97ecc2f05f1741358fc7f212719379f2ff8c9a2",
+      "width": 144,
+      "height": 155,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:113"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Titan",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 7351,
+      "sha256": "0c4a184eea4dc6abe9dcc35ae10fb305b0a234c8aa7d1b138d1ab35c294b9adb",
+      "width": 106,
+      "height": 158,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:105"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Toad",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2848,
+      "sha256": "f59af0a967ff53bf180e9aaf132f593c852bc169a1730feb21a409ec49142044",
+      "width": 66,
+      "height": 53,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:32"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Treant",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 4446,
+      "sha256": "85aaf64919232d3bdf9ad835e720c65888d8de2188c7a5ef36912c65f5314382",
+      "width": 66,
+      "height": 82,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:71"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Troll",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 6978,
+      "sha256": "9760a8e8effae21abb651130919d9b2dc13551cd7813786f58cd8a65fcbe9542",
+      "width": 93,
+      "height": 155,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:89"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Undead Knight",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 5758,
+      "sha256": "c4edeaf33357b38c01d198807d4ce690da7b623b5e8485c255dca8490f009d78",
+      "width": 87,
+      "height": 160,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:91"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Unicorn",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3743,
+      "sha256": "9e80c8128303bf0d4a2f459c9334fcccc0dbd6787484b75ab2633f02e9392b9f",
+      "width": 83,
+      "height": 83,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:29"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Vampire",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2992,
+      "sha256": "e8e0f74ff69c36ceaafd544e574d2c44251c0e966c179024a7e9be9154d04bd5",
+      "width": 71,
+      "height": 84,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:51"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Werewolf",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3104,
+      "sha256": "350639a63ae908eac411047f47d8fce688992cbeb442fb8949d4acb63850c4ca",
+      "width": 66,
+      "height": 82,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:66"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Wight",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3487,
+      "sha256": "a196a6587f29e1dbf2fe0fe50d14e44315685cb0fe8fb3eb63439e6d07cf702d",
+      "width": 50,
+      "height": 83,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:61"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Worm",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 3275,
+      "sha256": "3ff022b341c0edfc6007e4afcd23f5324f56c4168cfb22678f88fc5af658a4b7",
+      "width": 67,
+      "height": 70,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:37"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Wraith",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2214,
+      "sha256": "e23bb056dc112ba5cee85bcc812f78c6e50981f5eb34c8dd77951d8a120776fd",
+      "width": 44,
+      "height": 84,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:55"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Wyvern",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 6592,
+      "sha256": "152d9d45ef900b79c853f677dbceae8ceb256fb102091cf2a540f3ddcd783152",
+      "width": 100,
+      "height": 153,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:82"
+      ]
+    },
+    {
+      "category": "Monster",
+      "logical_name": "Zombie",
+      "status": "resolved",
+      "origin": "rtp",
+      "format": "PNG",
+      "size_bytes": 2868,
+      "sha256": "0968eb9dba7f06028de35be29e3ab37f0d38ae56b443a121f383ea55b21e7bf7",
+      "width": 45,
+      "height": 72,
+      "mode": "P",
+      "has_transparency": true,
+      "referenced_by_count": 1,
+      "referenced_by_sample": [
+        "enemy:6"
+      ]
+    }
+  ]
+}

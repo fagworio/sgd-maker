@@ -733,6 +733,20 @@ impl ProjectSession {
                     )
                 })?,
             );
+            let timings = snapshot
+                .animation_timings
+                .get(&id)
+                .cloned()
+                .unwrap_or_default();
+            fields.insert(
+                "timings".to_owned(),
+                serde_json::to_value(timings).map_err(|_| {
+                    CoreError::new(
+                        "inspection_unavailable",
+                        "Os eventos temporais de animação não puderam ser serializados.",
+                    )
+                })?,
+            );
         }
         self.bounded_envelope(json!({ "category": category, "record": record }))
     }
@@ -2286,6 +2300,7 @@ mod tests {
                         }],
                     }],
                 )]),
+                animation_timings: BTreeMap::new(),
                 troop_members: BTreeMap::from([(
                     1,
                     vec![inspect::TroopMemberInfo {
@@ -2422,6 +2437,7 @@ mod tests {
                 battler_animation_poses: BTreeMap::new(),
                 battler_animation_weapons: BTreeMap::new(),
                 animation_frames: BTreeMap::new(),
+                animation_timings: BTreeMap::new(),
                 troop_members: BTreeMap::new(),
             })
             .unwrap();
@@ -2468,6 +2484,7 @@ mod tests {
                 battler_animation_poses: BTreeMap::new(),
                 battler_animation_weapons: BTreeMap::new(),
                 animation_frames: BTreeMap::new(),
+                animation_timings: BTreeMap::new(),
                 troop_members: BTreeMap::new(),
             })
             .unwrap();

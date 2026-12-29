@@ -1,0 +1,39 @@
+# MD09.01 — Inventário Canônico de Animações e Recursos de Combate
+
+- **Projeto QA auditado:** `SGD Maker QA Fixture` (`RPG_RT.ldb` SHA-256: `f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde`)
+- **Versão da IR:** `1.5`
+- **Diferencial LCF (`lcf2xml`) × IR (`md01_dump_ir`):** **18550 comparações, 0 divergências (`PASS`)**
+
+## 1. Resumo Quantitativo do Banco de Dados
+
+| Categoria | Quantidade |
+| --- | ---: |
+| `Animation` (efeitos/magias) | 140 |
+| `AnimationFrame` (quadros totais) | 3901 |
+| `AnimationTiming` (eventos SFX/Flash/Shake) | 1479 |
+| `BattlerAnimation` (conjuntos de poses/armas) | 32 |
+| `BattlerAnimationPose` (poses totais) | 1024 |
+| `BattlerAnimationWeapon` (armas totais) | 1024 |
+| Atores / Classes / Estados | 1 / 18 / 10 |
+| Armas (Item) / Habilidades com animação | 26 / 134 |
+| Inimigos / Tropas | 115 / 88 |
+| Recursos gráficos referenciados (`resolved` / `missing`) | 206 (206 / 0) |
+
+## 2. Cobertura Semântica (MD09.01)
+
+| ID | Capacidade | Parser | IR | Compilador | Runtime |
+| --- | --- | --- | --- | --- | --- |
+| `ANIM.01` | BattleCharSet poses (idle, attack, defend, damage, skill, victory, KO) | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PARTIAL_MD08` |
+| `ANIM.02` | BattleWeapon independent weapon sprites and indices | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.04` |
+| `ANIM.03` | Animation frames & cells (cell_id, x, y, zoom, tone, transparency) | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.04` |
+| `ANIM.04` | AnimationTiming (frame, SE sound, flash_scope/RGB/power, screen_shake) | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.05` |
+| `ANIM.05` | Actor/Class/Weapon/Skill/State/Enemy/Troop animation references | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.06` |
+| `ANIM.06` | Enemy battler_hue & transparent flags | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.03` |
+| `ANIM.07` | Battle2 large animations (192x192 cells) | `VERIFIED` | `VERIFIED` | `PLANNED_MD09.02` | `PLANNED_MD09.04` |
+
+## 3. Artefatos Gerados
+
+- [`MD09_ANIMATION_INVENTORY.json`](MD09_ANIMATION_INVENTORY.json)
+- [`MD09_ANIMATION_COMPATIBILITY_MATRIX.json`](MD09_ANIMATION_COMPATIBILITY_MATRIX.json)
+- [`MD09_LCF_IR_DIFFERENTIAL.json`](MD09_LCF_IR_DIFFERENTIAL.json)
+- [`MD09_ASSET_MANIFEST.json`](MD09_ASSET_MANIFEST.json)

@@ -6,16 +6,16 @@ pub mod reader;
 pub use compatibility::evaluate_compatibility;
 pub use lmu_events::parse_lmu_events;
 pub use model::{
-    IR_SCHEMA_VERSION, IrActor, IrAnimation, IrAnimationCellData, IrAnimationFrame, IrAttribute,
-    IrAttributeKind, IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon,
-    IrBundle, IrChipset, IrChoiceCancelMode, IrClass, IrCommonEvent, IrCompareOp, IrConditionKind,
-    IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrEnemy, IrEquipmentStats, IrEventCommand,
-    IrEventLayer, IrEventPage, IrEventTrigger, IrInitialEquipment, IrItem, IrItemKind,
-    IrLearnedSkill, IrMap, IrMapEvent, IrMapKind, IrMoveCommand, IrMoveRoute, IrMusic,
-    IrNpcGraphic, IrPageCondition, IrPlayerStart, IrProjectMetadata, IrSkill, IrSound, IrStatCurves,
-    IrState, IrSwitchOp, IrSystemConfig, IrTerrain, IrTerms, IrTroop, IrTroopMember,
-    IrUnknownChunk, IrVariableOp, IrVariableOperand, IrVehicle, IrVehicleKind,
-    rm2k3_exp_to_next_level,
+    IR_SCHEMA_VERSION, IrActor, IrAnimation, IrAnimationCellData, IrAnimationFrame,
+    IrAnimationTiming, IrAttribute, IrAttributeKind, IrBattlerAnimation, IrBattlerAnimationPose,
+    IrBattlerAnimationWeapon, IrBundle, IrChipset, IrChoiceCancelMode, IrClass, IrCommonEvent,
+    IrCompareOp, IrConditionKind, IrDiagnostic, IrDiagnosticSeverity, IrDocument, IrEnemy,
+    IrEquipmentStats, IrEventCommand, IrEventLayer, IrEventPage, IrEventTrigger,
+    IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap, IrMapEvent, IrMapKind,
+    IrMoveCommand, IrMoveRoute, IrMusic, IrNpcGraphic, IrPageCondition, IrPlayerStart,
+    IrProjectMetadata, IrSkill, IrSound, IrStatCurves, IrState, IrSwitchOp, IrSystemConfig,
+    IrTerms, IrTerrain, IrTroop, IrTroopMember, IrUnknownChunk, IrVariableOp, IrVariableOperand,
+    IrVehicle, IrVehicleKind, rm2k3_exp_to_next_level,
 };
 pub use reader::{IrError, load_ir_from_project};
 

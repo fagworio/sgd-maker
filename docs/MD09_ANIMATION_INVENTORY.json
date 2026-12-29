@@ -1,0 +1,3651 @@
+{
+  "schema_version": "sgd.md09_animation_inventory.v1",
+  "stage": "MD09.01",
+  "source_project": "SGD Maker QA Fixture",
+  "ldb_sha256": "f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde",
+  "ir_schema_version": "1.5",
+  "summary": {
+    "animations": 140,
+    "animation_frames": 3901,
+    "animation_timings": 1479,
+    "battler_animations": 32,
+    "battler_poses": 1024,
+    "battler_weapons": 1024,
+    "actors": 1,
+    "classes": 18,
+    "weapons": 26,
+    "skills_with_animation": 134,
+    "states": 10,
+    "enemies": 115,
+    "troops": 88,
+    "referenced_graphic_assets": 206,
+    "resolved_graphic_assets": 206,
+    "missing_graphic_assets": 0
+  },
+  "relationships": {
+    "actors_to_battler_animations": [
+      {
+        "actor_id": 1,
+        "name": "Brian",
+        "battler_animation_id": 25,
+        "class_id": 0
+      }
+    ],
+    "classes_to_battler_animations": [
+      {
+        "class_id": 1,
+        "name": "Hero A",
+        "battler_animation_id": 0
+      },
+      {
+        "class_id": 2,
+        "name": "Hero B",
+        "battler_animation_id": 2
+      },
+      {
+        "class_id": 3,
+        "name": "Soldier A",
+        "battler_animation_id": 3
+      },
+      {
+        "class_id": 4,
+        "name": "Soldier B",
+        "battler_animation_id": 4
+      },
+      {
+        "class_id": 5,
+        "name": "Mage A",
+        "battler_animation_id": 5
+      },
+      {
+        "class_id": 6,
+        "name": "Mage B",
+        "battler_animation_id": 6
+      },
+      {
+        "class_id": 7,
+        "name": "Priest A",
+        "battler_animation_id": 7
+      },
+      {
+        "class_id": 8,
+        "name": "Priest B",
+        "battler_animation_id": 8
+      },
+      {
+        "class_id": 9,
+        "name": "Fighter A",
+        "battler_animation_id": 9
+      },
+      {
+        "class_id": 10,
+        "name": "Fighter B",
+        "battler_animation_id": 10
+      },
+      {
+        "class_id": 11,
+        "name": "Thief A",
+        "battler_animation_id": 11
+      },
+      {
+        "class_id": 12,
+        "name": "Thief B",
+        "battler_animation_id": 12
+      },
+      {
+        "class_id": 13,
+        "name": "Pirate A",
+        "battler_animation_id": 13
+      },
+      {
+        "class_id": 14,
+        "name": "Pirate B",
+        "battler_animation_id": 14
+      },
+      {
+        "class_id": 15,
+        "name": "Samurai",
+        "battler_animation_id": 18
+      },
+      {
+        "class_id": 16,
+        "name": "Warrior",
+        "battler_animation_id": 17
+      },
+      {
+        "class_id": 17,
+        "name": "Ninja A",
+        "battler_animation_id": 19
+      },
+      {
+        "class_id": 18,
+        "name": "Ninja B",
+        "battler_animation_id": 20
+      }
+    ],
+    "weapons_to_animations": [
+      {
+        "item_id": 17,
+        "name": "Club",
+        "animation_id": 3,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 18,
+        "name": "Long Sword",
+        "animation_id": 5,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 19,
+        "name": "Long Spear",
+        "animation_id": 9,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 20,
+        "name": "Longbow",
+        "animation_id": 15,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 21,
+        "name": "Leather Whip",
+        "animation_id": 19,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 22,
+        "name": "Broad Sword",
+        "animation_id": 5,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 23,
+        "name": "Iron Knuckle",
+        "animation_id": 17,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 24,
+        "name": "Mace",
+        "animation_id": 2,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 25,
+        "name": "Trident",
+        "animation_id": 9,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 26,
+        "name": "Bastard Sword",
+        "animation_id": 6,
+        "weapon_animation": 12
+      },
+      {
+        "item_id": 27,
+        "name": "Wrapped Bow",
+        "animation_id": 15,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 28,
+        "name": "Battle Axe",
+        "animation_id": 13,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 29,
+        "name": "Claymore",
+        "animation_id": 6,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 30,
+        "name": "Halberd",
+        "animation_id": 10,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 31,
+        "name": "Flail",
+        "animation_id": 3,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 32,
+        "name": "Flamberge",
+        "animation_id": 7,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 33,
+        "name": "Crossbow",
+        "animation_id": 15,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 34,
+        "name": "Morning Star",
+        "animation_id": 4,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 35,
+        "name": "Mithril Knuckle",
+        "animation_id": 18,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 36,
+        "name": "Mithril Spear",
+        "animation_id": 11,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 37,
+        "name": "Mithril Sword",
+        "animation_id": 7,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 38,
+        "name": "Great Axe",
+        "animation_id": 14,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 39,
+        "name": "Great Crossbow",
+        "animation_id": 16,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 40,
+        "name": "Dragon Whip",
+        "animation_id": 20,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 41,
+        "name": "Dragon Spear",
+        "animation_id": 12,
+        "weapon_animation": 13
+      },
+      {
+        "item_id": 42,
+        "name": "Dragon Sword",
+        "animation_id": 8,
+        "weapon_animation": 13
+      }
+    ],
+    "skills_to_animations": [
+      {
+        "skill_id": 1,
+        "name": "Poison Attack",
+        "animation_id": 56,
+        "scope": 0
+      },
+      {
+        "skill_id": 2,
+        "name": "Blind Attack",
+        "animation_id": 57,
+        "scope": 0
+      },
+      {
+        "skill_id": 3,
+        "name": "Sleep Attack",
+        "animation_id": 61,
+        "scope": 0
+      },
+      {
+        "skill_id": 4,
+        "name": "Paralyze Attack",
+        "animation_id": 62,
+        "scope": 0
+      },
+      {
+        "skill_id": 5,
+        "name": "Fire Breath",
+        "animation_id": 22,
+        "scope": 1
+      },
+      {
+        "skill_id": 6,
+        "name": "Ice Breath",
+        "animation_id": 23,
+        "scope": 1
+      },
+      {
+        "skill_id": 7,
+        "name": "Shock",
+        "animation_id": 93,
+        "scope": 1
+      },
+      {
+        "skill_id": 8,
+        "name": "Tsunami",
+        "animation_id": 99,
+        "scope": 1
+      },
+      {
+        "skill_id": 9,
+        "name": "Rockfall",
+        "animation_id": 104,
+        "scope": 1
+      },
+      {
+        "skill_id": 10,
+        "name": "Kamaitachi",
+        "animation_id": 110,
+        "scope": 1
+      },
+      {
+        "skill_id": 11,
+        "name": "Poison Breath",
+        "animation_id": 24,
+        "scope": 1
+      },
+      {
+        "skill_id": 12,
+        "name": "Sleep Breath",
+        "animation_id": 25,
+        "scope": 1
+      },
+      {
+        "skill_id": 13,
+        "name": "Pollen (Poison)",
+        "animation_id": 26,
+        "scope": 1
+      },
+      {
+        "skill_id": 14,
+        "name": "Pollen (Blind)",
+        "animation_id": 26,
+        "scope": 1
+      },
+      {
+        "skill_id": 15,
+        "name": "Pollen (Provoke)",
+        "animation_id": 26,
+        "scope": 1
+      },
+      {
+        "skill_id": 16,
+        "name": "Pollen (Confuse)",
+        "animation_id": 27,
+        "scope": 1
+      },
+      {
+        "skill_id": 17,
+        "name": "Pollen (Paralyze)",
+        "animation_id": 27,
+        "scope": 1
+      },
+      {
+        "skill_id": 18,
+        "name": "Sonic Wave (Provoke)",
+        "animation_id": 28,
+        "scope": 1
+      },
+      {
+        "skill_id": 19,
+        "name": "Sonic Wave (Confuse)",
+        "animation_id": 29,
+        "scope": 1
+      },
+      {
+        "skill_id": 20,
+        "name": "Sonic Wave (Sleep)",
+        "animation_id": 29,
+        "scope": 1
+      },
+      {
+        "skill_id": 21,
+        "name": "Odd Mist (Silence)",
+        "animation_id": 30,
+        "scope": 1
+      },
+      {
+        "skill_id": 22,
+        "name": "Odd Mist (Sleep)",
+        "animation_id": 31,
+        "scope": 1
+      },
+      {
+        "skill_id": 23,
+        "name": "Song of Silence",
+        "animation_id": 32,
+        "scope": 1
+      },
+      {
+        "skill_id": 24,
+        "name": "Lullaby",
+        "animation_id": 33,
+        "scope": 1
+      },
+      {
+        "skill_id": 25,
+        "name": "Alluring Song",
+        "animation_id": 34,
+        "scope": 1
+      },
+      {
+        "skill_id": 26,
+        "name": "Dust Cloud",
+        "animation_id": 35,
+        "scope": 1
+      },
+      {
+        "skill_id": 27,
+        "name": "Flash",
+        "animation_id": 36,
+        "scope": 1
+      },
+      {
+        "skill_id": 28,
+        "name": "Entangle",
+        "animation_id": 37,
+        "scope": 0
+      },
+      {
+        "skill_id": 29,
+        "name": "Paralyze Glare",
+        "animation_id": 40,
+        "scope": 0
+      },
+      {
+        "skill_id": 30,
+        "name": "Vampire",
+        "animation_id": 38,
+        "scope": 0
+      },
+      {
+        "skill_id": 31,
+        "name": "Eerie Dance",
+        "animation_id": 39,
+        "scope": 1
+      },
+      {
+        "skill_id": 32,
+        "name": "Bodyslam",
+        "animation_id": 41,
+        "scope": 0
+      },
+      {
+        "skill_id": 33,
+        "name": "Sweep",
+        "animation_id": 42,
+        "scope": 0
+      },
+      {
+        "skill_id": 34,
+        "name": "Shout",
+        "animation_id": 43,
+        "scope": 1
+      },
+      {
+        "skill_id": 35,
+        "name": "--------------------",
+        "animation_id": 1,
+        "scope": 0
+      },
+      {
+        "skill_id": 36,
+        "name": "Heal I",
+        "animation_id": 45,
+        "scope": 3
+      },
+      {
+        "skill_id": 37,
+        "name": "Heal II",
+        "animation_id": 46,
+        "scope": 3
+      },
+      {
+        "skill_id": 38,
+        "name": "Heal III",
+        "animation_id": 47,
+        "scope": 3
+      },
+      {
+        "skill_id": 39,
+        "name": "Recovery I",
+        "animation_id": 48,
+        "scope": 4
+      },
+      {
+        "skill_id": 40,
+        "name": "Recovery II",
+        "animation_id": 49,
+        "scope": 4
+      },
+      {
+        "skill_id": 41,
+        "name": "Recovery III",
+        "animation_id": 50,
+        "scope": 4
+      },
+      {
+        "skill_id": 42,
+        "name": "Cure I",
+        "animation_id": 48,
+        "scope": 3
+      },
+      {
+        "skill_id": 43,
+        "name": "Cure II",
+        "animation_id": 49,
+        "scope": 3
+      },
+      {
+        "skill_id": 44,
+        "name": "Cure III",
+        "animation_id": 50,
+        "scope": 3
+      },
+      {
+        "skill_id": 45,
+        "name": "Raise I",
+        "animation_id": 51,
+        "scope": 3
+      },
+      {
+        "skill_id": 46,
+        "name": "Raise II",
+        "animation_id": 52,
+        "scope": 3
+      },
+      {
+        "skill_id": 47,
+        "name": "Raise III",
+        "animation_id": 53,
+        "scope": 3
+      },
+      {
+        "skill_id": 48,
+        "name": "--------------------",
+        "animation_id": 1,
+        "scope": 0
+      },
+      {
+        "skill_id": 49,
+        "name": "Knockout",
+        "animation_id": 55,
+        "scope": 1
+      },
+      {
+        "skill_id": 50,
+        "name": "Poison",
+        "animation_id": 56,
+        "scope": 1
+      },
+      {
+        "skill_id": 51,
+        "name": "Blind",
+        "animation_id": 57,
+        "scope": 1
+      },
+      {
+        "skill_id": 52,
+        "name": "Silence",
+        "animation_id": 58,
+        "scope": 1
+      },
+      {
+        "skill_id": 53,
+        "name": "Provoke",
+        "animation_id": 59,
+        "scope": 1
+      },
+      {
+        "skill_id": 54,
+        "name": "Confuse",
+        "animation_id": 60,
+        "scope": 1
+      },
+      {
+        "skill_id": 55,
+        "name": "Sleep",
+        "animation_id": 61,
+        "scope": 1
+      },
+      {
+        "skill_id": 56,
+        "name": "Paralyze",
+        "animation_id": 62,
+        "scope": 1
+      },
+      {
+        "skill_id": 57,
+        "name": "--------------------",
+        "animation_id": 1,
+        "scope": 0
+      },
+      {
+        "skill_id": 58,
+        "name": "Weapon Bless",
+        "animation_id": 64,
+        "scope": 3
+      },
+      {
+        "skill_id": 59,
+        "name": "Weapon Curse",
+        "animation_id": 65,
+        "scope": 1
+      },
+      {
+        "skill_id": 60,
+        "name": "Armor Bless",
+        "animation_id": 66,
+        "scope": 3
+      },
+      {
+        "skill_id": 61,
+        "name": "Armor Curse",
+        "animation_id": 67,
+        "scope": 1
+      },
+      {
+        "skill_id": 62,
+        "name": "Spirit Bless",
+        "animation_id": 68,
+        "scope": 3
+      },
+      {
+        "skill_id": 63,
+        "name": "Spirit Curse",
+        "animation_id": 69,
+        "scope": 1
+      },
+      {
+        "skill_id": 64,
+        "name": "Quick Move",
+        "animation_id": 70,
+        "scope": 3
+      },
+      {
+        "skill_id": 65,
+        "name": "Slow Move",
+        "animation_id": 71,
+        "scope": 1
+      },
+      {
+        "skill_id": 66,
+        "name": "Heat Barrier",
+        "animation_id": 72,
+        "scope": 4
+      },
+      {
+        "skill_id": 67,
+        "name": "Cold Barrier",
+        "animation_id": 73,
+        "scope": 4
+      },
+      {
+        "skill_id": 68,
+        "name": "Life Absorb",
+        "animation_id": 74,
+        "scope": 0
+      },
+      {
+        "skill_id": 69,
+        "name": "Soul Absorb",
+        "animation_id": 75,
+        "scope": 0
+      },
+      {
+        "skill_id": 70,
+        "name": "--------------------",
+        "animation_id": 1,
+        "scope": 0
+      },
+      {
+        "skill_id": 71,
+        "name": "Teleport",
+        "animation_id": 1,
+        "scope": 0
+      },
+      {
+        "skill_id": 72,
+        "name": "Escape",
+        "animation_id": 1,
+        "scope": 0
+      },
+      {
+        "skill_id": 73,
+        "name": "--------------------",
+        "animation_id": 1,
+        "scope": 0
+      },
+      {
+        "skill_id": 74,
+        "name": "Fire I",
+        "animation_id": 77,
+        "scope": 0
+      },
+      {
+        "skill_id": 75,
+        "name": "Fire II",
+        "animation_id": 78,
+        "scope": 0
+      },
+      {
+        "skill_id": 76,
+        "name": "Fire III",
+        "animation_id": 79,
+        "scope": 0
+      },
+      {
+        "skill_id": 77,
+        "name": "Flame I",
+        "animation_id": 80,
+        "scope": 1
+      },
+      {
+        "skill_id": 78,
+        "name": "Flame II",
+        "animation_id": 81,
+        "scope": 1
+      },
+      {
+        "skill_id": 79,
+        "name": "Flame III",
+        "animation_id": 82,
+        "scope": 1
+      },
+      {
+        "skill_id": 80,
+        "name": "Ice I",
+        "animation_id": 83,
+        "scope": 0
+      },
+      {
+        "skill_id": 81,
+        "name": "Ice II",
+        "animation_id": 84,
+        "scope": 0
+      },
+      {
+        "skill_id": 82,
+        "name": "Ice III",
+        "animation_id": 85,
+        "scope": 0
+      },
+      {
+        "skill_id": 83,
+        "name": "Blizzard I",
+        "animation_id": 86,
+        "scope": 1
+      },
+      {
+        "skill_id": 84,
+        "name": "Blizzard II",
+        "animation_id": 87,
+        "scope": 1
+      },
+      {
+        "skill_id": 85,
+        "name": "Blizzard III",
+        "animation_id": 88,
+        "scope": 1
+      },
+      {
+        "skill_id": 86,
+        "name": "Thunder I",
+        "animation_id": 89,
+        "scope": 0
+      },
+      {
+        "skill_id": 87,
+        "name": "Thunder II",
+        "animation_id": 90,
+        "scope": 0
+      },
+      {
+        "skill_id": 88,
+        "name": "Thunder III",
+        "animation_id": 91,
+        "scope": 0
+      },
+      {
+        "skill_id": 89,
+        "name": "Spark I",
+        "animation_id": 92,
+        "scope": 1
+      },
+      {
+        "skill_id": 90,
+        "name": "Spark II",
+        "animation_id": 93,
+        "scope": 1
+      },
+      {
+        "skill_id": 91,
+        "name": "Spark III",
+        "animation_id": 94,
+        "scope": 1
+      },
+      {
+        "skill_id": 92,
+        "name": "Water I",
+        "animation_id": 95,
+        "scope": 0
+      },
+      {
+        "skill_id": 93,
+        "name": "Water II",
+        "animation_id": 96,
+        "scope": 0
+      },
+      {
+        "skill_id": 94,
+        "name": "Water III",
+        "animation_id": 97,
+        "scope": 0
+      },
+      {
+        "skill_id": 95,
+        "name": "Wave I",
+        "animation_id": 98,
+        "scope": 1
+      },
+      {
+        "skill_id": 96,
+        "name": "Wave II",
+        "animation_id": 99,
+        "scope": 1
+      },
+      {
+        "skill_id": 97,
+        "name": "Wave III",
+        "animation_id": 100,
+        "scope": 1
+      },
+      {
+        "skill_id": 98,
+        "name": "Stone I",
+        "animation_id": 101,
+        "scope": 0
+      },
+      {
+        "skill_id": 99,
+        "name": "Stone II",
+        "animation_id": 102,
+        "scope": 0
+      },
+      {
+        "skill_id": 100,
+        "name": "Stone III",
+        "animation_id": 103,
+        "scope": 0
+      },
+      {
+        "skill_id": 101,
+        "name": "Quake I",
+        "animation_id": 104,
+        "scope": 1
+      },
+      {
+        "skill_id": 102,
+        "name": "Quake II",
+        "animation_id": 105,
+        "scope": 1
+      },
+      {
+        "skill_id": 103,
+        "name": "Quake III",
+        "animation_id": 106,
+        "scope": 1
+      },
+      {
+        "skill_id": 104,
+        "name": "Wind I",
+        "animation_id": 107,
+        "scope": 0
+      },
+      {
+        "skill_id": 105,
+        "name": "Wind II",
+        "animation_id": 108,
+        "scope": 0
+      },
+      {
+        "skill_id": 106,
+        "name": "Wind III",
+        "animation_id": 109,
+        "scope": 0
+      },
+      {
+        "skill_id": 107,
+        "name": "Tornado I",
+        "animation_id": 110,
+        "scope": 1
+      },
+      {
+        "skill_id": 108,
+        "name": "Tornado II",
+        "animation_id": 111,
+        "scope": 1
+      },
+      {
+        "skill_id": 109,
+        "name": "Tornado III",
+        "animation_id": 112,
+        "scope": 1
+      },
+      {
+        "skill_id": 110,
+        "name": "Saint I",
+        "animation_id": 113,
+        "scope": 0
+      },
+      {
+        "skill_id": 111,
+        "name": "Saint II",
+        "animation_id": 114,
+        "scope": 0
+      },
+      {
+        "skill_id": 112,
+        "name": "Saint III",
+        "animation_id": 115,
+        "scope": 0
+      },
+      {
+        "skill_id": 113,
+        "name": "Starlight I",
+        "animation_id": 116,
+        "scope": 1
+      },
+      {
+        "skill_id": 114,
+        "name": "Starlight II",
+        "animation_id": 117,
+        "scope": 1
+      },
+      {
+        "skill_id": 115,
+        "name": "Starlight III",
+        "animation_id": 118,
+        "scope": 1
+      },
+      {
+        "skill_id": 116,
+        "name": "Shade I",
+        "animation_id": 119,
+        "scope": 0
+      },
+      {
+        "skill_id": 117,
+        "name": "Shade II",
+        "animation_id": 120,
+        "scope": 0
+      },
+      {
+        "skill_id": 118,
+        "name": "Shade III",
+        "animation_id": 121,
+        "scope": 0
+      },
+      {
+        "skill_id": 119,
+        "name": "Darkness I",
+        "animation_id": 122,
+        "scope": 1
+      },
+      {
+        "skill_id": 120,
+        "name": "Darkness II",
+        "animation_id": 123,
+        "scope": 1
+      },
+      {
+        "skill_id": 121,
+        "name": "Darkness III",
+        "animation_id": 124,
+        "scope": 1
+      },
+      {
+        "skill_id": 122,
+        "name": "Burst I",
+        "animation_id": 125,
+        "scope": 0
+      },
+      {
+        "skill_id": 123,
+        "name": "Burst II",
+        "animation_id": 126,
+        "scope": 0
+      },
+      {
+        "skill_id": 124,
+        "name": "Burst III",
+        "animation_id": 127,
+        "scope": 0
+      },
+      {
+        "skill_id": 125,
+        "name": "Nuclear I",
+        "animation_id": 128,
+        "scope": 1
+      },
+      {
+        "skill_id": 126,
+        "name": "Nuclear II",
+        "animation_id": 129,
+        "scope": 1
+      },
+      {
+        "skill_id": 127,
+        "name": "Nuclear III",
+        "animation_id": 130,
+        "scope": 1
+      },
+      {
+        "skill_id": 128,
+        "name": "--------------------",
+        "animation_id": 1,
+        "scope": 0
+      },
+      {
+        "skill_id": 129,
+        "name": "Demonic Grin",
+        "animation_id": 134,
+        "scope": 1
+      },
+      {
+        "skill_id": 130,
+        "name": "Rainbow Shower",
+        "animation_id": 135,
+        "scope": 1
+      },
+      {
+        "skill_id": 131,
+        "name": "Roar of Thunder",
+        "animation_id": 137,
+        "scope": 1
+      },
+      {
+        "skill_id": 132,
+        "name": "Wildfire",
+        "animation_id": 139,
+        "scope": 1
+      },
+      {
+        "skill_id": 133,
+        "name": "Crystal Droplets",
+        "animation_id": 140,
+        "scope": 1
+      },
+      {
+        "skill_id": 134,
+        "name": "",
+        "animation_id": 1,
+        "scope": 0
+      }
+    ],
+    "states_to_battler_animations": [
+      {
+        "state_id": 1,
+        "name": "Death",
+        "battler_animation_id": 4
+      },
+      {
+        "state_id": 2,
+        "name": "Poison",
+        "battler_animation_id": 100
+      },
+      {
+        "state_id": 3,
+        "name": "Blind",
+        "battler_animation_id": 100
+      },
+      {
+        "state_id": 4,
+        "name": "Silence",
+        "battler_animation_id": 100
+      },
+      {
+        "state_id": 5,
+        "name": "Provoke",
+        "battler_animation_id": 100
+      },
+      {
+        "state_id": 6,
+        "name": "Confuse",
+        "battler_animation_id": 100
+      },
+      {
+        "state_id": 7,
+        "name": "Sleep",
+        "battler_animation_id": 100
+      },
+      {
+        "state_id": 8,
+        "name": "Paralyze",
+        "battler_animation_id": 100
+      },
+      {
+        "state_id": 9,
+        "name": "Stun",
+        "battler_animation_id": 100
+      },
+      {
+        "state_id": 10,
+        "name": "Shock",
+        "battler_animation_id": 100
+      }
+    ],
+    "troops_to_enemies": [
+      {
+        "troop_id": 1,
+        "name": "Grassland 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 1,
+            "x": 124,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 1,
+            "x": 148,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 1,
+            "x": 80,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 9,
+            "x": 60,
+            "y": 60,
+            "invisible": false
+          },
+          {
+            "enemy_id": 9,
+            "x": 28,
+            "y": 104,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 2,
+        "name": "Grassland 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 7,
+            "x": 132,
+            "y": 108,
+            "invisible": false
+          },
+          {
+            "enemy_id": 7,
+            "x": 44,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 18,
+            "x": 68,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 3,
+        "name": "Grassland 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 43,
+            "x": 144,
+            "y": 108,
+            "invisible": false
+          },
+          {
+            "enemy_id": 43,
+            "x": 116,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 43,
+            "x": 96,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 31,
+            "x": 44,
+            "y": 84,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 4,
+        "name": "Forest 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 47,
+            "x": 136,
+            "y": 108,
+            "invisible": false
+          },
+          {
+            "enemy_id": 47,
+            "x": 48,
+            "y": 112,
+            "invisible": false
+          },
+          {
+            "enemy_id": 36,
+            "x": 88,
+            "y": 68,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 5,
+        "name": "Forest 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 70,
+            "x": 136,
+            "y": 68,
+            "invisible": false
+          },
+          {
+            "enemy_id": 70,
+            "x": 116,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 82,
+            "x": 48,
+            "y": 24,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 6,
+        "name": "Forest 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 14,
+            "x": 176,
+            "y": 104,
+            "invisible": false
+          },
+          {
+            "enemy_id": 14,
+            "x": 164,
+            "y": 136,
+            "invisible": false
+          },
+          {
+            "enemy_id": 14,
+            "x": 128,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 14,
+            "x": 116,
+            "y": 136,
+            "invisible": false
+          },
+          {
+            "enemy_id": 22,
+            "x": 84,
+            "y": 84,
+            "invisible": false
+          },
+          {
+            "enemy_id": 22,
+            "x": 64,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 15,
+            "x": 24,
+            "y": 96,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 7,
+        "name": "Desert 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 28,
+            "x": 108,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 28,
+            "x": 152,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 28,
+            "x": 72,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 53,
+            "x": 36,
+            "y": 84,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 8,
+        "name": "Desert 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 63,
+            "x": 164,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 63,
+            "x": 136,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 63,
+            "x": 92,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 41,
+            "x": 68,
+            "y": 128,
+            "invisible": false
+          },
+          {
+            "enemy_id": 41,
+            "x": 28,
+            "y": 88,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 9,
+        "name": "Desert 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 81,
+            "x": 156,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 81,
+            "x": 132,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 102,
+            "x": 55,
+            "y": 77,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 10,
+        "name": "Wasteland 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 76,
+            "x": 152,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 76,
+            "x": 120,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 54,
+            "x": 80,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 54,
+            "x": 36,
+            "y": 120,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 11,
+        "name": "Wasteland 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 63,
+            "x": 100,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 63,
+            "x": 136,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 63,
+            "x": 68,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 54,
+            "x": 32,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 12,
+        "name": "Wasteland 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 28,
+            "x": 99,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 28,
+            "x": 91,
+            "y": 125,
+            "invisible": false
+          },
+          {
+            "enemy_id": 28,
+            "x": 35,
+            "y": 102,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 13,
+        "name": "Poison Swamp 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 11,
+            "x": 184,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 11,
+            "x": 164,
+            "y": 112,
+            "invisible": false
+          },
+          {
+            "enemy_id": 32,
+            "x": 124,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 32,
+            "x": 100,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 13,
+            "x": 60,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 13,
+            "x": 24,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 13,
+            "x": 36,
+            "y": 128,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 14,
+        "name": "Poison Swamp 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 110,
+            "x": 92,
+            "y": 84,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 15,
+        "name": "Poison Swamp 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 20,
+            "x": 176,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 20,
+            "x": 152,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 99,
+            "x": 76,
+            "y": 84,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 16,
+        "name": "Snow 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 60,
+            "x": 140,
+            "y": 112,
+            "invisible": false
+          },
+          {
+            "enemy_id": 69,
+            "x": 76,
+            "y": 56,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 17,
+        "name": "Snow 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 60,
+            "x": 132,
+            "y": 68,
+            "invisible": false
+          },
+          {
+            "enemy_id": 60,
+            "x": 89,
+            "y": 117,
+            "invisible": false
+          },
+          {
+            "enemy_id": 60,
+            "x": 36,
+            "y": 76,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 18,
+        "name": "Snow 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 69,
+            "x": 140,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 69,
+            "x": 75,
+            "y": 100,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 19,
+        "name": "Shore 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 42,
+            "x": 88,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 42,
+            "x": 124,
+            "y": 104,
+            "invisible": false
+          },
+          {
+            "enemy_id": 42,
+            "x": 28,
+            "y": 100,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 20,
+        "name": "Shore 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 12,
+            "x": 96,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 12,
+            "x": 148,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 12,
+            "x": 40,
+            "y": 112,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 21,
+        "name": "Shore 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 56,
+            "x": 164,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 56,
+            "x": 108,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 56,
+            "x": 128,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 58,
+            "x": 36,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 58,
+            "x": 48,
+            "y": 112,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 22,
+        "name": "Sea 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 10,
+            "x": 188,
+            "y": 108,
+            "invisible": false
+          },
+          {
+            "enemy_id": 10,
+            "x": 144,
+            "y": 68,
+            "invisible": false
+          },
+          {
+            "enemy_id": 10,
+            "x": 148,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 56,
+            "x": 92,
+            "y": 52,
+            "invisible": false
+          },
+          {
+            "enemy_id": 56,
+            "x": 104,
+            "y": 104,
+            "invisible": false
+          },
+          {
+            "enemy_id": 56,
+            "x": 64,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 62,
+            "x": 36,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 23,
+        "name": "Sea 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 57,
+            "x": 152,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 57,
+            "x": 144,
+            "y": 132,
+            "invisible": false
+          },
+          {
+            "enemy_id": 86,
+            "x": 60,
+            "y": 60,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 24,
+        "name": "Sea 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 58,
+            "x": 144,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 58,
+            "x": 128,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 109,
+            "x": 52,
+            "y": 72,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 25,
+        "name": "Sea 4",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 112,
+            "x": 58,
+            "y": 74,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 26,
+        "name": "Ship 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 45,
+            "x": 164,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 45,
+            "x": 148,
+            "y": 108,
+            "invisible": false
+          },
+          {
+            "enemy_id": 45,
+            "x": 104,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 45,
+            "x": 120,
+            "y": 60,
+            "invisible": false
+          },
+          {
+            "enemy_id": 52,
+            "x": 64,
+            "y": 56,
+            "invisible": false
+          },
+          {
+            "enemy_id": 52,
+            "x": 36,
+            "y": 116,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 27,
+        "name": "Ship 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 56,
+            "x": 152,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 56,
+            "x": 108,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 24,
+            "x": 76,
+            "y": 52,
+            "invisible": false
+          },
+          {
+            "enemy_id": 24,
+            "x": 40,
+            "y": 108,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 28,
+        "name": "Ship 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 58,
+            "x": 164,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 58,
+            "x": 112,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 62,
+            "x": 36,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 62,
+            "x": 112,
+            "y": 48,
+            "invisible": false
+          },
+          {
+            "enemy_id": 62,
+            "x": 48,
+            "y": 68,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 29,
+        "name": "Cave 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 5,
+            "x": 204,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 5,
+            "x": 180,
+            "y": 108,
+            "invisible": false
+          },
+          {
+            "enemy_id": 5,
+            "x": 152,
+            "y": 68,
+            "invisible": false
+          },
+          {
+            "enemy_id": 46,
+            "x": 92,
+            "y": 68,
+            "invisible": false
+          },
+          {
+            "enemy_id": 46,
+            "x": 100,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 46,
+            "x": 36,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 46,
+            "x": 36,
+            "y": 116,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 30,
+        "name": "Cave 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 49,
+            "x": 168,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 49,
+            "x": 160,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 49,
+            "x": 120,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 49,
+            "x": 104,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 89,
+            "x": 44,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 31,
+        "name": "Cave 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 16,
+            "x": 164,
+            "y": 92,
+            "invisible": false
+          },
+          {
+            "enemy_id": 16,
+            "x": 116,
+            "y": 56,
+            "invisible": false
+          },
+          {
+            "enemy_id": 16,
+            "x": 124,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 55,
+            "x": 44,
+            "y": 44,
+            "invisible": false
+          },
+          {
+            "enemy_id": 55,
+            "x": 24,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 55,
+            "x": 72,
+            "y": 116,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 32,
+        "name": "Cave 4",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 37,
+            "x": 164,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 37,
+            "x": 188,
+            "y": 128,
+            "invisible": false
+          },
+          {
+            "enemy_id": 37,
+            "x": 120,
+            "y": 128,
+            "invisible": false
+          },
+          {
+            "enemy_id": 103,
+            "x": 72,
+            "y": 44,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 33,
+        "name": "Cave 5",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 96,
+            "x": 164,
+            "y": 84,
+            "invisible": false
+          },
+          {
+            "enemy_id": 30,
+            "x": 80,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 30,
+            "x": 92,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 73,
+            "x": 36,
+            "y": 64,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 34,
+        "name": "Cave 6",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 68,
+            "x": 172,
+            "y": 104,
+            "invisible": false
+          },
+          {
+            "enemy_id": 26,
+            "x": 132,
+            "y": 84,
+            "invisible": false
+          },
+          {
+            "enemy_id": 26,
+            "x": 92,
+            "y": 104,
+            "invisible": false
+          },
+          {
+            "enemy_id": 26,
+            "x": 40,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 76,
+            "x": 44,
+            "y": 64,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 35,
+        "name": "Cave 7",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 59,
+            "x": 168,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 59,
+            "x": 120,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 85,
+            "x": 48,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 36,
+        "name": "Cave 8",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 74,
+            "x": 72,
+            "y": 92,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 37,
+        "name": "Graveyard 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 61,
+            "x": 156,
+            "y": 68,
+            "invisible": false
+          },
+          {
+            "enemy_id": 61,
+            "x": 128,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 6,
+            "x": 108,
+            "y": 60,
+            "invisible": false
+          },
+          {
+            "enemy_id": 6,
+            "x": 76,
+            "y": 92,
+            "invisible": false
+          },
+          {
+            "enemy_id": 6,
+            "x": 48,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 38,
+            "x": 28,
+            "y": 40,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 38,
+        "name": "Graveyard 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 11,
+            "x": 176,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 11,
+            "x": 164,
+            "y": 108,
+            "invisible": false
+          },
+          {
+            "enemy_id": 17,
+            "x": 104,
+            "y": 108,
+            "invisible": false
+          },
+          {
+            "enemy_id": 17,
+            "x": 128,
+            "y": 52,
+            "invisible": false
+          },
+          {
+            "enemy_id": 91,
+            "x": 40,
+            "y": 76,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 39,
+        "name": "Graveyard 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 16,
+            "x": 168,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 16,
+            "x": 116,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 16,
+            "x": 152,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 6,
+            "x": 64,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 6,
+            "x": 36,
+            "y": 120,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 40,
+        "name": "Mansion 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 5,
+            "x": 168,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 5,
+            "x": 144,
+            "y": 44,
+            "invisible": false
+          },
+          {
+            "enemy_id": 48,
+            "x": 64,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 48,
+            "x": 96,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 51,
+            "x": 32,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 41,
+        "name": "Mansion 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 77,
+            "x": 148,
+            "y": 68,
+            "invisible": false
+          },
+          {
+            "enemy_id": 77,
+            "x": 104,
+            "y": 112,
+            "invisible": false
+          },
+          {
+            "enemy_id": 73,
+            "x": 68,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 73,
+            "x": 36,
+            "y": 112,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 42,
+        "name": "Mansion 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 5,
+            "x": 164,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 5,
+            "x": 128,
+            "y": 60,
+            "invisible": false
+          },
+          {
+            "enemy_id": 5,
+            "x": 96,
+            "y": 96,
+            "invisible": false
+          },
+          {
+            "enemy_id": 19,
+            "x": 24,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 19,
+            "x": 52,
+            "y": 120,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 43,
+        "name": "Ruins 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 40,
+            "x": 164,
+            "y": 56,
+            "invisible": false
+          },
+          {
+            "enemy_id": 40,
+            "x": 136,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 21,
+            "x": 40,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 21,
+            "x": 48,
+            "y": 60,
+            "invisible": false
+          },
+          {
+            "enemy_id": 21,
+            "x": 88,
+            "y": 96,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 44,
+        "name": "Ruins 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 79,
+            "x": 140,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 79,
+            "x": 100,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 21,
+            "x": 80,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 21,
+            "x": 36,
+            "y": 108,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 45,
+        "name": "Ruins 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 40,
+            "x": 136,
+            "y": 68,
+            "invisible": false
+          },
+          {
+            "enemy_id": 40,
+            "x": 100,
+            "y": 112,
+            "invisible": false
+          },
+          {
+            "enemy_id": 91,
+            "x": 43,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 46,
+        "name": "Town 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 66,
+            "x": 164,
+            "y": 56,
+            "invisible": false
+          },
+          {
+            "enemy_id": 66,
+            "x": 132,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 66,
+            "x": 100,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 72,
+            "x": 92,
+            "y": 44,
+            "invisible": false
+          },
+          {
+            "enemy_id": 72,
+            "x": 48,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 72,
+            "x": 26,
+            "y": 117,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 47,
+        "name": "Town 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 98,
+            "x": 72,
+            "y": 92,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 48,
+        "name": "Town 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 19,
+            "x": 152,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 19,
+            "x": 180,
+            "y": 108,
+            "invisible": false
+          },
+          {
+            "enemy_id": 19,
+            "x": 136,
+            "y": 132,
+            "invisible": false
+          },
+          {
+            "enemy_id": 23,
+            "x": 116,
+            "y": 36,
+            "invisible": false
+          },
+          {
+            "enemy_id": 23,
+            "x": 36,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 23,
+            "x": 56,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 23,
+            "x": 80,
+            "y": 60,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 49,
+        "name": "Sky 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 75,
+            "x": 152,
+            "y": 84,
+            "invisible": false
+          },
+          {
+            "enemy_id": 107,
+            "x": 52,
+            "y": 64,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 50,
+        "name": "Sky 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 97,
+            "x": 76,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 51,
+        "name": "Sky 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 9,
+            "x": 144,
+            "y": 84,
+            "invisible": false
+          },
+          {
+            "enemy_id": 9,
+            "x": 96,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 9,
+            "x": 28,
+            "y": 104,
+            "invisible": false
+          },
+          {
+            "enemy_id": 90,
+            "x": 72,
+            "y": 56,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 52,
+        "name": "Shrine 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 105,
+            "x": 61,
+            "y": 79,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 53,
+        "name": "Shrine 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 95,
+            "x": 128,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 95,
+            "x": 112,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 101,
+            "x": 68,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 101,
+            "x": 40,
+            "y": 104,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 54,
+        "name": "Shrine 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 114,
+            "x": 60,
+            "y": 84,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 55,
+        "name": "Shrine 4",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 35,
+            "x": 176,
+            "y": 52,
+            "invisible": false
+          },
+          {
+            "enemy_id": 35,
+            "x": 152,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 67,
+            "x": 112,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 100,
+            "x": 44,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 56,
+        "name": "Quarry 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 24,
+            "x": 164,
+            "y": 52,
+            "invisible": false
+          },
+          {
+            "enemy_id": 24,
+            "x": 124,
+            "y": 112,
+            "invisible": false
+          },
+          {
+            "enemy_id": 80,
+            "x": 49,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 57,
+        "name": "Quarry 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 80,
+            "x": 60,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 96,
+            "x": 164,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 58,
+        "name": "Quarry 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 75,
+            "x": 68,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 59,
+        "name": "Mountain 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 2,
+            "x": 140,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 2,
+            "x": 172,
+            "y": 100,
+            "invisible": false
+          },
+          {
+            "enemy_id": 2,
+            "x": 136,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 3,
+            "x": 92,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 3,
+            "x": 92,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 3,
+            "x": 36,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 50,
+            "x": 36,
+            "y": 68,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 60,
+        "name": "Mountain 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 33,
+            "x": 168,
+            "y": 56,
+            "invisible": false
+          },
+          {
+            "enemy_id": 33,
+            "x": 140,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 33,
+            "x": 108,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 8,
+            "x": 36,
+            "y": 128,
+            "invisible": false
+          },
+          {
+            "enemy_id": 8,
+            "x": 96,
+            "y": 56,
+            "invisible": false
+          },
+          {
+            "enemy_id": 8,
+            "x": 80,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 8,
+            "x": 60,
+            "y": 104,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 61,
+        "name": "Mountain 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 8,
+            "x": 124,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 2,
+            "x": 96,
+            "y": 56,
+            "invisible": false
+          },
+          {
+            "enemy_id": 3,
+            "x": 96,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 34,
+            "x": 32,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 34,
+            "x": 52,
+            "y": 120,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 62,
+        "name": "Mountain 4",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 94,
+            "x": 80,
+            "y": 96,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 63,
+        "name": "Lost Ruins 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 79,
+            "x": 120,
+            "y": 68,
+            "invisible": false
+          },
+          {
+            "enemy_id": 79,
+            "x": 60,
+            "y": 104,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 64,
+        "name": "Lost Ruins 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 68,
+            "x": 152,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 68,
+            "x": 116,
+            "y": 112,
+            "invisible": false
+          },
+          {
+            "enemy_id": 49,
+            "x": 96,
+            "y": 52,
+            "invisible": false
+          },
+          {
+            "enemy_id": 49,
+            "x": 64,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 49,
+            "x": 36,
+            "y": 112,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 65,
+        "name": "Lost Ruins 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 65,
+            "x": 140,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 65,
+            "x": 112,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 91,
+            "x": 48,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 66,
+        "name": "Strange Void 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 92,
+            "x": 104,
+            "y": 100,
+            "invisible": false
+          },
+          {
+            "enemy_id": 35,
+            "x": 44,
+            "y": 112,
+            "invisible": false
+          },
+          {
+            "enemy_id": 35,
+            "x": 68,
+            "y": 64,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 67,
+        "name": "Strange Void 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 84,
+            "x": 184,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 84,
+            "x": 160,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 113,
+            "x": 68,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 68,
+        "name": "Strange Void 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 115,
+            "x": 96,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 69,
+        "name": "Bridge 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 20,
+            "x": 148,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 20,
+            "x": 132,
+            "y": 132,
+            "invisible": false
+          },
+          {
+            "enemy_id": 39,
+            "x": 76,
+            "y": 128,
+            "invisible": false
+          },
+          {
+            "enemy_id": 39,
+            "x": 92,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 20,
+            "x": 32,
+            "y": 88,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 70,
+        "name": "Bridge 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 47,
+            "x": 76,
+            "y": 60,
+            "invisible": false
+          },
+          {
+            "enemy_id": 47,
+            "x": 128,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 68,
+            "x": 44,
+            "y": 108,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 71,
+        "name": "Bridge 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 84,
+            "x": 144,
+            "y": 84,
+            "invisible": false
+          },
+          {
+            "enemy_id": 82,
+            "x": 48,
+            "y": 60,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 72,
+        "name": "Road 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 59,
+            "x": 160,
+            "y": 76,
+            "invisible": false
+          },
+          {
+            "enemy_id": 59,
+            "x": 124,
+            "y": 116,
+            "invisible": false
+          },
+          {
+            "enemy_id": 77,
+            "x": 76,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 77,
+            "x": 40,
+            "y": 112,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 73,
+        "name": "Road 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 26,
+            "x": 120,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 26,
+            "x": 164,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 26,
+            "x": 100,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 72,
+            "x": 64,
+            "y": 68,
+            "invisible": false
+          },
+          {
+            "enemy_id": 72,
+            "x": 34,
+            "y": 106,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 74,
+        "name": "Road 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 70,
+            "x": 152,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 70,
+            "x": 128,
+            "y": 96,
+            "invisible": false
+          },
+          {
+            "enemy_id": 70,
+            "x": 96,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 35,
+            "x": 72,
+            "y": 56,
+            "invisible": false
+          },
+          {
+            "enemy_id": 35,
+            "x": 36,
+            "y": 104,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 75,
+        "name": "Temple 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 33,
+            "x": 164,
+            "y": 84,
+            "invisible": false
+          },
+          {
+            "enemy_id": 33,
+            "x": 104,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 40,
+            "x": 100,
+            "y": 60,
+            "invisible": false
+          },
+          {
+            "enemy_id": 40,
+            "x": 40,
+            "y": 60,
+            "invisible": false
+          },
+          {
+            "enemy_id": 40,
+            "x": 28,
+            "y": 116,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 76,
+        "name": "Temple 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 40,
+            "x": 148,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 40,
+            "x": 116,
+            "y": 112,
+            "invisible": false
+          },
+          {
+            "enemy_id": 100,
+            "x": 51,
+            "y": 80,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 77,
+        "name": "Temple 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 107,
+            "x": 58,
+            "y": 79,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 78,
+        "name": "Old City 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 7,
+            "x": 164,
+            "y": 72,
+            "invisible": false
+          },
+          {
+            "enemy_id": 7,
+            "x": 132,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 7,
+            "x": 100,
+            "y": 80,
+            "invisible": false
+          },
+          {
+            "enemy_id": 23,
+            "x": 32,
+            "y": 60,
+            "invisible": false
+          },
+          {
+            "enemy_id": 23,
+            "x": 48,
+            "y": 116,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 79,
+        "name": "Old City 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 32,
+            "x": 140,
+            "y": 84,
+            "invisible": false
+          },
+          {
+            "enemy_id": 32,
+            "x": 108,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 46,
+            "x": 76,
+            "y": 60,
+            "invisible": false
+          },
+          {
+            "enemy_id": 46,
+            "x": 40,
+            "y": 112,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 80,
+        "name": "Old City 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 14,
+            "x": 152,
+            "y": 88,
+            "invisible": false
+          },
+          {
+            "enemy_id": 14,
+            "x": 128,
+            "y": 128,
+            "invisible": false
+          },
+          {
+            "enemy_id": 37,
+            "x": 36,
+            "y": 124,
+            "invisible": false
+          },
+          {
+            "enemy_id": 37,
+            "x": 88,
+            "y": 56,
+            "invisible": false
+          },
+          {
+            "enemy_id": 37,
+            "x": 64,
+            "y": 88,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 81,
+        "name": "Throne 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 105,
+            "x": 128,
+            "y": 84,
+            "invisible": false
+          },
+          {
+            "enemy_id": 90,
+            "x": 56,
+            "y": 44,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 82,
+        "name": "Throne 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 102,
+            "x": 63,
+            "y": 77,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 83,
+        "name": "Throne 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 81,
+            "x": 100,
+            "y": 64,
+            "invisible": false
+          },
+          {
+            "enemy_id": 81,
+            "x": 148,
+            "y": 120,
+            "invisible": false
+          },
+          {
+            "enemy_id": 81,
+            "x": 44,
+            "y": 116,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 84,
+        "name": "Colosseum 1",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 50,
+            "x": 64,
+            "y": 84,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 85,
+        "name": "Colosseum 2",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 40,
+            "x": 60,
+            "y": 92,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 86,
+        "name": "Colosseum 3",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 59,
+            "x": 64,
+            "y": 92,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 87,
+        "name": "Colosseum 4",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 66,
+            "x": 64,
+            "y": 92,
+            "invisible": false
+          }
+        ]
+      },
+      {
+        "troop_id": 88,
+        "name": "Colosseum 5",
+        "auto_alignment": false,
+        "members": [
+          {
+            "enemy_id": 79,
+            "x": 49,
+            "y": 93,
+            "invisible": false
+          }
+        ]
+      }
+    ]
+  }
+}

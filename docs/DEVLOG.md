@@ -1,3 +1,20 @@
+## 2026-12-29 — MD09.01 Inventário Canônico de Animações e Recursos de Combate, Extração de `AnimationTiming`, Diferencial LCF×IR (`18.550/0`) e Referência `RPG_RT` (`sgd-maker24.md`) — DONE
+
+- **Baseline de entrada:** `main@cfaf806` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-md09-01-20261229`).
+- **Auditoria e fechamento canônico no `project-core` e `md-ir`:**
+  - `crates/project-core/src/inspect.rs` e `project/mod.rs`: adicionada decodificação completa de `<AnimationTiming>` (`AnimationTimingInfo`: `id`, `frame`, `se_name/volume/tempo/balance`, `flash_scope/red/green/blue/power`, `screen_shake`), armazenada em `animation_timings` e exposta em `database_record_read("animations", id)`.
+  - `integrations/md-ir/src/model.rs`, `reader.rs`, `lib.rs`: adicionados `IrAnimationTiming` + `IrAnimation.timings` com validação fail-closed (`timing_count == timings.len()`) e propagados `IrClass.battler_animation_id`, `IrState.battler_animation_id`, `IrEnemy.battler_hue` e `IrEnemy.transparent`.
+  - Novos testes positivos e negativos fail-closed em `integrations/md-ir/src/reader.rs` (`animation_ir_preserves_timings_sfx_flash_shake_and_fails_closed`).
+- **Inventário estruturado, manifesto de recursos e diferencial LCF × IR (`scripts/md09_animation_inventory.py`):**
+  - Diferencial campo a campo (`lcf2xml` × `md01_dump_ir`) sobre `SGD Maker QA Fixture` (`RPG_RT.ldb` SHA-256 `f5a4d9cc…`): **18.550 comparações, 0 divergências (`PASS`)** em `docs/MD09_LCF_IR_DIFFERENTIAL.json`.
+  - Quantitativo catalogado em `docs/MD09_ANIMATION_INVENTORY.json/.md`: `140` `Animation`, `3.901` `AnimationFrame`, `1.479` `AnimationTiming`, `32` `BattlerAnimation`, `1.024` poses, `1.024` armas, `115` inimigos, `88` tropas.
+  - Manifesto de assets gráficos (`docs/MD09_ASSET_MANIFEST.json`): **206/206 recursos resolvidos (`0 missing`)** entre `BattleCharSet`, `BattleWeapon`, `Battle`, `Battle2` e `Monster`, com origem, dimensões, formato, transparência e SHA-256.
+  - Matriz semântica inicial em `docs/MD09_ANIMATION_COMPATIBILITY_MATRIX.json` (`ANIM.01..07` com parser e IR `VERIFIED`).
+- **Referência nativa `RPG_RT.exe` e regressões (100% PASS):**
+  - Gravado `MD09_RM2K3_REFERENCE_VIDEO.mp4` (`SHA-256: 83cbdcf8…`) e montada prancha `MD09_RM2K3_REFERENCE_BOARD.png` (`1504×794`, `SHA-256: 5a0f5d70…`) combinando capturas reais do `RPG_RT.exe BattleTest` e as 4 famílias gráficas do RTP.
+  - Workspace raiz (`fmt`, `clippy -D warnings`, `test`), todos os 7 crates MD (`fmt`, `clippy -D warnings`, `test`), `verify_architecture_contracts.py`, `verify_ir_differential.py --include-qa-fixture --require-qa-fixture`, 4 testes C host (`make test`), `make palette-audit` e `git diff --check`: **100% PASS**.
+  - Regressão binária da ROM `SGD Maker QA Fixture`: `cd2f614108f276e55b3ada31a21769ac2a46514cc3f77fce65d8aa550d171ee3` (**byte-idêntica à `P2.27.1`**, zero regressão). **`MD09.02` liberada como `READY`.**
+
 ## 2026-12-29 — P2.27.1 Fechamento Diferencial da Paridade Visual (Miniaturas CharSet 24×32 Reais na Loja, Termos LDB `0x2B..0x5D`, Regra Primária de Equipamentos + `two_weapon`, `ui_draw_kv_clipped` e Liberação de `MD09`) (`sgd-maker23.md`) — DONE
 
 - **Baseline de entrada:** `main@8734799` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-p227-1-20261229`).
