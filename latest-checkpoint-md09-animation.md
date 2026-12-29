@@ -6,6 +6,7 @@
 - `make test` passou na pasta `experiments/md08-real-rtp-graphics`: layout, battle FSM, event VM, runtime modules, linker (7) e empacotador MD09 (4). `make build` passou; ROM SHA-256 `b6df9cf6505e8b9c5a979c328d5d9b5c953f54e8ad2af3cfa3275e7628a3b7b9`.
 - `git diff --check` passou. `m68k-elf-size` não está instalado no host nesta retomada; BSS/text citados na entrada anterior não foram revalidados aqui.
 - O runtime ainda descompacta atlas e expõe metadata, mas não percorre/renderiza frames/células/timings. Não houve Test Play nem captura BlastEm com a animação. Paletas de animação e batalha continuam sem plano harmonizado; LAB-A..K não têm edição/readback implementada. Estado permanece `IN_PROGRESS`.
+- As mudanças desta fatia foram commitadas localmente em `2f5f41c4b86b440a3fcf634a50bd25910e408a4e` (`feat(md09): stage animation atlases for runtime`); sem push. Este checkpoint recebe uma atualização documental após o commit para registrar essa revisão.
 
 ## Continuação: empacotamento SGDK e cache C (2026-12-29)
 
