@@ -1,22 +1,66 @@
 {
   "schema_version": "sgd.md09_lab_results.v1",
   "date": "2026-12-30",
-  "qa_host_status": "BLOCKED (running sgd-maker-mcp uses sgd-maker-r10-human-qa without --qa-automatic)",
+  "qa_host_status": "BLOCKED (sgd-maker-r03-qa declared in ~/.codex/config.toml with overall_status=HOST_APPROVAL_UNVERIFIED and process_count=0; Antigravity mounts only read-only migrated-settings_sgd-maker)",
   "labs": {
-    "LAB-A..I": {
+    "LAB-A": {
       "status": "BLOCKED",
-      "reason": "Requires dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
+      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+    },
+    "LAB-B": {
+      "status": "BLOCKED",
+      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
+      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+    },
+    "LAB-C": {
+      "status": "BLOCKED",
+      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
+      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+    },
+    "LAB-D": {
+      "status": "BLOCKED",
+      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
+      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+    },
+    "LAB-E": {
+      "status": "BLOCKED",
+      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
+      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+    },
+    "LAB-F": {
+      "status": "BLOCKED",
+      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
+      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+    },
+    "LAB-G": {
+      "status": "BLOCKED",
+      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
+      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+    },
+    "LAB-H": {
+      "status": "BLOCKED",
+      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
+      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+    },
+    "LAB-I": {
+      "status": "BLOCKED",
+      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
+      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
     },
     "LAB-J": {
       "status": "COMPILER_NEGATIVE_PASS",
+      "source": "MD09.02 lab plan (negative missing mandatory asset)",
       "reason": "Missing mandatory asset fails closed in animation_compiler unit tests; editor round-trip blocked by QA host"
     },
     "LAB-K": {
       "status": "COMPILER_NEGATIVE_PASS",
+      "source": "MD09.02 lab plan (negative invalid cell/timing index)",
       "reason": "Invalid cell/timing index fails closed in animation_compiler unit tests; editor round-trip blocked by QA host"
     },
     "LAB-L": {
       "status": "PASS",
+      "source": "MD09.02 lab plan (second fixture cross-compilation without C edits)",
       "fixture": "SGD Maker QA Menu Laboratory P2.15",
       "c_edits_required": 0,
       "md06_assets_sha256": "897a908441c60075edd655a5d8f71bd51cafd2b9864df81a8b59170527937365",

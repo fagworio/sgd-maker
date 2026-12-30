@@ -125,6 +125,16 @@ No fixture LCF was mutated during this continuation. The existing transaction to
 - **Verified builds & BlastEm capture:** deterministic prod ROM `5ea28213e4b7e54f9db69fad10fb1fcf5b1b5f9911bbff5941b345a05173a556` (3,276,800 B), QA clean ROM `6a8296bcb0cedc9e246a49f3e22f1157d819831ca8071907c10d0384814756c3` (3,276,800 B), BlastEm capture `md09-blastem-battle-faces-variants.png` (`de65884b6f9c01c887fad109f8cd3ae9b967b6eff057675e6a30fc659ab010f1`).
 - **Only remaining blocker for `MD09.02` (`IN_PROGRESS`):** `LAB-A..K` editor mutation/readback awaiting a live `sgd-maker-r03-qa` (`--qa-automatic`) MCP host connection.
 
+## Antigravity `sgd-maker30.md` (post-s30 `agy-s31-20261230`, 2026-12-30)
+
+- **Locks acquired (lexical) & released (reverse):** `md09-animation-compiler` (PID `1914955`), `shared-architecture` (PID `1914970`).
+- **MCP QA diagnosis:** `doctor mcp-qa` + `cargo build --release -p sgd-maker-mcp` (`sgd-maker-mcp 0.1.0`) confirmed `sgd-maker-r03-qa` is declared only in `~/.codex/config.toml` (`overall_status=HOST_APPROVAL_UNVERIFIED`, `process_count=0`), while Antigravity mounts only read-only `migrated-settings_sgd-maker`. Per `AGENTS.md`, no policy bypass was performed; `LAB-A..I` remain individually `BLOCKED` in `docs/MD09_LAB_RESULTS.json`.
+- **Real LDB `BattleCommands` (`project-core` → `md-ir` → `md-battle` → `battle_fsm.c` / `battle_scene.c`):** extracted `<BattleCommands>`/`<BattleCommand>` (`id`, `name`, `command_type`) and `<Actor><battle_commands>`, added `IrBattleCommand`/`IrActor.battle_commands`, resolved real command types and labels (`Md05ActorSpec.cmd_labels[6]`) with Actor→Class precedence and fail-closed rejection on missing IDs or >6 commands.
+- **Removed `MAX_CATALOG_TROOPS=4` positional cap (`project_battle.rs`):** replaced with `MAX_CATALOG_ENEMY_ASSETS=16` prioritizing primary + `CallBattle` event targets; QA fixture now compiles **12 troops** (IDs `#2..#83`) and **16 distinct monsters** (`2,077` ROM tiles, loaded on-demand into VRAM per active encounter).
+- **Per-cell transparency phase + boundary tests (`battle_scene.h/.c`, `runtime_modules_test.c`):** added `Md09SpriteTile.cell_phase` preserved across coalescing; verified SAT `79/80/81`, scanline `19/20/21` sprites and `312/320/328` pixels.
+- **Refactored `verify_matrix_coherence.py` + `test_verify_matrix_coherence.py` (5/5 tests):** parses active roadmap status row, enforces individual `LAB-A..L` entries, blocks premature `DONE`, allows legitimate `DONE`, and separates structural CI from `--verify-local-artifacts` real SHA-256 disk checks.
+- **Verified builds & BlastEm capture:** deterministic prod ROM `efa9d3fe14329adff19852f8959e3d65e50ab26fe595645d449043cf3fb2dc23` (3,276,800 B, verified via `cmp`), QA clean ROM `aff53af3c8e815e31f0c7113936e6516ab9892320b27d81662a08b5da9d60bbc` (3,276,800 B), BlastEm capture `md09-blastem-s31-verified.png` (`0ceae529b6f230cc3e7ede13e233c1dd2b3f6d8c29bed08150470997ec0f426f`).
+
 ## Handoff artifacts
 
 - `docs/DEVLOG.md` and `docs/ROADMAP_CONSOLIDADO.md` carry the project history and current status.
