@@ -1090,6 +1090,7 @@ impl ProjectSession {
             change_set.operations.as_slice(),
             [ExecutableOperation::ReplaceActorName { .. }
                 | ExecutableOperation::ReplaceActorBattlerGraphic { .. }
+                | ExecutableOperation::ReplaceBattlerAnimationPoseGraphic { .. }
                 | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
                 | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
                 | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
@@ -1155,6 +1156,21 @@ impl ProjectSession {
                     return Err(CoreError::new(
                         "actor_battler_graphic_asset_not_found",
                         "The replacement BattleCharSet must already be present in the authorized project snapshot.",
+                    ));
+                }
+            }
+            if let [
+                ExecutableOperation::ReplaceBattlerAnimationPoseGraphic {
+                    replacement_battler_name,
+                    ..
+                },
+            ] = change_set.operations.as_slice()
+            {
+                let report = self.inspection_report()?;
+                if !character_asset_reference_exists_in(report, replacement_battler_name) {
+                    return Err(CoreError::new(
+                        "battler_pose_graphic_asset_not_found",
+                        "The replacement battler pose BattleCharSet must already be present in the authorized project snapshot.",
                     ));
                 }
             }

@@ -18,8 +18,8 @@ use crate::lcf_lossless::{
     database_enemy_record_count, database_item_record_count, database_skill_record_count,
     database_state_record_count, database_troop_record_count, replace_actor_battler_graphic,
     replace_actor_name_windows_1252, replace_animation_cell_scalar,
-    replace_animation_timing_scalar, replace_battler_animation_speed, replace_enemy_battler_hue,
-    replace_event_message_line,
+    replace_animation_timing_scalar, replace_battler_animation_pose_graphic,
+    replace_battler_animation_speed, replace_enemy_battler_hue, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -120,6 +120,15 @@ pub enum ExecutableOperation {
         expected_character_index: u8,
         replacement_character_name: String,
         replacement_character_index: u8,
+    },
+    #[serde(rename = "database.battler_animation.pose.graphic.replace")]
+    ReplaceBattlerAnimationPoseGraphic {
+        battler_animation_id: u32,
+        pose_id: u32,
+        expected_battler_name: String,
+        expected_battler_index: u8,
+        replacement_battler_name: String,
+        replacement_battler_index: u8,
     },
     #[serde(rename = "database.actor_name.replace")]
     ReplaceActorName {
@@ -400,6 +409,7 @@ pub fn plan_change_set(
         | ExecutableOperation::CreateNpc { map_id, .. } => Some(*map_id),
         ExecutableOperation::ReplaceActorName { .. }
         | ExecutableOperation::ReplaceActorBattlerGraphic { .. }
+        | ExecutableOperation::ReplaceBattlerAnimationPoseGraphic { .. }
         | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
         | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
         | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
@@ -422,6 +432,7 @@ pub fn plan_change_set(
     let expected_file = match &operation {
         ExecutableOperation::ReplaceActorName { .. }
         | ExecutableOperation::ReplaceActorBattlerGraphic { .. }
+        | ExecutableOperation::ReplaceBattlerAnimationPoseGraphic { .. }
         | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
         | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
         | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
@@ -629,6 +640,51 @@ pub fn plan_change_set(
                     "replacement_character_graphic": {
                         "name": replacement_character_name,
                         "index": replacement_character_index
+                    },
+                    "preservation_verified": true,
+                    "readback_verified": true,
+                }),
+            )
+        }
+        ExecutableOperation::ReplaceBattlerAnimationPoseGraphic {
+            battler_animation_id,
+            pose_id,
+            expected_battler_name,
+            expected_battler_index,
+            replacement_battler_name,
+            replacement_battler_index,
+        } => {
+            validate_battler_pose_graphic_linkage(
+                context.proposal,
+                battler_animation_id,
+                pose_id,
+                &expected_battler_name,
+                expected_battler_index,
+                &replacement_battler_name,
+                replacement_battler_index,
+            )?;
+            let planned = replace_battler_animation_pose_graphic(
+                context.source_lmu,
+                battler_animation_id,
+                pose_id,
+                &expected_battler_name,
+                expected_battler_index,
+                &replacement_battler_name,
+                replacement_battler_index,
+            )?;
+            (
+                planned,
+                json!({
+                    "operation": "database.battler_animation.pose.graphic.replace",
+                    "battler_animation_id": battler_animation_id,
+                    "pose_id": pose_id,
+                    "expected_battler_graphic": {
+                        "name": expected_battler_name,
+                        "index": expected_battler_index
+                    },
+                    "replacement_battler_graphic": {
+                        "name": replacement_battler_name,
+                        "index": replacement_battler_index
                     },
                     "preservation_verified": true,
                     "readback_verified": true,
@@ -1620,6 +1676,7 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
         Some(
             ExecutableOperation::ReplaceActorName { .. }
             | ExecutableOperation::ReplaceActorBattlerGraphic { .. }
+            | ExecutableOperation::ReplaceBattlerAnimationPoseGraphic { .. }
             | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
             | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
             | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
@@ -1686,6 +1743,51 @@ fn validate_actor_battler_graphic_linkage(
         return Err(error(
             "actor_battler_graphic_proposal_mismatch",
             "Actor ID, graphics and replacement resource must match the reviewed proposal exactly.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_battler_pose_graphic_linkage(
+    proposal: &Value,
+    battler_animation_id: u32,
+    pose_id: u32,
+    expected_name: &str,
+    expected_index: u8,
+    replacement_name: &str,
+    replacement_index: u8,
+) -> Result<(), ChangeSetError> {
+    let payload = proposal.get("proposal");
+    let expected_graphic = json!({"name": expected_name, "index": expected_index});
+    let replacement_graphic = json!({"name": replacement_name, "index": replacement_index});
+    let resource_matches = payload
+        .and_then(|value| value.get("resource_references"))
+        .and_then(Value::as_array)
+        .is_some_and(|resources| {
+            resources.len() == 1 && resources[0].as_str() == Some(replacement_name)
+        });
+    if proposal.get("kind").and_then(Value::as_str) != Some("battler_pose_graphic")
+        || payload
+            .and_then(|value| value.get("action"))
+            .and_then(Value::as_str)
+            != Some("replace")
+        || payload
+            .and_then(|value| value.get("battler_animation_id"))
+            .and_then(Value::as_u64)
+            != Some(u64::from(battler_animation_id))
+        || payload
+            .and_then(|value| value.get("pose_id"))
+            .and_then(Value::as_u64)
+            != Some(u64::from(pose_id))
+        || payload.and_then(|value| value.get("expected_battler_graphic"))
+            != Some(&expected_graphic)
+        || payload.and_then(|value| value.get("replacement_battler_graphic"))
+            != Some(&replacement_graphic)
+        || !resource_matches
+    {
+        return Err(error(
+            "battler_pose_graphic_proposal_mismatch",
+            "Battler animation, pose, graphics and replacement resource must match the reviewed proposal exactly.",
         ));
     }
     Ok(())

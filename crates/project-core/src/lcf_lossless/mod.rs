@@ -39,6 +39,7 @@ pub use ldb::{
     ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
     NewDatabaseActor, append_database_actor, database_actor_record_count,
     replace_actor_battler_graphic, replace_actor_name_ascii, replace_actor_name_windows_1252,
+    replace_battler_animation_pose_graphic,
 };
 pub use lmu::{
     NewNpcEvent, NpcChoice, NpcChoiceCancelBehavior, NpcChoiceCommand, NpcCommand, NpcMovement,
@@ -650,6 +651,92 @@ pub(crate) mod tests {
                 .unwrap_err()
                 .code,
             "actor_graphic_index_invalid"
+        );
+    }
+
+    #[test]
+    fn battler_pose_graphic_replacement_is_lossless_compare_and_swap() {
+        let pose = object(&[
+            chunk(0x01, b"Idle"),
+            chunk(0x02, b"People2"),
+            chunk(0x03, &encode_varint(3)),
+            chunk(0x04, &encode_varint(1)),
+            chunk(0x05, &encode_varint(6)),
+            chunk(0x7d, b"pose-extension-preserve-me"),
+        ]);
+        let mut poses = encode_varint(1);
+        poses.extend(encode_varint(1));
+        poses.extend(pose);
+        let battler_animation = object(&[
+            chunk(0x01, b"QA battler animation"),
+            chunk(0x02, &encode_varint(20)),
+            chunk(0x0a, &poses),
+            chunk(0x0b, &[0]),
+            chunk(0x7e, b"battler-animation-extension-preserve-me"),
+        ]);
+        let mut battler_animations = encode_varint(1);
+        battler_animations.extend(encode_varint(1));
+        battler_animations.extend(battler_animation);
+        let database = object(&[
+            chunk(0x20, &battler_animations),
+            chunk(0x7f, b"database-extension-preserve-me"),
+        ]);
+        let mut original = encode_varint(b"LcfDataBase".len() as u32);
+        original.extend_from_slice(b"LcfDataBase");
+        original.extend(database);
+
+        let rewritten =
+            replace_battler_animation_pose_graphic(&original, 1, 1, "People2", 3, "Actor4", 6)
+                .unwrap();
+        let report = lcf_audit::audit_bytes(&rewritten);
+        let name_path = "Database.battleranimations[id=1].BattlerAnimation.poses[id=1].BattlerAnimationPose.battler_name";
+        let name = unique_chunk(&report, name_path).unwrap();
+        assert_eq!(
+            &rewritten[name.payload_offset..name.payload_offset + name.size],
+            b"Actor4"
+        );
+        let index_path = "Database.battleranimations[id=1].BattlerAnimation.poses[id=1].BattlerAnimationPose.battler_index";
+        let index = unique_chunk(&report, index_path).unwrap();
+        let mut cursor = index.payload_offset;
+        assert_eq!(
+            read_varint(&rewritten, &mut cursor, index.payload_offset + index.size).unwrap(),
+            6
+        );
+        let before_report = lcf_audit::audit_bytes(&original);
+        for path in [
+            "Database.battleranimations[id=1].BattlerAnimation.poses[id=1].BattlerAnimationPose.unknown_0x7d",
+            "Database.battleranimations[id=1].BattlerAnimation.unknown_0x7e",
+            "Database.unknown_0x7f",
+        ] {
+            let before = unique_chunk(&before_report, path).unwrap();
+            let after = unique_chunk(&report, path).unwrap();
+            assert_eq!(
+                &original[before.payload_offset..before.payload_offset + before.size],
+                &rewritten[after.payload_offset..after.payload_offset + after.size]
+            );
+        }
+        assert_eq!(
+            replace_battler_animation_pose_graphic(&rewritten, 1, 1, "Actor4", 6, "People2", 3)
+                .unwrap(),
+            original
+        );
+        assert_eq!(
+            replace_battler_animation_pose_graphic(&original, 1, 1, "Stale", 3, "Actor4", 6)
+                .unwrap_err()
+                .code,
+            "battler_pose_graphic_expected_value_mismatch"
+        );
+        assert_eq!(
+            replace_battler_animation_pose_graphic(&original, 1, 2, "People2", 3, "Actor4", 6)
+                .unwrap_err()
+                .code,
+            "target_record_not_found"
+        );
+        assert_eq!(
+            replace_battler_animation_pose_graphic(&original, 1, 1, "People2", 3, "Actor4", 8)
+                .unwrap_err()
+                .code,
+            "battler_pose_graphic_index_invalid"
         );
     }
 

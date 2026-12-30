@@ -359,6 +359,225 @@ pub fn replace_actor_battler_graphic(
     Ok(rewritten)
 }
 
+/// Replaces the BattleCharSet reference used by one battler animation pose.
+/// The replacement asset must be bound by the caller to the authorized project
+/// snapshot and transaction policy.
+pub fn replace_battler_animation_pose_graphic(
+    input: &[u8],
+    battler_animation_id: u32,
+    pose_id: u32,
+    expected_name: &str,
+    expected_index: u8,
+    replacement_name: &str,
+    replacement_index: u8,
+) -> Result<Vec<u8>, LosslessEditError> {
+    if battler_animation_id == 0 || pose_id == 0 {
+        return Err(error(
+            "battler_pose_id_invalid",
+            "Battler animation and pose IDs must be greater than zero.",
+        ));
+    }
+    for (name, index) in [
+        (expected_name, expected_index),
+        (replacement_name, replacement_index),
+    ] {
+        if name.is_empty()
+            || name.len() > MAX_GRAPHIC_FILENAME_BYTES
+            || !name.is_ascii()
+            || name
+                .bytes()
+                .any(|byte| byte.is_ascii_control() || matches!(byte, b'/' | b'\\'))
+        {
+            return Err(error(
+                "battler_pose_graphic_reference_invalid",
+                "A battler pose graphic must be a printable ASCII filename from the authorized project snapshot.",
+            ));
+        }
+        if index > 7 {
+            return Err(error(
+                "battler_pose_graphic_index_invalid",
+                "The battler pose graphic index exceeds the observed BattleCharSet range.",
+            ));
+        }
+    }
+
+    let before = lcf_audit::audit_bytes(input);
+    if before.status != "ok" || before.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "lcf_structure_unverified",
+            "The input is not a structurally valid LDB supported by the current schema.",
+        ));
+    }
+    let root_path =
+        format!("Database.battleranimations[id={battler_animation_id}].BattlerAnimation.poses");
+    let collection_path = "Database.battleranimations";
+    let prefix = format!(
+        "Database.battleranimations[id={battler_animation_id}].BattlerAnimation.poses[id={pose_id}].BattlerAnimationPose"
+    );
+    let name_path = format!("{prefix}.battler_name");
+    let index_path = format!("{prefix}.battler_index");
+    let root = unique_chunk(&before, &root_path)?;
+    let collection = unique_chunk(&before, collection_path)?;
+    let name_chunk = unique_chunk(&before, &name_path)?;
+    let index_chunk = unique_chunk(&before, &index_path)?;
+    let name_end = name_chunk
+        .payload_offset
+        .checked_add(name_chunk.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The battler pose graphic name range is invalid.",
+            )
+        })?;
+    if input.get(name_chunk.payload_offset..name_end) != Some(expected_name.as_bytes()) {
+        return Err(error(
+            "battler_pose_graphic_expected_value_mismatch",
+            "The battler pose BattleCharSet filename no longer matches the expected value.",
+        ));
+    }
+    let index_end = index_chunk
+        .payload_offset
+        .checked_add(index_chunk.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The battler pose graphic index range is invalid.",
+            )
+        })?;
+    let mut cursor = index_chunk.payload_offset;
+    let current_index = read_varint(input, &mut cursor, index_end).map_err(|_| {
+        error(
+            "lcf_range_invalid",
+            "The battler pose graphic index is malformed.",
+        )
+    })?;
+    if cursor != index_end || current_index != u32::from(expected_index) {
+        return Err(error(
+            "battler_pose_graphic_expected_value_mismatch",
+            "The battler pose BattleCharSet index no longer matches the expected value.",
+        ));
+    }
+    let root_end = root
+        .payload_offset
+        .checked_add(root.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The battler poses array range is invalid.",
+            )
+        })?;
+    let mut patches = vec![
+        Replacement {
+            start: name_chunk.offset,
+            end: name_end,
+            bytes: rebuild_chunk(input, name_chunk, replacement_name.as_bytes())?,
+        },
+        Replacement {
+            start: index_chunk.offset,
+            end: index_end,
+            bytes: rebuild_chunk(
+                input,
+                index_chunk,
+                &encode_varint(u32::from(replacement_index)),
+            )?,
+        },
+    ];
+    patches.sort_by_key(|patch| patch.start);
+    let poses_payload = apply_replacements(input, root.payload_offset, root_end, &patches)?;
+    let poses_patch = Replacement {
+        start: root.offset,
+        end: root_end,
+        bytes: rebuild_chunk(input, root, &poses_payload)?,
+    };
+    let collection_end = collection
+        .payload_offset
+        .checked_add(collection.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The battler animations array range is invalid.",
+            )
+        })?;
+    let collection_payload = apply_replacements(
+        input,
+        collection.payload_offset,
+        collection_end,
+        &[poses_patch],
+    )?;
+    let collection_patch = Replacement {
+        start: collection.offset,
+        end: collection_end,
+        bytes: rebuild_chunk(input, collection, &collection_payload)?,
+    };
+    let rewritten = apply_replacements(input, 0, input.len(), &[collection_patch])?;
+    let after = lcf_audit::audit_bytes(&rewritten);
+    if after.status != "ok" || after.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The rewritten LDB failed structural readback.",
+        ));
+    }
+    let after_name = unique_chunk(&after, &name_path)?;
+    let after_name_end = after_name
+        .payload_offset
+        .checked_add(after_name.size)
+        .filter(|end| *end <= rewritten.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The rewritten battler pose filename range is invalid.",
+            )
+        })?;
+    let after_index = unique_chunk(&after, &index_path)?;
+    let after_index_end = after_index
+        .payload_offset
+        .checked_add(after_index.size)
+        .filter(|end| *end <= rewritten.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The rewritten battler pose index range is invalid.",
+            )
+        })?;
+    let mut after_cursor = after_index.payload_offset;
+    let readback_index =
+        read_varint(&rewritten, &mut after_cursor, after_index_end).map_err(|_| {
+            error(
+                "rewrite_readback_failed",
+                "The rewritten battler pose index is malformed.",
+            )
+        })?;
+    if rewritten.get(after_name.payload_offset..after_name_end) != Some(replacement_name.as_bytes())
+        || after_cursor != after_index_end
+        || readback_index != u32::from(replacement_index)
+    {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The rewritten battler pose BattleCharSet does not match the requested filename and index.",
+        ));
+    }
+    if !unmodified_chunks_preserved(
+        &before,
+        &after,
+        &[
+            collection_path,
+            root_path.as_str(),
+            name_path.as_str(),
+            index_path.as_str(),
+        ],
+    ) {
+        return Err(error(
+            "unmodified_chunk_changed",
+            "An LDB chunk outside the selected battler pose graphic and poses array changed.",
+        ));
+    }
+    Ok(rewritten)
+}
+
 fn replace_actor_name_bytes(
     input: &[u8],
     actor_id: u32,

@@ -112,6 +112,30 @@
           {
             "type": "object",
             "additionalProperties": false,
+            "required": ["operation", "battler_animation_id", "pose_id", "expected_battler_graphic", "replacement_battler_graphic"],
+            "properties": {
+              "operation": { "const": "database.battler_animation.pose.graphic.replace" },
+              "battler_animation_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+              "pose_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+              "expected_battler_graphic": {
+                "type": "object", "additionalProperties": false, "required": ["name", "index"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[\\x20-\\x7E]+$" },
+                  "index": { "type": "integer", "minimum": 0, "maximum": 7 }
+                }
+              },
+              "replacement_battler_graphic": {
+                "type": "object", "additionalProperties": false, "required": ["name", "index"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[\\x20-\\x7E]+$" },
+                  "index": { "type": "integer", "minimum": 0, "maximum": 7 }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
             "required": ["operation", "new_actor_id", "name", "title", "encoding"],
             "properties": {
               "operation": { "const": "database.actor.create" },

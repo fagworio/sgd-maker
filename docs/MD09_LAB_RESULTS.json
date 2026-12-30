@@ -22,8 +22,8 @@
     "LAB-B": {
       "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Alterar uma pose de combate)",
-      "reason": "Adapter tipado para pose de combate ainda não implementado. A revalidação atual de doctor mcp-qa retornou process_count=0 e HOST_APPROVAL_UNVERIFIED; nenhum apply/readback/undo foi executado nesta retomada.",
-      "adapter_status": "NOT_IMPLEMENTED"
+      "reason": "Adapter tipado para database.battler_animation.pose.graphic.replace está parcialmente implementado nesta revisão, mas ainda faltam testes de integração Project Core/Transaction Store/MCP e gates completos. Não houve apply/readback/undo; a operação não foi adicionada ao allowlist QA_AUTOMATIC. A intenção semântica de 'pose de combate' também precisa ser confirmada: o adapter troca a referência BattleCharSet battler_name/index e não battle_animation_id.",
+      "adapter_status": "PARTIAL_UNVERIFIED"
     },
     "LAB-C": {
       "status": "NOT_RUN",

@@ -373,6 +373,69 @@ pub(super) fn ensure_supported_operation(
             }
             Ok(())
         }
+        Some("database.battler_animation.pose.graphic.replace") => {
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "battler_animation_id"
+                            | "pose_id"
+                            | "expected_battler_graphic"
+                            | "replacement_battler_graphic"
+                            | "preservation_verified"
+                            | "readback_verified"
+                    )
+                })
+            });
+            let graphic_valid = |name: &str| {
+                operation.get(name).is_some_and(|graphic| {
+                    let fields_valid = graphic.as_object().is_some_and(|fields| {
+                        fields.len() == 2
+                            && fields.contains_key("name")
+                            && fields.contains_key("index")
+                    });
+                    let filename = graphic.get("name").and_then(serde_json::Value::as_str);
+                    let index = graphic.get("index").and_then(serde_json::Value::as_u64);
+                    fields_valid
+                        && filename.is_some_and(|filename| {
+                            !filename.is_empty()
+                                && filename.len() <= 255
+                                && filename.is_ascii()
+                                && !filename.bytes().any(|byte| {
+                                    byte.is_ascii_control() || matches!(byte, b'/' | b'\\')
+                                })
+                        })
+                        && index.is_some_and(|index| index <= 7)
+                })
+            };
+            let id_valid = |name: &str| {
+                operation
+                    .get(name)
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some_and(|id| (1..=5000).contains(&id))
+            };
+            if !keys_valid
+                || !id_valid("battler_animation_id")
+                || !id_valid("pose_id")
+                || !graphic_valid("expected_battler_graphic")
+                || !graphic_valid("replacement_battler_graphic")
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || operation
+                    .get("readback_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The battler pose graphic operation is malformed or missing readback metadata.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.actor.create") => {
             let actor_id = operation
                 .get("new_actor_id")
@@ -895,6 +958,7 @@ pub(super) fn validate_operation_source_binding(
             | "database.enemy.battler_hue.replace"
             | "database.battler_animation.speed.replace"
             | "database.actor.battler_graphic.replace"
+            | "database.battler_animation.pose.graphic.replace"
             | "database.actor_name.replace"
             | "database.actor.create"
             | "database.skill.create"
@@ -1115,6 +1179,73 @@ pub(super) fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the typed BattleCharSet operation recomputed from the original bytes.",
+            ));
+        }
+    }
+    if operation_name == Some("database.battler_animation.pose.graphic.replace") {
+        let battler_animation_id = operation["battler_animation_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| (1..=5000).contains(id))
+            .ok_or_else(|| error("operation_invalid", "The battler animation ID is invalid."))?;
+        let pose_id = operation["pose_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| (1..=5000).contains(id))
+            .ok_or_else(|| error("operation_invalid", "The battler pose ID is invalid."))?;
+        let graphic = |name: &str| -> Result<(String, u8), StagingError> {
+            let value = &operation[name];
+            let filename = value
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .filter(|filename| {
+                    !filename.is_empty()
+                        && filename.len() <= 255
+                        && filename.is_ascii()
+                        && !filename
+                            .bytes()
+                            .any(|byte| byte.is_ascii_control() || matches!(byte, b'/' | b'\\'))
+                })
+                .ok_or_else(|| {
+                    error(
+                        "operation_invalid",
+                        "The battler pose graphic filename is invalid.",
+                    )
+                })?;
+            let index = value
+                .get("index")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|index| u8::try_from(index).ok())
+                .filter(|index| *index <= 7)
+                .ok_or_else(|| {
+                    error(
+                        "operation_invalid",
+                        "The battler pose graphic index is invalid.",
+                    )
+                })?;
+            Ok((filename.to_owned(), index))
+        };
+        let (expected_name, expected_index) = graphic("expected_battler_graphic")?;
+        let (replacement_name, replacement_index) = graphic("replacement_battler_graphic")?;
+        let recomputed = sgd_maker_project_core::lcf_lossless::replace_battler_animation_pose_graphic(
+            before_bytes,
+            battler_animation_id,
+            pose_id,
+            &expected_name,
+            expected_index,
+            &replacement_name,
+            replacement_index,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The staged battler pose graphic could not be independently recomputed from the original LDB.",
+            )
+        })?;
+        if recomputed != after_bytes {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the typed battler pose operation recomputed from the original bytes.",
             ));
         }
     }
