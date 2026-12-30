@@ -510,6 +510,8 @@ pub struct IrActor {
     pub exp_correction: Option<i32>,
     #[serde(default)]
     pub parameters: Option<IrStatCurves>,
+    #[serde(default)]
+    pub battle_commands: Vec<u32>,
     pub initial_equipment: Option<IrInitialEquipment>,
     pub learned_skills: Vec<IrLearnedSkill>,
 }
@@ -897,6 +899,14 @@ pub struct IrSound {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IrBattleCommand {
+    pub id: u32,
+    pub name: String,
+    /// RM2K3 BattleCommand type: 0=Attack, 1=Skill, 2=SubSkill, 3=Defend, 4=Item, 5=Escape, 6=LinkEvent.
+    pub command_type: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct IrSystemConfig {
     pub ldb_id: u32,
     pub boat_name: String,
@@ -910,6 +920,10 @@ pub struct IrSystemConfig {
     pub party: Vec<u32>,
     #[serde(default)]
     pub menu_commands: Vec<u16>,
+    #[serde(default)]
+    pub battle_type: Option<i32>,
+    #[serde(default)]
+    pub battle_commands: Vec<IrBattleCommand>,
     pub title_music: IrMusic,
     pub battle_music: IrMusic,
     pub battle_end_music: IrMusic,

@@ -254,8 +254,75 @@ fn compiles_class_battle_commands_into_actor_spec() {
     doc.classes[0].battle_commands = vec![1, 3, 4]; // Attack, Defend, Item
     let compiled = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject).expect("compile");
     assert_eq!(compiled.actors[0].cmd_kinds, vec![0, 3, 2]);
+    assert_eq!(
+        compiled.actors[0].cmd_labels,
+        vec!["Attack", "Defend", "Item"]
+    );
     let hdr = emit_sgdk_battle_header(&compiled);
-    assert!(hdr.contains(", 3, { 0, 3, 2, 0, 0, 0 } },"));
+    assert!(hdr.contains(
+        ", 3, { 0, 3, 2, 0, 0, 0 }, { \"Attack\", \"Defend\", \"Item\", \"\", \"\", \"\" } },"
+    ));
+}
+
+#[test]
+fn compiles_real_ldb_battle_commands_labels_types_and_rejects_overflow_or_missing() {
+    let mut doc = sample_battle_doc();
+    doc.system = Some(sgd_maker_md_ir::IrSystemConfig {
+        battle_commands: vec![
+            sgd_maker_md_ir::IrBattleCommand {
+                id: 10,
+                name: "Slash".to_owned(),
+                command_type: 0, // Attack
+            },
+            sgd_maker_md_ir::IrBattleCommand {
+                id: 20,
+                name: "WhiteMag".to_owned(),
+                command_type: 2, // SubSkill
+            },
+            sgd_maker_md_ir::IrBattleCommand {
+                id: 25,
+                name: "BlackMag".to_owned(),
+                command_type: 2, // SubSkill
+            },
+            sgd_maker_md_ir::IrBattleCommand {
+                id: 30,
+                name: "Guard".to_owned(),
+                command_type: 3, // Defend
+            },
+            sgd_maker_md_ir::IrBattleCommand {
+                id: 40,
+                name: "Bag".to_owned(),
+                command_type: 4, // Item
+            },
+        ],
+        ..Default::default()
+    });
+    doc.classes[0].battle_commands = vec![10, 20, 25, 30, 40];
+    let compiled = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject).expect("compile");
+    assert_eq!(compiled.actors[0].cmd_kinds, vec![0, 1, 1, 3, 2]);
+    assert_eq!(
+        compiled.actors[0].cmd_labels,
+        vec!["Slash", "WhiteMag", "BlackMag", "Guard", "Bag"]
+    );
+
+    // Actor-level battle_commands take precedence over class_id
+    doc.actors[0].battle_commands = vec![10, 40];
+    let compiled_actor =
+        compile_battle_database(&doc, UnsupportedBattlePolicy::Reject).expect("actor override");
+    assert_eq!(compiled_actor.actors[0].cmd_kinds, vec![0, 2]);
+    assert_eq!(compiled_actor.actors[0].cmd_labels, vec!["Slash", "Bag"]);
+
+    // Missing BattleCommand ID fails closed
+    doc.actors[0].battle_commands = vec![999];
+    let missing = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject)
+        .expect_err("missing cmd id must fail closed");
+    assert!(missing.contains("missing BattleCommand id=999"));
+
+    // Exceeding MAX_ACTOR_COMMANDS (6) fails closed instead of silently truncating
+    doc.actors[0].battle_commands = vec![10, 20, 25, 30, 40, 10, 20];
+    let overflow = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject)
+        .expect_err("overflow must fail closed");
+    assert!(overflow.contains("more than 6 executable battle commands"));
 }
 
 #[test]

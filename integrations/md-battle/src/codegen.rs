@@ -37,6 +37,7 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
     out.push_str("    u16 skill_indices[MD05_MAX_ACTOR_SKILLS];\n");
     out.push_str("    u8 cmd_count;\n");
     out.push_str("    u8 cmd_kinds[MD05_MAX_ACTOR_COMMANDS];\n");
+    out.push_str("    const char *cmd_labels[MD05_MAX_ACTOR_COMMANDS];\n");
     out.push_str("} Md05ActorSpec;\n\n");
 
     out.push_str("typedef struct {\n");
@@ -107,9 +108,13 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
         for (i, &k) in a.cmd_kinds.iter().take(MAX_ACTOR_COMMANDS).enumerate() {
             cmd_arr[i] = k;
         }
+        let mut lbl_arr = [""; MAX_ACTOR_COMMANDS];
+        for (i, l) in a.cmd_labels.iter().take(MAX_ACTOR_COMMANDS).enumerate() {
+            lbl_arr[i] = l.as_str();
+        }
         let _ = writeln!(
             out,
-            "    {{ \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {{ {}, {}, {}, {}, {}, {}, {}, {} }}, {}, {{ {}, {}, {}, {}, {}, {} }} }},",
+            "    {{ \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {{ {}, {}, {}, {}, {}, {}, {}, {} }}, {}, {{ {}, {}, {}, {}, {}, {} }}, {{ \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\" }} }},",
             a.name,
             a.max_hp,
             a.max_mp,
@@ -135,7 +140,13 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
             cmd_arr[2],
             cmd_arr[3],
             cmd_arr[4],
-            cmd_arr[5]
+            cmd_arr[5],
+            lbl_arr[0],
+            lbl_arr[1],
+            lbl_arr[2],
+            lbl_arr[3],
+            lbl_arr[4],
+            lbl_arr[5]
         );
     }
     out.push_str("};\n\n");

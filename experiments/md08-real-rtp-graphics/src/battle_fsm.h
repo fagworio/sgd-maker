@@ -101,6 +101,7 @@ typedef struct {
     u8 escaped;
     u8 actor_cmd_count;
     u8 actor_cmd_kinds[6]; /* Dynamic LDB BattleCommand kinds (ACT_ATTACK/SKILL/ITEM/DEFEND) */
+    const char *actor_cmd_labels[6]; /* Real LDB BattleCommand labels per actor/class */
     u8 *inv_qty_ptr;
     char log_line[36];
     BattlerSlot party[MD05_MAX_PARTY];

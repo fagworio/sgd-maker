@@ -609,8 +609,8 @@ static void test_battle_md09_anchor(void) {
 static void test_battle_md09_sprite_composition(void) {
     Md09SpriteTile placements[MD09_SPRITE_TILE_LIMIT];
     u8 count = 0;
-    Md09SpriteTile first = { 13, 27, 42, 2, 2, 1, 0, 0, 0 };
-    Md09SpriteTile overlapping = { 13, 27, 43, 1, 1, 2, 3, 0, 0 };
+    Md09SpriteTile first = { 13, 27, 42, 2, 2, 1, 0, 0, 0, 0 };
+    Md09SpriteTile overlapping = { 13, 27, 43, 1, 1, 2, 3, 0, 0, 0 };
     assert(battle_scene_md09_queue_sprite_tile(
         placements, &count, MD09_SPRITE_TILE_LIMIT, &first));
     assert(battle_scene_md09_queue_sprite_tile(
@@ -621,7 +621,7 @@ static void test_battle_md09_sprite_composition(void) {
     assert(placements[0].palette_index == 1 && placements[1].palette_index == 2);
     assert(placements[1].flip_flags == 3);
 
-    Md09SpriteTile invalid = { 0, 0, 1, 1, 1, 4, 0, 0, 0 };
+    Md09SpriteTile invalid = { 0, 0, 1, 1, 1, 4, 0, 0, 0, 0 };
     assert(!battle_scene_md09_queue_sprite_tile(
         placements, &count, MD09_SPRITE_TILE_LIMIT, &invalid));
     invalid.palette_index = 0;
@@ -631,7 +631,7 @@ static void test_battle_md09_sprite_composition(void) {
     assert(count == 2);
 
     while (count < MD09_SPRITE_TILE_LIMIT) {
-        Md09SpriteTile tile = { (s16)count, 40, (u16)(100u + count), 1, 1, 0, 0, 0, 0 };
+        Md09SpriteTile tile = { (s16)count, 40, (u16)(100u + count), 1, 1, 0, 0, 0, 0, 0 };
         assert(battle_scene_md09_queue_sprite_tile(
             placements, &count, MD09_SPRITE_TILE_LIMIT, &tile));
     }
@@ -639,39 +639,46 @@ static void test_battle_md09_sprite_composition(void) {
     assert(!battle_scene_md09_queue_sprite_tile(
         placements, &count, MD09_SPRITE_TILE_LIMIT, &first));
     assert(!battle_scene_md09_queue_sprite_tile(placements, &count, 81, &first));
+    /* Explicit boundary tests: SAT 79/80/81 */
+    assert(battle_scene_md09_sprite_budget_fits(79, 0));
     assert(battle_scene_md09_sprite_budget_fits(64, 16));
     assert(battle_scene_md09_sprite_budget_fits(0, 80));
     assert(!battle_scene_md09_sprite_budget_fits(65, 16));
     assert(!battle_scene_md09_sprite_budget_fits(81, 0));
 
-    /* Column-major vertical coalescing (1x1..1x4) preserves palette, flip and VRAM order. */
+    /* Column-major vertical coalescing (1x1..1x4) preserves palette, flip, cell_phase and VRAM order. */
     Md09SpriteTile strip[6] = {
-        { 40, 16, 200, 1, 1, 1, 0, 0, 0 },
-        { 40, 24, 201, 1, 1, 1, 0, 0, 0 },
-        { 40, 32, 202, 1, 1, 1, 0, 0, 0 },
-        { 40, 40, 203, 1, 1, 1, 0, 0, 0 },
-        { 40, 48, 204, 1, 1, 1, 0, 0, 0 }, /* starts a new strip (max height 4) */
-        { 40, 56, 205, 1, 1, 1, 2, 0, 0 }  /* vflip != 0 must not merge */
+        { 40, 16, 200, 1, 1, 1, 0, 0, 0, 7 },
+        { 40, 24, 201, 1, 1, 1, 0, 0, 0, 7 },
+        { 40, 32, 202, 1, 1, 1, 0, 0, 0, 7 },
+        { 40, 40, 203, 1, 1, 1, 0, 0, 0, 7 },
+        { 40, 48, 204, 1, 1, 1, 0, 0, 0, 7 }, /* starts a new strip (max height 4) */
+        { 40, 56, 205, 1, 1, 1, 2, 0, 0, 7 }  /* vflip != 0 must not merge */
     };
     u8 merged = battle_scene_md09_coalesce_sprites(strip, 6);
     assert(merged == 3);
-    assert(strip[0].height_tiles == 4 && strip[0].vram_tile == 200);
-    assert(strip[1].height_tiles == 1 && strip[1].vram_tile == 204);
-    assert(strip[2].height_tiles == 1 && strip[2].flip_flags == 2);
+    assert(strip[0].height_tiles == 4 && strip[0].vram_tile == 200 && strip[0].cell_phase == 7);
+    assert(strip[1].height_tiles == 1 && strip[1].vram_tile == 204 && strip[1].cell_phase == 7);
+    assert(strip[2].height_tiles == 1 && strip[2].flip_flags == 2 && strip[2].cell_phase == 7);
 
-    /* Hardware 20-sprite-per-scanline and 320px-per-scanline global budget checks. */
+    /* Hardware 19/20/21 sprites-per-scanline and 312/320/328 px-per-scanline boundary checks. */
     Md09SpriteTile line[21];
     for (u8 i = 0; i < 21; i++) {
-        line[i] = (Md09SpriteTile){ (s16)(i * 8), 32, (u16)(300u + i), 1, 1, 0, 0, 0, 0 };
+        line[i] = (Md09SpriteTile){ (s16)(i * 8), 32, (u16)(300u + i), 1, 1, 0, 0, 0, 0, 0 };
     }
+    assert(battle_scene_md09_scanline_budget_fits(line, 19, MD09_SPRITES_PER_SCANLINE_LIMIT) == 1);
     assert(battle_scene_md09_scanline_budget_fits(line, 20, MD09_SPRITES_PER_SCANLINE_LIMIT) == 1);
     assert(battle_scene_md09_scanline_budget_fits(line, 21, MD09_SPRITES_PER_SCANLINE_LIMIT) == 0);
 
     Md09SpriteTile wide[11];
-    for (u8 i = 0; i < 10; i++) {
-        wide[i] = (Md09SpriteTile){ (s16)(i * 32), 40, (u16)(400u + i), 4, 2, 0, 0, 0, 0 };
+    for (u8 i = 0; i < 9; i++) {
+        wide[i] = (Md09SpriteTile){ (s16)(i * 32), 40, (u16)(400u + i), 4, 2, 0, 0, 0, 0, 0 };
     }
-    wide[10] = (Md09SpriteTile){ 0, 40, 410, 1, 1, 0, 0, 0, 0 };
+    wide[9] = (Md09SpriteTile){ 288, 40, 409, 3, 2, 0, 0, 0, 0, 0 }; /* 9*32 + 24 = 312px */
+    assert(battle_scene_md09_global_scanline_budget_fits(
+        wide, 10, MD09_SPRITES_PER_SCANLINE_LIMIT, MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT) == 1);
+    wide[9].width_tiles = 4; /* 10*32 = 320px */
+    wide[10] = (Md09SpriteTile){ 0, 40, 410, 1, 1, 0, 0, 0, 0, 0 }; /* 320 + 8 = 328px */
     assert(battle_scene_md09_global_scanline_budget_fits(
         wide, 10, MD09_SPRITES_PER_SCANLINE_LIMIT, MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT) == 1);
     assert(battle_scene_md09_global_scanline_budget_fits(

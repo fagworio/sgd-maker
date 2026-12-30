@@ -91,6 +91,7 @@ static void load_actor_commands(BattleContext *bc, u8 party_slot) {
         bc->actor_cmd_count = a->cmd_count;
         for (u8 c = 0; c < a->cmd_count; c++) {
             bc->actor_cmd_kinds[c] = a->cmd_kinds[c];
+            bc->actor_cmd_labels[c] = a->cmd_labels[c];
         }
     } else {
         bc->actor_cmd_count = 4;
@@ -98,6 +99,10 @@ static void load_actor_commands(BattleContext *bc, u8 party_slot) {
         bc->actor_cmd_kinds[1] = ACT_SKILL;
         bc->actor_cmd_kinds[2] = ACT_ITEM;
         bc->actor_cmd_kinds[3] = ACT_DEFEND;
+        bc->actor_cmd_labels[0] = "Attack";
+        bc->actor_cmd_labels[1] = "Skill";
+        bc->actor_cmd_labels[2] = "Item";
+        bc->actor_cmd_labels[3] = "Defend";
     }
 }
 

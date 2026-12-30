@@ -2,11 +2,12 @@ use crate::compatibility::evaluate_compatibility;
 use crate::lmu_events::{lower_event_commands, parse_lmu_events_with_unknowns};
 use crate::model::{
     IR_SCHEMA_VERSION, IrActor, IrAnimation, IrAnimationCellData, IrAnimationFrame,
-    IrAnimationTiming, IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon,
-    IrBundle, IrChipset, IrClass, IrCommonEvent, IrDocument, IrEnemy, IrEquipmentStats,
-    IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap, IrMapKind, IrMusic,
-    IrPlayerStart, IrProjectMetadata, IrSkill, IrSound, IrStatCurves, IrState, IrSystemConfig,
-    IrTerms, IrTerrain, IrTroop, IrTroopMember, IrUnknownChunk, IrVehicle, IrVehicleKind,
+    IrAnimationTiming, IrBattleCommand, IrBattlerAnimation, IrBattlerAnimationPose,
+    IrBattlerAnimationWeapon, IrBundle, IrChipset, IrClass, IrCommonEvent, IrDocument, IrEnemy,
+    IrEquipmentStats, IrInitialEquipment, IrItem, IrItemKind, IrLearnedSkill, IrMap, IrMapKind,
+    IrMusic, IrPlayerStart, IrProjectMetadata, IrSkill, IrSound, IrStatCurves, IrState,
+    IrSystemConfig, IrTerms, IrTerrain, IrTroop, IrTroopMember, IrUnknownChunk, IrVehicle,
+    IrVehicleKind,
 };
 use serde_json::Value;
 use sgd_maker_project_core::ProjectSession;
@@ -364,6 +365,21 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
                 start_y: starts.map_or(0, |s| s.airship_y),
             },
         ];
+        let mut battle_commands = report
+            .get("battle_commands")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                Some(IrBattleCommand {
+                    id: as_u32(entry.get("id"))?,
+                    name: as_opt_str(entry.get("name")).unwrap_or_default(),
+                    command_type: as_i32(entry.get("command_type")).unwrap_or(0),
+                })
+            })
+            .collect::<Vec<_>>();
+        battle_commands.sort_by_key(|c| c.id);
+        let battle_type = as_i32(report.get("battle_type"));
         let system = Some(IrSystemConfig {
             ldb_id: parsed_system.ldb_id,
             boat_name: parsed_system.boat_name,
@@ -375,6 +391,8 @@ pub fn load_ir_from_project(project_dir: &Path) -> Result<IrBundle, IrError> {
             system2_name: parsed_system.system2_name,
             party: parsed_system.party,
             menu_commands: parsed_system.menu_commands,
+            battle_type,
+            battle_commands,
             title_music: map_music(parsed_system.title_music),
             battle_music: map_music(parsed_system.battle_music),
             battle_end_music: map_music(parsed_system.battle_end_music),
@@ -633,6 +651,18 @@ fn parse_actors(arr: Option<&Vec<Value>>) -> Vec<IrActor> {
                 exp_inflation: as_i32(entry.get("exp_inflation")),
                 exp_correction: as_i32(entry.get("exp_correction")),
                 parameters: parse_stat_curves(entry.get("parameters")),
+                battle_commands: entry
+                    .get("battle_commands")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_i64)
+                            .filter(|&v| v > 0)
+                            .map(|v| v as u32)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
                 initial_equipment,
                 learned_skills,
             })

@@ -26,6 +26,7 @@ typedef struct {
     u8 flip_flags;
     u8 priority;
     u8 transparency;
+    u8 cell_phase;
 } Md09SpriteTile;
 
 /* Resolves an authored LDB troop ID into its compiled index; returns 0 (fail-closed) when missing. */

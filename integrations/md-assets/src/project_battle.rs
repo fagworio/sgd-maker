@@ -1,8 +1,10 @@
 use sgd_maker_md_battle::{MAX_PARTY_MEMBERS, MAX_TROOP_ENEMIES};
 use sgd_maker_md_ir::{IrBattlerAnimation, IrDocument, IrTroop};
 
-/// Maximum number of distinct valid project troops compiled into the ROM battle catalog.
-pub const MAX_CATALOG_TROOPS: usize = 4;
+/// Physical ROM budget cap for distinct Monster graphics compiled into the multi-troop catalog.
+/// Unlike a fixed troop-position cap, this allows arbitrary valid troops (including CallBattle targets
+/// beyond the 4th troop) as long as distinct Monster assets fit within the ROM profile.
+pub const MAX_CATALOG_ENEMY_ASSETS: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BattlePoseAsset {
@@ -181,17 +183,32 @@ pub fn select_project_battle_data(
         .cloned()
         .collect::<std::collections::BTreeSet<_>>();
 
-    /* Multi-troop ROM catalog: include additional valid project troops (even with distinct enemies). */
-    let mut candidate_troops = source.troops.iter().collect::<Vec<_>>();
-    candidate_troops.sort_by_key(|t| t.id);
-    for troop in candidate_troops {
-        if selected_troop_ids.len() >= MAX_CATALOG_TROOPS {
-            break;
+    /* Collect troop IDs explicitly targeted by CallBattle event commands across all project maps. */
+    let mut reachable_event_troops = std::collections::BTreeSet::new();
+    for map in &source.maps {
+        for ev in &map.events {
+            for page in &ev.pages {
+                for cmd in &page.commands {
+                    if let sgd_maker_md_ir::IrEventCommand::CallBattle { troop_id, .. } = cmd
+                        && *troop_id > 0
+                    {
+                        reachable_event_troops.insert(*troop_id);
+                    }
+                }
+            }
         }
+    }
+
+    /* Multi-troop ROM catalog: prioritize primary + CallBattle targets, then include additional valid
+     * project troops (even beyond position 4) while distinct Monster assets fit MAX_CATALOG_ENEMY_ASSETS. */
+    let mut candidate_troops = source.troops.iter().collect::<Vec<_>>();
+    candidate_troops.sort_by_key(|t| (!reachable_event_troops.contains(&t.id), t.id));
+    for troop in candidate_troops {
         if troop.id == selected_troop_id || validate_troop(troop).is_err() {
             continue;
         }
         let mut troop_assets = Vec::new();
+        let mut new_distinct_assets = std::collections::BTreeSet::new();
         let mut all_valid = true;
         for member in &troop.members {
             let Some(enemy) = source.enemies.iter().find(|e| e.id == member.enemy_id) else {
@@ -206,9 +223,14 @@ pub fn select_project_battle_data(
                 all_valid = false;
                 break;
             };
+            if !catalog_enemy_asset_set.contains(name) {
+                new_distinct_assets.insert(name.to_owned());
+            }
             troop_assets.push((enemy.id, name.to_owned()));
         }
-        if all_valid {
+        if all_valid
+            && catalog_enemy_asset_set.len() + new_distinct_assets.len() <= MAX_CATALOG_ENEMY_ASSETS
+        {
             selected_troop_ids.push(troop.id);
             for (eid, name) in troop_assets {
                 selected_enemy_ids.insert(eid);
@@ -627,5 +649,31 @@ mod tests {
                 "Mantis".to_owned()
             ]
         );
+    }
+
+    #[test]
+    fn includes_valid_troops_beyond_fourth_position() {
+        let mut source = document();
+        for tid in [5u32, 9, 12, 18, 25] {
+            source.troops.push(IrTroop {
+                id: tid,
+                name: format!("Troop{tid}"),
+                member_count: 1,
+                page_count: 0,
+                auto_alignment: Some(false),
+                terrain_set: None,
+                appear_randomly: Some(false),
+                members: vec![IrTroopMember {
+                    id: 1,
+                    enemy_id: 3,
+                    x: 96,
+                    y: 96,
+                    invisible: false,
+                }],
+            });
+        }
+        let battle = select_project_battle_data(&source, Some(2)).expect("6 troops");
+        assert_eq!(battle.document.troops.len(), 6);
+        assert!(battle.document.troops.iter().any(|t| t.id == 25));
     }
 }

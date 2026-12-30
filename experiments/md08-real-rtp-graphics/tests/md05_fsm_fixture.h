@@ -27,6 +27,7 @@ typedef struct {
     u16 skill_indices[MD05_MAX_ACTOR_SKILLS];
     u8 cmd_count;
     u8 cmd_kinds[MD05_MAX_ACTOR_COMMANDS];
+    const char *cmd_labels[MD05_MAX_ACTOR_COMMANDS];
 } Md05ActorSpec;
 
 typedef struct {
@@ -83,10 +84,10 @@ typedef struct {
 } Md05TroopSpec;
 
 static const Md05ActorSpec md05_actors[MD05_ACTOR_COUNT] = {
-    { "TestHero1", 100, 30, 20, 15, 18, 20, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 } },
-    { "TestHero2", 110, 35, 21, 16, 19, 21, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 } },
-    { "TestHero3", 120, 40, 22, 17, 20, 22, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 } },
-    { "TestHero4", 130, 45, 23, 18, 21, 23, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 3, { 0, 3, 2, 0, 0, 0 } }
+    { "TestHero1", 100, 30, 20, 15, 18, 20, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 }, { "Attack", "Skill", "Item", "Defend", "", "" } },
+    { "TestHero2", 110, 35, 21, 16, 19, 21, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 }, { "Attack", "Skill", "Item", "Defend", "", "" } },
+    { "TestHero3", 120, 40, 22, 17, 20, 22, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 }, { "Attack", "Skill", "Item", "Defend", "", "" } },
+    { "TestHero4", 130, 45, 23, 18, 21, 23, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 3, { 0, 3, 2, 0, 0, 0 }, { "Slash", "Guard", "Bag", "", "", "" } }
 };
 
 static const Md05SkillSpec md05_skills[MD05_SKILL_COUNT] = {

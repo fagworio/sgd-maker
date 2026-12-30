@@ -37,6 +37,7 @@ pub struct CompiledBattlerActor {
     pub super_guard: bool,
     pub skill_indices: Vec<u16>,
     pub cmd_kinds: Vec<u8>,
+    pub cmd_labels: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,6 +159,11 @@ pub fn compile_battle_database(
 
     let items_by_id: BTreeMap<u32, &IrItem> = doc.items.iter().map(|i| (i.id, i)).collect();
     let classes_by_id: BTreeMap<u32, _> = doc.classes.iter().map(|c| (c.id, c)).collect();
+    let battle_cmds_by_id: BTreeMap<u32, &sgd_maker_md_ir::IrBattleCommand> = doc
+        .system
+        .as_ref()
+        .map(|s| s.battle_commands.iter().map(|c| (c.id, c)).collect())
+        .unwrap_or_default();
     let states_by_id: BTreeMap<u32, &IrState> = doc.states.iter().map(|s| (s.id, s)).collect();
     let _attrs_by_id: BTreeMap<u32, (&str, IrAttributeKind)> = doc
         .attributes
@@ -381,26 +387,99 @@ pub fn compile_battle_database(
             skill_indices.push(sidx);
         }
 
+        let raw_cmds: &[u32] = if !actor.battle_commands.is_empty() {
+            &actor.battle_commands
+        } else if let Some(class_rec) = actor_class {
+            &class_rec.battle_commands
+        } else {
+            &[]
+        };
         let mut cmd_kinds = Vec::new();
-        if let Some(class_rec) = actor_class {
-            for &cmd_id in &class_rec.battle_commands {
-                let kind = match cmd_id {
-                    1 => Some(0u8),             // ACT_ATTACK
-                    2 => Some(1u8),             // ACT_SKILL
-                    3 => Some(3u8),             // ACT_DEFEND
-                    4 => Some(2u8),             // ACT_ITEM
-                    id if id >= 6 => Some(1u8), // Skill subset (e.g. Black/White Magic) -> ACT_SKILL
-                    _ => None,                  // Row/Escape or unused slot
+        let mut cmd_labels = Vec::new();
+        for &cmd_id in raw_cmds {
+            let resolved: Option<(u8, String)> = if !battle_cmds_by_id.is_empty() {
+                let Some(bc) = battle_cmds_by_id.get(&cmd_id) else {
+                    let msg = format!(
+                        "actor id={} references missing BattleCommand id={cmd_id}",
+                        actor.id
+                    );
+                    match policy {
+                        UnsupportedBattlePolicy::Reject => return Err(msg),
+                        UnsupportedBattlePolicy::DiagnosticOnly => {
+                            diagnostics.push(BattleDiagnostic {
+                                scope: "battle_command".to_owned(),
+                                target_id: cmd_id,
+                                message: msg,
+                            });
+                            continue;
+                        }
+                    }
                 };
-                if let Some(k) = kind
-                    && cmd_kinds.len() < MAX_ACTOR_COMMANDS
-                {
-                    cmd_kinds.push(k);
+                let label = validate_ascii_name("battle_command", bc.id, &bc.name)?;
+                match bc.command_type {
+                    0 => Some((0u8, label)),     // Attack
+                    1 | 2 => Some((1u8, label)), // Skill / SubSkill
+                    3 => Some((3u8, label)),     // Defend
+                    4 => Some((2u8, label)),     // Item
+                    5 => None,                   // Escape/Row handled at global battle menu
+                    other => {
+                        let msg = format!(
+                            "battle_command id={} ({}) has unsupported type={other}",
+                            bc.id, bc.name
+                        );
+                        match policy {
+                            UnsupportedBattlePolicy::Reject => return Err(msg),
+                            UnsupportedBattlePolicy::DiagnosticOnly => {
+                                diagnostics.push(BattleDiagnostic {
+                                    scope: "battle_command".to_owned(),
+                                    target_id: bc.id,
+                                    message: msg,
+                                });
+                                None
+                            }
+                        }
+                    }
                 }
+            } else {
+                match cmd_id {
+                    1 => Some((0u8, "Attack".to_owned())),
+                    2 => Some((1u8, "Skill".to_owned())),
+                    3 => Some((3u8, "Defend".to_owned())),
+                    4 => Some((2u8, "Item".to_owned())),
+                    id if id >= 6 => Some((1u8, "Skill".to_owned())),
+                    _ => None,
+                }
+            };
+            if let Some((k, lbl)) = resolved {
+                if cmd_kinds.len() >= MAX_ACTOR_COMMANDS {
+                    let msg = format!(
+                        "actor id={} has more than {MAX_ACTOR_COMMANDS} executable battle commands (cmd_id={cmd_id})",
+                        actor.id
+                    );
+                    match policy {
+                        UnsupportedBattlePolicy::Reject => return Err(msg),
+                        UnsupportedBattlePolicy::DiagnosticOnly => {
+                            diagnostics.push(BattleDiagnostic {
+                                scope: "battle_command".to_owned(),
+                                target_id: actor.id,
+                                message: msg,
+                            });
+                            break;
+                        }
+                    }
+                }
+                cmd_kinds.push(k);
+                cmd_labels.push(lbl);
             }
         }
         if cmd_kinds.is_empty() {
             cmd_kinds = vec![0u8, 1u8, 2u8, 3u8];
+            cmd_labels = vec![
+                "Attack".to_owned(),
+                "Skill".to_owned(),
+                "Item".to_owned(),
+                "Defend".to_owned(),
+            ];
         }
 
         compiled_actors.push(CompiledBattlerActor {
@@ -417,6 +496,7 @@ pub fn compile_battle_database(
             super_guard,
             skill_indices,
             cmd_kinds,
+            cmd_labels,
         });
     }
 

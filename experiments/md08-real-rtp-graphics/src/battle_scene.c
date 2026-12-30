@@ -491,7 +491,8 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
                         .palette_index = tile_ref.palette_index,
                         .flip_flags = tile_ref.flip_flags,
                         .priority = 1,
-                        .transparency = (u8)(cell.transparency > 0 ? cell.transparency : 0)
+                        .transparency = (u8)(cell.transparency > 0 ? cell.transparency : 0),
+                        .cell_phase = (u8)(((instance & 0x0Fu) << 4) | (i & 0x0Fu))
                     };
                     if (md09_animation_sprite_count >= MD09_SPRITE_TILE_LIMIT) {
                         md09_animation_sprite_count = battle_scene_md09_coalesce_sprites(
@@ -682,7 +683,7 @@ static void render_battle_sprites(RuntimeState *rt) {
             Md09SpriteTile sp = {
                 (s16)(ex + ch->x_px), (s16)(r->y + ch->y_px),
                 (u16)(asset_vram_base + (ch->tile_offset - asset->first_tile)),
-                ch->width_tiles, ch->height_tiles, PAL2, 0, 0, 0
+                ch->width_tiles, ch->height_tiles, PAL2, 0, 0, 0, 0
             };
             if (!battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &sp)) {
                 base_overflow = 1;
@@ -706,10 +707,10 @@ static void render_battle_sprites(RuntimeState *rt) {
         s16 hx = (s16)(r->x + lunge + rt->resources.md09_screen_shake_position);
         u16 ht = rt->resources.battle_hero_vram_tile[i];
         Md09SpriteTile hparts[4] = {
-            { hx, r->y, (u16)(ht + 0), 4, 4, PAL1, 0, 0, 0 },
-            { (s16)(hx + 32), r->y, (u16)(ht + 16), 2, 4, PAL1, 0, 0, 0 },
-            { hx, (s16)(r->y + 32), (u16)(ht + 24), 4, 2, PAL1, 0, 0, 0 },
-            { (s16)(hx + 32), (s16)(r->y + 32), (u16)(ht + 32), 2, 2, PAL1, 0, 0, 0 }
+            { hx, r->y, (u16)(ht + 0), 4, 4, PAL1, 0, 0, 0, 0 },
+            { (s16)(hx + 32), r->y, (u16)(ht + 16), 2, 4, PAL1, 0, 0, 0, 0 },
+            { hx, (s16)(r->y + 32), (u16)(ht + 24), 4, 2, PAL1, 0, 0, 0, 0 },
+            { (s16)(hx + 32), (s16)(r->y + 32), (u16)(ht + 32), 2, 2, PAL1, 0, 0, 0, 0 }
         };
         for (u8 p = 0; p < 4u; p++) {
             if (!battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &hparts[p])) {
@@ -728,10 +729,10 @@ static void render_battle_sprites(RuntimeState *rt) {
             if (cy < 1) cy = 1;
             u16 ct = rt->resources.system2_vram_tile;
             Md09SpriteTile cparts[4] = {
-                { cx, cy, (u16)(ct + 0), 1, 1, PAL3, 0, 0, 0 },
-                { (s16)(cx + 8), cy, (u16)(ct + 1), 1, 1, PAL3, 0, 0, 0 },
-                { cx, (s16)(cy + 8), (u16)(ct + 10), 1, 1, PAL3, 0, 0, 0 },
-                { (s16)(cx + 8), (s16)(cy + 8), (u16)(ct + 11), 1, 1, PAL3, 0, 0, 0 }
+                { cx, cy, (u16)(ct + 0), 1, 1, PAL3, 0, 0, 0, 0 },
+                { (s16)(cx + 8), cy, (u16)(ct + 1), 1, 1, PAL3, 0, 0, 0, 0 },
+                { cx, (s16)(cy + 8), (u16)(ct + 10), 1, 1, PAL3, 0, 0, 0, 0 },
+                { (s16)(cx + 8), (s16)(cy + 8), (u16)(ct + 11), 1, 1, PAL3, 0, 0, 0, 0 }
             };
             for (u8 p = 0; p < 4u; p++) {
                 if (!battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &cparts[p])) {
@@ -747,7 +748,7 @@ static void render_battle_sprites(RuntimeState *rt) {
         for (u8 i = 0; i < md09_animation_sprite_count; i++) {
             Md09SpriteTile eff = md09_animation_sprite_tiles[i];
             if (!battle_scene_md09_transparency_visible(
-                    eff.transparency, rt->resources.md09_vblank_tick, i)) {
+                    eff.transparency, rt->resources.md09_vblank_tick, eff.cell_phase)) {
                 continue;
             }
             eff.x = (s16)(eff.x + rt->resources.md09_screen_shake_position);
@@ -906,7 +907,9 @@ static void render_battle_ui(RuntimeState *rt) {
             if (first + row < cmd_n) {
                 u8 idx = (u8)(first + row);
                 u8 kind = battle->actor_cmd_kinds[idx];
-                const char *lbl = md08_terms.battle_cmds[kind < 4u ? kind : 0u];
+                const char *lbl = (battle->actor_cmd_labels[idx] && battle->actor_cmd_labels[idx][0] != '\0')
+                    ? battle->actor_cmd_labels[idx]
+                    : md08_terms.battle_cmds[kind < 4u ? kind : 0u];
                 sprintf(line, "%-9.9s", lbl);
                 VDP_drawTextBG(WINDOW, line, 2, y);
                 if (battle->menu_cursor == idx) ui_draw_cursor(ui_tile, 1, y);

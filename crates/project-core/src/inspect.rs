@@ -27,6 +27,8 @@ struct InspectReport {
     maps: Vec<MapInfo>,
     actors: Vec<ActorInfo>,
     classes: Vec<ClassInfo>,
+    battle_type: Option<i32>,
+    battle_commands: Vec<BattleCommandInfo>,
     skills: Vec<SkillInfo>,
     items: Vec<ItemInfo>,
     enemies: Vec<EnemyInfo>,
@@ -153,7 +155,15 @@ struct ActorInfo {
     battle_x: Option<i32>,
     battle_y: Option<i32>,
     battler_animation_id: Option<u32>,
+    battle_commands: Option<Vec<i32>>,
     skills: Vec<ActorSkillInfo>,
+}
+
+#[derive(Serialize)]
+struct BattleCommandInfo {
+    id: u32,
+    name: String,
+    command_type: Option<i32>,
 }
 
 #[derive(Serialize)]
@@ -1381,6 +1391,11 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
             battle_y: child_i32(node, "battle_y"),
             battler_animation_id: child_i32(node, "battler_animation")
                 .and_then(|value| u32::try_from(value).ok()),
+            battle_commands: child_text(node, "battle_commands").map(|text| {
+                text.split_whitespace()
+                    .filter_map(|token| token.parse::<i32>().ok())
+                    .collect::<Vec<_>>()
+            }),
             skills: node
                 .descendants()
                 .filter(|child| child.has_tag_name("Learning"))
@@ -1472,6 +1487,26 @@ fn parse_database_document(document: &roxmltree::Document<'_>, report: &mut Insp
                 .map(parse_actor_skill)
                 .collect(),
         });
+    }
+
+    if let Some(bc_root) = document
+        .descendants()
+        .find(|node| node.has_tag_name("BattleCommands"))
+    {
+        report.battle_type = child_i32(bc_root, "battle_type");
+        for node in bc_root
+            .descendants()
+            .filter(|node| node.has_tag_name("BattleCommand"))
+        {
+            let Some(id) = database_record_id(node, "battle_command", report) else {
+                continue;
+            };
+            report.battle_commands.push(BattleCommandInfo {
+                id,
+                name: child_text(node, "name").unwrap_or_default(),
+                command_type: child_i32(node, "type"),
+            });
+        }
     }
 
     for node in document
