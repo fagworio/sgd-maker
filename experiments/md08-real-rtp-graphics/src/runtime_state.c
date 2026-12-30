@@ -47,9 +47,10 @@ void runtime_party_sync_lead(PartyRuntime *party) {
 }
 
 const Md08ActorDbEntry *runtime_actor_db_for(const PartyMemberRuntime *m) {
-    if (!m || MD08_ACTOR_DB_COUNT == 0) return &md08_actors_db[0];
-    u16 idx = (m->actor_spec_index < MD08_ACTOR_DB_COUNT) ? m->actor_spec_index : 0u;
-    return &md08_actors_db[idx];
+    if (!m || MD08_ACTOR_DB_COUNT == 0 || m->actor_spec_index >= MD08_ACTOR_DB_COUNT) {
+        return NULL;
+    }
+    return &md08_actors_db[m->actor_spec_index];
 }
 
 u8 runtime_member_has_two_weapon(const PartyMemberRuntime *m) {

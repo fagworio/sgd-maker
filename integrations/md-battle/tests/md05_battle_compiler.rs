@@ -240,7 +240,7 @@ fn md05_03_compiles_deterministic_battle_tables_and_equipment_stats() {
     assert!(hdr.contains("PoisonStrike"));
     assert!(hdr.contains("u16 animation_id;"));
     assert!(hdr.contains("u8 has_animation_id;"));
-    assert!(hdr.contains("{ \"PoisonStrike\", 0, 4, 18, 100, 0, 3, 4, 2, 2, 4, 1 },"));
+    assert!(hdr.contains("{ \"PoisonStrike\", 0, 0, 4, 18, 100, 0, 3, 4, 2, 2, 4, 1 },"));
     assert!(hdr.contains("Goblin"));
     assert!(hdr.contains("u8 auto_alignment;"));
     assert!(hdr.contains("{ 1, \"GoblinDuo\", 0, 2,"));
@@ -260,7 +260,7 @@ fn compiles_class_battle_commands_into_actor_spec() {
     );
     let hdr = emit_sgdk_battle_header(&compiled);
     assert!(hdr.contains(
-        ", 3, { 0, 3, 2, 0, 0, 0 }, { \"Attack\", \"Defend\", \"Item\", \"\", \"\", \"\" } },"
+        ", 3, { 1, 3, 4, 0, 0, 0 }, { 0, 3, 2, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0 }, { \"Attack\", \"Defend\", \"Item\", \"\", \"\", \"\" } },"
     ));
 }
 
@@ -297,18 +297,33 @@ fn compiles_real_ldb_battle_commands_labels_types_and_rejects_overflow_or_missin
         ],
         ..Default::default()
     });
+    doc.skills[0].kind = Some(4); // First Type_subskill -> WhiteMag (id=20)
+    doc.skills[1].kind = Some(5); // Second Type_subskill -> BlackMag (id=25)
     doc.classes[0].battle_commands = vec![10, 20, 25, 30, 40];
     let compiled = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject).expect("compile");
+    assert_eq!(compiled.actors[0].cmd_ids, vec![10, 20, 25, 30, 40]);
     assert_eq!(compiled.actors[0].cmd_kinds, vec![0, 1, 1, 3, 2]);
+    assert_eq!(compiled.actors[0].cmd_is_subskill, vec![0, 1, 1, 0, 0]);
     assert_eq!(
         compiled.actors[0].cmd_labels,
         vec!["Slash", "WhiteMag", "BlackMag", "Guard", "Bag"]
     );
+    assert_eq!(compiled.skills[0].command_id, 20);
+    assert_eq!(compiled.skills[1].command_id, 25);
+
+    // Explicit empty command list when system.battle_commands exists must stay empty (not synthesize defaults)
+    doc.classes[0].battle_commands = vec![];
+    doc.actors[0].battle_commands = vec![];
+    let compiled_empty =
+        compile_battle_database(&doc, UnsupportedBattlePolicy::Reject).expect("explicit empty");
+    assert!(compiled_empty.actors[0].cmd_kinds.is_empty());
 
     // Actor-level battle_commands take precedence over class_id
+    doc.classes[0].battle_commands = vec![10, 20, 25, 30, 40];
     doc.actors[0].battle_commands = vec![10, 40];
     let compiled_actor =
         compile_battle_database(&doc, UnsupportedBattlePolicy::Reject).expect("actor override");
+    assert_eq!(compiled_actor.actors[0].cmd_ids, vec![10, 40]);
     assert_eq!(compiled_actor.actors[0].cmd_kinds, vec![0, 2]);
     assert_eq!(compiled_actor.actors[0].cmd_labels, vec!["Slash", "Bag"]);
 

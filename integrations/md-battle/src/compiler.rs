@@ -36,7 +36,9 @@ pub struct CompiledBattlerActor {
     pub crit_rate: u8,
     pub super_guard: bool,
     pub skill_indices: Vec<u16>,
+    pub cmd_ids: Vec<u16>,
     pub cmd_kinds: Vec<u8>,
+    pub cmd_is_subskill: Vec<u8>,
     pub cmd_labels: Vec<String>,
 }
 
@@ -44,6 +46,7 @@ pub struct CompiledBattlerActor {
 pub struct CompiledSkill {
     pub skill_id: u32,
     pub name: String,
+    pub command_id: u16, // 0 = Normal (Type_skill), >0 = BattleCommand.id for Type_subskill
     pub animation_id: Option<u16>,
     pub scope: u8, // 0=enemy, 1=enemies, 2=self, 3=ally, 4=party
     pub mp_cost: u16,
@@ -164,6 +167,11 @@ pub fn compile_battle_database(
         .as_ref()
         .map(|s| s.battle_commands.iter().map(|c| (c.id, c)).collect())
         .unwrap_or_default();
+    let subskill_cmd_ids: Vec<u32> = battle_cmds_by_id
+        .values()
+        .filter(|c| c.command_type == 2)
+        .map(|c| c.id)
+        .collect();
     let states_by_id: BTreeMap<u32, &IrState> = doc.states.iter().map(|s| (s.id, s)).collect();
     let _attrs_by_id: BTreeMap<u32, (&str, IrAttributeKind)> = doc
         .attributes
@@ -178,9 +186,37 @@ pub fn compile_battle_database(
     sorted_skills.sort_by_key(|s| s.id);
     for sk in sorted_skills {
         let kind = sk.kind.unwrap_or(0);
-        if kind != 0 {
+        let command_id: u16 = if kind == 0 {
+            0
+        } else if kind >= 4 {
+            let ordinal = (kind - 4) as usize;
+            if let Some(&bc_id) = subskill_cmd_ids.get(ordinal) {
+                u16::try_from(bc_id).map_err(|_| {
+                    format!(
+                        "skill id={} ({}) references BattleCommand id={bc_id} outside u16 range",
+                        sk.id, sk.name
+                    )
+                })?
+            } else {
+                let msg = format!(
+                    "skill id={} ({}) has subskill type={kind} without matching Type_subskill BattleCommand",
+                    sk.id, sk.name
+                );
+                match policy {
+                    UnsupportedBattlePolicy::Reject => return Err(msg),
+                    UnsupportedBattlePolicy::DiagnosticOnly => {
+                        diagnostics.push(BattleDiagnostic {
+                            scope: "skill".to_owned(),
+                            target_id: sk.id,
+                            message: msg,
+                        });
+                        continue;
+                    }
+                }
+            }
+        } else {
             let msg = format!(
-                "skill id={} ({}) has unsupported type={kind} in MD05 profile (only Type_normal=0 supported)",
+                "skill id={} ({}) has unsupported type={kind} in MD05 profile (only Type_normal=0 and Type_subskill>=4 supported)",
                 sk.id, sk.name
             );
             match policy {
@@ -194,7 +230,7 @@ pub fn compile_battle_database(
                     continue;
                 }
             }
-        }
+        };
         let scope = sk.scope.unwrap_or(0).clamp(0, 4) as u8;
         let is_heal = matches!(scope, 2..=4);
         let name = validate_ascii_name("skill", sk.id, &sk.name)?;
@@ -216,6 +252,7 @@ pub fn compile_battle_database(
         compiled_skills.push(CompiledSkill {
             skill_id: sk.id,
             name,
+            command_id,
             animation_id,
             scope,
             mp_cost: sk.sp_cost.unwrap_or(0).clamp(0, 999) as u16,
@@ -394,10 +431,12 @@ pub fn compile_battle_database(
         } else {
             &[]
         };
+        let mut cmd_ids = Vec::new();
         let mut cmd_kinds = Vec::new();
+        let mut cmd_is_subskill = Vec::new();
         let mut cmd_labels = Vec::new();
         for &cmd_id in raw_cmds {
-            let resolved: Option<(u8, String)> = if !battle_cmds_by_id.is_empty() {
+            let resolved: Option<(u16, u8, u8, String)> = if !battle_cmds_by_id.is_empty() {
                 let Some(bc) = battle_cmds_by_id.get(&cmd_id) else {
                     let msg = format!(
                         "actor id={} references missing BattleCommand id={cmd_id}",
@@ -416,12 +455,16 @@ pub fn compile_battle_database(
                     }
                 };
                 let label = validate_ascii_name("battle_command", bc.id, &bc.name)?;
+                let id_u16 = u16::try_from(bc.id).map_err(|_| {
+                    format!("battle_command id={} exceeds u16 runtime range", bc.id)
+                })?;
                 match bc.command_type {
-                    0 => Some((0u8, label)),     // Attack
-                    1 | 2 => Some((1u8, label)), // Skill / SubSkill
-                    3 => Some((3u8, label)),     // Defend
-                    4 => Some((2u8, label)),     // Item
-                    5 => None,                   // Escape/Row handled at global battle menu
+                    0 => Some((id_u16, 0u8, 0u8, label)), // Attack
+                    1 => Some((id_u16, 1u8, 0u8, label)), // Skill (Normal)
+                    2 => Some((id_u16, 1u8, 1u8, label)), // SubSkill (filtered by bc.id)
+                    3 => Some((id_u16, 3u8, 0u8, label)), // Defend
+                    4 => Some((id_u16, 2u8, 0u8, label)), // Item
+                    5 => None,                            // Escape/Row handled at global battle menu
                     other => {
                         let msg = format!(
                             "battle_command id={} ({}) has unsupported type={other}",
@@ -442,15 +485,30 @@ pub fn compile_battle_database(
                 }
             } else {
                 match cmd_id {
-                    1 => Some((0u8, "Attack".to_owned())),
-                    2 => Some((1u8, "Skill".to_owned())),
-                    3 => Some((3u8, "Defend".to_owned())),
-                    4 => Some((2u8, "Item".to_owned())),
-                    id if id >= 6 => Some((1u8, "Skill".to_owned())),
-                    _ => None,
+                    1 => Some((1u16, 0u8, 0u8, "Attack".to_owned())),
+                    2 => Some((2u16, 1u8, 0u8, "Skill".to_owned())),
+                    3 => Some((3u16, 3u8, 0u8, "Defend".to_owned())),
+                    4 => Some((4u16, 2u8, 0u8, "Item".to_owned())),
+                    other => {
+                        let msg = format!(
+                            "actor id={} references BattleCommand id={other} without system.battle_commands catalog",
+                            actor.id
+                        );
+                        match policy {
+                            UnsupportedBattlePolicy::Reject => return Err(msg),
+                            UnsupportedBattlePolicy::DiagnosticOnly => {
+                                diagnostics.push(BattleDiagnostic {
+                                    scope: "battle_command".to_owned(),
+                                    target_id: other,
+                                    message: msg,
+                                });
+                                None
+                            }
+                        }
+                    }
                 }
             };
-            if let Some((k, lbl)) = resolved {
+            if let Some((cid, k, is_sub, lbl)) = resolved {
                 if cmd_kinds.len() >= MAX_ACTOR_COMMANDS {
                     let msg = format!(
                         "actor id={} has more than {MAX_ACTOR_COMMANDS} executable battle commands (cmd_id={cmd_id})",
@@ -468,12 +526,18 @@ pub fn compile_battle_database(
                         }
                     }
                 }
+                cmd_ids.push(cid);
                 cmd_kinds.push(k);
+                cmd_is_subskill.push(is_sub);
                 cmd_labels.push(lbl);
             }
         }
-        if cmd_kinds.is_empty() {
+        // Only synthesize the default 4-command list when neither system.battle_commands
+        // nor actor/class battle_commands are configured (legacy synthetic IR fixtures).
+        if cmd_kinds.is_empty() && raw_cmds.is_empty() && battle_cmds_by_id.is_empty() {
+            cmd_ids = vec![1u16, 2u16, 4u16, 3u16];
             cmd_kinds = vec![0u8, 1u8, 2u8, 3u8];
+            cmd_is_subskill = vec![0u8, 0u8, 0u8, 0u8];
             cmd_labels = vec![
                 "Attack".to_owned(),
                 "Skill".to_owned(),
@@ -495,7 +559,9 @@ pub fn compile_battle_database(
             crit_rate: crit_rate.clamp(0, 100) as u8,
             super_guard,
             skill_indices,
+            cmd_ids,
             cmd_kinds,
+            cmd_is_subskill,
             cmd_labels,
         });
     }

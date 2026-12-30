@@ -100,8 +100,11 @@ typedef struct {
     u8 can_escape;
     u8 escaped;
     u8 actor_cmd_count;
+    u16 actor_cmd_ids[6]; /* Original LDB BattleCommand IDs per actor/class */
     u8 actor_cmd_kinds[6]; /* Dynamic LDB BattleCommand kinds (ACT_ATTACK/SKILL/ITEM/DEFEND) */
+    u8 actor_cmd_is_subskill[6]; /* 1 if BattleCommand is Type_subskill (filtered by actor_cmd_ids[i]) */
     const char *actor_cmd_labels[6]; /* Real LDB BattleCommand labels per actor/class */
+    u16 active_skill_filter_id; /* 0 = Normal skills (Type_skill), >0 = BattleCommand.id (Type_subskill) */
     u8 *inv_qty_ptr;
     char log_line[36];
     BattlerSlot party[MD05_MAX_PARTY];
@@ -125,6 +128,9 @@ void battle_start_with_party(
 void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy);
 /* Single source of truth for whether the current battle action targets the party (by RM2K3 scope, not is_heal). */
 u8 battle_fsm_action_targets_party(const BattleContext *bc);
+/* Filtered skill list for active actor and active_skill_filter_id (0=Normal, >0=SubSkill BattleCommand ID). */
+u8 battle_fsm_filtered_skill_count(const BattleContext *bc);
+u16 battle_fsm_filtered_skill_at(const BattleContext *bc, u8 pos);
 u16 battle_calc_attack_damage(const BattlerSlot *atk, const BattlerSlot *def, u32 *rng, u8 *out_crit);
 u16 battle_calc_skill_amount(const BattlerSlot *caster, const BattlerSlot *target, const Md05SkillSpec *sk, u32 *rng);
 

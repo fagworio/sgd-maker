@@ -200,19 +200,33 @@ pub fn select_project_battle_data(
     }
 
     /* Multi-troop ROM catalog: prioritize primary + CallBattle targets, then include additional valid
-     * project troops (even beyond position 4) while distinct Monster assets fit MAX_CATALOG_ENEMY_ASSETS. */
+     * project troops (even beyond position 4) while distinct Monster assets fit MAX_CATALOG_ENEMY_ASSETS.
+     * Reachable CallBattle targets are mandatory: omitting one silently is forbidden (fail-closed). */
     let mut candidate_troops = source.troops.iter().collect::<Vec<_>>();
     candidate_troops.sort_by_key(|t| (!reachable_event_troops.contains(&t.id), t.id));
     for troop in candidate_troops {
-        if troop.id == selected_troop_id || validate_troop(troop).is_err() {
+        let is_reachable = reachable_event_troops.contains(&troop.id);
+        if troop.id == selected_troop_id {
+            continue;
+        }
+        if let Err(err) = validate_troop(troop) {
+            if is_reachable {
+                return Err(format!(
+                    "CallBattle target troop id={} failed validation and cannot be omitted: {err}",
+                    troop.id
+                ));
+            }
             continue;
         }
         let mut troop_assets = Vec::new();
         let mut new_distinct_assets = std::collections::BTreeSet::new();
-        let mut all_valid = true;
+        let mut invalid_reason: Option<String> = None;
         for member in &troop.members {
             let Some(enemy) = source.enemies.iter().find(|e| e.id == member.enemy_id) else {
-                all_valid = false;
+                invalid_reason = Some(format!(
+                    "CallBattle target troop id={} member id={} references missing enemy id={}",
+                    troop.id, member.id, member.enemy_id
+                ));
                 break;
             };
             let Some(name) = enemy
@@ -220,7 +234,10 @@ pub fn select_project_battle_data(
                 .as_deref()
                 .filter(|name| !name.trim().is_empty())
             else {
-                all_valid = false;
+                invalid_reason = Some(format!(
+                    "CallBattle target troop id={} enemy id={} ({}) has no battler_name",
+                    troop.id, enemy.id, enemy.name
+                ));
                 break;
             };
             if !catalog_enemy_asset_set.contains(name) {
@@ -228,14 +245,34 @@ pub fn select_project_battle_data(
             }
             troop_assets.push((enemy.id, name.to_owned()));
         }
-        if all_valid
-            && catalog_enemy_asset_set.len() + new_distinct_assets.len() <= MAX_CATALOG_ENEMY_ASSETS
-        {
+        if let Some(reason) = invalid_reason {
+            if is_reachable {
+                return Err(reason);
+            }
+            continue;
+        }
+        if catalog_enemy_asset_set.len() + new_distinct_assets.len() <= MAX_CATALOG_ENEMY_ASSETS {
             selected_troop_ids.push(troop.id);
             for (eid, name) in troop_assets {
                 selected_enemy_ids.insert(eid);
                 catalog_enemy_asset_set.insert(name);
             }
+        } else if is_reachable {
+            return Err(format!(
+                "CallBattle target troop id={} ({}) exceeds MAX_CATALOG_ENEMY_ASSETS={} ({} existing + {} new distinct monster assets)",
+                troop.id,
+                troop.name,
+                MAX_CATALOG_ENEMY_ASSETS,
+                catalog_enemy_asset_set.len(),
+                new_distinct_assets.len()
+            ));
+        }
+    }
+    for req_tid in &reachable_event_troops {
+        if !selected_troop_ids.contains(req_tid) {
+            return Err(format!(
+                "CallBattle target troop id={req_tid} is missing from Project Core IR troops"
+            ));
         }
     }
 
@@ -675,5 +712,87 @@ mod tests {
         let battle = select_project_battle_data(&source, Some(2)).expect("6 troops");
         assert_eq!(battle.document.troops.len(), 6);
         assert!(battle.document.troops.iter().any(|t| t.id == 25));
+    }
+
+    #[test]
+    fn rejects_reachable_call_battle_troop_when_asset_budget_exceeded() {
+        let mut source = document();
+        let mut call_cmds = Vec::new();
+        for idx in 1..=(super::MAX_CATALOG_ENEMY_ASSETS as u32 + 1) {
+            let eid = 100 + idx;
+            let tid = 100 + idx;
+            source.enemies.push(IrEnemy {
+                id: eid,
+                name: format!("Monster{idx}"),
+                battler_name: Some(format!("MonsterAsset{idx}")),
+                battler_hue: Some(0),
+                max_hp: 20,
+                max_sp: 0,
+                attack: 5,
+                defense: 5,
+                spirit: 5,
+                agility: 5,
+                exp: 1,
+                gold: 1,
+                drop_id: None,
+                transparent: Some(false),
+                action_count: 1,
+            });
+            source.troops.push(IrTroop {
+                id: tid,
+                name: format!("ReachableTroop{idx}"),
+                member_count: 1,
+                page_count: 0,
+                auto_alignment: Some(false),
+                terrain_set: None,
+                appear_randomly: Some(false),
+                members: vec![IrTroopMember {
+                    id: 1,
+                    enemy_id: eid,
+                    x: 96,
+                    y: 96,
+                    invisible: false,
+                }],
+            });
+            call_cmds.push(sgd_maker_md_ir::IrEventCommand::CallBattle { troop_id: tid });
+        }
+        source.maps.push(sgd_maker_md_ir::IrMap {
+            id: 1,
+            name: "Field".to_owned(),
+            parent_id: Some(0),
+            kind: sgd_maker_md_ir::IrMapKind::Map,
+            chipset_id: Some(1),
+            width: Some(20),
+            height: Some(15),
+            scroll_type: None,
+            lower_layer: vec![],
+            upper_layer: vec![],
+            events: vec![sgd_maker_md_ir::IrMapEvent {
+                id: 1,
+                name: "BossTrigger".to_owned(),
+                x: 1,
+                y: 1,
+                pages: vec![sgd_maker_md_ir::IrEventPage {
+                    id: 1,
+                    condition: Default::default(),
+                    graphic: sgd_maker_md_ir::IrNpcGraphic {
+                        character_name: String::new(),
+                        character_index: 0,
+                        direction: 2,
+                        pattern: 1,
+                        translucent: false,
+                    },
+                    trigger: sgd_maker_md_ir::IrEventTrigger::ActionKey,
+                    layer: sgd_maker_md_ir::IrEventLayer::SameLevel,
+                    overlap_forbidden: false,
+                    move_route: None,
+                    commands: call_cmds,
+                }],
+            }],
+        });
+
+        let err = select_project_battle_data(&source, Some(2))
+            .expect_err("reachable CallBattle troop exceeding asset budget must fail closed");
+        assert!(err.contains("exceeds MAX_CATALOG_ENEMY_ASSETS"));
     }
 }

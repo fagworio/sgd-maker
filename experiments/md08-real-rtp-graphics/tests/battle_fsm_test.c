@@ -285,6 +285,34 @@ static void test_global_menu_fight_auto_escape(void) {
     assert(bc.state == BATTLE_TARGET_SELECT && bc.chosen_action == ACT_ITEM);
     press(&bc, BUTTON_B);
     assert(bc.state == BATTLE_ITEM_SELECT && bc.item_cursor == 0);
+
+    /* SubSkill filtering: WhiteMag (id=20) and BlackMag (id=25) open disjoint skill lists. */
+    static const u16 mage_party[] = { 4 }; /* TestMage: Attack, WhiteMag(20), BlackMag(25), Defend */
+    battle_start_with_party(&bc, 0, mage_party, 1, 12345, 80, 100, 50, 50, 0, 0, inventory);
+    bc.state = BATTLE_ATB_TICK;
+    bc.party[0].atb_gauge = (u16)(MD05_ATB_MAX - 1);
+    battle_step_frame(&bc, 0, 0);
+    assert(bc.state == BATTLE_PLAYER_MENU);
+    assert(bc.actor_cmd_ids[1] == 20 && bc.actor_cmd_is_subskill[1] == 1);
+    assert(bc.actor_cmd_ids[2] == 25 && bc.actor_cmd_is_subskill[2] == 1);
+
+    /* Select WhiteMag (cursor=1): must see only WhiteCure (skill index 5). */
+    press(&bc, BUTTON_DOWN);
+    assert(bc.menu_cursor == 1);
+    press(&bc, BUTTON_A);
+    assert(bc.state == BATTLE_SKILL_SELECT && bc.active_skill_filter_id == 20);
+    assert(battle_fsm_filtered_skill_count(&bc) == 1);
+    assert(battle_fsm_filtered_skill_at(&bc, 0) == 5);
+    press(&bc, BUTTON_B);
+    assert(bc.state == BATTLE_PLAYER_MENU);
+
+    /* Select BlackMag (cursor=2): must see only BlackFire (skill index 6). */
+    press(&bc, BUTTON_DOWN);
+    assert(bc.menu_cursor == 2);
+    press(&bc, BUTTON_A);
+    assert(bc.state == BATTLE_SKILL_SELECT && bc.active_skill_filter_id == 25);
+    assert(battle_fsm_filtered_skill_count(&bc) == 1);
+    assert(battle_fsm_filtered_skill_at(&bc, 0) == 6);
 }
 
 int main(void) {

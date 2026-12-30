@@ -2,7 +2,9 @@
 #define MD04_EVENT_VM_H
 
 #include <genesis.h>
+#if !defined(MD08_TEST_MD06_ASSETS_H)
 #include "../build/md06_assets.h"
+#endif
 
 typedef enum {
     VM_STATE_IDLE = 0,

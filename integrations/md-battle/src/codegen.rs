@@ -36,12 +36,15 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
     out.push_str("    u8 skill_count;\n");
     out.push_str("    u16 skill_indices[MD05_MAX_ACTOR_SKILLS];\n");
     out.push_str("    u8 cmd_count;\n");
+    out.push_str("    u16 cmd_ids[MD05_MAX_ACTOR_COMMANDS];\n");
     out.push_str("    u8 cmd_kinds[MD05_MAX_ACTOR_COMMANDS];\n");
+    out.push_str("    u8 cmd_is_subskill[MD05_MAX_ACTOR_COMMANDS];\n");
     out.push_str("    const char *cmd_labels[MD05_MAX_ACTOR_COMMANDS];\n");
     out.push_str("} Md05ActorSpec;\n\n");
 
     out.push_str("typedef struct {\n");
     out.push_str("    const char *name;\n");
+    out.push_str("    u16 command_id;\n");
     out.push_str("    u8 scope;\n");
     out.push_str("    u16 mp_cost;\n");
     out.push_str("    s16 power;\n");
@@ -104,9 +107,17 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
         for (i, &idx) in a.skill_indices.iter().take(MAX_ACTOR_SKILLS).enumerate() {
             sk_arr[i] = idx;
         }
+        let mut cmd_id_arr = [0u16; MAX_ACTOR_COMMANDS];
+        for (i, &cid) in a.cmd_ids.iter().take(MAX_ACTOR_COMMANDS).enumerate() {
+            cmd_id_arr[i] = cid;
+        }
         let mut cmd_arr = [0u8; MAX_ACTOR_COMMANDS];
         for (i, &k) in a.cmd_kinds.iter().take(MAX_ACTOR_COMMANDS).enumerate() {
             cmd_arr[i] = k;
+        }
+        let mut cmd_sub_arr = [0u8; MAX_ACTOR_COMMANDS];
+        for (i, &sub) in a.cmd_is_subskill.iter().take(MAX_ACTOR_COMMANDS).enumerate() {
+            cmd_sub_arr[i] = sub;
         }
         let mut lbl_arr = [""; MAX_ACTOR_COMMANDS];
         for (i, l) in a.cmd_labels.iter().take(MAX_ACTOR_COMMANDS).enumerate() {
@@ -114,7 +125,7 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
         }
         let _ = writeln!(
             out,
-            "    {{ \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {{ {}, {}, {}, {}, {}, {}, {}, {} }}, {}, {{ {}, {}, {}, {}, {}, {} }}, {{ \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\" }} }},",
+            "    {{ \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {{ {}, {}, {}, {}, {}, {}, {}, {} }}, {}, {{ {}, {}, {}, {}, {}, {} }}, {{ {}, {}, {}, {}, {}, {} }}, {{ {}, {}, {}, {}, {}, {} }}, {{ \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\" }} }},",
             a.name,
             a.max_hp,
             a.max_mp,
@@ -135,12 +146,24 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
             sk_arr[6],
             sk_arr[7],
             a.cmd_kinds.len().min(MAX_ACTOR_COMMANDS),
+            cmd_id_arr[0],
+            cmd_id_arr[1],
+            cmd_id_arr[2],
+            cmd_id_arr[3],
+            cmd_id_arr[4],
+            cmd_id_arr[5],
             cmd_arr[0],
             cmd_arr[1],
             cmd_arr[2],
             cmd_arr[3],
             cmd_arr[4],
             cmd_arr[5],
+            cmd_sub_arr[0],
+            cmd_sub_arr[1],
+            cmd_sub_arr[2],
+            cmd_sub_arr[3],
+            cmd_sub_arr[4],
+            cmd_sub_arr[5],
             lbl_arr[0],
             lbl_arr[1],
             lbl_arr[2],
@@ -157,13 +180,14 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
         compiled.skills.len().max(1)
     );
     if compiled.skills.is_empty() {
-        out.push_str("    { \"None\", 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0 }\n");
+        out.push_str("    { \"None\", 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0 }\n");
     } else {
         for s in &compiled.skills {
             let _ = writeln!(
                 out,
-                "    {{ \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {} }},",
+                "    {{ \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {} }},",
                 s.name,
+                s.command_id,
                 s.scope,
                 s.mp_cost,
                 s.power,

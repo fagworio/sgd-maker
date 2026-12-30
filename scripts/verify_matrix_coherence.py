@@ -108,9 +108,20 @@ def check_coherence(
     md09_02_status = parse_active_md09_02_status(roadmap)
     if not md09_02_status:
         errors.append("ROADMAP_CONSOLIDADO.md missing active MD09.02 status row")
-    elif md09_02_status == "DONE" and not all_labs_pass:
-        non_pass = [lid for lid in REQUIRED_LABS if not isinstance(labs.get(lid), dict) or labs[lid].get("status") != "PASS"]
-        errors.append(f"Premature MD09.02 DONE in ROADMAP_CONSOLIDADO.md while labs not PASS: {non_pass}")
+    elif md09_02_status == "DONE":
+        if not all_labs_pass:
+            non_pass = [lid for lid in REQUIRED_LABS if not isinstance(labs.get(lid), dict) or labs[lid].get("status") != "PASS"]
+            errors.append(f"Premature MD09.02 DONE in ROADMAP_CONSOLIDADO.md while labs not PASS: {non_pass}")
+        else:
+            missing_receipts = [
+                lid for lid in REQUIRED_LABS
+                if not (labs[lid].get("receipt") or labs[lid].get("evidence"))
+                or not labs[lid].get("revision")
+            ]
+            if missing_receipts:
+                errors.append(
+                    f"Premature MD09.02 DONE: labs missing receipt/evidence or revision: {missing_receipts}"
+                )
 
     # 6. Gate report must carry valid 64-hex SHA-256 hashes for prod and QA builds
     gates = gate_report.get("gates", {})
@@ -144,7 +155,9 @@ def check_coherence(
                         verified_local += 1
             for cap_name, expected_sha in gate_report.get("captures", {}).items():
                 cap_path = out_dir / "captures" / cap_name
-                if cap_path.is_file():
+                if not cap_path.is_file():
+                    errors.append(f"Missing local capture artifact: {cap_path}")
+                else:
                     actual_sha = sha256_file(cap_path)
                     if actual_sha != expected_sha:
                         errors.append(

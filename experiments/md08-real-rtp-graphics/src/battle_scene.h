@@ -106,6 +106,13 @@ u8 battle_scene_validate_composition_budget(
     u8 queue_overflow,
     u8 *out_error
 );
+u8 battle_scene_finalize_vdp_composition(
+    const Md09SpriteTile *vdp_list,
+    u8 vdp_count,
+    u8 queue_overflow,
+    u8 *out_emit_count,
+    u8 *out_error
+);
 #if !defined(MD08_RUNTIME_HOST_TEST)
 /* Validates troop identity and loads battle VRAM before entering SCENE_BATTLE. Returns 1 on success, 0 on fail-closed abort. */
 u8 battle_scene_enter(RuntimeState *rt);

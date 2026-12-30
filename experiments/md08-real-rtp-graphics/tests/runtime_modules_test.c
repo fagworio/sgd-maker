@@ -728,6 +728,35 @@ static void test_battle_md09_sprite_composition(void) {
     assert(battle_scene_validate_composition_budget(wide, 10, 0, &comp_err) == 1 && comp_err == MD09_ERR_NONE);
     assert(battle_scene_validate_composition_budget(wide, 10, 1, &comp_err) == 0 && comp_err == MD09_ERR_SAT_BUDGET);
     assert(battle_scene_validate_composition_budget(wide, 11, 0, &comp_err) == 0 && comp_err == MD09_ERR_SCANLINE);
+
+    /* Finalization helper must block VDP emission (emit_count == 0) on budget violations. */
+    u8 emit_count = 99;
+    assert(battle_scene_finalize_vdp_composition(wide, 10, 0, &emit_count, &comp_err) == 1
+        && emit_count == 10 && comp_err == MD09_ERR_NONE);
+    assert(battle_scene_finalize_vdp_composition(wide, 10, 1, &emit_count, &comp_err) == 0
+        && emit_count == 0 && comp_err == MD09_ERR_SAT_BUDGET);
+    assert(battle_scene_finalize_vdp_composition(wide, 11, 0, &emit_count, &comp_err) == 0
+        && emit_count == 0 && comp_err == MD09_ERR_SCANLINE);
+
+    /* Coalescence must NOT merge vertically adjacent fragments with different cell_phase. */
+    Md09SpriteTile phase_pair[2] = {
+        { 40, 40, 200, 1, 1, 3, 0, 1, 50, 0 },
+        { 40, 48, 201, 1, 1, 3, 0, 1, 50, 1 }
+    };
+    u8 merged_diff_phase = battle_scene_md09_coalesce_sprites(phase_pair, 2);
+    assert(merged_diff_phase == 2);
+    assert(phase_pair[0].height_tiles == 1 && phase_pair[0].cell_phase == 0);
+    assert(phase_pair[1].height_tiles == 1 && phase_pair[1].cell_phase == 1);
+
+    /* Distinct target instances (upper 4 bits) on the same cell index must not share identical phase. */
+    assert(battle_scene_md09_transparency_visible(50, 0, 0x00)
+        != battle_scene_md09_transparency_visible(50, 0, 0x10));
+
+    /* Out-of-range actor identity must return NULL instead of silently remapping to actor 0. */
+    PartyMemberRuntime invalid_member;
+    memset(&invalid_member, 0, sizeof(invalid_member));
+    invalid_member.actor_spec_index = 0xFFFFu;
+    assert(runtime_actor_db_for(&invalid_member) == NULL);
 }
 
 int main(void) {

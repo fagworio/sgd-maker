@@ -6,8 +6,8 @@
 #define MD05_MAX_ACTOR_SKILLS 8
 #define MD05_MAX_ACTOR_COMMANDS 6
 #define MD05_ATB_MAX 30000
-#define MD05_ACTOR_COUNT 4
-#define MD05_SKILL_COUNT 5
+#define MD05_ACTOR_COUNT 5
+#define MD05_SKILL_COUNT 7
 #define MD05_STATE_COUNT 2
 #define MD05_ENEMY_COUNT 1
 #define MD05_TROOP_COUNT 1
@@ -26,12 +26,15 @@ typedef struct {
     u8 skill_count;
     u16 skill_indices[MD05_MAX_ACTOR_SKILLS];
     u8 cmd_count;
+    u16 cmd_ids[MD05_MAX_ACTOR_COMMANDS];
     u8 cmd_kinds[MD05_MAX_ACTOR_COMMANDS];
+    u8 cmd_is_subskill[MD05_MAX_ACTOR_COMMANDS];
     const char *cmd_labels[MD05_MAX_ACTOR_COMMANDS];
 } Md05ActorSpec;
 
 typedef struct {
     const char *name;
+    u16 command_id;
     u8 scope;
     u16 mp_cost;
     s16 power;
@@ -84,18 +87,21 @@ typedef struct {
 } Md05TroopSpec;
 
 static const Md05ActorSpec md05_actors[MD05_ACTOR_COUNT] = {
-    { "TestHero1", 100, 30, 20, 15, 18, 20, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 }, { "Attack", "Skill", "Item", "Defend", "", "" } },
-    { "TestHero2", 110, 35, 21, 16, 19, 21, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 }, { "Attack", "Skill", "Item", "Defend", "", "" } },
-    { "TestHero3", 120, 40, 22, 17, 20, 22, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 }, { "Attack", "Skill", "Item", "Defend", "", "" } },
-    { "TestHero4", 130, 45, 23, 18, 21, 23, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 3, { 0, 3, 2, 0, 0, 0 }, { "Slash", "Guard", "Bag", "", "", "" } }
+    { "TestHero1", 100, 30, 20, 15, 18, 20, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 1, 2, 4, 3, 0, 0 }, { 0, 1, 2, 3, 0, 0 }, { 0, 0, 0, 0, 0, 0 }, { "Attack", "Skill", "Item", "Defend", "", "" } },
+    { "TestHero2", 110, 35, 21, 16, 19, 21, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 1, 2, 4, 3, 0, 0 }, { 0, 1, 2, 3, 0, 0 }, { 0, 0, 0, 0, 0, 0 }, { "Attack", "Skill", "Item", "Defend", "", "" } },
+    { "TestHero3", 120, 40, 22, 17, 20, 22, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 1, 2, 4, 3, 0, 0 }, { 0, 1, 2, 3, 0, 0 }, { 0, 0, 0, 0, 0, 0 }, { "Attack", "Skill", "Item", "Defend", "", "" } },
+    { "TestHero4", 130, 45, 23, 18, 21, 23, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 3, { 10, 30, 40, 0, 0, 0 }, { 0, 3, 2, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0 }, { "Slash", "Guard", "Bag", "", "", "" } },
+    { "TestMage",  100, 50, 15, 14, 28, 20, 95, 5, 0, 3, { 0, 5, 6 }, 4, { 1, 20, 25, 3, 0, 0 }, { 0, 1, 1, 3, 0, 0 }, { 0, 1, 1, 0, 0, 0 }, { "Attack", "WhiteMag", "BlackMag", "Defend", "", "" } }
 };
 
 static const Md05SkillSpec md05_skills[MD05_SKILL_COUNT] = {
-    { "Test Enemy",  0, 4, 20, 100, 0, 3, 4, 2, 0, 7, 1 },
-    { "Test Enemies",1, 4, 20, 100, 0, 3, 4, 2, 0, 8, 1 },
-    { "Test Self",   2, 4, 20, 100, 1, 0, 4, 2, 0, 9, 1 },
-    { "Test Ally",   3, 4, 20, 100, 1, 0, 4, 2, 0, 10, 1 },
-    { "Test Party",  4, 4, 20, 100, 1, 0, 4, 2, 0, 11, 1 }
+    { "Test Enemy",  0, 0, 4, 20, 100, 0, 3, 4, 2, 0, 7, 1 },
+    { "Test Enemies",0, 1, 4, 20, 100, 0, 3, 4, 2, 0, 8, 1 },
+    { "Test Self",   0, 2, 4, 20, 100, 1, 0, 4, 2, 0, 9, 1 },
+    { "Test Ally",   0, 3, 4, 20, 100, 1, 0, 4, 2, 0, 10, 1 },
+    { "Test Party",  0, 4, 4, 20, 100, 1, 0, 4, 2, 0, 11, 1 },
+    { "WhiteCure",  20, 3, 4, 30, 100, 1, 0, 4, 2, 0, 10, 1 },
+    { "BlackFire",  25, 0, 6, 35, 100, 0, 0, 4, 2, 0, 7, 1 }
 };
 
 static const Md05StateSpec md05_states[MD05_STATE_COUNT] = {

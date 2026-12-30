@@ -42,7 +42,11 @@ def make_fixture(tmp: Path, *, md09_status: str = "IN_PROGRESS", all_labs_pass: 
         "gaps": [{"id": "LAB-L", "status": "PASS"}]
     }))
     labs = {
-        f"LAB-{ch}": {"status": "PASS" if (all_labs_pass or ch == "L") else "BLOCKED"}
+        f"LAB-{ch}": (
+            {"status": "PASS", "receipt": f"qa-receipt-{ch}", "revision": "deadbeef"}
+            if (all_labs_pass or ch == "L")
+            else {"status": "BLOCKED"}
+        )
         for ch in "ABCDEFGHIJKL"
     }
     (docs / "MD09_LAB_RESULTS.json").write_text(json.dumps({"labs": labs}))
@@ -113,6 +117,22 @@ class VerifyMatrixCoherenceTests(unittest.TestCase):
             errors, summary = check_coherence(docs, exp)
             self.assertEqual(errors, [])
             self.assertEqual(summary["md09_02"], "DONE")
+
+    def test_missing_capture_artifact_fails_in_local_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            docs, exp = make_fixture(Path(td), md09_status="DONE", all_labs_pass=True)
+            (exp / "out" / "captures" / "cap.png").unlink()
+            errors_local, _ = check_coherence(docs, exp, verify_local_artifacts=True)
+            self.assertTrue(any("Missing local capture artifact" in e for e in errors_local))
+
+    def test_done_without_lab_receipts_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            docs, exp = make_fixture(Path(td), md09_status="DONE", all_labs_pass=True)
+            data = json.loads((docs / "MD09_LAB_RESULTS.json").read_text())
+            data["labs"]["LAB-A"] = {"status": "PASS"}
+            (docs / "MD09_LAB_RESULTS.json").write_text(json.dumps(data))
+            errors, _ = check_coherence(docs, exp)
+            self.assertTrue(any("missing receipt/evidence or revision" in e and "LAB-A" in e for e in errors))
 
 
 if __name__ == "__main__":

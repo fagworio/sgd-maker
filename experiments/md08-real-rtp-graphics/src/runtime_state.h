@@ -3,7 +3,7 @@
 
 #include <genesis.h>
 #include "../build/md07_inventory.h"
-#if !defined(MD08_RUNTIME_HOST_TEST)
+#if !defined(MD08_RUNTIME_HOST_TEST) && !defined(MD08_TEST_MD06_ASSETS_H)
 #include "../build/md06_assets.h"
 #include "event_vm.h"
 #include "battle_fsm.h"

@@ -278,6 +278,50 @@ def validate_fixture(
             compare_value(stats, "ldb.system.party", isys.get("party", []), xml_int_list(xsys, "party"))
             compare_value(stats, "ldb.system.font_id", isys.get("font_id", 0), xml_int(xsys, "font_id"))
 
+        # 4b. BattleCommands (system catalog + actor/class bindings)
+        xml_bcmds = {
+            int(el.attrib["id"]): el
+            for el in db.findall("./battlecommands/BattleCommands/commands/BattleCommand")
+        }
+        ir_bcmds = {int(c["id"]): c for c in isys.get("battle_commands", [])}
+        compare_value(stats, "ldb.system.battle_commands.count", len(ir_bcmds), len(xml_bcmds))
+        for bcid, xel in sorted(xml_bcmds.items()):
+            if bcid not in ir_bcmds:
+                compare_value(stats, f"ldb.system.battle_commands[{bcid}]", None, "present")
+                continue
+            ibc = ir_bcmds[bcid]
+            compare_value(stats, f"ldb.system.battle_commands[{bcid}].name", ibc["name"], xml_text(xel, "name"))
+            compare_value(
+                stats,
+                f"ldb.system.battle_commands[{bcid}].command_type",
+                ibc["command_type"],
+                xml_int(xel, "type"),
+            )
+
+        xml_actors = {int(el.attrib["id"]): el for el in db.findall("./actors/Actor")}
+        ir_actors = {int(a["id"]): a for a in doc.get("actors", [])}
+        for aid, xel in sorted(xml_actors.items()):
+            if aid in ir_actors:
+                xml_cmds = [v for v in xml_int_list(xel, "battle_commands") if v > 0]
+                compare_value(
+                    stats,
+                    f"ldb.actors[{aid}].battle_commands",
+                    ir_actors[aid].get("battle_commands", []),
+                    xml_cmds,
+                )
+
+        xml_classes = {int(el.attrib["id"]): el for el in db.findall("./classes/Class")}
+        ir_classes = {int(c["id"]): c for c in doc.get("classes", [])}
+        for clid, xel in sorted(xml_classes.items()):
+            if clid in ir_classes:
+                xml_cmds = [v for v in xml_int_list(xel, "battle_commands") if v > 0]
+                compare_value(
+                    stats,
+                    f"ldb.classes[{clid}].battle_commands",
+                    ir_classes[clid].get("battle_commands", []),
+                    xml_cmds,
+                )
+
         xterms = db.find("./terms/Terms")
         iterms = doc.get("terms") or {}
         if xterms is not None:

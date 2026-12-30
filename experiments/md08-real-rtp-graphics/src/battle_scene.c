@@ -27,7 +27,9 @@ u8 battle_scene_resolve_troop_index(
 u8 battle_scene_md09_transparency_visible(u8 transparency, u8 vblank_tick, u8 cell_idx) {
     if (transparency == 0u) return 1;
     if (transparency >= 100u) return 0;
-    u8 phase = (u8)((vblank_tick + cell_idx) & 3u);
+    /* Combine lower 4 bits (cell index) and upper 4 bits (target instance) so distinct instances
+     * at the same cell index do not collapse onto identical temporal phases. */
+    u8 phase = (u8)((vblank_tick + (cell_idx & 0x0Fu) + (cell_idx >> 4)) & 3u);
     if (transparency <= 33u) return (u8)(phase != 0u);  /* ~75% visible (3 of 4 VBlanks) */
     if (transparency <= 66u) return (u8)((phase & 1u) != 0u); /* 50% visible (2 of 4 VBlanks) */
     return (u8)(phase == 0u); /* ~25% visible (1 of 4 VBlanks) */
@@ -183,6 +185,7 @@ u8 battle_scene_md09_coalesce_sprites(Md09SpriteTile *placements, u8 count) {
                     && dst->flip_flags == cur->flip_flags
                     && dst->priority == cur->priority
                     && dst->transparency == cur->transparency
+                    && dst->cell_phase == cur->cell_phase
                     && (u16)(dst->vram_tile + dst->height_tiles) == cur->vram_tile) {
                     dst->height_tiles++;
                     merged = 1;
@@ -249,6 +252,24 @@ u8 battle_scene_validate_composition_budget(
         if (out_error) *out_error = MD09_ERR_SCANLINE;
         return 0;
     }
+    if (out_error) *out_error = MD09_ERR_NONE;
+    return 1;
+}
+
+u8 battle_scene_finalize_vdp_composition(
+    const Md09SpriteTile *vdp_list,
+    u8 vdp_count,
+    u8 queue_overflow,
+    u8 *out_emit_count,
+    u8 *out_error
+) {
+    u8 err = MD09_ERR_NONE;
+    if (!battle_scene_validate_composition_budget(vdp_list, vdp_count, queue_overflow, &err)) {
+        if (out_emit_count) *out_emit_count = 0u;
+        if (out_error) *out_error = err;
+        return 0;
+    }
+    if (out_emit_count) *out_emit_count = vdp_count;
     if (out_error) *out_error = MD09_ERR_NONE;
     return 1;
 }
@@ -767,13 +788,22 @@ static void render_battle_sprites(RuntimeState *rt) {
             md09_animation_sprite_count = 0;
         }
     }
-    /* Always validate global SAT & scanline budgets even when no animation effect is active. */
+    /* Always validate global SAT & scanline budgets even when no animation effect is active,
+     * and block VDP sprite emission completely if the composition violates hardware limits. */
     {
         u8 base_err = MD09_ERR_NONE;
-        if (!battle_scene_validate_composition_budget(vdp_list, vdp_count, base_overflow, &base_err)) {
+        u8 emit_count = 0u;
+        if (!battle_scene_finalize_vdp_composition(
+                vdp_list, vdp_count, base_overflow, &emit_count, &base_err)) {
             rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
             rt->resources.telemetry.md09_last_error = base_err;
+            VDP_clearSprites();
+            resource_telemetry_record_sprites(&rt->resources.telemetry, 0);
+            VDP_updateSprites(0, DMA);
+            resource_telemetry_record_dma(&rt->resources.telemetry, MD_SAT_ENTRY_BYTES);
+            return;
         }
+        vdp_count = emit_count;
     }
 
     for (u8 i = 0; i < vdp_count; i++) {
@@ -919,16 +949,16 @@ static void render_battle_ui(RuntimeState *rt) {
         }
     } else if (battle->state == BATTLE_SKILL_SELECT) {
         ui_draw_box(ui_tile, 0, 22, 12, 6);
-        const Md05ActorSpec *actor = &md05_actors[battle->party[battle->active_slot].spec_index];
+        u8 filtered_count = battle_fsm_filtered_skill_count(battle);
         VDP_drawTextBG(WINDOW, "SKILLS   ", 1, 22);
         u8 first = (battle->skill_cursor >= 4) ? (u8)(battle->skill_cursor - 3) : 0;
         for (u8 row = 0; row < 4; row++) {
             u8 y = (u8)(23 + row);
             VDP_drawTextBG(WINDOW, " ", 1, y);
-            if (first + row < actor->skill_count) {
+            if (first + row < filtered_count) {
                 u8 idx = (u8)(first + row);
-                u16 skill_id = actor->skill_indices[idx];
-                sprintf(line, "%-9.9s", md05_skills[skill_id].name);
+                u16 skill_id = battle_fsm_filtered_skill_at(battle, idx);
+                sprintf(line, "%-9.9s", (skill_id < MD05_SKILL_COUNT) ? md05_skills[skill_id].name : "");
                 VDP_drawTextBG(WINDOW, line, 2, y);
                 if (battle->skill_cursor == idx) ui_draw_cursor(ui_tile, 1, y);
             } else {
@@ -1080,10 +1110,12 @@ u8 battle_scene_enter(RuntimeState *rt) {
     u8 live_party_count = 0;
     for (u8 i = 0; i < rt->party.member_count && i < MD05_MAX_PARTY; i++) {
         u16 actor_spec = rt->party.members[i].actor_spec_index;
-        if (actor_spec >= MD05_ACTOR_COUNT) actor_spec = md08_start_party_actor_spec_indices[0];
+        /* Never silently remap an out-of-range actor identity to actor 0. */
+        if (actor_spec >= MD05_ACTOR_COUNT) continue;
         live_party_specs[live_party_count++] = actor_spec;
     }
     if (live_party_count == 0) {
+        if (rt->party.member_count > 0) return 0;
         for (u8 i = 0; i < MD08_BATTLE_ACTOR_COUNT && i < MD05_MAX_PARTY; i++) {
             live_party_specs[live_party_count++] = md08_start_party_actor_spec_indices[i];
         }

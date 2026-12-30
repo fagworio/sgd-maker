@@ -82,27 +82,49 @@ u16 battle_calc_skill_amount(const BattlerSlot *caster, const BattlerSlot *targe
     return (u16)base;
 }
 
+u8 battle_fsm_filtered_skill_count(const BattleContext *bc) {
+    if (!bc || bc->active_slot >= MD05_MAX_PARTY || !bc->party[bc->active_slot].active) return 0;
+    u16 spec_idx = bc->party[bc->active_slot].spec_index;
+    if (spec_idx >= MD05_ACTOR_COUNT) return 0;
+    const Md05ActorSpec *a = &md05_actors[spec_idx];
+    u8 count = 0;
+    for (u8 i = 0; i < a->skill_count && i < MD05_MAX_ACTOR_SKILLS; i++) {
+        u16 sk_idx = a->skill_indices[i];
+        if (sk_idx < MD05_SKILL_COUNT && md05_skills[sk_idx].command_id == bc->active_skill_filter_id) {
+            count++;
+        }
+    }
+    return count;
+}
+
+u16 battle_fsm_filtered_skill_at(const BattleContext *bc, u8 pos) {
+    if (!bc || bc->active_slot >= MD05_MAX_PARTY || !bc->party[bc->active_slot].active) return 0xFFFFu;
+    u16 spec_idx = bc->party[bc->active_slot].spec_index;
+    if (spec_idx >= MD05_ACTOR_COUNT) return 0xFFFFu;
+    const Md05ActorSpec *a = &md05_actors[spec_idx];
+    u8 seen = 0;
+    for (u8 i = 0; i < a->skill_count && i < MD05_MAX_ACTOR_SKILLS; i++) {
+        u16 sk_idx = a->skill_indices[i];
+        if (sk_idx < MD05_SKILL_COUNT && md05_skills[sk_idx].command_id == bc->active_skill_filter_id) {
+            if (seen == pos) return sk_idx;
+            seen++;
+        }
+    }
+    return 0xFFFFu;
+}
+
 static void load_actor_commands(BattleContext *bc, u8 party_slot) {
     if (!bc || party_slot >= MD05_MAX_PARTY || !bc->party[party_slot].active) return;
     u16 spec_idx = bc->party[party_slot].spec_index;
     if (spec_idx >= MD05_ACTOR_COUNT) return;
     const Md05ActorSpec *a = &md05_actors[spec_idx];
-    if (a->cmd_count > 0 && a->cmd_count <= 6u) {
-        bc->actor_cmd_count = a->cmd_count;
-        for (u8 c = 0; c < a->cmd_count; c++) {
-            bc->actor_cmd_kinds[c] = a->cmd_kinds[c];
-            bc->actor_cmd_labels[c] = a->cmd_labels[c];
-        }
-    } else {
-        bc->actor_cmd_count = 4;
-        bc->actor_cmd_kinds[0] = ACT_ATTACK;
-        bc->actor_cmd_kinds[1] = ACT_SKILL;
-        bc->actor_cmd_kinds[2] = ACT_ITEM;
-        bc->actor_cmd_kinds[3] = ACT_DEFEND;
-        bc->actor_cmd_labels[0] = "Attack";
-        bc->actor_cmd_labels[1] = "Skill";
-        bc->actor_cmd_labels[2] = "Item";
-        bc->actor_cmd_labels[3] = "Defend";
+    u8 n = (a->cmd_count <= 6u) ? a->cmd_count : 6u;
+    bc->actor_cmd_count = n;
+    for (u8 c = 0; c < n; c++) {
+        bc->actor_cmd_ids[c] = a->cmd_ids[c];
+        bc->actor_cmd_kinds[c] = a->cmd_kinds[c];
+        bc->actor_cmd_is_subskill[c] = a->cmd_is_subskill[c];
+        bc->actor_cmd_labels[c] = a->cmd_labels[c];
     }
 }
 
@@ -391,13 +413,13 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                 }
             }
             /* 1D vertical navigation driven by actor_cmd_count and actor_cmd_kinds[]. */
-            u8 cmd_n = (bc->actor_cmd_count > 0 && bc->actor_cmd_count <= 6u) ? bc->actor_cmd_count : 4u;
-            if (bc->menu_cursor >= cmd_n) bc->menu_cursor = 0;
-            if (up || left) {
+            u8 cmd_n = (bc->actor_cmd_count <= 6u) ? bc->actor_cmd_count : 6u;
+            if (cmd_n > 0 && bc->menu_cursor >= cmd_n) bc->menu_cursor = 0;
+            if (cmd_n > 0 && (up || left)) {
                 bc->menu_cursor = (bc->menu_cursor == 0) ? (u8)(cmd_n - 1u) : (u8)(bc->menu_cursor - 1u);
                 bc->pending_sfx = BSFX_CURSOR;
                 bc->ui_dirty = 1;
-            } else if (down || right) {
+            } else if (cmd_n > 0 && (down || right)) {
                 bc->menu_cursor = (u8)((bc->menu_cursor + 1u) % cmd_n);
                 bc->pending_sfx = BSFX_CURSOR;
                 bc->ui_dirty = 1;
@@ -407,7 +429,7 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                 sprintf(bc->log_line, "Fight / Auto / Escape");
                 bc->pending_sfx = BSFX_CANCEL;
                 bc->ui_dirty = 1;
-            } else if (confirm) {
+            } else if (confirm && cmd_n > 0) {
                 u8 cmd_kind = bc->actor_cmd_kinds[bc->menu_cursor];
                 if (cmd_kind == ACT_ATTACK) {
                     bc->chosen_action = ACT_ATTACK;
@@ -416,8 +438,10 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                     sprintf(bc->log_line, "Choose enemy target");
                     bc->pending_sfx = BSFX_CONFIRM;
                 } else if (cmd_kind == ACT_SKILL) {
-                    const Md05ActorSpec *a = &md05_actors[bc->party[bc->active_slot].spec_index];
-                    if (a->skill_count > 0) {
+                    bc->active_skill_filter_id = bc->actor_cmd_is_subskill[bc->menu_cursor]
+                        ? bc->actor_cmd_ids[bc->menu_cursor]
+                        : 0u;
+                    if (battle_fsm_filtered_skill_count(bc) > 0) {
                         bc->skill_cursor = 0;
                         bc->state = BATTLE_SKILL_SELECT;
                         sprintf(bc->log_line, "Choose a skill");
@@ -523,23 +547,24 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
         }
 
         case BATTLE_SKILL_SELECT: {
-            const Md05ActorSpec *a = &md05_actors[bc->party[bc->active_slot].spec_index];
+            u8 filtered_count = battle_fsm_filtered_skill_count(bc);
             if (cancel) {
                 bc->state = BATTLE_PLAYER_MENU;
                 sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
                 bc->pending_sfx = BSFX_CANCEL;
                 bc->ui_dirty = 1;
-            } else if (a->skill_count > 0 && (up || left || down || right)) {
+            } else if (filtered_count > 0 && (up || left || down || right)) {
                 if (up || left) {
                     bc->skill_cursor = (bc->skill_cursor == 0)
-                        ? (u8)(a->skill_count - 1) : (u8)(bc->skill_cursor - 1);
+                        ? (u8)(filtered_count - 1u) : (u8)(bc->skill_cursor - 1u);
                 } else {
-                    bc->skill_cursor = (u8)((bc->skill_cursor + 1) % a->skill_count);
+                    bc->skill_cursor = (u8)((bc->skill_cursor + 1u) % filtered_count);
                 }
                 bc->pending_sfx = BSFX_CURSOR;
                 bc->ui_dirty = 1;
-            } else if (confirm && a->skill_count > 0) {
-                u16 sk_idx = a->skill_indices[bc->skill_cursor % a->skill_count];
+            } else if (confirm && filtered_count > 0) {
+                u16 sk_idx = battle_fsm_filtered_skill_at(bc, (u8)(bc->skill_cursor % filtered_count));
+                if (sk_idx >= MD05_SKILL_COUNT) break;
                 const Md05SkillSpec *sk = &md05_skills[sk_idx];
                 BattlerSlot *caster = &bc->party[bc->active_slot];
                 if (caster->mp >= (s16)sk->mp_cost) {
