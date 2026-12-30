@@ -133,6 +133,37 @@
           "disposition": "Keep as a packing candidate only; SAT count is now within budget in the captured frame, but y=80 still exceeds the physical pixel limit by 16 px. Do not mark A1/A2 PASS.",
           "next_action": "Compose overlapping PAL2 enemy pixel spans in runtime draw order, compare output pixels and tile patterns, then verify VRAM budget and full Pollen/Poison timelines"
         },
+        "cross_enemy_band_compositor_primitive": {
+          "status": "UNIT_TESTED_NOT_INTEGRATED",
+          "source": "integrations/md-assets/src/sgdk_emitter.rs::encode_battle_composite_band",
+          "contract": "Composite one 8px-high same-palette layer band in input draw order; preserve palette-index-zero transparency; emit tile-column chunks no wider than four tiles",
+          "unit_test": "battle_composite_band_preserves_pixels_and_reduces_overlapping_width",
+          "synthetic_evidence": {
+            "input_layer_width_sum_px": 144,
+            "composite_span_px": 88,
+            "output_chunk_width_tiles": [4, 4, 3],
+            "pixel_raster_round_trip": "exact for all 240x8 output pixels, including transparent foreground pixels"
+          },
+          "qa_troop0_geometry": {
+            "troop": "Grassland 2",
+            "generated_asset_header_sha256": "e7872c0480dcc73b7b55c9f0b9a9bbcd9b59a337734037ac544e887f3cb59b12",
+            "measurement_method": "Decode generated column-major 4bpp enemy tiles, apply the three troop placements and chunk order with index 0 transparent, then composite each 8px band in draw order",
+            "active_enemy_sprites_at_y80_before": 10,
+            "enemy_sprite_width_sum_px_before": 224,
+            "composite_span_px": 160,
+            "enemy_sprite_chunks_after": 5,
+            "enemy_scanline_savings_px": 64,
+            "total_with_actor_and_poison_effect_px": 272,
+            "line_limit_px": 320
+          },
+          "all_band_offline_estimate": {
+            "row_bands": 18,
+            "enemy_chunk_entries_if_all_bands_are_replaced": 53,
+            "distinct_composite_tiles_not_in_enemy_tile_bank": 78,
+            "disposition": "estimation from generated QA md06_assets.h, not a runtime build or VDP/VRAM proof"
+          },
+          "next_action": "Integrate troop-specific composite rows with battle runtime, account for lunge/death state and active asset lifetime, then verify SAT/scanline/VRAM and full BlastEm timelines"
+        },
         "production_rom_sha256": "137450a4805b7a2592c4365004372e5c36b046d1795c3a507ae1048bab38d5db",
         "production_rom_bytes": 3407872
       }

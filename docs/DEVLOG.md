@@ -2326,6 +2326,12 @@ O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (P
 - `cargo test`/Clippy para `md-assets`, `make assets`, `make build QA_AUTODEMO=1 QA_OVERLAY=1` e runner BlastEm concluíram. O seletor QA foi restaurado a Pollen/slot 10. A comparação RPG_RT e os itens de HUD/menu permanecem em aberto.
 - Duas builds de produção `make build QA_AUTODEMO=0 QA_OVERLAY=0` deram ROM idêntica: 3.407.872 B, SHA-256 `137450a4805b7a2592c4365004372e5c36b046d1795c3a507ae1048bab38d5db`; strings `QA_AUTODEMO` e `QA_OVERLAY` ausentes. `make test` passou após a recompilação da fixture.
 
+## 2026-12-30 — primitiva de composição de bandas de inimigos (não integrada)
+
+- `encode_battle_composite_band` compõe uma faixa de 8 px em ordem de desenho, preservando índice 0 transparente e limitando chunks a 4 tiles. Teste redecodifica exatamente 240×8 pixels. No probe sintético, duas camadas que somam 144 px viram span de 88 px em chunks `[4,4,3]`.
+- Medição offline do header QA: em `Grassland 2`, y=80..87, sprites inimigos somam 224 px; a união ocupa 160 px/20 tiles e cabe em 5 chunks. Com ator e Poison, estimativa da linha é 272 px. As 18 bandas estimam 53 entries e 78 patterns novos comparados ao bank de inimigos; não é alocação real/VRAM provada.
+- O helper ainda não é chamado pelo pipeline/runtime, não possui uploader e não foi capturado em ROM. Não fecha A1/A2. Faltam seleção por troop, lunge/morte, custo real, limites completos e replay BlastEm. LABs continuam pendentes do host QA efetivo.
+
 ## 2026-12-30 — inspeção da ocupação de Poison no compositor VDP
 
 - Na worktree isolada `feat/md09-vdp-resume@a5615c4`, inspecionados o manifesto regenerado e os arquivos refs/tiles do atlas `2003 Breath`. Animation 24 frames 2–3 ocupa 20 tiles numa célula 12×12; os blocos renderizados são 1×2, 4×4 e 1×2 por alvo. Com três alvos são nove sprites de efeito.
