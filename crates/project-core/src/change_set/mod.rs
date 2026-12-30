@@ -17,7 +17,8 @@ use crate::lcf_lossless::{
     database_actor_record_count, database_attribute_record_count, database_class_record_count,
     database_enemy_record_count, database_item_record_count, database_skill_record_count,
     database_state_record_count, database_troop_record_count, replace_actor_name_windows_1252,
-    replace_animation_cell_scalar, replace_animation_timing_scalar, replace_event_message_line,
+    replace_animation_cell_scalar, replace_animation_timing_scalar, replace_enemy_battler_hue,
+    replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -98,6 +99,12 @@ pub enum ExecutableOperation {
         field: AnimationCellScalar,
         expected_value: i32,
         replacement_value: i32,
+    },
+    #[serde(rename = "database.enemy.battler_hue.replace")]
+    ReplaceEnemyBattlerHue {
+        enemy_id: u32,
+        expected_hue: u16,
+        replacement_hue: u16,
     },
     #[serde(rename = "database.actor_name.replace")]
     ReplaceActorName {
@@ -377,6 +384,7 @@ pub fn plan_change_set(
         | ExecutableOperation::CreateNpcFromTemplate { map_id, .. }
         | ExecutableOperation::CreateNpc { map_id, .. } => Some(*map_id),
         ExecutableOperation::ReplaceActorName { .. }
+        | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
         | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
         | ExecutableOperation::ReplaceAnimationCellScalar { .. }
         | ExecutableOperation::CreateActor { .. }
@@ -396,6 +404,7 @@ pub fn plan_change_set(
     }
     let expected_file = match &operation {
         ExecutableOperation::ReplaceActorName { .. }
+        | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
         | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
         | ExecutableOperation::ReplaceAnimationCellScalar { .. }
         | ExecutableOperation::CreateActor { .. }
@@ -495,6 +504,35 @@ pub fn plan_change_set(
                     "field": field,
                     "expected_value": expected_value,
                     "replacement_value": replacement_value,
+                    "preservation_verified": true,
+                    "readback_verified": true,
+                }),
+            )
+        }
+        ExecutableOperation::ReplaceEnemyBattlerHue {
+            enemy_id,
+            expected_hue,
+            replacement_hue,
+        } => {
+            validate_enemy_battler_hue_replacement_linkage(
+                context.proposal,
+                enemy_id,
+                expected_hue,
+                replacement_hue,
+            )?;
+            let planned = replace_enemy_battler_hue(
+                context.source_lmu,
+                enemy_id,
+                expected_hue,
+                replacement_hue,
+            )?;
+            (
+                planned,
+                json!({
+                    "operation": "database.enemy.battler_hue.replace",
+                    "enemy_id": enemy_id,
+                    "expected_hue": expected_hue,
+                    "replacement_hue": replacement_hue,
                     "preservation_verified": true,
                     "readback_verified": true,
                 }),
@@ -1484,6 +1522,7 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
     match change_set.operations.into_iter().next() {
         Some(
             ExecutableOperation::ReplaceActorName { .. }
+            | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
             | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
             | ExecutableOperation::ReplaceAnimationCellScalar { .. }
             | ExecutableOperation::CreateActor { .. }
@@ -1506,6 +1545,39 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
             "The experimental planner accepts exactly one operation.",
         )),
     }
+}
+
+fn validate_enemy_battler_hue_replacement_linkage(
+    proposal: &Value,
+    enemy_id: u32,
+    expected_hue: u16,
+    replacement_hue: u16,
+) -> Result<(), ChangeSetError> {
+    let payload = proposal.get("proposal");
+    let matches = proposal.get("kind").and_then(Value::as_str) == Some("enemy_battler_hue")
+        && payload
+            .and_then(|value| value.get("action"))
+            .and_then(Value::as_str)
+            == Some("replace_scalar")
+        && payload
+            .and_then(|value| value.get("enemy_id"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(enemy_id))
+        && payload
+            .and_then(|value| value.get("expected_hue"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(expected_hue))
+        && payload
+            .and_then(|value| value.get("replacement_hue"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(replacement_hue));
+    if !matches {
+        return Err(error(
+            "enemy_battler_hue_proposal_mismatch",
+            "Enemy ID and hue values must match the reviewed proposal exactly.",
+        ));
+    }
+    Ok(())
 }
 
 fn validate_animation_timing_replacement_linkage(
@@ -2045,6 +2117,92 @@ mod tests {
         assert_eq!(
             crate::lcf_audit::audit_bytes(&preview.planned_bytes).status,
             "ok"
+        );
+    }
+
+    #[test]
+    fn enemy_battler_hue_changeset_is_bound_and_plans_in_memory() {
+        let project_id = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let project_revision =
+            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "kind": "enemy_battler_hue",
+            "proposal": {
+                "action": "replace_scalar",
+                "enemy_id": 1,
+                "expected_hue": 17,
+                "replacement_hue": 240
+            }
+        });
+        let change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "proposal_sha256": proposal_sha256(&proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.enemy.battler_hue.replace",
+                "enemy_id": 1,
+                "expected_hue": 17,
+                "replacement_hue": 240
+            }]
+        }))
+        .unwrap();
+        let source = crate::lcf_lossless::tests::ldb_enemy_fixture(1, 17);
+        let context = ChangeSetContext {
+            project_id,
+            project_revision,
+            proposal: &proposal,
+            map_id: 0,
+            source_file: "RPG_RT.ldb",
+            effective_encoding: None,
+            effective_encoding_source: "unverified",
+            encoding_evidence_sha256: None,
+            source_lmu: &source,
+            npc_candidate: None,
+            available_switch_ids: None,
+            available_variable_ids: None,
+        };
+        let preview = plan_change_set(&change_set, &context).unwrap();
+        assert_eq!(preview.source_file, "RPG_RT.ldb");
+        assert_eq!(
+            preview.operation["operation"],
+            "database.enemy.battler_hue.replace"
+        );
+        assert_eq!(preview.operation["readback_verified"], true);
+        assert_eq!(preview.readback_status, "structural_pass");
+        assert!(!preview.write_applied);
+
+        let mut mismatched_proposal = proposal.clone();
+        mismatched_proposal["proposal"]["replacement_hue"] = json!(241);
+        let mismatch_change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "proposal_sha256": proposal_sha256(&mismatched_proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.enemy.battler_hue.replace",
+                "enemy_id": 1,
+                "expected_hue": 17,
+                "replacement_hue": 240
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            plan_change_set(
+                &mismatch_change_set,
+                &ChangeSetContext {
+                    proposal: &mismatched_proposal,
+                    ..context
+                }
+            )
+            .unwrap_err()
+            .code,
+            "enemy_battler_hue_proposal_mismatch"
         );
     }
 

@@ -1739,6 +1739,24 @@ mod tests {
         bytes
     }
 
+    fn enemy_lcf_fixture(enemy_id: u32, hue: u32) -> Vec<u8> {
+        let enemy = animation_lcf_object(&[
+            animation_lcf_chunk(0x01, b"QA enemy"),
+            animation_lcf_chunk(0x02, b"Monster1"),
+            animation_lcf_chunk(0x03, &animation_lcf_varint(hue)),
+            animation_lcf_chunk(0x7e, b"enemy-extension"),
+        ]);
+        let mut enemies = animation_lcf_varint(1);
+        enemies.extend(animation_lcf_varint(enemy_id));
+        enemies.extend(enemy);
+        let database = animation_lcf_object(&[animation_lcf_chunk(0x0e, &enemies)]);
+        let header = b"LcfDataBase";
+        let mut bytes = animation_lcf_varint(header.len() as u32);
+        bytes.extend_from_slice(header);
+        bytes.extend(database);
+        bytes
+    }
+
     #[test]
     fn animation_cell_scalar_operation_requires_exact_typed_fields_and_readback() {
         let valid = serde_json::json!({
@@ -1840,6 +1858,46 @@ mod tests {
                 .unwrap_err()
                 .code,
             "source_operation_mismatch"
+        );
+    }
+
+    #[test]
+    fn enemy_battler_hue_transaction_recomputes_exact_planned_ldb() {
+        let before = enemy_lcf_fixture(1, 17);
+        let after =
+            sgd_maker_project_core::lcf_lossless::replace_enemy_battler_hue(&before, 1, 17, 240)
+                .unwrap();
+        let operation = serde_json::json!({
+            "operation": "database.enemy.battler_hue.replace",
+            "enemy_id": 1,
+            "expected_hue": 17,
+            "replacement_hue": 240,
+            "preservation_verified": true,
+            "readback_verified": true
+        });
+        assert!(ensure_supported_operation(&operation).is_ok());
+        assert!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &after).is_ok()
+        );
+        assert_eq!(
+            validate_planned_operation_bytes("Map0001.lmu", &operation, &before, &after)
+                .unwrap_err()
+                .code,
+            "source_operation_mismatch"
+        );
+        let mut tampered = after.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &tampered)
+                .unwrap_err()
+                .code,
+            "planned_operation_mismatch"
+        );
+        let mut oversized = operation.clone();
+        oversized["replacement_hue"] = serde_json::json!(361);
+        assert_eq!(
+            ensure_supported_operation(&oversized).unwrap_err().code,
+            "operation_invalid"
         );
     }
 

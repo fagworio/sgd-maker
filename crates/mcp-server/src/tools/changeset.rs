@@ -324,6 +324,7 @@ pub(crate) fn operation_supported_for_staging(operation: &Value) -> bool {
         Some(
             "database.animation.cell.scalar.replace"
                 | "database.animation.timing.scalar.replace"
+                | "database.enemy.battler_hue.replace"
                 | "event.message_line.replace"
                 | "event.npc.create"
                 | "database.actor_name.replace"
@@ -345,6 +346,7 @@ pub(crate) fn operation_requires_disposable_write_root(operation: &Value) -> boo
         Some(
             "database.animation.cell.scalar.replace"
                 | "database.animation.timing.scalar.replace"
+                | "database.enemy.battler_hue.replace"
                 | "database.actor_name.replace"
                 | "database.actor.create"
                 | "database.skill.create"
@@ -364,6 +366,7 @@ pub(crate) fn operation_allows_qa_automatic_approval(operation: &Value) -> bool 
         Some(
             "database.animation.cell.scalar.replace"
                 | "database.animation.timing.scalar.replace"
+                | "database.enemy.battler_hue.replace"
                 | "event.message_line.replace"
                 | "event.npc.create"
                 | "database.actor_name.replace"

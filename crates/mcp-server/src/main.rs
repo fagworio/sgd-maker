@@ -5658,6 +5658,17 @@ mod tests {
         assert!(operation_allows_qa_automatic_approval(&json!({
             "operation": "database.animation.cell.scalar.replace"
         })));
+        let enemy_hue = json!({
+            "operation": "database.enemy.battler_hue.replace",
+            "enemy_id": 1,
+            "expected_hue": 17,
+            "replacement_hue": 240,
+            "preservation_verified": true,
+            "readback_verified": true
+        });
+        assert!(operation_supported_for_staging(&enemy_hue));
+        assert!(operation_requires_disposable_write_root(&enemy_hue));
+        assert!(operation_allows_qa_automatic_approval(&enemy_hue));
         assert!(operation_supported_for_staging(&json!({
             "operation": "event.message_line.replace"
         })));
@@ -5744,6 +5755,58 @@ mod tests {
         assert!(
             change_set_validator()
                 .iter_errors(&invalid)
+                .next()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn enemy_battler_hue_changeset_and_proposal_schemas_are_typed_and_qa_gated() {
+        let changeset = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.enemy.battler_hue.replace",
+                "enemy_id": 1,
+                "expected_hue": 17,
+                "replacement_hue": 240
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "enemy_battler_hue",
+            "title": "Change enemy hue",
+            "summary": "Change enemy battler hue from 17 to 240.",
+            "evidence": [],
+            "proposal": {
+                "action": "replace_scalar",
+                "enemy_id": 1,
+                "expected_hue": 17,
+                "replacement_hue": 240
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+
+        let mut invalid_hue = changeset;
+        invalid_hue["operations"][0]["replacement_hue"] = json!(361);
+        assert!(
+            change_set_validator()
+                .iter_errors(&invalid_hue)
                 .next()
                 .is_some()
         );

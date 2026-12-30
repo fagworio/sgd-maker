@@ -33,7 +33,7 @@ pub use database::{
     database_attribute_record_count, database_class_record_count, database_enemy_record_count,
     database_item_record_count, database_skill_record_count, database_state_record_count,
     database_troop_record_count, replace_animation_cell_scalar, replace_animation_timing_scalar,
-    validate_class_parameter_curves,
+    replace_enemy_battler_hue, validate_class_parameter_curves,
 };
 pub use ldb::{
     ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
@@ -51,6 +51,7 @@ pub use lmu::{
 pub(crate) mod tests {
     use super::codec::*;
     use super::database::animation::*;
+    use super::database::enemy::{database_enemy_record_count, replace_enemy_battler_hue};
     use super::database::skill::*;
     use super::ldb::*;
     use super::lmu::*;
@@ -87,6 +88,26 @@ pub(crate) mod tests {
         actors.extend(encode_varint(actor_id));
         actors.extend(actor);
         let database = object(&[chunk(0x0b, &actors), chunk(0x7f, b"database-extension")]);
+        let mut bytes = encode_varint(b"LcfDataBase".len() as u32);
+        bytes.extend_from_slice(b"LcfDataBase");
+        bytes.extend(database);
+        bytes
+    }
+
+    pub(crate) fn ldb_enemy_fixture(enemy_id: u32, hue: u16) -> Vec<u8> {
+        let enemy = object(&[
+            chunk(0x01, b"QA enemy"),
+            chunk(0x02, b"Monster1"),
+            chunk(0x03, &encode_varint(u32::from(hue))),
+            chunk(0x7e, b"enemy-extension-preserve-me"),
+        ]);
+        let mut enemies = encode_varint(1);
+        enemies.extend(encode_varint(enemy_id));
+        enemies.extend(enemy);
+        let database = object(&[
+            chunk(0x0e, &enemies),
+            chunk(0x7f, b"database-extension-preserve-me"),
+        ]);
         let mut bytes = encode_varint(b"LcfDataBase".len() as u32);
         bytes.extend_from_slice(b"LcfDataBase");
         bytes.extend(database);
@@ -400,6 +421,32 @@ pub(crate) mod tests {
         )
         .unwrap_err();
         assert_eq!(stale.code, "animation_timing_expected_value_mismatch");
+    }
+
+    #[test]
+    fn enemy_battler_hue_replacement_is_compare_and_swap_and_preserves_extensions() {
+        let original = ldb_enemy_fixture(1, 17);
+        let before = lcf_audit::audit_bytes(&original);
+        assert_eq!(before.status, "ok");
+        let rewritten = replace_enemy_battler_hue(&original, 1, 17, 240).unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(after.status, "ok");
+        let hue = unique_chunk(&after, "Database.enemies[id=1].Enemy.battler_hue").unwrap();
+        let mut cursor = hue.payload_offset;
+        assert_eq!(
+            read_varint(&rewritten, &mut cursor, rewritten.len()).unwrap(),
+            240
+        );
+        assert_eq!(database_enemy_record_count(&rewritten).unwrap(), 1);
+        let restored = replace_enemy_battler_hue(&rewritten, 1, 240, 17).unwrap();
+        assert_eq!(restored, original);
+
+        let stale = replace_enemy_battler_hue(&original, 1, 16, 18).unwrap_err();
+        assert_eq!(stale.code, "enemy_battler_hue_expected_value_mismatch");
+        let out_of_range = replace_enemy_battler_hue(&original, 1, 17, 361).unwrap_err();
+        assert_eq!(out_of_range.code, "enemy_battler_hue_out_of_range");
+        let missing = replace_enemy_battler_hue(&original, 2, 17, 18).unwrap_err();
+        assert_eq!(missing.code, "target_record_not_found");
     }
 
     #[test]

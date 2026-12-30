@@ -228,6 +228,49 @@ pub(super) fn ensure_supported_operation(
             }
             Ok(())
         }
+        Some("database.enemy.battler_hue.replace") => {
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "enemy_id"
+                            | "expected_hue"
+                            | "replacement_hue"
+                            | "preservation_verified"
+                            | "readback_verified"
+                    )
+                })
+            });
+            let enemy_id = operation
+                .get("enemy_id")
+                .and_then(serde_json::Value::as_u64);
+            let hue_valid = |name: &str| {
+                operation
+                    .get(name)
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some_and(|value| value <= 360)
+            };
+            if !keys_valid
+                || enemy_id.is_none_or(|id| !(1..=5000).contains(&id))
+                || !hue_valid("expected_hue")
+                || !hue_valid("replacement_hue")
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || operation
+                    .get("readback_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The typed enemy battler hue operation is malformed or missing readback metadata.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.actor.create") => {
             let actor_id = operation
                 .get("new_actor_id")
@@ -747,6 +790,7 @@ pub(super) fn validate_operation_source_binding(
         Some(
             "database.animation.cell.scalar.replace"
             | "database.animation.timing.scalar.replace"
+            | "database.enemy.battler_hue.replace"
             | "database.actor_name.replace"
             | "database.actor.create"
             | "database.skill.create"
@@ -842,6 +886,40 @@ pub(super) fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the typed animation scalar operation recomputed from the original bytes.",
+            ));
+        }
+    }
+    if operation_name == Some("database.enemy.battler_hue.replace") {
+        let enemy_id = operation["enemy_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| (1..=5000).contains(id))
+            .ok_or_else(|| error("operation_invalid", "The enemy ID is invalid."))?;
+        let hue = |name: &str| {
+            operation[name]
+                .as_u64()
+                .and_then(|value| u16::try_from(value).ok())
+                .filter(|value| *value <= 360)
+                .ok_or_else(|| error("operation_invalid", "An enemy hue value is invalid."))
+        };
+        let expected_hue = hue("expected_hue")?;
+        let replacement_hue = hue("replacement_hue")?;
+        let recomputed = sgd_maker_project_core::lcf_lossless::replace_enemy_battler_hue(
+            before_bytes,
+            enemy_id,
+            expected_hue,
+            replacement_hue,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The staged enemy battler hue could not be independently recomputed from the original LDB.",
+            )
+        })?;
+        if recomputed != after_bytes {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the typed enemy battler hue operation recomputed from the original bytes.",
             ));
         }
     }

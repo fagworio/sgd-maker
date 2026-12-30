@@ -24,6 +24,7 @@ pub use enemy::{
     ENEMY_DEFAULT_PROFILE, MAX_ENEMY_BATTLER_HUE, MAX_ENEMY_BATTLER_NAME_BYTES, MAX_ENEMY_COUNT,
     MAX_ENEMY_HP, MAX_ENEMY_NAME_BYTES, MAX_ENEMY_REWARD, MAX_ENEMY_SP, MAX_ENEMY_STAT,
     NewDatabaseEnemy, NewDatabaseEnemyAction, append_database_enemy, database_enemy_record_count,
+    replace_enemy_battler_hue,
 };
 pub use troop::{
     MAX_TROOP_COUNT, MAX_TROOP_MEMBERS, MAX_TROOP_MESSAGE_LINE_BYTES, MAX_TROOP_NAME_BYTES,

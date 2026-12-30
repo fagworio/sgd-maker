@@ -2,6 +2,7 @@ use super::super::codec::{
     LosslessEditError, append_database_record, database_collection_record_count, error, push_chunk,
     unique_chunk,
 };
+use super::animation::replace_i32_scalar_path;
 use crate::lcf_binary::encode_varint;
 
 pub const MAX_ENEMY_COUNT: u32 = 5000;
@@ -59,6 +60,36 @@ pub struct NewDatabaseEnemy<'a> {
 
 pub fn database_enemy_record_count(input: &[u8]) -> Result<u32, LosslessEditError> {
     database_collection_record_count(input, "Database.enemies")
+}
+
+/// Replaces one existing enemy battler hue with an expected-value guard.
+/// Only the selected field and enclosing LDB chunks are rebuilt in memory.
+pub fn replace_enemy_battler_hue(
+    input: &[u8],
+    enemy_id: u32,
+    expected_hue: u16,
+    replacement_hue: u16,
+) -> Result<Vec<u8>, LosslessEditError> {
+    if enemy_id == 0 {
+        return Err(error("enemy_id_invalid", "Enemy ID must be positive."));
+    }
+    if expected_hue > MAX_ENEMY_BATTLER_HUE || replacement_hue > MAX_ENEMY_BATTLER_HUE {
+        return Err(error(
+            "enemy_battler_hue_out_of_range",
+            "Enemy battler hue must be between 0 and 360.",
+        ));
+    }
+    let target_path = format!("Database.enemies[id={enemy_id}].Enemy.battler_hue");
+    replace_i32_scalar_path(
+        input,
+        &target_path,
+        i32::from(expected_hue),
+        i32::from(replacement_hue),
+        "enemy_battler_hue_invalid",
+        "enemy_battler_hue_expected_value_mismatch",
+        "The enemy battler hue no longer matches the expected value.",
+        "The enemy battler hue field is malformed.",
+    )
 }
 
 pub fn append_database_enemy(

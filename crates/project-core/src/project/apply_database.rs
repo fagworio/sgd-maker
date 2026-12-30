@@ -91,6 +91,19 @@ pub(super) fn bind_proposal_to_change_set(
                     == Some(expected_name.as_str())
                 && payload.get("name").and_then(Value::as_str) == Some(name.as_str())
         }
+        ExecutableOperation::ReplaceEnemyBattlerHue {
+            enemy_id,
+            expected_hue,
+            replacement_hue,
+        } => {
+            proposal.get("kind").and_then(Value::as_str) == Some("enemy_battler_hue")
+                && payload.get("action").and_then(Value::as_str) == Some("replace_scalar")
+                && payload.get("enemy_id").and_then(Value::as_u64) == Some(u64::from(*enemy_id))
+                && payload.get("expected_hue").and_then(Value::as_u64)
+                    == Some(u64::from(*expected_hue))
+                && payload.get("replacement_hue").and_then(Value::as_u64)
+                    == Some(u64::from(*replacement_hue))
+        }
         ExecutableOperation::CreateActor {
             new_actor_id,
             name,

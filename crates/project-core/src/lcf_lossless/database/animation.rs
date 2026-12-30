@@ -118,11 +118,12 @@ pub fn replace_animation_cell_scalar(
         "Database.animations[id={animation_id}].Animation.frames[id={frame_id}].AnimationFrame.cells[id={cell_id}].AnimationCellData.{}",
         field.field_name()
     );
-    replace_animation_scalar_path(
+    replace_i32_scalar_path(
         input,
         &target_path,
         expected_value,
         replacement_value,
+        "animation_scalar_value_invalid",
         "animation_cell_expected_value_mismatch",
         "The animation-cell field no longer matches the expected value.",
         "The animation-cell value is malformed.",
@@ -156,22 +157,24 @@ pub fn replace_animation_timing_scalar(
             field.field_name()
         )
     };
-    replace_animation_scalar_path(
+    replace_i32_scalar_path(
         input,
         &target_path,
         expected_value,
         replacement_value,
+        "animation_scalar_value_invalid",
         "animation_timing_expected_value_mismatch",
         "The animation timing field no longer matches the expected value.",
         "The animation timing value is malformed.",
     )
 }
 
-fn replace_animation_scalar_path(
+pub(super) fn replace_i32_scalar_path(
     input: &[u8],
     target_path: &str,
     expected_value: i32,
     replacement_value: i32,
+    malformed_code: &'static str,
     mismatch_code: &'static str,
     mismatch_message: &'static str,
     malformed_message: &'static str,
@@ -183,21 +186,12 @@ fn replace_animation_scalar_path(
         .payload_offset
         .checked_add(target.size)
         .filter(|end| *end <= input.len())
-        .ok_or_else(|| {
-            error(
-                "lcf_range_invalid",
-                "The animation scalar field range is invalid.",
-            )
-        })?;
+        .ok_or_else(|| error("lcf_range_invalid", "The scalar field range is invalid."))?;
     let current_value = decode_i32_chunk(
         input
             .get(target.payload_offset..payload_end)
-            .ok_or_else(|| {
-                error(
-                    "lcf_range_invalid",
-                    "The animation scalar field is truncated.",
-                )
-            })?,
+            .ok_or_else(|| error("lcf_range_invalid", "The scalar field is truncated."))?,
+        malformed_code,
         malformed_message,
     )?;
     if current_value != expected_value {
@@ -240,26 +234,16 @@ fn replace_animation_scalar_path(
             .checked_add(ancestor.size)
             .and_then(|end| end.checked_add_signed(size_delta))
             .filter(|end| *end <= rewritten.len())
-            .ok_or_else(|| {
-                error(
-                    "lcf_range_invalid",
-                    "An enclosing animation array is invalid.",
-                )
-            })?;
+            .ok_or_else(|| error("lcf_range_invalid", "An enclosing LCF array is invalid."))?;
         if ancestor.payload_offset > ancestor_end {
             return Err(error(
                 "lcf_range_invalid",
-                "An enclosing animation array has an invalid payload range.",
+                "An enclosing LCF array has an invalid payload range.",
             ));
         }
         let payload = rewritten
             .get(ancestor.payload_offset..ancestor_end)
-            .ok_or_else(|| {
-                error(
-                    "lcf_range_invalid",
-                    "An enclosing animation array is truncated.",
-                )
-            })?;
+            .ok_or_else(|| error("lcf_range_invalid", "An enclosing LCF array is truncated."))?;
         let ancestor_bytes = rebuild_chunk(&rewritten, ancestor, payload)?;
         let old_ancestor_len = ancestor.payload_offset + ancestor.size - ancestor.offset;
         rewritten = apply_replacements(
@@ -283,34 +267,30 @@ fn replace_animation_scalar_path(
         .payload_offset
         .checked_add(target_after.size)
         .filter(|end| *end <= rewritten.len())
-        .ok_or_else(|| {
-            error(
-                "lcf_range_invalid",
-                "The updated animation scalar field is invalid.",
-            )
-        })?;
+        .ok_or_else(|| error("lcf_range_invalid", "The updated scalar field is invalid."))?;
     let actual_value = decode_i32_chunk(
         rewritten
             .get(target_after.payload_offset..target_after_end)
             .ok_or_else(|| {
                 error(
                     "lcf_range_invalid",
-                    "The updated animation scalar field is truncated.",
+                    "The updated scalar field is truncated.",
                 )
             })?,
+        malformed_code,
         malformed_message,
     )?;
     if actual_value != replacement_value {
         return Err(error(
             "rewrite_readback_failed",
-            "The animation scalar value did not match the requested replacement.",
+            "The scalar value did not match the requested replacement.",
         ));
     }
     let changed_refs = changed_paths.iter().map(String::as_str).collect::<Vec<_>>();
     if !unmodified_chunks_preserved(&before, &after, &changed_refs) {
         return Err(error(
             "unmodified_chunk_changed",
-            "An LDB chunk outside the updated animation-cell path changed.",
+            "An LDB chunk outside the updated scalar path changed.",
         ));
     }
     Ok(rewritten)
@@ -328,16 +308,16 @@ fn require_valid_ldb(report: &AuditReport) -> Result<(), LosslessEditError> {
 
 fn decode_i32_chunk(
     payload: &[u8],
+    malformed_code: &'static str,
     malformed_message: &'static str,
 ) -> Result<i32, LosslessEditError> {
     let mut cursor = 0;
     let value = read_varint(payload, &mut cursor, payload.len())
-        .map_err(|_| error("animation_scalar_value_invalid", malformed_message))?
-        as i32;
+        .map_err(|_| error(malformed_code, malformed_message))? as i32;
     if cursor != payload.len() {
         return Err(error(
-            "animation_scalar_value_invalid",
-            "The animation scalar field has trailing bytes.",
+            malformed_code,
+            "The scalar field has trailing bytes.",
         ));
     }
     Ok(value)

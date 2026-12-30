@@ -1,7 +1,7 @@
 {
   "schema_version": "sgd.md09_lab_results.v1",
   "date": "2026-12-30",
-  "qa_host_status": "ACTIVE_VERIFIED (Codex local CLI 0.175.0 with dedicated sgd-maker-r03-qa --qa-automatic on disposable copy experiments/md09-02-labs/SGD Maker QA Fixture; root cause of prior r03-dialogue startup failure identified as encoding_lineage_gap EXIT=2)",
+  "qa_host_status": "CURRENT SESSION BLOCKED: cargo run -p sgd-maker -- doctor mcp-qa reported process_count=0 and overall_status=HOST_APPROVAL_UNVERIFIED; prior QA receipts below remain historical evidence from their recorded transactions and do not prove current host availability",
   "qa_minimal_transaction": {
     "status": "PASS",
     "transaction_id": "tx-8ae02397f2d582f922af0605",
@@ -66,9 +66,9 @@
       "evidence": "Animation 1 timing 2 flash_power (17->24->17) via Codex local sgd-maker-r03-qa --qa-automatic; LCF readback + md01_dump_ir + exact undo verified"
     },
     "LAB-H": {
-      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "status": "ADAPTER_IMPLEMENTED_NOT_RUN",
       "source": "MD09.02 lab plan (Alterar tonalidade de um monstro)",
-      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement enemy.battler_hue mutation"
+      "reason": "Typed database.enemy.battler_hue.replace implementation and focused automated tests are present in uncommitted checkpoint; no live QA transaction/apply/readback/undo was run because current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED"
     },
     "LAB-I": {
       "status": "ADAPTER_NOT_IMPLEMENTED",

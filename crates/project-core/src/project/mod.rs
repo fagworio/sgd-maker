@@ -1089,6 +1089,7 @@ impl ProjectSession {
         if matches!(
             change_set.operations.as_slice(),
             [ExecutableOperation::ReplaceActorName { .. }
+                | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
                 | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
                 | ExecutableOperation::ReplaceAnimationCellScalar { .. }
                 | ExecutableOperation::CreateActor { .. }
