@@ -29,6 +29,7 @@
       "md09_manifest_sha256": "27deac1dcc6f5d7f434b71411caa5c6d9c3b6ab9cc83e537a705f50ac8089049"
     },
     "remote_github_ci_389": "PASS (https://github.com/fagworio/sgd-maker/actions/runs/52770771993 — commit 20c3349)",
+    "codex_local_mcp_qa_p0_and_labs_efgj": "PASS (tx-8ae02397 P0.3, tx-c3269108 LAB-E, tx-75b9789f/tx-12450fd3 LAB-F, tx-2ae2fa98 LAB-G, LAB-J fail-closed)",
     "git_diff_check": "PASS"
   },
   "captures": {

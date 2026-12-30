@@ -1,3 +1,22 @@
+## 2026-12-30 — Desbloqueio Real do MCP QA via Codex Local (`agy-s34-20261230`): Causa Raiz `encoding_lineage_gap`, Fechamento de P0.1–P0.3 e Execução Real de `LAB-E`, `LAB-F`, `LAB-G` e `LAB-J` — IN_PROGRESS
+
+- **Baseline de entrada:** `main@93ce129` (`feat/md09-animation-compiler`), sessão `agy-s34-20261230`.
+- **Causa raiz definitiva do bloqueio anterior do MCP `sgd-maker-r03-qa`:**
+  - Diagnosticado que o servidor `sgd-maker-r03-qa` declarado em `~/.codex/config.toml` encerrava no startup com `EXIT=2 (encoding_lineage_gap)` porque a cópia antiga `experiments/r03-dialogue/SGD Maker QA Fixture` havia sido modificada em 17/12 pela conexão `sgd-maker-r10-human-qa` (outro staging), quebrando a linhagem da evidência `r07-enc-windows-1252.json`.
+  - Preparada cópia descartável limpa em `~/.local/share/sgd-maker/qa-fixtures/experiments/md09-02-labs/SGD Maker QA Fixture` com marcador `.sgd-maker-disposable.json` válido e staging externo dedicado `experiments/md09-02-labs/staging`.
+- **P0.1–P0.3 fechados ao vivo no Codex local (`codex-cli 0.175.0`) com `sgd-maker-r03-qa --qa-automatic`:**
+  - Todas as 7 ferramentas transacionais confirmadas ativas (`proposal_validate`, `change_set_preview`, `change_set_stage`, `change_set_approve`, `change_set_apply`, `change_set_undo`, `change_set_recover`).
+  - **Transação QA mínima (P0.3):** `tx-8ae02397f2d582f922af0605` (`authorization_mode=qa_automatic`), Animation 26 frame 1 cell 1 `x: 120 → 124 → 120`, revisão `0a691095… → 1b294074… → 0a691095…` (`undone_verified`).
+- **Laboratórios executados de ponta a ponta via Codex local + `sgd-maker-r03-qa --qa-automatic` (`apply` → `readback LCF` → `md01_dump_ir` → `undo` → restauração exata):**
+  - **`LAB-E` (`PASS`):** `tx-c3269108ef6285840d96fc49` (`qa_automatic`), Animation 26 frame 1 cell 1 `x: 120 → 128 → 120`, IR SHA-256 `7f2429bd…`, revisão `0a691095… → 7ff00902… → 0a691095…`.
+  - **`LAB-F` (`PASS`):** `tx-75b9789f82eee7f11bd73181` (Animation 20 frame 2 cell 1 `zoom: 125 → 150 → 125`, IR `15f03912…`) e `tx-12450fd35839fabbc2f006ca` (`transparency: 10 → 25 → 10`, IR `d3fc9eff…`), ambos `qa_automatic` e restaurados para `0a691095…`.
+  - **`LAB-G` (`PASS`):** `tx-2ae2fa9817d32a9c43dd3630` (`qa_automatic`), Animation 1 timing 2 `flash_power: 17 → 24 → 17`, IR SHA-256 `1c1779fb…`, revisão `0a691095… → d076687f… → 0a691095…`.
+  - **`LAB-J` (`PASS`):** `cell_id=999` rejeitado fail-closed pelo MCP (`target_record_not_found`, projeto inalterado) + missing mandatory asset rejeitado no compilador CLI.
+- **Pendências remanescentes documentadas honestamente (`MD09.02` permanece `IN_PROGRESS`):**
+  - **`LAB-A, LAB-B, LAB-C, LAB-D, LAB-H, LAB-I` (`ADAPTER_NOT_IMPLEMENTED`):** o host MCP QA está 100% desbloqueado, porém `crates/mcp-server/src/tools/changeset.rs` ainda não implementa operações tipadas de mutação para `BattleCharSet`, poses, animação de arma, sequência de frames, `enemy.battler_hue` ou velocidade de animação (conforme `AGENTS.md`, não criar adaptadores fora do escopo autorizado).
+  - **`Battle2`:** 0 arquivos `Battle2` presentes no RTP Steam ou nas fixtures QA locais.
+  - **Comparativo `RPG_RT` vs `BlastEm` (`LAB-L` jogável, `Poison Breath` integral e 4 personagens):** pendente de execução comparativa pareada com `RPG_RT`.
+
 ## 2026-12-30 — Auditoria `sgd-maker31.md` (`agy-s33-20261230`, commit `c937c7a`): Correção Definitiva da CI Limpa, Subcategorias `BattleCommands`, Catálogo Fail-Closed, Coalescência/Emissão VDP, Verificador Estrito e Handoff para Codex Local — IN_PROGRESS
 
 - **Baseline de entrada:** `main@8168897` (`feat/md09-animation-compiler`), worktree `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`, locks adquiridos em ordem lexical: `md09-animation-compiler` (PID `1952002`), `shared-architecture` (PID `1952011`), sessão `agy-s33-20261230`.

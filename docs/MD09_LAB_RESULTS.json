@@ -1,70 +1,102 @@
 {
   "schema_version": "sgd.md09_lab_results.v1",
   "date": "2026-12-30",
-  "qa_host_status": "BLOCKED (sgd-maker-r03-qa declared in ~/.codex/config.toml with overall_status=HOST_APPROVAL_UNVERIFIED and process_count=0; Antigravity mounts only read-only migrated-settings_sgd-maker)",
+  "qa_host_status": "ACTIVE_VERIFIED (Codex local CLI 0.175.0 with dedicated sgd-maker-r03-qa --qa-automatic on disposable copy experiments/md09-02-labs/SGD Maker QA Fixture; root cause of prior r03-dialogue startup failure identified as encoding_lineage_gap EXIT=2)",
+  "qa_minimal_transaction": {
+    "status": "PASS",
+    "transaction_id": "tx-8ae02397f2d582f922af0605",
+    "authorization_mode": "qa_automatic",
+    "operation": "database.animation.cell.scalar.replace",
+    "target": "Animation 26 frame 1 cell 1 x: 120 -> 124 -> 120",
+    "revision_before": "sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5",
+    "revision_after_apply": "sha256:1b2940748644eed73c36d530a4bfdf1d6fbd19d6501ea453098ab75d290f3ad9",
+    "revision_after_undo": "sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5"
+  },
   "labs": {
     "LAB-A": {
-      "status": "BLOCKED",
-      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
-      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "source": "MD09.02 lab plan (Trocar o BattleCharSet de um ator)",
+      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement a typed BattleCharSet mutation operation"
     },
     "LAB-B": {
-      "status": "BLOCKED",
-      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
-      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "source": "MD09.02 lab plan (Alterar uma pose de combate)",
+      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement a typed battler pose mutation operation"
     },
     "LAB-C": {
-      "status": "BLOCKED",
-      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
-      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "source": "MD09.02 lab plan (Trocar a animacao associada a arma)",
+      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement a typed weapon animation mutation operation"
     },
     "LAB-D": {
-      "status": "BLOCKED",
-      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
-      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "source": "MD09.02 lab plan (Alterar a sequencia de frames de uma magia)",
+      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement frame-sequence structural mutation"
     },
     "LAB-E": {
-      "status": "BLOCKED",
-      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
-      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+      "status": "PASS",
+      "source": "MD09.02 lab plan (Modificar coordenadas das celulas)",
+      "receipt": "tx-c3269108ef6285840d96fc49",
+      "authorization_mode": "qa_automatic",
+      "revision": "sha256:7ff009026e27fc4657273952ff571abbd6a971ee0234e5970649df433f791e72",
+      "revision_restored": "sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5",
+      "ir_sha256_after_apply": "7f2429bd046e1ac0275412ffcdef5009a6a74bab9e3e7109b3c39930f04a1c56",
+      "evidence": "Animation 26 frame 1 cell 1 x: 120 -> 128 -> 120 via Codex local sgd-maker-r03-qa --qa-automatic; LCF readback + md01_dump_ir + exact undo verified"
     },
     "LAB-F": {
-      "status": "BLOCKED",
-      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
-      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+      "status": "PASS",
+      "source": "MD09.02 lab plan (Alterar zoom e transparencia)",
+      "receipt": "tx-75b9789f82eee7f11bd73181,tx-12450fd35839fabbc2f006ca",
+      "authorization_mode": "qa_automatic",
+      "revision": "sha256:46830b12123b0670650e9f12677cf5571481bc03402033db526e3aadd9d80af5",
+      "revision_transparency": "sha256:c41d5711cc2e1fdd7620781cafb8bced03e34fd9e3220699347ec0e4d6482408",
+      "revision_restored": "sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5",
+      "ir_sha256_zoom": "sha256:15f039122be6a362245991e97af60b49f72fa5e29727759404a914650822b232",
+      "ir_sha256_transparency": "sha256:d3fc9eff931aef4cb2aa3827ce5e869b218e0556e2210888674dfe36ebba12b4",
+      "evidence": "Animation 20 frame 2 cell 1 zoom (125->150->125) and transparency (10->25->10) via Codex local sgd-maker-r03-qa --qa-automatic; LCF readback + md01_dump_ir + exact undo verified"
     },
     "LAB-G": {
-      "status": "BLOCKED",
-      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
-      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+      "status": "PASS",
+      "source": "MD09.02 lab plan (Modificar timings de audio e flash)",
+      "receipt": "tx-2ae2fa9817d32a9c43dd3630",
+      "authorization_mode": "qa_automatic",
+      "revision": "sha256:d076687f056a37d5181c7f28c3488876e52b25c3324b94872fe4c0f166391456",
+      "revision_restored": "sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5",
+      "ir_sha256_after_apply": "sha256:1c1779fbdd90eb7211a3af422edb03a186b1eb68cfdfc590b91ad6b53080db5a",
+      "evidence": "Animation 1 timing 2 flash_power (17->24->17) via Codex local sgd-maker-r03-qa --qa-automatic; LCF readback + md01_dump_ir + exact undo verified"
     },
     "LAB-H": {
-      "status": "BLOCKED",
-      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
-      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "source": "MD09.02 lab plan (Alterar tonalidade de um monstro)",
+      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement enemy.battler_hue mutation"
     },
     "LAB-I": {
-      "status": "BLOCKED",
-      "source": "MD09.02 lab plan (editor mutation + readback + recompilation)",
-      "reason": "Requires live dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "source": "MD09.02 lab plan (Alterar velocidade da animacao)",
+      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement animation speed/frame-count mutation"
     },
     "LAB-J": {
-      "status": "COMPILER_NEGATIVE_PASS",
-      "source": "MD09.02 lab plan (negative missing mandatory asset)",
-      "reason": "Missing mandatory asset fails closed in animation_compiler unit tests; editor round-trip blocked by QA host"
+      "status": "PASS",
+      "source": "MD09.02 lab plan (Introduzir recurso ausente ou indice invalido)",
+      "receipt": "mcp-preview-fail-closed:cell_id=999",
+      "revision": "sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5",
+      "evidence": "Invalid cell_id=999 rejected fail-closed by live sgd-maker-r03-qa change_set_preview (target_record_not_found, project unchanged) + missing mandatory asset rejected fail-closed in md09_compile_animations"
     },
     "LAB-K": {
       "status": "COMPILER_NEGATIVE_PASS",
-      "source": "MD09.02 lab plan (negative invalid cell/timing index)",
-      "reason": "Invalid cell/timing index fails closed in animation_compiler unit tests; editor round-trip blocked by QA host"
+      "source": "MD09.02 lab plan (Exceder intencionalmente o orcamento fisico)",
+      "revision": "sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5",
+      "evidence": "CLI --fail-on-sat-over-budget rejected 475/80 before emitting manifest; runtime battle_scene_finalize_vdp_composition blocks VDP emission on SAT/scanline overflow"
     },
     "LAB-L": {
       "status": "PASS",
-      "source": "MD09.02 lab plan (second fixture cross-compilation without C edits)",
+      "source": "MD09.02 lab plan (Compilar outro projeto RM2K3 sem edicoes em C)",
       "fixture": "SGD Maker QA Menu Laboratory P2.15",
       "c_edits_required": 0,
+      "revision": "2c824fd4986a0de7b9d22e1ae9a7cc483a6714e56dd9b3127ae81db53743731c",
       "md06_assets_sha256": "897a908441c60075edd655a5d8f71bd51cafd2b9864df81a8b59170527937365",
-      "md09_manifest_sha256": "27deac1dcc6f5d7f434b71411caa5c6d9c3b6ab9cc83e537a705f50ac8089049"
+      "md09_manifest_sha256": "27deac1dcc6f5d7f434b71411caa5c6d9c3b6ab9cc83e537a705f50ac8089049",
+      "evidence": "Full md06_compile + md09_compile_animations (140 animations, 26 atlases, 384 poses, 256 weapons, 115 monsters, 93600 pal02 tiles) with 0 C edits"
     }
   }
 }
