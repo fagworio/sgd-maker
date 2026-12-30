@@ -1,4 +1,28 @@
-# MD09.02 handoff to Antigravity
+# MD09.02 handoff — Transferência para Codex local (fechamento definitivo)
+
+Date: 2026-12-30 (sessão `agy-s33-20261230`, commit de código `c937c7a646f469419a8e988851a2077437609bbd`)
+
+## Estado atual pronto para o Codex local
+
+Todas as correções de CI (P0) e as 6 lacunas residuais de código (P1) da auditoria `sgd-maker31.md` foram implementadas, testadas e enviadas para `origin/main` (sem alterar `PAL.02` nem antecipar `MD09.03–08`):
+- **CI limpa:** `make test` passa em checkout limpo sem `build/md06_assets.h` (`event_vm.h` e `runtime_state.h` protegidos por `MD08_TEST_MD06_ASSETS_H`).
+- **BattleCommands:** IDs originais (`cmd_ids`), subcategorias (`Type_subskill`, `Md05SkillSpec.command_id`) e filtragem disjunta no runtime (`battle_fsm_filtered_skill_count`/`at`), mais validação diferencial de `BattleCommands` em `verify_ir_differential.py` (`812` valores, `0` divergências).
+- **Fail-closed:** `project_battle.rs` rejeita com erro se uma tropa alcançável por `CallBattle` não couber em `MAX_CATALOG_ENEMY_ASSETS`; removidos fallbacks silenciosos para ator 0 em `battle_scene.c` e `runtime_actor_db_for`; `battle_scene_md09_coalesce_sprites` preserva `cell_phase`; `battle_scene_finalize_vdp_composition` bloqueia emissão VDP inválida; `verify_matrix_coherence.py --verify-local-artifacts` falha se captura obrigatória estiver ausente ou se `DONE` não tiver `receipt`/`revision` em `LAB-A..L`.
+- **ROMs verificadas (`c937c7a`, `3.276.800` B cada):**
+  - Produção (`QA_AUTODEMO=0`, 2× limpas + `cmp`, `PROD_CLEAN_OK`): `ead57542ea76a4d8585ee532355b8fe6d37b0fa5d8083db7d064f5cb05a936a6`
+  - QA (`QA_AUTODEMO=1`): `442ff0245ee2fda64cff5ab38f510b41e935ef01dc2b213c1408f889dc5c114f`
+
+## Protocolo de execução no Codex local (MCP `sgd-maker-r03-qa`)
+
+1. Confirmar que o servidor dedicado `sgd-maker-r03-qa` (`~/.codex/config.toml`) está montado na sessão Codex com as ferramentas transacionais ativas (`proposal_validate`, `change_set_preview`, `transaction_prepare`, `transaction_apply`, `transaction_undo`, `transaction_recover`) e rodar `cargo run -p sgd-maker -- doctor mcp-qa` confirmando `process_count >= 1` e aprovação efetiva do host.
+2. Executar uma **transação QA mínima** (alteração escalar tipada em cópia descartável marcada -> `apply` -> readback LCF -> `undo` -> readback restaurado) e registrar o recibo `qa_automatic`.
+3. Executar **`LAB-A` até `LAB-I`** (mutação controlada, readback no editor RM2K3, recompilação, validação visual/temporal e `undo`) e **`LAB-J` / `LAB-K`** (homologação negativa de asset obrigatório ausente e índice de célula/timing inválido), preenchendo `status`, `receipt`, `revision` e `evidence` individualmente em `docs/MD09_LAB_RESULTS.json`.
+4. Executar **`LAB-L`** comparativamente em ambos os runtimes (`RPG_RT` e `BlastEm`) além da compilação já aprovada, homologar `Battle2` com fixture autorizada, e capturar sequência temporal de `Pollen` e `Poison Breath`.
+5. Atualizar `docs/MD09_02_RECONCILIATION.json`, `docs/RM2K3_MENU_COMPATIBILITY_MATRIX.{json,md}`, `docs/MD09_ANIMATION_COMPATIBILITY_MATRIX.json`, `docs/MD09_TEST_GATE_REPORT.json`, `docs/ROADMAP_CONSOLIDADO.md` (`MD09.02 -> DONE` somente após `LAB-A..L` = `PASS` com recibos) e validar com `python3 scripts/verify_matrix_coherence.py --verify-local-artifacts`.
+
+---
+
+# MD09.02 handoff to Antigravity (histórico 2026-12-29)
 
 Date: 2026-12-29
 

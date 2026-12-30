@@ -5,22 +5,22 @@
     "cargo_fmt_workspace": "PASS",
     "cargo_clippy_workspace_deny_warnings": "PASS",
     "cargo_test_workspace": "PASS",
-    "md_assets_clippy_and_tests": "PASS (85/85 + 4/4 + 6/6)",
+    "md_assets_clippy_and_tests": "PASS (86/86 + 4/4 + 6/6)",
     "md_battle_clippy_and_tests": "PASS (10/10 + 3/3)",
     "md_ir_tests": "PASS (18/18 + 2/2 + 2/2)",
     "all_7_integration_crates_clippy_and_tests": "PASS (md-ir, md-gfx, md-map, md-event, md-battle, md-audio, md-assets)",
     "verify_architecture_contracts": "PASS (6 root crates)",
-    "verify_matrix_coherence": "PASS (structural_ci + local_artifacts + 5/5 unit tests)",
-    "verify_ir_differential_with_qa_fixture": "PASS (765 values, 0 divergences)",
-    "make_test_host_c_and_python": "PASS (battle_layout, battle_fsm + origin submenu cancel + LDB BattleCommands, event_vm, runtime_modules + lvl99/escape/defeat/SAT/scanline, 7 linker, 4 sgdk, 3 sfx)",
+    "verify_matrix_coherence": "PASS (structural_ci + local_artifacts + 7/7 unit tests, rejects missing captures & receipts)",
+    "verify_ir_differential_with_qa_fixture": "PASS (812 values = 111 CI + 701 QA incl. BattleCommands, 0 divergences)",
+    "make_test_host_c_and_python_clean_ci": "PASS (clean checkout without build/md06_assets.h: battle_layout, battle_fsm + subskill filtering, event_vm, runtime_modules + cell_phase/VDP-block/actor-null, 7 linker, 4 sgdk, 3 sfx)",
     "prod_rom_clean_no_qa_overlay": "PASS (zero QA_OVERLAY/QA_AUTODEMO strings in production ROM)",
     "deterministic_prod_builds_x2": {
       "status": "PASS",
-      "sha256": "cc092ad11ea86732dc431b41b49df55dccb69e349e5d63ac72575154e62a6786"
+      "sha256": "ead57542ea76a4d8585ee532355b8fe6d37b0fa5d8083db7d064f5cb05a936a6"
     },
     "qa_clean_build": {
       "status": "PASS",
-      "sha256": "cbf303b74d2f4178a8e242a1368af43df3121a370eddc83cbc4b0396347c7395"
+      "sha256": "442ff0245ee2fda64cff5ab38f510b41e935ef01dc2b213c1408f889dc5c114f"
     },
     "lab_l_second_fixture": {
       "status": "PASS",
