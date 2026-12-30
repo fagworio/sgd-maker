@@ -213,7 +213,9 @@ pub fn validate_ir_for_backend(
     }
 
     if cfg.start_x.is_some() != cfg.start_y.is_some() {
-        return Err("invalid backend config: start_x and start_y must be provided together".to_owned());
+        return Err(
+            "invalid backend config: start_x and start_y must be provided together".to_owned(),
+        );
     }
 
     let mut diagnostics = Vec::new();
@@ -349,15 +351,24 @@ mod tests {
 
     #[test]
     fn hardware_budget_detects_vram_and_dma_overflows_explicitly() {
-        let (ok_budget, ok_diags) = BackendHardwareBudget::evaluate(19_008, 32_992, 54_944, 1_920, 7_040);
+        let (ok_budget, ok_diags) =
+            BackendHardwareBudget::evaluate(19_008, 32_992, 54_944, 1_920, 7_040);
         assert!(ok_budget.fits_all);
         assert!(ok_diags.is_empty());
 
         let (bad_budget, bad_diags) =
             BackendHardwareBudget::evaluate(19_008, 70_000, 54_944, 1_920, 8_192);
         assert!(!bad_budget.fits_all);
-        assert!(bad_diags.iter().any(|d| d.code == "budget_explore_vram_overflow"));
-        assert!(bad_diags.iter().any(|d| d.code == "budget_battle_dma_overflow"));
+        assert!(
+            bad_diags
+                .iter()
+                .any(|d| d.code == "budget_explore_vram_overflow")
+        );
+        assert!(
+            bad_diags
+                .iter()
+                .any(|d| d.code == "budget_battle_dma_overflow")
+        );
     }
 
     #[test]

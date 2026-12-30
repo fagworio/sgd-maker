@@ -1,5 +1,5 @@
-pub mod compiler_contract;
 pub mod animation_compiler;
+pub mod compiler_contract;
 pub mod hardware_budget;
 pub mod map_trace;
 pub mod optimizer;

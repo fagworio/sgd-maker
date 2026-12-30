@@ -14,8 +14,6 @@ use crate::sgdk_emitter::{
     write_event_tile_graphic_tiles_c, write_map_c_animation_table_c, write_palette_c,
     write_tiles_c, write_u16_array_c,
 };
-use sha2::{Digest, Sha256};
-use serde::Serialize;
 use crate::{
     AssetCategory, DecodedAssetImage, MapTileTraceInput, MapTileTraceReport, ResourceResolver,
     ScenePaletteImageRegionV1, SpriteRectSpec, VdpSceneBudget, adapt_image_nearest,
@@ -25,11 +23,11 @@ use crate::{
     encode_event_character_frames, encode_sprite_rect_column_major, evaluate_scene_budget,
     extract_battlecharset_pose_48x48, extract_charset_frames_24x32, extract_chipset_sheets,
     extract_system_ui_slices, find_project_ir_map, pad_center_image,
-    project_battle::select_project_battle_data,
-    quantize_to_md_palette15, quantize_to_md_palette15_local_contrast,
-    render_scene_palette_preview_rgb, resolve_project_exploration_character,
-    select_event_map_for_asset_mode,
+    project_battle::select_project_battle_data, quantize_to_md_palette15,
+    quantize_to_md_palette15_local_contrast, render_scene_palette_preview_rgb,
+    resolve_project_exploration_character, select_event_map_for_asset_mode,
 };
+use serde::Serialize;
 use sgd_maker_md_battle::{
     UnsupportedBattlePolicy, compile_battle_database, emit_sgdk_battle_header,
 };
@@ -54,12 +52,12 @@ use sgd_maker_md_map::{
     audit_project_maps_readonly, compile_maps, decode_lower_tile, emit_sgdk_maps_header,
     evaluate_map_budget, resolve_autotile_quadrants, validate_portals,
 };
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
-
 
 #[derive(Serialize)]
 struct AssetSourceProvenance {
@@ -2674,7 +2672,8 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
                 let mut remapped48 = [1u8; 48 * 48];
                 for dy in 0..48 {
                     for dx in 0..48 {
-                        let px = face_img.indices[(fy0 + dy) * face_img.width + (fx0 + dx)] as usize;
+                        let px =
+                            face_img.indices[(fy0 + dy) * face_img.width + (fx0 + dx)] as usize;
                         let [r, g, b] = face_img.palette_rgb.get(px).copied().unwrap_or([0, 0, 0]);
                         let src_bgr9 = rgb_to_md_bgr9(r, g, b);
                         let (best_i, _) = bat_pal1
@@ -2699,7 +2698,8 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
                         for py in 0..8 {
                             for px_pair in 0..4 {
                                 let hi = remapped48[(ty * 8 + py) * 48 + (tx * 8 + px_pair * 2)];
-                                let lo = remapped48[(ty * 8 + py) * 48 + (tx * 8 + px_pair * 2 + 1)];
+                                let lo =
+                                    remapped48[(ty * 8 + py) * 48 + (tx * 8 + px_pair * 2 + 1)];
                                 tile[py * 4 + px_pair] = (hi << 4) | (lo & 0x0F);
                             }
                         }
@@ -3188,8 +3188,8 @@ mod tests {
         write_battle_sprite_tables_c,
     };
     use crate::hardware_budget::{layout_enemy_rectangles, layout_party_rectangles};
-    use crate::sgdk_emitter::{EncodedBattleSprite, EncodedBattleSpriteChunk};
     use crate::project_battle::{ActorBattleAssets, BattlePoseAsset};
+    use crate::sgdk_emitter::{EncodedBattleSprite, EncodedBattleSpriteChunk};
     use crate::{AssetCategory, AssetOrigin, DecodedAssetImage, SpriteRectSpec};
     use std::collections::BTreeMap;
     use std::path::PathBuf;

@@ -66,7 +66,7 @@ mod tests {
             battler_animation_id: None,
             initial_equipment: None,
             learned_skills: Vec::new(),
-                ..Default::default()
+            ..Default::default()
         }
     }
 

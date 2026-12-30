@@ -235,7 +235,9 @@ pub fn quantize_to_md_palette15_local_contrast(
             let neighbor = to_bgr9(neighbor_index);
             let max_channel_delta = [1, 5, 9]
                 .into_iter()
-                .map(|shift| (((color >> shift) & 7) as i16 - ((neighbor >> shift) & 7) as i16).abs())
+                .map(|shift| {
+                    (((color >> shift) & 7) as i16 - ((neighbor >> shift) & 7) as i16).abs()
+                })
                 .max()
                 .unwrap_or_default();
             let luminance_delta = luminance(color).abs_diff(luminance(neighbor));
@@ -309,9 +311,10 @@ pub fn quantize_to_md_palette15_local_contrast(
             for &selected_color in &selected {
                 *level_counts.entry(luminance(selected_color)).or_default() += 1;
             }
-            if let Some(index) = selected.iter().rposition(|selected_color| {
-                level_counts[&luminance(*selected_color)] > 1
-            }) {
+            if let Some(index) = selected
+                .iter()
+                .rposition(|selected_color| level_counts[&luminance(*selected_color)] > 1)
+            {
                 selected[index] = color;
             }
         }
@@ -327,10 +330,7 @@ pub fn quantize_to_md_palette15_local_contrast(
         used_colors: used,
     };
     let out_indices = remap_indices_to_palette15(palette_rgb, indices, &palette);
-    Ok((
-        palette,
-        out_indices,
-    ))
+    Ok((palette, out_indices))
 }
 
 /// Remaps indexed pixels to an already selected BGR9 palette. Source index zero remains
@@ -433,11 +433,9 @@ mod tests {
         for r in 0..8u8 {
             for g in 0..8u8 {
                 for b in 0..8u8 {
-                    let level = ((299 * u16::from(r)
-                        + 587 * u16::from(g)
-                        + 114 * u16::from(b)
-                        + 500)
-                        / 1000) as usize;
+                    let level =
+                        ((299 * u16::from(r) + 587 * u16::from(g) + 114 * u16::from(b) + 500)
+                            / 1000) as usize;
                     if colors_by_level[level].len() < 2 {
                         colors_by_level[level].push([r * 32, g * 32, b * 32]);
                     }
@@ -505,11 +503,9 @@ mod tests {
         for r in 0..8u8 {
             for g in 0..8u8 {
                 for b in 0..8u8 {
-                    let level = ((299 * u16::from(r)
-                        + 587 * u16::from(g)
-                        + 114 * u16::from(b)
-                        + 500)
-                        / 1000) as u8;
+                    let level =
+                        ((299 * u16::from(r) + 587 * u16::from(g) + 114 * u16::from(b) + 500)
+                            / 1000) as u8;
                     if level == 4 {
                         same_luma.push([r * 32, g * 32, b * 32]);
                     }
@@ -550,9 +546,20 @@ mod tests {
         palette_rgb[1] = [96, 96, 96]; // BGR9 gray level 3
         palette_rgb[16] = [96, 128, 96]; // adjacent gray level 4
         for (index, color) in (2..=15).zip([
-            [0, 0, 255], [0, 64, 255], [0, 128, 255], [0, 192, 255], [0, 255, 255],
-            [0, 0, 128], [0, 64, 128], [0, 128, 128], [0, 192, 128], [0, 255, 128],
-            [128, 0, 255], [128, 64, 255], [128, 128, 255], [128, 192, 255],
+            [0, 0, 255],
+            [0, 64, 255],
+            [0, 128, 255],
+            [0, 192, 255],
+            [0, 255, 255],
+            [0, 0, 128],
+            [0, 64, 128],
+            [0, 128, 128],
+            [0, 192, 128],
+            [0, 255, 128],
+            [128, 0, 255],
+            [128, 64, 255],
+            [128, 128, 255],
+            [128, 192, 255],
         ]) {
             palette_rgb[index] = color;
         }
@@ -585,9 +592,20 @@ mod tests {
         palette_rgb[1] = [96, 96, 128];
         palette_rgb[16] = [128, 96, 160];
         for (index, color) in (2..=15).zip([
-            [0, 0, 255], [0, 64, 255], [0, 128, 255], [0, 192, 255], [0, 255, 255],
-            [0, 0, 128], [0, 64, 128], [0, 128, 128], [0, 192, 128], [0, 255, 128],
-            [128, 0, 255], [128, 64, 255], [128, 128, 255], [128, 192, 255],
+            [0, 0, 255],
+            [0, 64, 255],
+            [0, 128, 255],
+            [0, 192, 255],
+            [0, 255, 255],
+            [0, 0, 128],
+            [0, 64, 128],
+            [0, 128, 128],
+            [0, 192, 128],
+            [0, 255, 128],
+            [128, 0, 255],
+            [128, 64, 255],
+            [128, 128, 255],
+            [128, 192, 255],
         ]) {
             palette_rgb[index] = color;
         }

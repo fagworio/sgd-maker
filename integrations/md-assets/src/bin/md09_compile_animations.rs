@@ -1,6 +1,5 @@
 use flate2::{Compression, write::GzEncoder};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use sgd_maker_md_assets::ResourceResolver;
 use sgd_maker_md_assets::animation_compiler::{
     CompiledTransformVariantSpec, compile_animation_atlas_pal02, compile_animations,
@@ -14,10 +13,10 @@ use sgd_maker_md_assets::{
 };
 use sgd_maker_md_gfx::{
     MdPalette, PaletteAssetCategoryV1, PaletteAssetOriginV1, PaletteAssignmentPlanV3,
-    PaletteTileRegionV1, ScenePaletteRequestV3, bgr9_weighted_distance_sq,
-    plan_scene_palettes_v3,
+    PaletteTileRegionV1, ScenePaletteRequestV3, bgr9_weighted_distance_sq, plan_scene_palettes_v3,
 };
 use sgd_maker_md_ir::IrDocument;
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -125,9 +124,7 @@ fn remap_tile_colors(
             .enumerate()
             .skip(1)
             .take(palette.used_colors.saturating_sub(1))
-            .map(|(index, target)| {
-                (index, bgr9_weighted_distance_sq(source_color, *target))
-            })
+            .map(|(index, target)| (index, bgr9_weighted_distance_sq(source_color, *target)))
             .min_by_key(|(index, color_distance)| (*color_distance, *index))
             .ok_or("battle palette bank has no opaque colors")?;
         color_indices.push((source_color, color_index as u8));
@@ -147,9 +144,7 @@ fn rebase_palette_plan_to_battle_banks(
 ) -> Result<(), String> {
     if palettes.len() != 4
         || palettes.iter().any(|palette| {
-            palette.used_colors == 0
-                || palette.used_colors > 16
-                || palette.colors[0] != 0
+            palette.used_colors == 0 || palette.used_colors > 16 || palette.colors[0] != 0
         })
     {
         return Err("battle palette report must contain four valid BGR9 palettes".to_owned());
@@ -193,8 +188,7 @@ fn rebase_palette_plan_to_battle_banks(
                 });
             }
         }
-        let candidate =
-            best.ok_or("animation sprite chunk has no common allowed palette bank")?;
+        let candidate = best.ok_or("animation sprite chunk has no common allowed palette bank")?;
         bank_by_chunk.insert(chunk, candidate.bank);
     }
 
@@ -224,11 +218,19 @@ fn sha256(bytes: &[u8]) -> String {
 
 fn write_gzip_blob(path: PathBuf, raw: &[u8]) -> Result<BlobDescriptor, String> {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-    encoder.write_all(raw).map_err(|e| format!("gzip {}: {e}", path.display()))?;
-    let stored = encoder.finish().map_err(|e| format!("finish gzip {}: {e}", path.display()))?;
+    encoder
+        .write_all(raw)
+        .map_err(|e| format!("gzip {}: {e}", path.display()))?;
+    let stored = encoder
+        .finish()
+        .map_err(|e| format!("finish gzip {}: {e}", path.display()))?;
     fs::write(&path, &stored).map_err(|e| format!("write {}: {e}", path.display()))?;
     Ok(BlobDescriptor {
-        file: path.file_name().and_then(|name| name.to_str()).ok_or("blob path has no UTF-8 file name")?.to_owned(),
+        file: path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("blob path has no UTF-8 file name")?
+            .to_owned(),
         codec: "gzip",
         raw_bytes: raw.len(),
         raw_sha256: sha256(raw),
@@ -271,9 +273,7 @@ fn main() -> Result<(), String> {
             "--project-dir" => project = args.next().map(PathBuf::from),
             "--rtp-dir" => rtp.push(args.next().ok_or("--rtp-dir requires path")?.into()),
             "--output" => output = args.next().map(PathBuf::from),
-            "--battle-palette-report" => {
-                battle_palette_report = args.next().map(PathBuf::from)
-            }
+            "--battle-palette-report" => battle_palette_report = args.next().map(PathBuf::from),
             "--fail-on-sat-over-budget" => enforce_sat_budget = true,
             "--help" | "-h" => {
                 println!(
@@ -389,10 +389,14 @@ fn main() -> Result<(), String> {
                         | (PaletteAssetCategoryV1::Battle2, AssetCategory::Battle2)
                 );
                 let origin_matches = match (&asset.origin, &image.origin) {
-                    (PaletteAssetOriginV1::Project, sgd_maker_md_assets::AssetOrigin::ProjectLocal) => true,
-                    (PaletteAssetOriginV1::Rtp { root_index }, sgd_maker_md_assets::AssetOrigin::RtpRoot(actual)) => {
-                        *root_index as usize == *actual
-                    }
+                    (
+                        PaletteAssetOriginV1::Project,
+                        sgd_maker_md_assets::AssetOrigin::ProjectLocal,
+                    ) => true,
+                    (
+                        PaletteAssetOriginV1::Rtp { root_index },
+                        sgd_maker_md_assets::AssetOrigin::RtpRoot(actual),
+                    ) => *root_index as usize == *actual,
                     _ => false,
                 };
                 if category_matches
@@ -411,28 +415,68 @@ fn main() -> Result<(), String> {
             compile_animation_atlas_pal02(applied, &banks, &palette_banks)
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let transform_bank =
-        compile_transform_variants(&mut compiled, &scene_images, &pal02_plan.palettes, 12_288)?;
-    let memory = plan_animation_memory(&atlases, &compiled)?;
+    // The runtime reserves bit 15 as the variant-bank tag and serializes the
+    // remaining 15 bits as the tile index. This is a format limit, not a claim
+    // that all variants fit in VRAM simultaneously; frames upload only needed tiles.
+    const MAX_TRANSFORM_VARIANT_TILES: usize = 0x7FFF;
+    let transform_bank = compile_transform_variants(
+        &mut compiled,
+        &scene_images,
+        &pal02_plan.palettes,
+        MAX_TRANSFORM_VARIANT_TILES,
+    )?;
+    let mut memory = plan_animation_memory(&atlases, &compiled)?;
+    memory.transform_variant_tile_bytes = transform_bank
+        .tiles_4bpp
+        .len()
+        .checked_mul(32)
+        .ok_or("transform variant ROM size overflow")?;
+    memory.transform_variant_reference_bytes = transform_bank
+        .tile_refs
+        .len()
+        .checked_mul(4)
+        .ok_or("transform variant reference ROM size overflow")?;
+    memory.rom_bytes = memory
+        .rom_bytes
+        .checked_add(memory.transform_variant_tile_bytes)
+        .and_then(|bytes| bytes.checked_add(memory.transform_variant_reference_bytes))
+        .ok_or("animation ROM size overflow including transform variants")?;
     validate_sat_budget(
         enforce_sat_budget,
         memory.estimated_palette_split_sprite_entries_per_animation_frame,
         memory.sat_entry_limit,
     )?;
-    let output_parent = output.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-    fs::create_dir_all(output_parent).map_err(|e| format!("create {}: {e}", output_parent.display()))?;
-    let stem = output.file_stem().and_then(|value| value.to_str()).ok_or("output file name is not UTF-8")?;
+    let output_parent = output
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    fs::create_dir_all(output_parent)
+        .map_err(|e| format!("create {}: {e}", output_parent.display()))?;
+    let stem = output
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .ok_or("output file name is not UTF-8")?;
     let mut compact_atlases = Vec::with_capacity(atlases.len());
     for (index, atlas) in atlases.into_iter().enumerate() {
-        let tile_raw = atlas.tiles_4bpp.iter().flat_map(|tile| tile.iter().copied()).collect::<Vec<_>>();
+        let tile_raw = atlas
+            .tiles_4bpp
+            .iter()
+            .flat_map(|tile| tile.iter().copied())
+            .collect::<Vec<_>>();
         let mut refs_raw = Vec::with_capacity(atlas.tile_refs.len() * 4);
         for tile_ref in &atlas.tile_refs {
             refs_raw.extend_from_slice(&tile_ref.tile_index.to_le_bytes());
             refs_raw.push(tile_ref.palette_index);
             refs_raw.push(u8::from(tile_ref.h_flip) | (u8::from(tile_ref.v_flip) << 1));
         }
-        let tile_blob = write_gzip_blob(output_parent.join(format!("{stem}-atlas-{index:03}.tiles.gz")), &tile_raw)?;
-        let refs_blob = write_gzip_blob(output_parent.join(format!("{stem}-atlas-{index:03}.refs.gz")), &refs_raw)?;
+        let tile_blob = write_gzip_blob(
+            output_parent.join(format!("{stem}-atlas-{index:03}.tiles.gz")),
+            &tile_raw,
+        )?;
+        let refs_blob = write_gzip_blob(
+            output_parent.join(format!("{stem}-atlas-{index:03}.refs.gz")),
+            &refs_raw,
+        )?;
         compact_atlases.push(CompactAtlas {
             family: atlas.family,
             asset_name: atlas.asset_name,
@@ -458,18 +502,26 @@ fn main() -> Result<(), String> {
         var_refs_raw.push(tile_ref.palette_index);
         var_refs_raw.push(u8::from(tile_ref.h_flip) | (u8::from(tile_ref.v_flip) << 1));
     }
-    let var_tile_blob =
-        write_gzip_blob(output_parent.join(format!("{stem}-variants.tiles.gz")), &var_tile_raw)?;
-    let var_refs_blob =
-        write_gzip_blob(output_parent.join(format!("{stem}-variants.refs.gz")), &var_refs_raw)?;
+    let var_tile_blob = write_gzip_blob(
+        output_parent.join(format!("{stem}-variants.tiles.gz")),
+        &var_tile_raw,
+    )?;
+    let var_refs_blob = write_gzip_blob(
+        output_parent.join(format!("{stem}-variants.refs.gz")),
+        &var_refs_raw,
+    )?;
     let transform_variants = CompactTransformVariants {
         variants: transform_bank.variants,
         unique_tile_count: transform_bank.tiles_4bpp.len(),
         tile_blob: var_tile_blob,
         refs_blob: var_refs_blob,
     };
-    let pal02_raw = serde_json::to_vec(&(&pal02_request, &pal02_plan)).map_err(|e| e.to_string())?;
-    let pal02_blob = write_gzip_blob(output_parent.join(format!("{stem}-pal02.json.gz")), &pal02_raw)?;
+    let pal02_raw =
+        serde_json::to_vec(&(&pal02_request, &pal02_plan)).map_err(|e| e.to_string())?;
+    let pal02_blob = write_gzip_blob(
+        output_parent.join(format!("{stem}-pal02.json.gz")),
+        &pal02_raw,
+    )?;
     let manifest = Manifest {
         schema_version: "sgd.md09_compiled_animation_manifest.v2",
         project_id: document.source.project_id.clone(),
@@ -508,9 +560,7 @@ fn main() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        parse_ir_document_json, rebase_palette_plan_to_battle_banks, validate_sat_budget,
-    };
+    use super::{parse_ir_document_json, rebase_palette_plan_to_battle_banks, validate_sat_budget};
     use sgd_maker_md_gfx::{
         MdPalette, PaletteAssetCategoryV1, PaletteAssetIdentityV1, PaletteAssetOriginV1,
         PaletteConstraintsV1, PaletteTileIdentityV1, PaletteTileRegionV1,

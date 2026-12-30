@@ -2,7 +2,7 @@
   "schema_version": "sgd.md09_asset_manifest.v1",
   "stage": "MD09.01",
   "source_project": "SGD Maker QA Fixture",
-  "ldb_sha256": "f5a4d9cc77b3476f396aa700e16f161eeac29cc2b0df5ef32352f74b30885cde",
+  "ldb_sha256": "00eeb8fd368aef253dc955ccfe5efbb5b070ae6a1048ff2710812e0f3a5029c6",
   "resolved": 206,
   "missing": 0,
   "assets": [

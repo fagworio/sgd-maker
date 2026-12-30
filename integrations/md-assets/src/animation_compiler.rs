@@ -290,12 +290,19 @@ pub struct CompiledAnimationAtlas {
 pub struct AnimationMemoryPlan {
     pub atlas_count: usize,
     pub unique_tiles: usize,
-    /// Minimum raw ROM payload for unique 4bpp tiles plus one packed 4-byte
-    /// lookup reference per source tile. Does not include sequence metadata.
+    /// Minimum raw ROM payload for atlas tiles plus packed four-byte atlas
+    /// references. The CLI adds transform-bank tile/reference bytes before it
+    /// serializes the final manifest. Does not include sequence metadata.
     pub rom_bytes: usize,
     pub atlas_tile_bytes: usize,
     pub atlas_reference_count: usize,
     pub atlas_reference_bytes: usize,
+    /// Raw ROM payload for transformed 4bpp tiles, loaded from ROM on demand.
+    #[serde(default)]
+    pub transform_variant_tile_bytes: usize,
+    /// Raw four-byte tile lookup references for transform variants.
+    #[serde(default)]
+    pub transform_variant_reference_bytes: usize,
     pub vram_bytes: usize,
     pub vram_capacity_bytes: usize,
     pub vram_fits_if_resident: bool,
@@ -443,22 +450,32 @@ pub fn plan_animation_memory(
                     continue;
                 };
                 let family = animation.asset_family.ok_or_else(|| {
-                    format!("animation {} frame {frame_index} has cell graphics without asset family", animation.id)
+                    format!(
+                        "animation {} frame {frame_index} has cell graphics without asset family",
+                        animation.id
+                    )
                 })?;
                 let asset_name = animation.asset_name.as_deref().ok_or_else(|| {
-                    format!("animation {} frame {frame_index} has cell graphics without asset name", animation.id)
+                    format!(
+                        "animation {} frame {frame_index} has cell graphics without asset name",
+                        animation.id
+                    )
                 })?;
                 let atlas = atlases
                     .iter()
                     .find(|atlas| atlas.family == family && atlas.asset_name == asset_name)
                     .ok_or_else(|| {
-                        format!("animation {} frame {frame_index} has no compiled atlas for {:?}/{}", animation.id, family, asset_name)
+                        format!(
+                            "animation {} frame {frame_index} has no compiled atlas for {:?}/{}",
+                            animation.id, family, asset_name
+                        )
                     })?;
                 let tile_width = usize::from(graphics.width / 8);
                 let tile_height = usize::from(graphics.height / 8);
                 let cell_columns = usize::from(graphics.tile_columns);
                 let sheet_columns = usize::from(graphics.sheet_tile_columns);
-                if tile_width != cell_columns || sheet_columns == 0 || cell_columns > sheet_columns {
+                if tile_width != cell_columns || sheet_columns == 0 || cell_columns > sheet_columns
+                {
                     return Err(format!(
                         "animation {} frame {frame_index} has invalid cell tile geometry",
                         animation.id
@@ -509,10 +526,13 @@ pub fn plan_animation_memory(
                 }
             }
             estimated_palette_split_sprite_entries_per_animation_frame =
-                estimated_palette_split_sprite_entries_per_animation_frame.max(palette_split_entries);
+                estimated_palette_split_sprite_entries_per_animation_frame
+                    .max(palette_split_entries);
             max_nontransparent_tile_sprites_per_animation_frame =
-                max_nontransparent_tile_sprites_per_animation_frame.max(nontransparent_tile_entries);
-            peak_frame_unique_tile_count = peak_frame_unique_tile_count.max(frame_unique_tiles.len());
+                max_nontransparent_tile_sprites_per_animation_frame
+                    .max(nontransparent_tile_entries);
+            peak_frame_unique_tile_count =
+                peak_frame_unique_tile_count.max(frame_unique_tiles.len());
         }
     }
     let peak_frame_unique_tile_bytes = peak_frame_unique_tile_count
@@ -534,6 +554,8 @@ pub fn plan_animation_memory(
         atlas_tile_bytes,
         atlas_reference_count,
         atlas_reference_bytes,
+        transform_variant_tile_bytes: 0,
+        transform_variant_reference_bytes: 0,
         vram_bytes,
         vram_capacity_bytes,
         vram_fits_if_resident,
@@ -553,8 +575,8 @@ pub fn plan_animation_memory(
         sat_entry_limit,
         scanline_sprite_limit: crate::optimizer::MD_MAX_SPRITES_PER_SCANLINE,
         scanline_sprite_pixel_limit: crate::optimizer::MD_MAX_SPRITE_PIXELS_PER_SCANLINE,
-        palette_split_sat_estimate_fits:
-            estimated_palette_split_sprite_entries_per_animation_frame <= sat_entry_limit,
+        palette_split_sat_estimate_fits: estimated_palette_split_sprite_entries_per_animation_frame
+            <= sat_entry_limit,
     })
 }
 
@@ -874,13 +896,19 @@ pub fn compile_animations(document: &IrDocument) -> Result<CompiledAnimationSet,
         if !ids.insert(animation.id) {
             return Err(format!("duplicate animation id {}", animation.id));
         }
-        if animation.scope.is_some_and(|scope| !(0..=1).contains(&scope)) {
+        if animation
+            .scope
+            .is_some_and(|scope| !(0..=1).contains(&scope))
+        {
             return Err(format!(
                 "animation {} has unsupported scope {:?}; expected enum value 0 or 1",
                 animation.id, animation.scope
             ));
         }
-        if animation.position.is_some_and(|position| !(0..=2).contains(&position)) {
+        if animation
+            .position
+            .is_some_and(|position| !(0..=2).contains(&position))
+        {
             return Err(format!(
                 "animation {} has invalid Y position {:?}; expected enum value 0, 1, or 2",
                 animation.id, animation.position
@@ -904,7 +932,9 @@ pub fn compile_animations(document: &IrDocument) -> Result<CompiledAnimationSet,
                         animation.id, frame_index
                     ));
                 }
-                if let Some(cell_id) = cell.cell_id && cell_id < 0 {
+                if let Some(cell_id) = cell.cell_id
+                    && cell_id < 0
+                {
                     return Err(format!(
                         "animation {} frame {} has negative cell index {cell_id}",
                         animation.id, frame_index
@@ -923,9 +953,11 @@ pub fn compile_animations(document: &IrDocument) -> Result<CompiledAnimationSet,
                             animation.id, frame_index
                         )
                     })?;
-                    Some(animation_cell_graphics_ref(cell_id, category).map_err(|error| {
-                        format!("animation {} frame {}: {error}", animation.id, frame_index)
-                    })?)
+                    Some(
+                        animation_cell_graphics_ref(cell_id, category).map_err(|error| {
+                            format!("animation {} frame {}: {error}", animation.id, frame_index)
+                        })?,
+                    )
                 } else {
                     None
                 };
@@ -1073,11 +1105,13 @@ fn compile_animation_references(document: &IrDocument) -> CompiledAnimationRefer
             .items
             .iter()
             .filter_map(|item| {
-                item.equipment_stats.as_ref().map(|stats| ItemAnimationReference {
-                    item_id: item.id,
-                    animation_id: stats.animation_id,
-                    weapon_animation: stats.weapon_animation,
-                })
+                item.equipment_stats
+                    .as_ref()
+                    .map(|stats| ItemAnimationReference {
+                        item_id: item.id,
+                        animation_id: stats.animation_id,
+                        weapon_animation: stats.weapon_animation,
+                    })
             })
             .collect(),
         skills: document
@@ -1132,8 +1166,8 @@ mod tests {
     use super::*;
     use sgd_maker_md_ir::{
         IrActor, IrAnimation, IrAnimationCellData, IrAnimationFrame, IrAnimationTiming,
-        IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon, IrClass,
-        IrDocument, IrEnemy, IrProjectMetadata, IrSkill, IrState, IrTroop, IrTroopMember,
+        IrBattlerAnimation, IrBattlerAnimationPose, IrBattlerAnimationWeapon, IrClass, IrDocument,
+        IrEnemy, IrProjectMetadata, IrSkill, IrState, IrTroop, IrTroopMember,
     };
 
     fn fixture() -> IrDocument {
@@ -1192,7 +1226,10 @@ mod tests {
 
     fn opaque_animation_atlas(document: &IrDocument) -> Vec<CompiledAnimationAtlas> {
         let animation = &document.animations[0];
-        let family = animation_asset_category(animation.large, animation.animation_name.as_deref().unwrap());
+        let family = animation_asset_category(
+            animation.large,
+            animation.animation_name.as_deref().unwrap(),
+        );
         let (width, height) = animation_sheet_dimensions(family);
         let tile_count = width / 8 * height / 8;
         vec![CompiledAnimationAtlas {
@@ -1380,6 +1417,93 @@ mod tests {
         );
     }
 
+    fn write_indexed_png(path: &std::path::Path, width: u32, height: u32) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let file = std::fs::File::create(path).unwrap();
+        let mut encoder = png::Encoder::new(file, width, height);
+        encoder.set_color(png::ColorType::Indexed);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_palette(vec![0, 0, 0, 220, 96, 32]);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(&vec![1; (width * height) as usize])
+            .unwrap();
+    }
+
+    #[test]
+    fn battle2_resolves_640_sheet_and_compiles_5_by_5_cell_stride() {
+        let root = std::env::temp_dir().join(format!(
+            "sgd_md09_battle2_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        write_indexed_png(&root.join("Battle2/large_spell.png"), 640, 640);
+        write_indexed_png(&root.join("Battle2/fire.png"), 640, 640);
+        let resolver = ResourceResolver::new(&root, vec![]);
+
+        let mut document = fixture();
+        document.animations[0].large = Some(true);
+        document.animations[0].animation_name = Some("large_spell".into());
+        document.animations[0].frames[0].cells = [0, 4, 5, 20, 24]
+            .into_iter()
+            .map(|cell_id| IrAnimationCellData {
+                valid: Some(1),
+                cell_id: Some(cell_id),
+                ..Default::default()
+            })
+            .collect();
+        let resolved = resolve_animation_graphics(&document, &resolver).unwrap();
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].family, AssetCategory::Battle2);
+        assert_eq!((resolved[0].width, resolved[0].height), (640, 640));
+        let selected_asset = resolver
+            .resolve(AssetCategory::Battle2, "large_spell")
+            .unwrap();
+        assert!(
+            selected_asset
+                .resolved_path
+                .ends_with("Battle2/large_spell.png")
+        );
+
+        let compiled = compile_animations(&document).unwrap();
+        let animation = &compiled.animations[0];
+        assert_eq!(animation.asset_family, Some(AssetCategory::Battle2));
+        let expected = [
+            (0, 0, 0),
+            (512, 0, 64),
+            (0, 128, 1280),
+            (0, 512, 5120),
+            (512, 512, 5184),
+        ];
+        for (cell, (source_x, source_y, first_source_tile)) in
+            animation.frames[0].cells.iter().zip(expected)
+        {
+            let graphics = cell.graphics.as_ref().unwrap();
+            assert_eq!(graphics.width, 128);
+            assert_eq!(graphics.height, 128);
+            assert_eq!(graphics.sheet_tile_columns, 80);
+            assert_eq!(graphics.tile_columns, 16);
+            assert_eq!(
+                (
+                    graphics.source_x,
+                    graphics.source_y,
+                    graphics.first_source_tile
+                ),
+                (source_x, source_y, first_source_tile)
+            );
+        }
+
+        let mut prefixed_document = fixture();
+        prefixed_document.animations[0].animation_name = Some("Battle2/fire".into());
+        let prefixed = resolve_animation_graphics(&prefixed_document, &resolver).unwrap();
+        assert_eq!(prefixed[0].family, AssetCategory::Battle2);
+        assert_eq!((prefixed[0].width, prefixed[0].height), (640, 640));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn rejects_invalid_animation_scope_and_position_enums() {
         let mut document = fixture();
@@ -1412,7 +1536,10 @@ mod tests {
         assert_eq!(graphics.first_source_tile, 720);
         assert_eq!(graphics.sheet_tile_columns, 60);
         assert_eq!(graphics.tile_columns, 12);
-        assert_eq!(graphics.first_source_tile + u32::from(graphics.sheet_tile_columns), 780);
+        assert_eq!(
+            graphics.first_source_tile + u32::from(graphics.sheet_tile_columns),
+            780
+        );
     }
 
     #[test]
@@ -1442,27 +1569,54 @@ mod tests {
         assert_eq!(plan.atlas_tile_bytes, atlas[0].deduplicated_tile_count * 32);
         assert_eq!(plan.atlas_reference_count, atlas[0].tile_refs.len());
         assert_eq!(plan.atlas_reference_bytes, atlas[0].tile_refs.len() * 4);
-        assert_eq!(plan.rom_bytes, plan.atlas_tile_bytes + plan.atlas_reference_bytes);
+        assert_eq!(
+            plan.rom_bytes,
+            plan.atlas_tile_bytes + plan.atlas_reference_bytes
+        );
         assert_eq!(plan.vram_bytes, plan.atlas_tile_bytes);
-        assert_eq!(plan.vram_capacity_bytes, crate::optimizer::MD_MAX_VRAM_BYTES);
-        assert_eq!(plan.vram_fits_if_resident, plan.vram_bytes <= plan.vram_capacity_bytes);
+        assert_eq!(
+            plan.vram_capacity_bytes,
+            crate::optimizer::MD_MAX_VRAM_BYTES
+        );
+        assert_eq!(
+            plan.vram_fits_if_resident,
+            plan.vram_bytes <= plan.vram_capacity_bytes
+        );
         assert!(plan.peak_frame_unique_tile_count > 0);
-        assert_eq!(plan.peak_frame_unique_tile_bytes, plan.peak_frame_unique_tile_count * 32);
+        assert_eq!(
+            plan.peak_frame_unique_tile_bytes,
+            plan.peak_frame_unique_tile_count * 32
+        );
         assert_eq!(plan.cram_capacity_bytes, 4 * 16 * 2);
         assert_eq!(plan.cram_fits, plan.cram_bytes <= plan.cram_capacity_bytes);
-        assert_eq!(plan.dma_limit_bytes_per_frame, crate::optimizer::MD_VBLANK_DMA_BYTES_PER_FRAME);
+        assert_eq!(
+            plan.dma_limit_bytes_per_frame,
+            crate::optimizer::MD_VBLANK_DMA_BYTES_PER_FRAME
+        );
         assert_eq!(
             plan.dma_frames_for_full_upload,
             plan.vram_bytes.div_ceil(plan.dma_limit_bytes_per_frame)
         );
-        assert_eq!(plan.full_upload_fits_single_frame, plan.vram_bytes <= plan.dma_limit_bytes_per_frame);
-        assert_eq!(plan.scanline_sprite_limit, crate::optimizer::MD_MAX_SPRITES_PER_SCANLINE);
+        assert_eq!(
+            plan.full_upload_fits_single_frame,
+            plan.vram_bytes <= plan.dma_limit_bytes_per_frame
+        );
+        assert_eq!(
+            plan.scanline_sprite_limit,
+            crate::optimizer::MD_MAX_SPRITES_PER_SCANLINE
+        );
         assert_eq!(
             plan.scanline_sprite_pixel_limit,
             crate::optimizer::MD_MAX_SPRITE_PIXELS_PER_SCANLINE
         );
-        assert_eq!(plan.estimated_palette_split_sprite_entries_per_animation_frame, 9);
-        assert_eq!(plan.max_nontransparent_tile_sprites_per_animation_frame, 144);
+        assert_eq!(
+            plan.estimated_palette_split_sprite_entries_per_animation_frame,
+            9
+        );
+        assert_eq!(
+            plan.max_nontransparent_tile_sprites_per_animation_frame,
+            144
+        );
         assert_eq!(plan.sat_bytes_per_animation_frame, 72);
         assert_eq!(plan.work_ram_sat_staging_bytes_if_compact, 72);
         assert_eq!(plan.sat_entry_limit, 80);
@@ -1475,9 +1629,18 @@ mod tests {
         let atlas = opaque_animation_atlas(&document);
         let compiled = compile_animations(&document).unwrap();
         let plan = plan_animation_memory(&atlas, &compiled).unwrap();
-        assert_eq!(plan.estimated_palette_split_sprite_entries_per_animation_frame, 81);
-        assert_eq!(plan.max_nontransparent_tile_sprites_per_animation_frame, 1_296);
-        assert_eq!(plan.peak_frame_unique_tile_count, baseline_peak_frame_unique_tile_count);
+        assert_eq!(
+            plan.estimated_palette_split_sprite_entries_per_animation_frame,
+            81
+        );
+        assert_eq!(
+            plan.max_nontransparent_tile_sprites_per_animation_frame,
+            1_296
+        );
+        assert_eq!(
+            plan.peak_frame_unique_tile_count,
+            baseline_peak_frame_unique_tile_count
+        );
         assert_eq!(plan.sat_bytes_per_animation_frame, 648);
         assert!(!plan.palette_split_sat_estimate_fits);
     }
@@ -1491,8 +1654,14 @@ mod tests {
 
         let plan = plan_animation_memory(&atlas, &compiled).unwrap();
 
-        assert_eq!(plan.estimated_palette_split_sprite_entries_per_animation_frame, 10);
-        assert_eq!(plan.max_nontransparent_tile_sprites_per_animation_frame, 144);
+        assert_eq!(
+            plan.estimated_palette_split_sprite_entries_per_animation_frame,
+            10
+        );
+        assert_eq!(
+            plan.max_nontransparent_tile_sprites_per_animation_frame,
+            144
+        );
     }
 
     #[test]
@@ -1698,10 +1867,132 @@ mod tests {
         assert_eq!(gray[0], gray[1]);
         assert_eq!(gray[1], gray[2]);
 
-        let (scaled, sw, sh) = super::scale_indexed_cell_nearest_centered(&vec![1u8; 96 * 96], 96, 96, 50);
+        let (scaled, sw, sh) =
+            super::scale_indexed_cell_nearest_centered(&vec![1u8; 96 * 96], 96, 96, 50);
         assert_eq!((sw, sh), (48, 48));
         assert_eq!(scaled.len(), 48 * 48);
         assert!(scaled.iter().all(|&p| p == 1));
+    }
+
+    #[test]
+    fn classifies_neutral_invisible_and_non_neutral_cell_transforms() {
+        let mut document = fixture();
+        document.animations[0].frames[0].cells = vec![
+            IrAnimationCellData {
+                valid: Some(1),
+                cell_id: Some(0),
+                zoom: Some(100),
+                tone_red: Some(100),
+                tone_green: Some(100),
+                tone_blue: Some(100),
+                tone_gray: Some(100),
+                ..Default::default()
+            },
+            IrAnimationCellData {
+                valid: Some(1),
+                cell_id: Some(0),
+                zoom: Some(0),
+                ..Default::default()
+            },
+            IrAnimationCellData {
+                valid: Some(1),
+                cell_id: Some(0),
+                zoom: Some(80),
+                ..Default::default()
+            },
+            IrAnimationCellData {
+                valid: Some(1),
+                cell_id: Some(0),
+                zoom: Some(100),
+                tone_red: Some(150),
+                ..Default::default()
+            },
+        ];
+        let mut compiled = compile_animations(&document).unwrap();
+        let mut palette = [0u16; 16];
+        palette[1] = sgd_maker_md_gfx::rgb_to_md_bgr9(220, 96, 32);
+        palette[2] = sgd_maker_md_gfx::rgb_to_md_bgr9(32, 64, 220);
+        let battle_palettes = (0..4)
+            .map(|_| sgd_maker_md_gfx::MdPalette {
+                colors: palette,
+                used_colors: 3,
+            })
+            .collect::<Vec<_>>();
+        let mut indices = vec![1; 480 * 480];
+        for y in 0..96 {
+            indices[y * 480 + 8..y * 480 + 16].fill(2);
+        }
+        let image = DecodedAssetImage {
+            category: AssetCategory::Battle,
+            name: "spell".into(),
+            width: 480,
+            height: 480,
+            palette_rgb: vec![[0, 0, 0], [220, 96, 32], [32, 64, 220]],
+            indices,
+            origin: crate::AssetOrigin::ProjectLocal,
+            source_path: "Battle/spell.png".into(),
+            source_sha256: "synthetic-transform-fixture".into(),
+        };
+
+        let bank = compile_transform_variants(
+            &mut compiled,
+            std::slice::from_ref(&image),
+            &battle_palettes,
+            1_000,
+        )
+        .unwrap();
+
+        let cells = &compiled.animations[0].frames[0].cells;
+        assert_eq!(
+            cells[0].variant_index, None,
+            "neutral transforms use the base atlas"
+        );
+        assert_eq!(cells[1].variant_index, None, "zero zoom is invisible");
+        let zoom_variant = cells[2].variant_index.unwrap();
+        let tone_variant = cells[3].variant_index.unwrap();
+        assert_ne!(zoom_variant, tone_variant);
+        assert_eq!(bank.variants.len(), 2);
+        assert_eq!(bank.variants[zoom_variant as usize].zoom_bucket, 75);
+        assert_eq!(bank.variants[zoom_variant as usize].tone, [100; 4]);
+        assert_eq!(bank.variants[tone_variant as usize].zoom_bucket, 100);
+        assert_eq!(
+            bank.variants[tone_variant as usize].tone,
+            [150, 100, 100, 100]
+        );
+        assert!(!bank.tiles_4bpp.is_empty());
+        assert!(!bank.tile_refs.is_empty());
+
+        let mut over_budget = compile_animations(&document).unwrap();
+        let error = compile_transform_variants(
+            &mut over_budget,
+            std::slice::from_ref(&image),
+            &battle_palettes,
+            0,
+        )
+        .unwrap_err();
+        assert!(error.contains("exceeds the transform tile budget 0"));
+        assert!(
+            over_budget.animations[0].frames[0]
+                .cells
+                .iter()
+                .all(|cell| cell.variant_index.is_none())
+        );
+
+        let mut mid_variant_budget = compile_animations(&document).unwrap();
+        let error = compile_transform_variants(
+            &mut mid_variant_budget,
+            std::slice::from_ref(&image),
+            &battle_palettes,
+            1,
+        )
+        .unwrap_err();
+        assert!(error.contains("exceeds the transform tile budget 1"));
+        assert!(
+            mid_variant_budget.animations[0].frames[0]
+                .cells
+                .iter()
+                .all(|cell| cell.variant_index.is_none())
+        );
     }
 }
 
@@ -1754,7 +2045,8 @@ pub fn scale_indexed_cell_nearest_centered(
     let dst_h = ((src_h * z / 100).clamp(8, 144)).div_ceil(8) * 8;
     let mut dst = vec![0u8; dst_w * dst_h];
     for dy in 0..dst_h {
-        let sy_rel = ((dy as isize - (dst_h as isize) / 2) * 100) / (z as isize) + (src_h as isize) / 2;
+        let sy_rel =
+            ((dy as isize - (dst_h as isize) / 2) * 100) / (z as isize) + (src_h as isize) / 2;
         if sy_rel < 0 || sy_rel >= src_h as isize {
             continue;
         }
@@ -1845,8 +2137,18 @@ pub fn compile_transform_variants(
                     cell.variant_index = Some(existing_idx);
                     continue;
                 }
-                if variants.len() >= u16::MAX as usize || tiles_4bpp.len() >= max_variant_tiles {
-                    continue;
+                if variants.len() >= u16::MAX as usize {
+                    return Err(format!(
+                        "animation {} exceeds the maximum transform variant count {}",
+                        anim.id,
+                        u16::MAX
+                    ));
+                }
+                if tiles_4bpp.len() >= max_variant_tiles {
+                    return Err(format!(
+                        "animation {} cell {} exceeds the transform tile budget {}",
+                        anim.id, gfx.cell_id, max_variant_tiles
+                    ));
                 }
                 let sx0 = usize::from(gfx.source_x);
                 let sy0 = usize::from(gfx.source_y);
@@ -1865,7 +2167,6 @@ pub fn compile_transform_variants(
                 let trows = dh / 8;
                 let first_ref = tile_refs.len() as u32;
                 let mut local_refs = Vec::with_capacity(tcols * trows);
-                let mut budget_ok = true;
 
                 for ty in 0..trows {
                     for tx in 0..tcols {
@@ -1921,7 +2222,12 @@ pub fn compile_transform_variants(
                                             .skip(1)
                                             .take(pal.used_colors.saturating_sub(1))
                                             .map(|(i, &pc)| {
-                                                (i as u8, sgd_maker_md_gfx::bgr9_weighted_distance_sq(c, pc))
+                                                (
+                                                    i as u8,
+                                                    sgd_maker_md_gfx::bgr9_weighted_distance_sq(
+                                                        c, pc,
+                                                    ),
+                                                )
                                             })
                                             .min_by_key(|&(i, d)| (d, i))
                                             .unwrap_or((1, 0));
@@ -1939,15 +2245,18 @@ pub fn compile_transform_variants(
                         }
                         let tile_index = if let Some(&existing) = tile_dedup.get(&best_tile) {
                             existing
-                        } else if tiles_4bpp.len() < max_variant_tiles && tiles_4bpp.len() < 0x7FFFusize
+                        } else if tiles_4bpp.len() < max_variant_tiles
+                            && tiles_4bpp.len() < 0x7FFFusize
                         {
                             let idx = tiles_4bpp.len() as u16;
                             tiles_4bpp.push(best_tile);
                             tile_dedup.insert(best_tile, idx);
                             idx
                         } else {
-                            budget_ok = false;
-                            break;
+                            return Err(format!(
+                                "animation {} cell {} exceeds the transform tile budget {}",
+                                anim.id, gfx.cell_id, max_variant_tiles
+                            ));
                         };
                         local_refs.push(TileRef {
                             tile_index,
@@ -1956,12 +2265,6 @@ pub fn compile_transform_variants(
                             v_flip: false,
                         });
                     }
-                    if !budget_ok {
-                        break;
-                    }
-                }
-                if !budget_ok {
-                    continue;
                 }
                 let variant_idx = variants.len() as u16;
                 tile_refs.extend(local_refs);
