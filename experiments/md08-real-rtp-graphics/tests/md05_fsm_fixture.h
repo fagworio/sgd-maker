@@ -4,6 +4,7 @@
 #define MD05_MAX_PARTY 4
 #define MD05_MAX_ENEMIES 4
 #define MD05_MAX_ACTOR_SKILLS 8
+#define MD05_MAX_ACTOR_COMMANDS 6
 #define MD05_ATB_MAX 30000
 #define MD05_ACTOR_COUNT 4
 #define MD05_SKILL_COUNT 5
@@ -24,6 +25,8 @@ typedef struct {
     u8 super_guard;
     u8 skill_count;
     u16 skill_indices[MD05_MAX_ACTOR_SKILLS];
+    u8 cmd_count;
+    u8 cmd_kinds[MD05_MAX_ACTOR_COMMANDS];
 } Md05ActorSpec;
 
 typedef struct {
@@ -80,10 +83,10 @@ typedef struct {
 } Md05TroopSpec;
 
 static const Md05ActorSpec md05_actors[MD05_ACTOR_COUNT] = {
-    { "TestHero1", 100, 30, 20, 15, 18, 20, 95, 5, 0, 5, { 0, 1, 2, 3, 4 } },
-    { "TestHero2", 110, 35, 21, 16, 19, 21, 95, 5, 0, 5, { 0, 1, 2, 3, 4 } },
-    { "TestHero3", 120, 40, 22, 17, 20, 22, 95, 5, 0, 5, { 0, 1, 2, 3, 4 } },
-    { "TestHero4", 130, 45, 23, 18, 21, 23, 95, 5, 0, 5, { 0, 1, 2, 3, 4 } }
+    { "TestHero1", 100, 30, 20, 15, 18, 20, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 } },
+    { "TestHero2", 110, 35, 21, 16, 19, 21, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 } },
+    { "TestHero3", 120, 40, 22, 17, 20, 22, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 4, { 0, 1, 2, 3, 0, 0 } },
+    { "TestHero4", 130, 45, 23, 18, 21, 23, 95, 5, 0, 5, { 0, 1, 2, 3, 4 }, 3, { 0, 3, 2, 0, 0, 0 } }
 };
 
 static const Md05SkillSpec md05_skills[MD05_SKILL_COUNT] = {

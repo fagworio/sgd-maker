@@ -82,6 +82,25 @@ u16 battle_calc_skill_amount(const BattlerSlot *caster, const BattlerSlot *targe
     return (u16)base;
 }
 
+static void load_actor_commands(BattleContext *bc, u8 party_slot) {
+    if (!bc || party_slot >= MD05_MAX_PARTY || !bc->party[party_slot].active) return;
+    u16 spec_idx = bc->party[party_slot].spec_index;
+    if (spec_idx >= MD05_ACTOR_COUNT) return;
+    const Md05ActorSpec *a = &md05_actors[spec_idx];
+    if (a->cmd_count > 0 && a->cmd_count <= 6u) {
+        bc->actor_cmd_count = a->cmd_count;
+        for (u8 c = 0; c < a->cmd_count; c++) {
+            bc->actor_cmd_kinds[c] = a->cmd_kinds[c];
+        }
+    } else {
+        bc->actor_cmd_count = 4;
+        bc->actor_cmd_kinds[0] = ACT_ATTACK;
+        bc->actor_cmd_kinds[1] = ACT_SKILL;
+        bc->actor_cmd_kinds[2] = ACT_ITEM;
+        bc->actor_cmd_kinds[3] = ACT_DEFEND;
+    }
+}
+
 void battle_start_with_party(
     BattleContext *bc,
     u8 troop_index,
@@ -147,6 +166,7 @@ void battle_start_with_party(
         s->super_guard = a->super_guard;
         s->atb_gauge = 0;
     }
+    load_actor_commands(bc, 0);
 
     const Md05TroopSpec *tr = &md05_troops[bc->troop_index];
     for (u8 i = 0; i < tr->member_count && i < MD05_MAX_ENEMIES; i++) {
@@ -317,6 +337,7 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                         bc->state = BATTLE_EXECUTE_ACTION;
                         bc->timer_frames = 0;
                     } else {
+                        load_actor_commands(bc, i);
                         bc->state = BATTLE_PLAYER_MENU;
                         sprintf(bc->log_line, "%s ready! Choose cmd", s->name);
                     }

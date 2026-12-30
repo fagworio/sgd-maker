@@ -98,9 +98,17 @@ u16 battle_scene_md09_flash_color(
     u8 power
 );
 
+/* Pure composition budget validator (host-testable): enforces SAT 80 and scanline 20/320px even with 0 effects. */
+u8 battle_scene_validate_composition_budget(
+    const Md09SpriteTile *vdp_list,
+    u8 vdp_count,
+    u8 queue_overflow,
+    u8 *out_error
+);
 #if !defined(MD08_RUNTIME_HOST_TEST)
-void battle_scene_enter(RuntimeState *rt);
-/* Returns 1 when the battle finishes and requests returning to SCENE_EXPLORE. */
+/* Validates troop identity and loads battle VRAM before entering SCENE_BATTLE. Returns 1 on success, 0 on fail-closed abort. */
+u8 battle_scene_enter(RuntimeState *rt);
+/* Returns 1 when the battle finishes and requests returning to SCENE_EXPLORE, 2 for SCENE_GAMEOVER. */
 u8 battle_scene_step_frame(RuntimeState *rt, u16 joy);
 #endif
 

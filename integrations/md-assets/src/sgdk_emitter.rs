@@ -25,6 +25,8 @@ pub struct EncodedBattleSprite {
     pub width: usize,
     pub height: usize,
     pub first_chunk: usize,
+    pub first_tile: usize,
+    pub tile_count: usize,
     pub chunks: Vec<EncodedBattleSpriteChunk>,
 }
 
@@ -110,6 +112,7 @@ pub fn encode_battle_sprite(
             all_chunks.push(chunk);
         }
     }
+    let tile_count = tiles.len() - first_tile;
     let sprite_tiles = &tiles[first_tile..];
     assert_non_trivial_tiles(&format!("Monster/{}", image.name), sprite_tiles)?;
     Ok(EncodedBattleSprite {
@@ -117,6 +120,8 @@ pub fn encode_battle_sprite(
         width,
         height,
         first_chunk,
+        first_tile,
+        tile_count,
         chunks,
     })
 }
@@ -336,7 +341,7 @@ pub fn write_battle_sprite_tables_c(
     enemy_asset_for_enemy: &[usize],
 ) {
     out.push_str("typedef struct { u16 x_px; u16 y_px; u16 tile_offset; u8 width_tiles; u8 height_tiles; } Md08SpriteChunkSpec;\n");
-    out.push_str("typedef struct { u16 width_px; u16 height_px; u16 first_chunk; u8 chunk_count; } Md08EnemyAssetSpec;\n\n");
+    out.push_str("typedef struct { u16 width_px; u16 height_px; u16 first_chunk; u8 chunk_count; u16 first_tile; u16 tile_count; } Md08EnemyAssetSpec;\n\n");
     out.push_str(&format!(
         "#define MD08_BATTLE_ACTOR_COUNT {}\n",
         actor_assets.len()
@@ -377,11 +382,13 @@ pub fn write_battle_sprite_tables_c(
     out.push_str("static const Md08EnemyAssetSpec md08_enemy_assets[MD08_ENEMY_ASSET_COUNT] = {\n");
     for asset in enemy_assets {
         out.push_str(&format!(
-            "    {{ {}, {}, {}, {} }}, /* {} */\n",
+            "    {{ {}, {}, {}, {}, {}, {} }}, /* {} */\n",
             asset.width,
             asset.height,
             asset.first_chunk,
             asset.chunks.len(),
+            asset.first_tile,
+            asset.tile_count,
             asset.asset_name.replace("*/", "")
         ));
     }

@@ -697,6 +697,12 @@ static void test_battle_md09_sprite_composition(void) {
         vis100 += battle_scene_md09_transparency_visible(100, vb, 0);
     }
     assert(vis0 == 12 && vis25 == 9 && vis50 == 6 && vis75 == 3 && vis100 == 0);
+
+    /* Unconditional composition budget validation (even with 0 animation effects). */
+    u8 comp_err = MD09_ERR_NONE;
+    assert(battle_scene_validate_composition_budget(wide, 10, 0, &comp_err) == 1 && comp_err == MD09_ERR_NONE);
+    assert(battle_scene_validate_composition_budget(wide, 10, 1, &comp_err) == 0 && comp_err == MD09_ERR_SAT_BUDGET);
+    assert(battle_scene_validate_composition_budget(wide, 11, 0, &comp_err) == 0 && comp_err == MD09_ERR_SCANLINE);
 }
 
 int main(void) {

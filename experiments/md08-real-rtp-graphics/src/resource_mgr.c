@@ -860,8 +860,30 @@ u8 resource_load_title_vram(VdpResourceState *res) {
     return 1;
 }
 
-u8 resource_load_battle_vram(VdpResourceState *res) {
+u8 resource_load_battle_vram(VdpResourceState *res, u8 troop_index) {
     BattleVramLayout layout;
+    if (troop_index >= MD05_TROOP_COUNT) return 0;
+
+    /* Collect unique enemy assets required by the active troop for on-demand VRAM loading. */
+    u8 active_assets[MD05_MAX_ENEMIES];
+    u8 active_asset_count = 0;
+    u16 active_enemy_tiles = 0;
+    const Md05TroopSpec *tr = &md05_troops[troop_index];
+    for (u8 i = 0; i < tr->member_count && i < MD05_MAX_ENEMIES; i++) {
+        u16 eidx = tr->members[i].enemy_index;
+        if (eidx >= MD05_ENEMY_COUNT) return 0;
+        u8 aidx = md08_enemy_asset_for_enemy[eidx];
+        if (aidx >= MD08_ENEMY_ASSET_COUNT || aidx >= 32u) return 0;
+        u8 dup = 0;
+        for (u8 j = 0; j < active_asset_count; j++) {
+            if (active_assets[j] == aidx) { dup = 1; break; }
+        }
+        if (!dup) {
+            active_assets[active_asset_count++] = aidx;
+            active_enemy_tiles = (u16)(active_enemy_tiles + md08_enemy_assets[aidx].tile_count);
+        }
+    }
+
     u16 vram_limit = (u16)(TILE_USER_MAX_INDEX + 1u);
     if (vram_limit > MD_VRAM_BATTLE_TILE_DATA_LIMIT) {
         vram_limit = MD_VRAM_BATTLE_TILE_DATA_LIMIT;
@@ -871,7 +893,7 @@ u8 resource_load_battle_vram(VdpResourceState *res) {
         vram_limit,
         MD08_BG_TILE_COUNT,
         MD08_BATTLE_ACTOR_COUNT,
-        MD08_ENEMY_TILE_COUNT,
+        active_enemy_tiles,
         MD08_UI_TILE_COUNT,
         MD08_SYSTEM2_TILE_COUNT,
         MD09_MAX_FRAME_UNIQUE_TILES,
@@ -892,6 +914,7 @@ u8 resource_load_battle_vram(VdpResourceState *res) {
         res->last_battle_pose[i] = 255;
     }
     res->battle_enemy_vram_tile = layout.battle_enemy_vram_tile;
+    memset(res->battle_enemy_asset_vram_tile, 0, sizeof(res->battle_enemy_asset_vram_tile));
     res->md09_animation_vram_tile = layout.md09_vram_tile;
     res->md09_animation_vram_capacity = layout.md09_vram_capacity;
     res->md09_rendered_animation_id = 0xFFFFu;
@@ -911,7 +934,19 @@ u8 resource_load_battle_vram(VdpResourceState *res) {
     resource_telemetry_record_load_dma(&res->telemetry, (u16)(4u * MD_CRAM_PALETTE_BYTES));
 
     resource_load_tiles_staggered(res, md08_bg_tiles, layout.bg_vram_tile, MD08_BG_TILE_COUNT);
-    resource_load_tiles_staggered(res, md08_enemy_tiles, res->battle_enemy_vram_tile, MD08_ENEMY_TILE_COUNT);
+    u16 enemy_vram_cursor = res->battle_enemy_vram_tile;
+    for (u8 j = 0; j < active_asset_count; j++) {
+        u8 aidx = active_assets[j];
+        const Md08EnemyAssetSpec *asset = &md08_enemy_assets[aidx];
+        res->battle_enemy_asset_vram_tile[aidx] = enemy_vram_cursor;
+        resource_load_tiles_staggered(
+            res,
+            md08_enemy_tiles + asset->first_tile,
+            enemy_vram_cursor,
+            asset->tile_count
+        );
+        enemy_vram_cursor = (u16)(enemy_vram_cursor + asset->tile_count);
+    }
     resource_load_tiles_staggered(res, md08_ui_tiles, res->ui_vram_tile, MD08_UI_TILE_COUNT);
     resource_load_tiles_staggered(res, md08_system2_tiles, res->system2_vram_tile, MD08_SYSTEM2_TILE_COUNT);
     return 1;

@@ -233,6 +233,26 @@ u8 battle_scene_md09_scanline_budget_fits(
         placements, count, max_per_scanline, MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT);
 }
 
+u8 battle_scene_validate_composition_budget(
+    const Md09SpriteTile *vdp_list,
+    u8 vdp_count,
+    u8 queue_overflow,
+    u8 *out_error
+) {
+    if (queue_overflow || vdp_count > MD09_SPRITE_TILE_LIMIT) {
+        if (out_error) *out_error = MD09_ERR_SAT_BUDGET;
+        return 0;
+    }
+    if (!battle_scene_md09_global_scanline_budget_fits(
+            vdp_list, vdp_count, MD09_SPRITES_PER_SCANLINE_LIMIT,
+            MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT)) {
+        if (out_error) *out_error = MD09_ERR_SCANLINE;
+        return 0;
+    }
+    if (out_error) *out_error = MD09_ERR_NONE;
+    return 1;
+}
+
 s16 battle_scene_md09_shake_step(u8 ticks_left, s16 current_position) {
     static const s8 positions[32] = {
         0, -4, -6, -6, -2, 2, 5, 6, 4, 0, -3, -6, -6, -3, 1, 5,
@@ -612,6 +632,7 @@ static void render_battle_sprites(RuntimeState *rt) {
     /* Single canonical VDP composition list: validated AND emitted from the exact same array (zero silent truncation). */
     Md09SpriteTile vdp_list[MD09_SPRITE_TILE_LIMIT];
     u8 vdp_count = 0;
+    u8 base_overflow = 0;
 
     for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
         Md08BattleRect *r = &enemy_by_slot[i];
@@ -624,14 +645,17 @@ static void render_battle_sprites(RuntimeState *rt) {
         }
         s16 ex = (s16)(r->x + lunge + rt->resources.md09_screen_shake_position);
         const Md08EnemyAssetSpec *asset = &md08_enemy_assets[enemy_asset_by_slot[i]];
+        u16 asset_vram_base = rt->resources.battle_enemy_asset_vram_tile[enemy_asset_by_slot[i]];
         for (u8 c = 0; c < asset->chunk_count; c++) {
             const Md08SpriteChunkSpec *ch = &md08_enemy_sprite_chunks[asset->first_chunk + c];
             Md09SpriteTile sp = {
                 (s16)(ex + ch->x_px), (s16)(r->y + ch->y_px),
-                (u16)(rt->resources.battle_enemy_vram_tile + ch->tile_offset),
+                (u16)(asset_vram_base + (ch->tile_offset - asset->first_tile)),
                 ch->width_tiles, ch->height_tiles, PAL2, 0, 0, 0
             };
-            (void)battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &sp);
+            if (!battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &sp)) {
+                base_overflow = 1;
+            }
         }
     }
     for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
@@ -657,7 +681,9 @@ static void render_battle_sprites(RuntimeState *rt) {
             { (s16)(hx + 32), (s16)(r->y + 32), (u16)(ht + 32), 2, 2, PAL1, 0, 0, 0 }
         };
         for (u8 p = 0; p < 4u; p++) {
-            (void)battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &hparts[p]);
+            if (!battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &hparts[p])) {
+                base_overflow = 1;
+            }
         }
     }
     if (battle->state == BATTLE_TARGET_SELECT) {
@@ -677,14 +703,16 @@ static void render_battle_sprites(RuntimeState *rt) {
                 { (s16)(cx + 8), (s16)(cy + 8), (u16)(ct + 11), 1, 1, PAL3, 0, 0, 0 }
             };
             for (u8 p = 0; p < 4u; p++) {
-                (void)battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &cparts[p]);
+                if (!battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &cparts[p])) {
+                    base_overflow = 1;
+                }
             }
         }
     }
 
     u8 base_count = vdp_count;
     if (rt->resources.md09_frame_rendered && md09_animation_sprite_count > 0u) {
-        u8 sat_ok = 1;
+        u8 eff_overflow = base_overflow;
         for (u8 i = 0; i < md09_animation_sprite_count; i++) {
             Md09SpriteTile eff = md09_animation_sprite_tiles[i];
             if (!battle_scene_md09_transparency_visible(
@@ -693,26 +721,26 @@ static void render_battle_sprites(RuntimeState *rt) {
             }
             eff.x = (s16)(eff.x + rt->resources.md09_screen_shake_position);
             if (!battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &eff)) {
-                sat_ok = 0;
+                eff_overflow = 1;
                 break;
             }
         }
-        if (!sat_ok) {
+        u8 comp_err = MD09_ERR_NONE;
+        if (!battle_scene_validate_composition_budget(vdp_list, vdp_count, eff_overflow, &comp_err)) {
             vdp_count = base_count;
             rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
-            rt->resources.telemetry.md09_last_error = MD09_ERR_SAT_BUDGET;
+            rt->resources.telemetry.md09_last_error = comp_err;
             rt->resources.md09_animation_finished = 1;
             rt->resources.md09_frame_rendered = 0;
             md09_animation_sprite_count = 0;
-        } else if (!battle_scene_md09_global_scanline_budget_fits(
-                vdp_list, vdp_count, MD09_SPRITES_PER_SCANLINE_LIMIT,
-                MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT)) {
-            vdp_count = base_count;
+        }
+    }
+    /* Always validate global SAT & scanline budgets even when no animation effect is active. */
+    {
+        u8 base_err = MD09_ERR_NONE;
+        if (!battle_scene_validate_composition_budget(vdp_list, vdp_count, base_overflow, &base_err)) {
             rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
-            rt->resources.telemetry.md09_last_error = MD09_ERR_SCANLINE;
-            rt->resources.md09_animation_finished = 1;
-            rt->resources.md09_frame_rendered = 0;
-            md09_animation_sprite_count = 0;
+            rt->resources.telemetry.md09_last_error = base_err;
         }
     }
 
@@ -932,7 +960,16 @@ static void render_battle_ui(RuntimeState *rt) {
     }
 }
 
-void battle_scene_enter(RuntimeState *rt) {
+u8 battle_scene_enter(RuntimeState *rt) {
+    /* Fail-closed BEFORE touching SCENE_BATTLE, VRAM, BGM, or BattleContext! */
+    u8 troop_idx = 0;
+    u16 req_troop = rt->vm.pending_battle_troop_id;
+    rt->vm.pending_battle_troop_id = 0;
+    if (!battle_scene_resolve_troop_index(req_troop, md05_troops, MD05_TROOP_COUNT, &troop_idx)) {
+        sprintf(rt->battle.log_line, "Troop #%u not compiled", (unsigned)req_troop);
+        return 0;
+    }
+
     /* Blank display during VRAM/plane/palette swap to prevent mid-transition corruption. */
     SYS_doVBlankProcess();
     VDP_setEnable(FALSE);
@@ -943,14 +980,12 @@ void battle_scene_enter(RuntimeState *rt) {
     rt->menu.dirty = 0;
     VDP_setWindowVPos(FALSE, 0);
     VDP_clearPlane(WINDOW, TRUE);
-    rt->scene = SCENE_BATTLE;
     rt->resources.md09_screen_shake_ticks_left = 0;
     rt->resources.md09_screen_shake_position = 0;
     VDP_setHorizontalScroll(BG_A, 0);
     VDP_setHorizontalScroll(BG_B, 0);
     VDP_setVerticalScroll(BG_A, 0);
     VDP_setVerticalScroll(BG_B, 0);
-    audio_play_scene_bgm(&rt->audio, SCENE_BATTLE);
 
     VDP_clearPlane(BG_B, TRUE);
     VDP_clearPlane(BG_A, TRUE);
@@ -962,11 +997,14 @@ void battle_scene_enter(RuntimeState *rt) {
     VDP_setTextPalette(PAL3);
     VDP_setTextPriority(TRUE);
 
-    if (!resource_load_battle_vram(&rt->resources)) {
+    if (!resource_load_battle_vram(&rt->resources, troop_idx)) {
         SYS_doVBlankProcess();
         VDP_setEnable(TRUE);
-        return;
+        return 0;
     }
+
+    rt->scene = SCENE_BATTLE;
+    audio_play_scene_bgm(&rt->audio, SCENE_BATTLE);
 
     for (u16 ty = 0; ty < MD08_BG_MAP_HEIGHT; ty++) {
         for (u16 tx = 0; tx < MD08_BG_MAP_WIDTH; tx++) {
@@ -974,20 +1012,6 @@ void battle_scene_enter(RuntimeState *rt) {
             u16 attr = (w & 0xF800) | ((w & 0x07FF) + TILE_USER_INDEX);
             VDP_setTileMapXY(BG_B, attr, tx, ty);
         }
-    }
-
-    u8 troop_idx = 0;
-    u16 req_troop = rt->vm.pending_battle_troop_id;
-    rt->vm.pending_battle_troop_id = 0;
-    if (!battle_scene_resolve_troop_index(req_troop, md05_troops, MD05_TROOP_COUNT, &troop_idx)) {
-        /* Fail-closed: never silently launch a wrong troop battle. */
-        rt->battle.state = BATTLE_EXIT;
-        rt->battle.total_exp = 0;
-        rt->battle.total_gold = 0;
-        sprintf(rt->battle.log_line, "Troop #%u not compiled", (unsigned)req_troop);
-        SYS_doVBlankProcess();
-        VDP_setEnable(TRUE);
-        return;
     }
     u16 live_party_specs[MD05_MAX_PARTY];
     u8 live_party_count = 0;
@@ -1036,6 +1060,7 @@ void battle_scene_enter(RuntimeState *rt) {
     render_battle_ui(rt);
     SYS_doVBlankProcess();
     VDP_setEnable(TRUE);
+    return 1;
 }
 
 u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {

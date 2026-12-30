@@ -15,7 +15,7 @@ static RuntimeState g_runtime;
 static void start_qa_md09_battle_demo(RuntimeState *rt) {
     /* QA-only render probe: Pollen (skill index 10, Animation 26) targets all enemies. */
     runtime_party_init_from_ldb(&rt->party);
-    battle_scene_enter(rt);
+    (void)battle_scene_enter(rt);
     rt->battle.state = BATTLE_EXECUTE_ACTION;
     rt->battle.active_slot = 0;
     rt->battle.chosen_action = ACT_SKILL;
@@ -87,7 +87,10 @@ int main(bool hardReset) {
         if (g_runtime.scene == SCENE_EXPLORE) {
             u8 res = explore_scene_step_frame(&g_runtime, joy, edge);
             if (res == 1u) {
-                battle_scene_enter(&g_runtime);
+                if (!battle_scene_enter(&g_runtime)) {
+                    audio_play_sfx(BSFX_ERROR);
+                    explore_scene_enter(&g_runtime);
+                }
             } else if (res == 2u) {
                 enter_title_scene(&g_runtime);
             }

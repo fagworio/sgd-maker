@@ -59,9 +59,15 @@ def main() -> int:
             if not it.get(req):
                 errors.append(f"MD09_ANIMATION_COMPATIBILITY_MATRIX item {it.get('id')} missing {req}")
 
-    # 4. Roadmap must record MD09.02 status explicitly
-    if "MD09.02" not in roadmap:
-        errors.append("ROADMAP_CONSOLIDADO.md missing MD09.02 entry")
+    # 4. Roadmap must record MD09.02 status explicitly (and keep IN_PROGRESS while LAB-A..K are blocked)
+    if not re.search(r"MD09\.02\s*(?:`|\()?IN_PROGRESS", roadmap):
+        errors.append("ROADMAP_CONSOLIDADO.md missing explicit MD09.02 IN_PROGRESS status")
+
+    # 5. Gate report must carry valid 64-hex SHA-256 hashes for prod and QA builds
+    for build_key in ("deterministic_prod_builds_x2", "qa_clean_build"):
+        sha = gate_report.get("gates", {}).get(build_key, {}).get("sha256", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            errors.append(f"MD09_TEST_GATE_REPORT.json {build_key}.sha256 invalid: {sha!r}")
 
     if errors:
         for e in errors:

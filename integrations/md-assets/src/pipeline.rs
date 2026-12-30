@@ -1313,9 +1313,8 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
     let actor_pose_refs = actor_pose_images.iter().collect::<Vec<_>>();
     let legacy_bat_pal1 = quantize_shared_palette15(&actor_pose_refs).0;
     let enemy_asset_names = project_battle
-        .enemy_asset_names
+        .catalog_enemy_asset_names
         .iter()
-        .flatten()
         .cloned()
         .collect::<std::collections::BTreeSet<_>>();
     if enemy_asset_names.is_empty() {
@@ -2332,10 +2331,35 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
             + c_animation_block_mask.count_ones() as usize * 4 * 32,
         &explore_sprites,
     )?;
+    /* Peak enemy VRAM usage is per-active-troop (on-demand load), not the entire ROM monster catalog. */
+    let peak_troop_enemy_tiles = project_battle
+        .document
+        .troops
+        .iter()
+        .map(|troop| {
+            let mut seen = BTreeSet::new();
+            let mut sum = 0usize;
+            for member in &troop.members {
+                if let Some(enemy) = project_battle
+                    .document
+                    .enemies
+                    .iter()
+                    .find(|e| e.id == member.enemy_id)
+                    && let Some(name) = enemy.battler_name.as_deref()
+                    && seen.insert(name)
+                    && let Some(&idx) = enemy_asset_index_by_name.get(name)
+                {
+                    sum += enemy_sprite_assets[idx].tile_count;
+                }
+            }
+            sum
+        })
+        .max()
+        .unwrap_or(0);
     let battle_upload_tile_groups = [
         bg_dedup.unique_tiles.len(),
         project_battle.actor_assets.len() * 36,
-        enemy_sprite_tiles.len(),
+        peak_troop_enemy_tiles,
         ui_tiles.len(),
         system2_tiles.len(),
     ];
@@ -2358,7 +2382,7 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
         &battle_entity_rectangles,
         bg_dedup.unique_tiles.len(),
         project_battle.actor_assets.len() * 36
-            + enemy_sprite_tiles.len()
+            + peak_troop_enemy_tiles
             + ui_tiles.len()
             + system2_tiles.len(),
         128,
@@ -3736,6 +3760,8 @@ mod tests {
                 width: 66,
                 height: 70,
                 first_chunk: 0,
+                first_tile: 0,
+                tile_count: 16,
                 chunks: vec![EncodedBattleSpriteChunk {
                     x_px: 0,
                     y_px: 0,
@@ -3749,6 +3775,8 @@ mod tests {
                 width: 85,
                 height: 82,
                 first_chunk: 1,
+                first_tile: 16,
+                tile_count: 16,
                 chunks: vec![EncodedBattleSpriteChunk {
                     x_px: 0,
                     y_px: 0,
@@ -3775,8 +3803,8 @@ mod tests {
                 "md08_start_party_actor_spec_indices[MD08_BATTLE_ACTOR_COUNT] = { 0, 4 }"
             )
         );
-        assert!(header.contains("66, 70, 0, 1 }, /* Mantis */"));
-        assert!(header.contains("85, 82, 1, 1 }, /* Horse */"));
+        assert!(header.contains("66, 70, 0, 1, 0, 16 }, /* Mantis */"));
+        assert!(header.contains("85, 82, 1, 1, 16, 16 }, /* Horse */"));
         assert!(header.contains("md08_enemy_asset_for_enemy[3] = { 0, 1, 0 }"));
     }
 

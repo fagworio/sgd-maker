@@ -1,3 +1,25 @@
+## 2026-12-30 — sgd-maker29.md (`MD09.02-FINAL` parte 4): Integração Ponta a Ponta de `BattleCommands` (`md-battle`), Catálogo Multi-Tropa com Carregamento Sob Demanda na VRAM (`md-assets` + `resource_mgr.c`) e Segurança Pré-Entrada/SAT no Runtime — IN_PROGRESS
+
+- **Baseline de entrada:** `main@890384b` (`feat/md09-animation-compiler`), worktree `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`, locks adquiridos em ordem lexical: `md09-animation-compiler` (PID `1883773`), `shared-architecture` (PID `1883776`), sessão `agy-s29-20261230`.
+- **Bloco A — Segurança do runtime C (`battle_scene.h/.c`, `main.c`, `runtime_modules_test.c`):**
+  - `battle_scene_enter` passou a retornar `u8` (`1` sucesso, `0` aborto fail-closed) validando `battle_scene_resolve_troop_index` **antes** de alterar `rt->scene = SCENE_BATTLE`, tocar BGM, carregar VRAM ou modificar `BattleContext`; em `main.c`, falha de inicialização permanece em `SCENE_EXPLORE` sem acionar `BATTLE_EXIT`, `runtime_party_commit_battle_rewards` ou `SCENE_GAMEOVER`.
+  - Removidos todos os descartes silenciosos `(void)battle_scene_md09_queue_sprite_tile(...)` na inclusão de monstros, heróis e cursor em `render_battle_sprites`. Criada `battle_scene_validate_composition_budget` (testada em host C), aplicando validação SAT 80 / 20 sprites/scanline / 320px/scanline **incondicionalmente** (mesmo sem efeitos de animação ativos).
+- **Bloco B1 — `BattleCommands` ponta a ponta (`md-battle/src/compiler.rs`, `codegen.rs`, `battle_fsm.c`, `md05_fsm_fixture.h`, `md05_battle_compiler.rs`, `battle_fsm_test.c`):**
+  - `CompiledBattlerActor` e `Md05ActorSpec` agora emitem `cmd_count` e `cmd_kinds[MD05_MAX_ACTOR_COMMANDS]` (`6`) compilados diretamente de `IrClass.battle_commands` (mapeando `1→Attack`, `2/≥6→Skill`, `3→Defend`, `4→Item`, fallback `[0,1,2,3]` quando ausente).
+  - `battle_fsm.c` carrega `bc->actor_cmd_count`/`bc->actor_cmd_kinds[]` de `md05_actors[spec_index]` automaticamente ao iniciar a batalha e a cada turno pronto no ATB (`load_actor_commands`).
+  - Testes adicionados em Rust (`compiles_class_battle_commands_into_actor_spec`) e C (`battle_fsm_test.c` com `TestHero4` 3 comandos `[Attack, Defend, Item]`) comprovando propagação sem edição de C.
+- **Bloco B2 — Catálogo multi-tropa na ROM + VRAM sob demanda (`md-assets/src/project_battle.rs`, `sgdk_emitter.rs`, `pipeline.rs`, `runtime_state.h`, `resource_mgr.h/.c`, `battle_scene.c`):**
+  - `select_project_battle_data` ampliado (`MAX_CATALOG_TROOPS = 4`) para compilar múltiplas tropas válidas mesmo com inimigos distintos na mesma ROM (`SGD Maker QA Fixture` agora compila 4 tropas: `#2 Grassland 2`, `#3 Grassland 3`, `#4 Forest 1`, `#5 Forest 2`, totalizando 8 inimigos / 887 tiles na ROM).
+  - `Md08EnemyAssetSpec` ganhou `first_tile` e `tile_count`; `pipeline.rs` calcula o orçamento de VRAM pelo **pico por tropa ativa** (`peak_troop_enemy_tiles`).
+  - `resource_load_battle_vram(res, troop_index)` carrega na VRAM **somente** os tiles dos inimigos pertencentes à tropa ativa (`res->battle_enemy_asset_vram_tile[aidx]`), mantendo a folga de VRAM para animações MD09 independentemente do tamanho do catálogo da ROM.
+- **Bloco E — Coerência, evidência vinculada à ROM atual e gates (100% PASS):**
+  - `scripts/verify_matrix_coherence.py` fortalecido para exigir `MD09.02 IN_PROGRESS` explícito no `ROADMAP_CONSOLIDADO.md` e validar SHA-256 de 64 dígitos hex em `docs/MD09_TEST_GATE_REPORT.json`.
+  - Gates: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `md-ir` (`18+2+2`), `md-battle` (`clippy -D warnings` + `9+3`), `md-assets` (`clippy -D warnings` + `83+4+6`), `make assets`, `make test`, `verify_architecture_contracts.py`, `verify_matrix_coherence.py`, `git diff --check`: **PASS**.
+  - 2 builds limpas determinísticas de produção (`QA_AUTODEMO=0`): `b1348fd1377f444f2e9aebbe25965a1b76e91fc1c505ff819b56c8d3ef172f52` (2.621.440 B).
+  - Build QA limpa (`QA_AUTODEMO=1`): `53deecc3a103313406856035ea78cbef1a2f160456124d40a35533c2427cd5eb` (2.621.440 B).
+  - Captura BlastEm vinculada à ROM QA atual: `out/captures/md09-blastem-battle-multitroop.png`, SHA-256 `6ec5a4c15890948fe83b6b7136bc3c49dc1563463d85d52c1a299312ed8bf233` (Mantis×2 + Horse carregados sob demanda na VRAM + animação `Pollen (Poison)` + layout contextual limpo).
+- **Pendências abertas (`MD09.02` permanece `IN_PROGRESS`):** retratos `FaceSet` em batalha, pré-compilação de `zoom`/`tone`, e `LAB-A..K` em sessão com host `sgd-maker-r03-qa` ativo.
+
 ## 2026-12-30 — sgd-maker28.md (`MD09.02-FINAL` parte 3): Fail-Closed de Tropa/Ator, Lista Canônica Única VDP, Transparência Proporcional Física 60Hz, `BattleCommands` Dinâmicos na FSM/UI e `verify_matrix_coherence.py` Fortalecido — IN_PROGRESS
 
 - **Baseline de entrada:** `main@e984b50` (`feat/md09-animation-compiler`), worktree `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`, locks adquiridos em ordem lexical: `md09-animation-compiler` (PID `1873171`), `shared-architecture` (PID `1873180`), sessão `agy-s28-20261230`.

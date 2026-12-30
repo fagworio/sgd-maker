@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 pub const MAX_PARTY_MEMBERS: usize = 4;
 pub const MAX_TROOP_ENEMIES: usize = 4;
 pub const MAX_ACTOR_SKILLS: usize = 8;
+pub const MAX_ACTOR_COMMANDS: usize = 6;
 pub const ATB_MAX: u16 = 30_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +36,7 @@ pub struct CompiledBattlerActor {
     pub crit_rate: u8,
     pub super_guard: bool,
     pub skill_indices: Vec<u16>,
+    pub cmd_kinds: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -263,7 +265,9 @@ pub fn compile_battle_database(
     let mut compiled_actors = Vec::new();
     for actor in sorted_actors {
         let name = validate_ascii_name("actor", actor.id, &actor.name)?;
-        let actor_class = actor.class_id.and_then(|cid| classes_by_id.get(&cid).copied());
+        let actor_class = actor
+            .class_id
+            .and_then(|cid| classes_by_id.get(&cid).copied());
         let super_guard = actor_class.is_some_and(|c| c.super_guard);
         let two_weapon = actor.two_weapon || actor_class.is_some_and(|c| c.two_weapon);
         let init_lv = actor.initial_level.unwrap_or(1).max(1);
@@ -308,7 +312,8 @@ pub fn compile_battle_database(
                 return false;
             }
             let actor_idx = actor.id.saturating_sub(1) as usize;
-            if !item.actor_set.is_empty() && !item.actor_set.get(actor_idx).copied().unwrap_or(false)
+            if !item.actor_set.is_empty()
+                && !item.actor_set.get(actor_idx).copied().unwrap_or(false)
             {
                 return false;
             }
@@ -376,6 +381,28 @@ pub fn compile_battle_database(
             skill_indices.push(sidx);
         }
 
+        let mut cmd_kinds = Vec::new();
+        if let Some(class_rec) = actor_class {
+            for &cmd_id in &class_rec.battle_commands {
+                let kind = match cmd_id {
+                    1 => Some(0u8),             // ACT_ATTACK
+                    2 => Some(1u8),             // ACT_SKILL
+                    3 => Some(3u8),             // ACT_DEFEND
+                    4 => Some(2u8),             // ACT_ITEM
+                    id if id >= 6 => Some(1u8), // Skill subset (e.g. Black/White Magic) -> ACT_SKILL
+                    _ => None,                  // Row/Escape or unused slot
+                };
+                if let Some(k) = kind
+                    && cmd_kinds.len() < MAX_ACTOR_COMMANDS
+                {
+                    cmd_kinds.push(k);
+                }
+            }
+        }
+        if cmd_kinds.is_empty() {
+            cmd_kinds = vec![0u8, 1u8, 2u8, 3u8];
+        }
+
         compiled_actors.push(CompiledBattlerActor {
             actor_id: actor.id,
             name,
@@ -389,6 +416,7 @@ pub fn compile_battle_database(
             crit_rate: crit_rate.clamp(0, 100) as u8,
             super_guard,
             skill_indices,
+            cmd_kinds,
         });
     }
 

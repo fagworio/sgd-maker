@@ -109,6 +109,14 @@ No fixture LCF was mutated during this continuation. The existing transaction to
 - **Hardened `verify_matrix_coherence.py`:** rejects `None`/missing required fields and cross-checks all MD09 matrices, gate reports and `ROADMAP_CONSOLIDADO.md`.
 - **Verified builds & gates:** deterministic prod ROM `c26743d7cfc43a0995108bbf664634c7ee6828414584628deefe436928f02982`, QA clean ROM `b884c693313c7b36123829c0da4ea3e4c7c6861beb1cadb93ce9dcdff45fb3a1`; all Rust/C/Python/coherence gates PASS.
 
+## Antigravity `sgd-maker29.md` (`MD09.02-FINAL` slice 4, 2026-12-30)
+
+- **Locks acquired (lexical) & released (reverse):** `md09-animation-compiler` (PID `1883773`), `shared-architecture` (PID `1883776`), session `agy-s29-20261230`.
+- **Runtime safety (`battle_scene.h/.c`, `main.c`, `runtime_modules_test.c`):** `battle_scene_enter` now returns `u8` and validates `battle_scene_resolve_troop_index` BEFORE switching to `SCENE_BATTLE` or loading VRAM (preventing invalid `BATTLE_EXIT` / `Game Over` / reward mutation on missing troops); removed all `(void)` discards on `battle_scene_md09_queue_sprite_tile` and added unconditional `battle_scene_validate_composition_budget` (SAT 80 / 20 sprites/scanline / 320px/scanline even with 0 active animation effects).
+- **End-to-end `BattleCommands` (`md-battle` → `Md05ActorSpec` → `battle_fsm.c`):** compiled `IrClass.battle_commands` into `Md05ActorSpec.cmd_count` / `cmd_kinds[6]` and wired automatic per-actor loading (`load_actor_commands`) on battle start and ATB ready; verified with Rust (`compiles_class_battle_commands_into_actor_spec`) and C (`battle_fsm_test.c`) tests.
+- **Multi-troop ROM catalog + on-demand VRAM loading (`md-assets` + `resource_mgr.c`):** expanded `select_project_battle_data` (`MAX_CATALOG_TROOPS = 4`, compiling Troops `#2, #3, #4, #5` with 8 distinct enemies / 887 ROM tiles), added `first_tile`/`tile_count` to `Md08EnemyAssetSpec`, switched compiler VRAM budget to per-active-troop peak, and updated `resource_load_battle_vram(res, troop_index)` to load only the active troop's monsters into VRAM.
+- **Coherence & verified builds/capture:** strengthened `verify_matrix_coherence.py` (explicit `MD09.02 IN_PROGRESS` + 64-hex ROM hashes), updated `MD09_TEST_GATE_REPORT.json`, deterministic prod ROM `b1348fd1377f444f2e9aebbe25965a1b76e91fc1c505ff819b56c8d3ef172f52`, QA clean ROM `53deecc3a103313406856035ea78cbef1a2f160456124d40a35533c2427cd5eb`, BlastEm capture `md09-blastem-battle-multitroop.png` (`6ec5a4c15890948fe83b6b7136bc3c49dc1563463d85d52c1a299312ed8bf233`).
+
 ## Handoff artifacts
 
 - `docs/DEVLOG.md` and `docs/ROADMAP_CONSOLIDADO.md` carry the project history and current status.

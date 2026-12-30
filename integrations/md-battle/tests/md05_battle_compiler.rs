@@ -244,6 +244,18 @@ fn md05_03_compiles_deterministic_battle_tables_and_equipment_stats() {
     assert!(hdr.contains("Goblin"));
     assert!(hdr.contains("u8 auto_alignment;"));
     assert!(hdr.contains("{ 1, \"GoblinDuo\", 0, 2,"));
+    assert!(hdr.contains("u8 cmd_count;"));
+    assert!(hdr.contains("u8 cmd_kinds[MD05_MAX_ACTOR_COMMANDS];"));
+}
+
+#[test]
+fn compiles_class_battle_commands_into_actor_spec() {
+    let mut doc = sample_battle_doc();
+    doc.classes[0].battle_commands = vec![1, 3, 4]; // Attack, Defend, Item
+    let compiled = compile_battle_database(&doc, UnsupportedBattlePolicy::Reject).expect("compile");
+    assert_eq!(compiled.actors[0].cmd_kinds, vec![0, 3, 2]);
+    let hdr = emit_sgdk_battle_header(&compiled);
+    assert!(hdr.contains(", 3, { 0, 3, 2, 0, 0, 0 } },"));
 }
 
 #[test]

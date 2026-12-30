@@ -255,18 +255,17 @@ static void test_global_menu_fight_auto_escape(void) {
     bc.chosen_action = ACT_ATTACK;
     assert(battle_fsm_action_targets_party(&bc) == 0);
 
-    /* Dynamic LDB BattleCommand list (5 commands, reordered: Attack, Skill, Skill, Defend, Item). */
-    start_test_battle(&bc, inventory);
-    bc.actor_cmd_count = 5;
-    bc.actor_cmd_kinds[0] = ACT_ATTACK;
-    bc.actor_cmd_kinds[1] = ACT_SKILL;
-    bc.actor_cmd_kinds[2] = ACT_SKILL;
-    bc.actor_cmd_kinds[3] = ACT_DEFEND;
-    bc.actor_cmd_kinds[4] = ACT_ITEM;
-    press(&bc, BUTTON_DOWN); /* 1 */
-    press(&bc, BUTTON_DOWN); /* 2 */
-    press(&bc, BUTTON_DOWN); /* 3 = Defend */
-    assert(bc.menu_cursor == 3);
+    /* Dynamic LDB BattleCommand list loaded automatically from Md05ActorSpec on ATB ready. */
+    static const u16 custom_actor[] = { 3 }; /* TestHero4: 3 cmds = Attack, Defend, Item */
+    battle_start_with_party(&bc, 0, custom_actor, 1, 12345, 40, 100, 20, 30, 0, 0, inventory);
+    bc.state = BATTLE_ATB_TICK;
+    bc.party[0].atb_gauge = (u16)(MD05_ATB_MAX - 1);
+    battle_step_frame(&bc, 0, 0);
+    assert(bc.state == BATTLE_PLAYER_MENU);
+    assert(bc.actor_cmd_count == 3);
+    assert(bc.actor_cmd_kinds[0] == ACT_ATTACK && bc.actor_cmd_kinds[1] == ACT_DEFEND && bc.actor_cmd_kinds[2] == ACT_ITEM);
+    press(&bc, BUTTON_DOWN); /* 1 = Defend */
+    assert(bc.menu_cursor == 1);
     press(&bc, BUTTON_A);
     assert(bc.state == BATTLE_EXECUTE_ACTION && bc.chosen_action == ACT_DEFEND);
 }

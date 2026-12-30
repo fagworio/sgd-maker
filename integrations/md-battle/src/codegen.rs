@@ -1,5 +1,6 @@
 use crate::compiler::{
-    ATB_MAX, CompiledBattleSet, MAX_ACTOR_SKILLS, MAX_PARTY_MEMBERS, MAX_TROOP_ENEMIES,
+    ATB_MAX, CompiledBattleSet, MAX_ACTOR_COMMANDS, MAX_ACTOR_SKILLS, MAX_PARTY_MEMBERS,
+    MAX_TROOP_ENEMIES,
 };
 use std::fmt::Write as _;
 
@@ -13,6 +14,7 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
     let _ = writeln!(out, "#define MD05_MAX_PARTY {MAX_PARTY_MEMBERS}");
     let _ = writeln!(out, "#define MD05_MAX_ENEMIES {MAX_TROOP_ENEMIES}");
     let _ = writeln!(out, "#define MD05_MAX_ACTOR_SKILLS {MAX_ACTOR_SKILLS}");
+    let _ = writeln!(out, "#define MD05_MAX_ACTOR_COMMANDS {MAX_ACTOR_COMMANDS}");
     let _ = writeln!(out, "#define MD05_ATB_MAX {ATB_MAX}");
     let _ = writeln!(out, "#define MD05_ACTOR_COUNT {}", compiled.actors.len());
     let _ = writeln!(out, "#define MD05_SKILL_COUNT {}", compiled.skills.len());
@@ -33,6 +35,8 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
     out.push_str("    u8 super_guard;\n");
     out.push_str("    u8 skill_count;\n");
     out.push_str("    u16 skill_indices[MD05_MAX_ACTOR_SKILLS];\n");
+    out.push_str("    u8 cmd_count;\n");
+    out.push_str("    u8 cmd_kinds[MD05_MAX_ACTOR_COMMANDS];\n");
     out.push_str("} Md05ActorSpec;\n\n");
 
     out.push_str("typedef struct {\n");
@@ -99,9 +103,13 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
         for (i, &idx) in a.skill_indices.iter().take(MAX_ACTOR_SKILLS).enumerate() {
             sk_arr[i] = idx;
         }
+        let mut cmd_arr = [0u8; MAX_ACTOR_COMMANDS];
+        for (i, &k) in a.cmd_kinds.iter().take(MAX_ACTOR_COMMANDS).enumerate() {
+            cmd_arr[i] = k;
+        }
         let _ = writeln!(
             out,
-            "    {{ \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {{ {}, {}, {}, {}, {}, {}, {}, {} }} }},",
+            "    {{ \"{}\", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {{ {}, {}, {}, {}, {}, {}, {}, {} }}, {}, {{ {}, {}, {}, {}, {}, {} }} }},",
             a.name,
             a.max_hp,
             a.max_mp,
@@ -120,7 +128,14 @@ pub fn emit_sgdk_battle_header(compiled: &CompiledBattleSet) -> String {
             sk_arr[4],
             sk_arr[5],
             sk_arr[6],
-            sk_arr[7]
+            sk_arr[7],
+            a.cmd_kinds.len().min(MAX_ACTOR_COMMANDS),
+            cmd_arr[0],
+            cmd_arr[1],
+            cmd_arr[2],
+            cmd_arr[3],
+            cmd_arr[4],
+            cmd_arr[5]
         );
     }
     out.push_str("};\n\n");

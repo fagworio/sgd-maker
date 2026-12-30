@@ -5,17 +5,20 @@
     "cargo_fmt_workspace": "PASS",
     "cargo_clippy_workspace_deny_warnings": "PASS",
     "cargo_test_workspace": "PASS",
-    "md_assets_clippy_and_tests": "PASS (82/82)",
+    "md_assets_clippy_and_tests": "PASS (83/83 + 4/4 + 6/6)",
+    "md_battle_clippy_and_tests": "PASS (9/9 + 3/3)",
+    "md_ir_tests": "PASS (18/18 + 2/2 + 2/2)",
     "verify_architecture_contracts": "PASS (6 root crates)",
+    "verify_matrix_coherence": "PASS (MENU.09=PARTIAL, LAB-L=PASS, MD09.02=IN_PROGRESS, valid ROM hashes)",
     "verify_ir_differential_with_qa_fixture": "PASS (765 values, 0 divergences)",
-    "make_test_host_c_and_python": "PASS (battle_layout, battle_fsm + Fight/Auto/Escape, event_vm, runtime_modules + 20 sprites/320px/scanline, 7 linker, 4 sgdk, 3 sfx)",
+    "make_test_host_c_and_python": "PASS (battle_layout, battle_fsm + LDB BattleCommands + Fight/Auto/Escape, event_vm, runtime_modules + unconditional SAT/scanline validation, 7 linker, 4 sgdk, 3 sfx)",
     "deterministic_prod_builds_x2": {
       "status": "PASS",
-      "sha256": "302c4479bfd18759f9b6e9f63526b9af8fdf6f508b4195f2dfc3a03056f945bf"
+      "sha256": "b1348fd1377f444f2e9aebbe25965a1b76e91fc1c505ff819b56c8d3ef172f52"
     },
     "qa_clean_build": {
       "status": "PASS",
-      "sha256": "a0dbed8205859403fad52f2f0e921f139501098dbf92b2aef569f34c009b1180"
+      "sha256": "53deecc3a103313406856035ea78cbef1a2f160456124d40a35533c2427cd5eb"
     },
     "lab_l_second_fixture": {
       "status": "PASS",
@@ -26,6 +29,7 @@
     "git_diff_check": "PASS"
   },
   "captures": {
+    "md09-blastem-battle-multitroop.png": "6ec5a4c15890948fe83b6b7136bc3c49dc1563463d85d52c1a299312ed8bf233",
     "md09-blastem-prod-full.png": "c478f744658638cf54b3032c1d64a0f00ff5063fe02ecb4be79627d6b317a319",
     "md09-blastem-battle-full.png": "81cde896fa865cff41724b0a2393125fd92f44e5e334c11fa4dae5b020b8e297",
     "MD09_BATTLE_UI_DIFF_BOARD.png": "b0fa1e5c6ca655dc11553aec6650bc7f78bedd86a1456ca2082ebf3b12ffa2a9",

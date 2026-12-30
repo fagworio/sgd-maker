@@ -1,6 +1,9 @@
 use sgd_maker_md_battle::{MAX_PARTY_MEMBERS, MAX_TROOP_ENEMIES};
 use sgd_maker_md_ir::{IrBattlerAnimation, IrDocument, IrTroop};
 
+/// Maximum number of distinct valid project troops compiled into the ROM battle catalog.
+pub const MAX_CATALOG_TROOPS: usize = 4;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BattlePoseAsset {
     pub asset_name: String,
@@ -25,8 +28,10 @@ pub struct ProjectBattleData {
     pub document: IrDocument,
     pub selected_troop_id: u32,
     pub actor_assets: Vec<ActorBattleAssets>,
-    /// One entry per visible TroopMember, in the exact order authored by RPG Maker.
+    /// One entry per visible TroopMember of the primary troop, in the exact order authored by RPG Maker.
     pub enemy_asset_names: Vec<Option<String>>,
+    /// Deduplicated Monster asset names across ALL compiled troops in the multi-troop ROM catalog.
+    pub catalog_enemy_asset_names: Vec<String>,
 }
 
 /// Selects real battle assets from the semantic Project Core IR.
@@ -164,22 +169,62 @@ pub fn select_project_battle_data(
         })
         .collect::<Result<Vec<_>, String>>()?;
 
-    let selected_enemy_ids = selected_troop
+    let mut selected_troop_ids = vec![selected_troop_id];
+    let mut selected_enemy_ids = selected_troop
         .members
         .iter()
         .map(|member| member.enemy_id)
         .collect::<std::collections::BTreeSet<_>>();
+    let mut catalog_enemy_asset_set = enemy_asset_names
+        .iter()
+        .flatten()
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>();
+
+    /* Multi-troop ROM catalog: include additional valid project troops (even with distinct enemies). */
+    let mut candidate_troops = source.troops.iter().collect::<Vec<_>>();
+    candidate_troops.sort_by_key(|t| t.id);
+    for troop in candidate_troops {
+        if selected_troop_ids.len() >= MAX_CATALOG_TROOPS {
+            break;
+        }
+        if troop.id == selected_troop_id || validate_troop(troop).is_err() {
+            continue;
+        }
+        let mut troop_assets = Vec::new();
+        let mut all_valid = true;
+        for member in &troop.members {
+            let Some(enemy) = source.enemies.iter().find(|e| e.id == member.enemy_id) else {
+                all_valid = false;
+                break;
+            };
+            let Some(name) = enemy
+                .battler_name
+                .as_deref()
+                .filter(|name| !name.trim().is_empty())
+            else {
+                all_valid = false;
+                break;
+            };
+            troop_assets.push((enemy.id, name.to_owned()));
+        }
+        if all_valid {
+            selected_troop_ids.push(troop.id);
+            for (eid, name) in troop_assets {
+                selected_enemy_ids.insert(eid);
+                catalog_enemy_asset_set.insert(name);
+            }
+        }
+    }
+
     let mut document = source.clone();
-    /* Keep the selected troop first plus any other valid project troops sharing the compiled enemy set. */
-    document.troops.retain(|troop| {
-        troop.id == selected_troop_id
-            || (validate_troop(troop).is_ok()
-                && troop
-                    .members
-                    .iter()
-                    .all(|m| selected_enemy_ids.contains(&m.enemy_id)))
-    });
-    if let Some(pos) = document.troops.iter().position(|t| t.id == selected_troop_id)
+    document
+        .troops
+        .retain(|troop| selected_troop_ids.contains(&troop.id));
+    if let Some(pos) = document
+        .troops
+        .iter()
+        .position(|t| t.id == selected_troop_id)
         && pos > 0
     {
         let primary = document.troops.remove(pos);
@@ -194,6 +239,7 @@ pub fn select_project_battle_data(
         selected_troop_id,
         actor_assets,
         enemy_asset_names,
+        catalog_enemy_asset_names: catalog_enemy_asset_set.into_iter().collect(),
     })
 }
 
@@ -520,5 +566,66 @@ mod tests {
         source.source.starting_party_actor_ids = vec![1, 2, 3, 4, 5];
         let oversized = select_project_battle_data(&source, Some(2)).expect_err("oversized party");
         assert!(oversized.contains("supports at most 4"));
+    }
+
+    #[test]
+    fn selects_multiple_troops_with_distinct_enemies_into_catalog() {
+        let mut source = document();
+        source.enemies.push(IrEnemy {
+            id: 10,
+            name: "Goblin".to_owned(),
+            battler_name: Some("Goblin".to_owned()),
+            ..Default::default()
+        });
+        source.enemies.push(IrEnemy {
+            id: 25,
+            name: "Dragon".to_owned(),
+            battler_name: Some("Dragon".to_owned()),
+            ..Default::default()
+        });
+        source.troops.push(IrTroop {
+            id: 12,
+            name: "GoblinPack".to_owned(),
+            member_count: 1,
+            page_count: 0,
+            auto_alignment: Some(false),
+            terrain_set: None,
+            appear_randomly: Some(false),
+            members: vec![IrTroopMember {
+                id: 1,
+                enemy_id: 10,
+                x: 80,
+                y: 96,
+                invisible: false,
+            }],
+        });
+        source.troops.push(IrTroop {
+            id: 25,
+            name: "DragonLair".to_owned(),
+            member_count: 1,
+            page_count: 0,
+            auto_alignment: Some(false),
+            terrain_set: None,
+            appear_randomly: Some(false),
+            members: vec![IrTroopMember {
+                id: 1,
+                enemy_id: 25,
+                x: 100,
+                y: 100,
+                invisible: false,
+            }],
+        });
+
+        let battle = select_project_battle_data(&source, Some(2)).expect("multi-troop catalog");
+        assert_eq!(battle.document.troops.len(), 3);
+        assert_eq!(battle.document.enemies.len(), 3);
+        assert_eq!(
+            battle.catalog_enemy_asset_names,
+            vec![
+                "Dragon".to_owned(),
+                "Goblin".to_owned(),
+                "Mantis".to_owned()
+            ]
+        );
     }
 }
