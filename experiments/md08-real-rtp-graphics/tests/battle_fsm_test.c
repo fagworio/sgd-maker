@@ -59,6 +59,87 @@ static void test_atb_ready_and_skill_path(void) {
     assert(bc.party[0].mp < 20);
 }
 
+static void test_skill_scope_target_selection(void) {
+    BattleContext bc;
+    u8 inventory[MD07_MAX_INV_SLOTS] = { 0 };
+    start_test_battle(&bc, inventory);
+
+    bc.state = BATTLE_SKILL_SELECT;
+    bc.skill_cursor = 1;
+    press(&bc, BUTTON_A);
+    assert(bc.chosen_skill_idx == 1);
+    assert(bc.state == BATTLE_EXECUTE_ACTION);
+    assert(bc.target_cursor == 0);
+
+    start_test_battle(&bc, inventory);
+    bc.state = BATTLE_SKILL_SELECT;
+    bc.skill_cursor = 2;
+    press(&bc, BUTTON_A);
+    assert(bc.chosen_skill_idx == 2);
+    assert(bc.state == BATTLE_EXECUTE_ACTION);
+    assert(bc.target_cursor == bc.active_slot);
+
+    start_test_battle(&bc, inventory);
+    bc.party[1] = bc.party[0];
+    bc.party[1].spec_index = 1;
+    bc.party[1].hp = 20;
+    bc.state = BATTLE_SKILL_SELECT;
+    bc.skill_cursor = 3;
+    press(&bc, BUTTON_A);
+    assert(bc.state == BATTLE_TARGET_SELECT);
+    assert(bc.target_cursor == 0);
+    assert(strcmp(bc.log_line, "Choose ally target") == 0);
+    press(&bc, BUTTON_RIGHT);
+    assert(bc.target_cursor == 1);
+    press(&bc, BUTTON_A);
+    press(&bc, 0);
+    assert(bc.party[1].hp > 20);
+    assert(bc.party[0].hp == 40);
+}
+
+static void test_skill_scopes_apply_to_every_battler(void) {
+    BattleContext bc;
+    u8 inventory[MD07_MAX_INV_SLOTS] = { 0 };
+    start_test_battle(&bc, inventory);
+    bc.enemies[1] = bc.enemies[0];
+    bc.enemies[2] = bc.enemies[0];
+    bc.enemies[3].active = 0;
+    s16 enemy_hp[3] = { bc.enemies[0].hp, bc.enemies[1].hp, bc.enemies[2].hp };
+    bc.state = BATTLE_SKILL_SELECT;
+    bc.skill_cursor = 1;
+    press(&bc, BUTTON_A);
+    assert(bc.state == BATTLE_EXECUTE_ACTION);
+    press(&bc, 0);
+    assert(bc.enemies[0].hp < enemy_hp[0]);
+    assert(bc.enemies[1].hp < enemy_hp[1]);
+    assert(bc.enemies[2].hp < enemy_hp[2]);
+    assert(bc.enemies[3].active == 0);
+
+    BattleContext party_battle;
+    static const u16 party_actors[] = { 0, 1, 2, 3 };
+    battle_start_with_party(&party_battle, 0, party_actors, 4, 98765,
+        40, 100, 20, 30, 0, 0, inventory);
+    party_battle.state = BATTLE_SKILL_SELECT;
+    party_battle.active_slot = 0;
+    party_battle.skill_cursor = 4;
+    for (u8 i = 0; i < MD05_MAX_PARTY; i++) party_battle.party[i].hp = 10;
+    press(&party_battle, BUTTON_A);
+    assert(party_battle.state == BATTLE_EXECUTE_ACTION);
+    press(&party_battle, 0);
+    for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+        assert(party_battle.party[i].hp > 10);
+    }
+
+    start_test_battle(&bc, inventory);
+    bc.party[0].hp = 10;
+    bc.state = BATTLE_SKILL_SELECT;
+    bc.skill_cursor = 2;
+    press(&bc, BUTTON_A);
+    assert(bc.state == BATTLE_EXECUTE_ACTION);
+    press(&bc, 0);
+    assert(bc.party[0].hp > 10);
+}
+
 static void test_item_path_and_dead_target_skipping(void) {
     BattleContext bc;
     u8 inventory[MD07_MAX_INV_SLOTS] = { 0 };
@@ -123,6 +204,8 @@ static void test_wait_mode_atb_behavior(void) {
 int main(void) {
     test_project_party_order_and_actor_mapping();
     test_atb_ready_and_skill_path();
+    test_skill_scope_target_selection();
+    test_skill_scopes_apply_to_every_battler();
     test_item_path_and_dead_target_skipping();
     test_wait_mode_atb_behavior();
     puts("battle FSM: four-member party, ATB, wait mode, skills, items and target skipping passed");

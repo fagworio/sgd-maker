@@ -941,15 +941,24 @@ pub fn compile_animations(document: &IrDocument) -> Result<CompiledAnimationSet,
             let frame = timing.frame.ok_or_else(|| {
                 format!("animation {} has timing without frame index", animation.id)
             })?;
-            // Timings may extend beyond the last authored graphic frame and still
-            // contribute to the runtime duration (observed in the QA fixture).
-            if frame < 0 {
+            // RM2K3 timing frame numbers are 1-based: frame 1 is active on
+            // runtime tick 0. Timings may extend beyond the last authored
+            // graphic frame and still contribute to the runtime duration.
+            if frame < 1 {
                 return Err(format!(
-                    "animation {} timing has negative frame {frame}",
+                    "animation {} timing frame {frame} is outside 1..=65535",
                     animation.id
                 ));
             }
-            duration = duration.max(frame as u32);
+            let timing_duration = frame as u32;
+            if timing_duration > u32::from(u16::MAX) {
+                return Err(format!(
+                    "animation {} timing frame {frame} exceeds the runtime duration limit {}",
+                    animation.id,
+                    u16::MAX
+                ));
+            }
+            duration = duration.max(timing_duration);
         }
         let asset_name = animation.animation_name.clone();
         if asset_name
@@ -1294,12 +1303,12 @@ mod tests {
         };
         // Preserve authoring order even when timing frame numbers are non-monotonic.
         document.animations[0].timings = vec![first_timing.clone(), second_timing.clone()];
-        document.animations[0].scope = Some(2);
+        document.animations[0].scope = Some(1);
         document.animations[0].position = Some(1);
 
         let compiled = compile_animations(&document).unwrap();
         let animation = &compiled.animations[0];
-        assert_eq!(animation.scope, Some(2));
+        assert_eq!(animation.scope, Some(1));
         assert_eq!(animation.position, Some(1));
         assert_eq!(animation.frames.len(), 2);
         assert_eq!(animation.frames[0].source_frame_id, Some(1));
@@ -1313,11 +1322,24 @@ mod tests {
     #[test]
     fn rejects_invalid_timing_and_cell_indices() {
         let mut document = fixture();
-        document.animations[0].timings[0].frame = Some(-1);
+        document.animations[0].timings[0].frame = Some(0);
         assert!(
             compile_animations(&document)
                 .unwrap_err()
-                .contains("negative frame")
+                .contains("outside 1..=65535")
+        );
+        document = fixture();
+        document.animations[0].timings[0].frame = Some(i32::from(u16::MAX));
+        assert_eq!(
+            compile_animations(&document).unwrap().animations[0].duration_ticks,
+            u32::from(u16::MAX)
+        );
+        document = fixture();
+        document.animations[0].timings[0].frame = Some(i32::from(u16::MAX) + 1);
+        assert!(
+            compile_animations(&document)
+                .unwrap_err()
+                .contains("exceeds the runtime duration limit 65535")
         );
         document = fixture();
         document.animations[0].frames[0].cells[0].cell_id = Some(-1);

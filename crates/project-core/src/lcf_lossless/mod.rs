@@ -12,26 +12,28 @@ pub mod lmu;
 
 pub use codec::LosslessEditError;
 pub use database::{
-    ATTRIBUTE_DEFAULT_PROFILE, CLASS_BATTLE_COMMAND_SLOTS, CLASS_DEFAULT_BATTLE_COMMANDS,
-    CLASS_DEFAULT_PROFILE, DEFAULT_WEAPON_HIT, ENEMY_DEFAULT_PROFILE, EquipmentStats,
-    MAX_ATTRIBUTE_COUNT, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE, MAX_CLASS_COUNT,
-    MAX_CLASS_EXP_VALUE, MAX_CLASS_NAME_BYTES, MAX_ENEMY_BATTLER_HUE, MAX_ENEMY_BATTLER_NAME_BYTES,
-    MAX_ENEMY_COUNT, MAX_ENEMY_HP, MAX_ENEMY_NAME_BYTES, MAX_ENEMY_REWARD, MAX_ENEMY_SP,
-    MAX_ENEMY_STAT, MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT, MAX_ITEM_DESCRIPTION_BYTES,
-    MAX_ITEM_NAME_BYTES, MAX_ITEM_PRICE, MAX_ITEM_RECOVER_HP, MAX_ITEM_RECOVER_HP_RATE,
-    MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES, MAX_PERCENT_RATE,
-    MAX_RANGED_TARGET, MAX_RANGED_TRAJECTORY, MAX_STATE_COUNT, MAX_STATE_MESSAGE_BYTES,
-    MAX_STATE_NAME_BYTES, MAX_TROOP_COUNT, MAX_TROOP_MEMBERS, MAX_TROOP_MESSAGE_LINE_BYTES,
-    MAX_TROOP_NAME_BYTES, MAX_TROOP_PAGES, MAX_TROOP_X, MAX_TROOP_Y, MAX_WEAPON_SP_COST,
-    MIN_EQUIPMENT_STAT, NewDatabaseAttribute, NewDatabaseClass, NewDatabaseEnemy,
-    NewDatabaseEnemyAction, NewDatabaseItem, NewDatabaseItemKind, NewDatabaseSkill,
-    NewDatabaseState, NewDatabaseTroop, NewDatabaseTroopCommand, NewDatabaseTroopMember,
-    NewDatabaseTroopPage, NewDatabaseTroopPageCondition, ProtectiveSlot, STATE_DEFAULT_PROFILE,
-    TROOP_DEFAULT_PROFILE, append_database_attribute, append_database_class, append_database_enemy,
-    append_database_item, append_database_skill, append_database_state, append_database_troop,
+    ATTRIBUTE_DEFAULT_PROFILE, AnimationCellScalar, AnimationTimingScalar,
+    CLASS_BATTLE_COMMAND_SLOTS, CLASS_DEFAULT_BATTLE_COMMANDS, CLASS_DEFAULT_PROFILE,
+    DEFAULT_WEAPON_HIT, ENEMY_DEFAULT_PROFILE, EquipmentStats, MAX_ATTRIBUTE_COUNT,
+    MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE, MAX_CLASS_COUNT, MAX_CLASS_EXP_VALUE,
+    MAX_CLASS_NAME_BYTES, MAX_ENEMY_BATTLER_HUE, MAX_ENEMY_BATTLER_NAME_BYTES, MAX_ENEMY_COUNT,
+    MAX_ENEMY_HP, MAX_ENEMY_NAME_BYTES, MAX_ENEMY_REWARD, MAX_ENEMY_SP, MAX_ENEMY_STAT,
+    MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT, MAX_ITEM_DESCRIPTION_BYTES, MAX_ITEM_NAME_BYTES,
+    MAX_ITEM_PRICE, MAX_ITEM_RECOVER_HP, MAX_ITEM_RECOVER_HP_RATE, MAX_ITEM_RECOVER_SP,
+    MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES, MAX_PERCENT_RATE, MAX_RANGED_TARGET,
+    MAX_RANGED_TRAJECTORY, MAX_STATE_COUNT, MAX_STATE_MESSAGE_BYTES, MAX_STATE_NAME_BYTES,
+    MAX_TROOP_COUNT, MAX_TROOP_MEMBERS, MAX_TROOP_MESSAGE_LINE_BYTES, MAX_TROOP_NAME_BYTES,
+    MAX_TROOP_PAGES, MAX_TROOP_X, MAX_TROOP_Y, MAX_WEAPON_SP_COST, MIN_EQUIPMENT_STAT,
+    NewDatabaseAttribute, NewDatabaseClass, NewDatabaseEnemy, NewDatabaseEnemyAction,
+    NewDatabaseItem, NewDatabaseItemKind, NewDatabaseSkill, NewDatabaseState, NewDatabaseTroop,
+    NewDatabaseTroopCommand, NewDatabaseTroopMember, NewDatabaseTroopPage,
+    NewDatabaseTroopPageCondition, ProtectiveSlot, STATE_DEFAULT_PROFILE, TROOP_DEFAULT_PROFILE,
+    append_database_attribute, append_database_class, append_database_enemy, append_database_item,
+    append_database_skill, append_database_state, append_database_troop,
     database_attribute_record_count, database_class_record_count, database_enemy_record_count,
     database_item_record_count, database_skill_record_count, database_state_record_count,
-    database_troop_record_count, validate_class_parameter_curves,
+    database_troop_record_count, replace_animation_cell_scalar, replace_animation_timing_scalar,
+    validate_class_parameter_curves,
 };
 pub use ldb::{
     ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
@@ -48,6 +50,7 @@ pub use lmu::{
 #[cfg(test)]
 pub(crate) mod tests {
     use super::codec::*;
+    use super::database::animation::*;
     use super::database::skill::*;
     use super::ldb::*;
     use super::lmu::*;
@@ -84,6 +87,65 @@ pub(crate) mod tests {
         actors.extend(encode_varint(actor_id));
         actors.extend(actor);
         let database = object(&[chunk(0x0b, &actors), chunk(0x7f, b"database-extension")]);
+        let mut bytes = encode_varint(b"LcfDataBase".len() as u32);
+        bytes.extend_from_slice(b"LcfDataBase");
+        bytes.extend(database);
+        bytes
+    }
+
+    pub(crate) fn ldb_animation_fixture() -> Vec<u8> {
+        let cell = object(&[
+            chunk(0x01, &[1]),
+            chunk(0x02, &[1]),
+            chunk(0x03, &encode_varint(10)),
+            chunk(0x04, &encode_varint((-12_i32) as u32)),
+            chunk(0x05, &encode_varint(100)),
+            chunk(0x7e, b"cell-extension-preserve-me"),
+        ]);
+        let mut cells = encode_varint(1);
+        cells.extend(encode_varint(1));
+        cells.extend(cell);
+        let frame = object(&[
+            chunk(0x01, &cells),
+            chunk(0x7d, b"frame-extension-preserve-me"),
+        ]);
+        let mut frames = encode_varint(1);
+        frames.extend(encode_varint(1));
+        frames.extend(frame);
+        let sound = object(&[
+            chunk(0x01, b"QA SE"),
+            chunk(0x03, &encode_varint(80)),
+            chunk(0x04, &encode_varint(100)),
+            chunk(0x05, &encode_varint(50)),
+            chunk(0x7a, b"sound-extension-preserve-me"),
+        ]);
+        let timing = object(&[
+            chunk(0x01, &encode_varint(1)),
+            chunk(0x02, &sound),
+            chunk(0x03, &encode_varint(2)),
+            chunk(0x04, &encode_varint(200)),
+            chunk(0x05, &encode_varint(100)),
+            chunk(0x06, &encode_varint(50)),
+            chunk(0x07, &encode_varint(4)),
+            chunk(0x08, &encode_varint(2)),
+            chunk(0x79, b"timing-extension-preserve-me"),
+        ]);
+        let mut timings = encode_varint(1);
+        timings.extend(encode_varint(1));
+        timings.extend(timing);
+        let animation = object(&[
+            chunk(0x01, b"Animation"),
+            chunk(0x06, &timings),
+            chunk(0x0c, &frames),
+            chunk(0x7c, b"animation-extension-preserve-me"),
+        ]);
+        let mut animations = encode_varint(1);
+        animations.extend(encode_varint(1));
+        animations.extend(animation);
+        let database = object(&[
+            chunk(0x13, &animations),
+            chunk(0x7b, b"database-extension-preserve-me"),
+        ]);
         let mut bytes = encode_varint(b"LcfDataBase".len() as u32);
         bytes.extend_from_slice(b"LcfDataBase");
         bytes.extend(database);
@@ -221,6 +283,123 @@ pub(crate) mod tests {
                 unique_chunk(&after, unknown_path).unwrap().payload_sha256
             );
         }
+    }
+
+    #[test]
+    fn animation_cell_scalar_replacement_preserves_unknown_chunks_and_rebuilds_arrays() {
+        let original = ldb_animation_fixture();
+        let before = lcf_audit::audit_bytes(&original);
+        assert_eq!(before.status, "ok");
+        assert_eq!(before.format.as_deref(), Some("ldb"));
+
+        let rewritten =
+            replace_animation_cell_scalar(&original, 1, 1, 1, AnimationCellScalar::X, 10, 300)
+                .unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(after.status, "ok");
+        assert_eq!(after.format.as_deref(), Some("ldb"));
+
+        let field_path = "Database.animations[id=1].Animation.frames[id=1].AnimationFrame.cells[id=1].AnimationCellData.x";
+        let field = unique_chunk(&after, field_path).unwrap();
+        let mut cursor = field.payload_offset;
+        assert_eq!(
+            read_varint(&rewritten, &mut cursor, rewritten.len()).unwrap() as i32,
+            300
+        );
+        assert_eq!(cursor, field.payload_offset + field.size);
+
+        for path in [
+            "Database.animations[id=1].Animation.frames[id=1].AnimationFrame.cells[id=1].AnimationCellData.unknown_0x7e",
+            "Database.animations[id=1].Animation.frames[id=1].AnimationFrame.unknown_0x7d",
+            "Database.animations[id=1].Animation.unknown_0x7c",
+            "Database.unknown_0x7b",
+        ] {
+            let old = unique_chunk(&before, path).unwrap();
+            let new = unique_chunk(&after, path).unwrap();
+            assert_eq!(
+                &original[old.payload_offset..old.payload_offset + old.size],
+                &rewritten[new.payload_offset..new.payload_offset + new.size],
+                "unknown chunk changed at {path}"
+            );
+        }
+
+        let shortened =
+            replace_animation_cell_scalar(&rewritten, 1, 1, 1, AnimationCellScalar::X, 300, 10)
+                .unwrap();
+        let shortened_report = lcf_audit::audit_bytes(&shortened);
+        assert_eq!(shortened_report.status, "ok");
+        assert_eq!(shortened_report.format.as_deref(), Some("ldb"));
+        let shortened_field = unique_chunk(&shortened_report, field_path).unwrap();
+        let mut shortened_cursor = shortened_field.payload_offset;
+        assert_eq!(
+            read_varint(&shortened, &mut shortened_cursor, shortened.len()).unwrap() as i32,
+            10
+        );
+    }
+
+    #[test]
+    fn animation_cell_scalar_replacement_rejects_stale_expected_value_and_missing_ids() {
+        let original = ldb_animation_fixture();
+        let stale =
+            replace_animation_cell_scalar(&original, 1, 1, 1, AnimationCellScalar::X, 11, 12)
+                .unwrap_err();
+        assert_eq!(stale.code, "animation_cell_expected_value_mismatch");
+
+        let missing =
+            replace_animation_cell_scalar(&original, 1, 2, 1, AnimationCellScalar::X, 10, 12)
+                .unwrap_err();
+        assert_eq!(missing.code, "target_record_not_found");
+    }
+
+    #[test]
+    fn animation_timing_scalar_replacement_updates_nested_sound_and_preserves_extensions() {
+        let original = ldb_animation_fixture();
+        let before = lcf_audit::audit_bytes(&original);
+        let rewritten = replace_animation_timing_scalar(
+            &original,
+            1,
+            1,
+            AnimationTimingScalar::SoundVolume,
+            80,
+            300,
+        )
+        .unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(after.status, "ok");
+        assert_eq!(after.format.as_deref(), Some("ldb"));
+        let field_path =
+            "Database.animations[id=1].Animation.timings[id=1].AnimationTiming.se.Sound.volume";
+        let field = unique_chunk(&after, field_path).unwrap();
+        let mut cursor = field.payload_offset;
+        assert_eq!(
+            read_varint(&rewritten, &mut cursor, rewritten.len()).unwrap(),
+            300
+        );
+        assert_eq!(cursor, field.payload_offset + field.size);
+
+        for path in [
+            "Database.animations[id=1].Animation.timings[id=1].AnimationTiming.unknown_0x79",
+            "Database.animations[id=1].Animation.timings[id=1].AnimationTiming.se.Sound.unknown_0x7a",
+        ] {
+            let old = unique_chunk(&before, path).unwrap();
+            let new = unique_chunk(&after, path).unwrap();
+            assert_eq!(
+                &original[old.payload_offset..old.payload_offset + old.size],
+                &rewritten[new.payload_offset..new.payload_offset + new.size],
+                "unknown chunk changed at {path}"
+            );
+        }
+
+        let stale = replace_animation_timing_scalar(
+            &original,
+            1,
+            1,
+            AnimationTimingScalar::SoundVolume,
+            81,
+            90,
+        )
+        .unwrap_err();
+        assert_eq!(stale.code, "animation_timing_expected_value_mismatch");
     }
 
     #[test]

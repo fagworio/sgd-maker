@@ -22,7 +22,7 @@
     "contract_version": { "const": "1.0" },
     "project_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
     "project_revision": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-    "kind": { "enum": ["npc", "character", "event", "skill", "item", "state", "attribute", "enemy", "troop", "class"] },
+    "kind": { "enum": ["npc", "character", "event", "skill", "item", "state", "attribute", "enemy", "troop", "class", "animation_cell", "animation_timing"] },
     "title": { "type": "string", "minLength": 1, "maxLength": 120 },
     "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
     "evidence": {
@@ -838,6 +838,29 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": { "kind": { "const": "animation_timing" } }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "animation_id", "timing_id", "field", "expected_value", "replacement_value"],
+            "properties": {
+              "action": { "const": "replace_scalar" },
+              "animation_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "timing_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "field": { "enum": ["frame", "flash_scope", "flash_red", "flash_green", "flash_blue", "flash_power", "screen_shake", "sound_volume", "sound_tempo", "sound_balance"] },
+              "expected_value": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 },
+              "replacement_value": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
+            }
+          }
+        }
+      }
     }
     ,{
       "if": {
@@ -902,6 +925,30 @@
               }
             },
             "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": { "kind": { "const": "animation_cell" } }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "animation_id", "frame_id", "cell_id", "field", "expected_value", "replacement_value"],
+            "properties": {
+              "action": { "const": "replace_scalar" },
+              "animation_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "frame_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "cell_id": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+              "field": { "enum": ["cell_id", "x", "y", "zoom", "tone_red", "tone_green", "tone_blue", "tone_gray", "transparency"] },
+              "expected_value": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 },
+              "replacement_value": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
+            }
           }
         }
       }

@@ -139,6 +139,95 @@ pub(super) fn ensure_supported_operation(
         .and_then(serde_json::Value::as_str)
     {
         Some("event.message_line.replace" | "event.npc.create") => Ok(()),
+        Some(
+            "database.animation.cell.scalar.replace" | "database.animation.timing.scalar.replace",
+        ) => {
+            let is_cell = operation["operation"] == "database.animation.cell.scalar.replace";
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    let shared = matches!(
+                        key.as_str(),
+                        "operation"
+                            | "animation_id"
+                            | "field"
+                            | "expected_value"
+                            | "replacement_value"
+                            | "preservation_verified"
+                            | "readback_verified"
+                    );
+                    shared
+                        || (is_cell && matches!(key.as_str(), "frame_id" | "cell_id"))
+                        || (!is_cell && key == "timing_id")
+                })
+            });
+            let id_valid = |name: &str| {
+                operation
+                    .get(name)
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some_and(|id| id > 0 && id <= u64::from(u32::MAX))
+            };
+            let field_valid = operation
+                .get("field")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|field| {
+                    if is_cell {
+                        matches!(
+                            field,
+                            "cell_id"
+                                | "x"
+                                | "y"
+                                | "zoom"
+                                | "tone_red"
+                                | "tone_green"
+                                | "tone_blue"
+                                | "tone_gray"
+                                | "transparency"
+                        )
+                    } else {
+                        matches!(
+                            field,
+                            "frame"
+                                | "flash_scope"
+                                | "flash_red"
+                                | "flash_green"
+                                | "flash_blue"
+                                | "flash_power"
+                                | "screen_shake"
+                                | "sound_volume"
+                                | "sound_tempo"
+                                | "sound_balance"
+                        )
+                    }
+                });
+            if !keys_valid
+                || !id_valid("animation_id")
+                || (is_cell && (!id_valid("frame_id") || !id_valid("cell_id")))
+                || (!is_cell && !id_valid("timing_id"))
+                || !field_valid
+                || operation
+                    .get("expected_value")
+                    .and_then(serde_json::Value::as_i64)
+                    .is_none_or(|value| i32::try_from(value).is_err())
+                || operation
+                    .get("replacement_value")
+                    .and_then(serde_json::Value::as_i64)
+                    .is_none_or(|value| i32::try_from(value).is_err())
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || operation
+                    .get("readback_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The animation cell replacement operation is malformed or missing readback metadata.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.actor.create") => {
             let actor_id = operation
                 .get("new_actor_id")
@@ -656,7 +745,9 @@ pub(super) fn validate_operation_source_binding(
             .and_then(serde_json::Value::as_u64)
             .map(|map_id| format!("Map{map_id:04}.lmu")),
         Some(
-            "database.actor_name.replace"
+            "database.animation.cell.scalar.replace"
+            | "database.animation.timing.scalar.replace"
+            | "database.actor_name.replace"
             | "database.actor.create"
             | "database.skill.create"
             | "database.item.create"
@@ -684,6 +775,76 @@ pub(super) fn validate_planned_operation_bytes(
     after_bytes: &[u8],
 ) -> Result<(), StagingError> {
     validate_operation_source_binding(source_file, operation)?;
+    let operation_name = operation
+        .get("operation")
+        .and_then(serde_json::Value::as_str);
+    if matches!(
+        operation_name,
+        Some("database.animation.cell.scalar.replace" | "database.animation.timing.scalar.replace")
+    ) {
+        let is_cell = operation_name == Some("database.animation.cell.scalar.replace");
+        let id = |name: &str| {
+            operation
+                .get(name)
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|value| u32::try_from(value).ok())
+                .filter(|value| *value > 0)
+                .ok_or_else(|| error("operation_invalid", "An animation cell ID is invalid."))
+        };
+        let animation_id = id("animation_id")?;
+        let value = |name: &str| {
+            operation
+                .get(name)
+                .and_then(serde_json::Value::as_i64)
+                .and_then(|value| i32::try_from(value).ok())
+                .ok_or_else(|| error("operation_invalid", "An animation scalar value is invalid."))
+        };
+        let expected_value = value("expected_value")?;
+        let replacement_value = value("replacement_value")?;
+        let recomputed = if is_cell {
+            let frame_id = id("frame_id")?;
+            let cell_id = id("cell_id")?;
+            let field = serde_json::from_value::<
+                sgd_maker_project_core::lcf_lossless::AnimationCellScalar,
+            >(operation["field"].clone())
+            .map_err(|_| error("operation_invalid", "The animation cell field is invalid."))?;
+            sgd_maker_project_core::lcf_lossless::replace_animation_cell_scalar(
+                before_bytes,
+                animation_id,
+                frame_id,
+                cell_id,
+                field,
+                expected_value,
+                replacement_value,
+            )
+        } else {
+            let timing_id = id("timing_id")?;
+            let field = serde_json::from_value::<
+                sgd_maker_project_core::lcf_lossless::AnimationTimingScalar,
+            >(operation["field"].clone())
+            .map_err(|_| error("operation_invalid", "The animation timing field is invalid."))?;
+            sgd_maker_project_core::lcf_lossless::replace_animation_timing_scalar(
+                before_bytes,
+                animation_id,
+                timing_id,
+                field,
+                expected_value,
+                replacement_value,
+            )
+        }
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The staged animation scalar could not be independently recomputed from the original LDB.",
+            )
+        })?;
+        if recomputed != after_bytes {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the typed animation scalar operation recomputed from the original bytes.",
+            ));
+        }
+    }
     if operation
         .get("operation")
         .and_then(serde_json::Value::as_str)

@@ -40,6 +40,44 @@ pub(super) fn bind_proposal_to_change_set(
         .and_then(|value| u32::try_from(value).ok());
 
     let matches = match operation {
+        ExecutableOperation::ReplaceAnimationTimingScalar {
+            animation_id,
+            timing_id,
+            field,
+            expected_value,
+            replacement_value,
+        } => {
+            proposal.get("kind").and_then(Value::as_str) == Some("animation_timing")
+                && payload.get("action").and_then(Value::as_str) == Some("replace_scalar")
+                && payload.get("animation_id").and_then(Value::as_u64)
+                    == Some(u64::from(*animation_id))
+                && payload.get("timing_id").and_then(Value::as_u64) == Some(u64::from(*timing_id))
+                && payload.get("field").and_then(Value::as_str) == Some(field.proposal_name())
+                && payload.get("expected_value").and_then(Value::as_i64)
+                    == Some(i64::from(*expected_value))
+                && payload.get("replacement_value").and_then(Value::as_i64)
+                    == Some(i64::from(*replacement_value))
+        }
+        ExecutableOperation::ReplaceAnimationCellScalar {
+            animation_id,
+            frame_id,
+            cell_id,
+            field,
+            expected_value,
+            replacement_value,
+        } => {
+            proposal.get("kind").and_then(Value::as_str) == Some("animation_cell")
+                && payload.get("action").and_then(Value::as_str) == Some("replace_scalar")
+                && payload.get("animation_id").and_then(Value::as_u64)
+                    == Some(u64::from(*animation_id))
+                && payload.get("frame_id").and_then(Value::as_u64) == Some(u64::from(*frame_id))
+                && payload.get("cell_id").and_then(Value::as_u64) == Some(u64::from(*cell_id))
+                && payload.get("field").and_then(Value::as_str) == Some(field.field_name())
+                && payload.get("expected_value").and_then(Value::as_i64)
+                    == Some(i64::from(*expected_value))
+                && payload.get("replacement_value").and_then(Value::as_i64)
+                    == Some(i64::from(*replacement_value))
+        }
         ExecutableOperation::ReplaceActorName {
             actor_id,
             expected_name,

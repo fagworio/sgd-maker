@@ -1089,6 +1089,8 @@ impl ProjectSession {
         if matches!(
             change_set.operations.as_slice(),
             [ExecutableOperation::ReplaceActorName { .. }
+                | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
+                | ExecutableOperation::ReplaceAnimationCellScalar { .. }
                 | ExecutableOperation::CreateActor { .. }
                 | ExecutableOperation::CreateSkill { .. }
                 | ExecutableOperation::CreateItem(_)

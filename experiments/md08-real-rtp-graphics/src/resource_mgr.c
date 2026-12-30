@@ -6,8 +6,49 @@
 #define MD09_FRAME_UPLOAD_TILES_PER_CALL 128u
 static u8 md09_cached_tiles[MD09_MAX_ATLAS_TILE_BYTES];
 static u8 md09_cached_refs[MD09_MAX_ATLAS_REF_BYTES];
+static u8 md09_frame_tile_seen[MD09_MAX_ATLAS_TILE_BYTES / MD_VRAM_TILE_BYTES];
 static u32 md09_frame_upload_staging[MD09_FRAME_UPLOAD_TILES_PER_CALL][8];
 static u16 md09_cached_atlas_index = MD09_NO_ATLAS;
+#ifdef QA_AUTODEMO
+static u8 md09_debug_stage;
+static u16 md09_debug_tile_count;
+static u16 md09_debug_capacity;
+static u16 md09_debug_layout_end;
+static u16 md09_debug_layout_limit;
+static u8 md09_debug_layout_fits;
+static u16 md09_debug_max_frame;
+static u16 md09_debug_rendered_frames;
+u8 resource_md09_debug_stage(void) {
+    return md09_debug_stage;
+}
+u16 resource_md09_debug_tile_count(void) {
+    return md09_debug_tile_count;
+}
+u16 resource_md09_debug_capacity(void) {
+    return md09_debug_capacity;
+}
+u16 resource_md09_debug_layout_end(void) {
+    return md09_debug_layout_end;
+}
+u16 resource_md09_debug_layout_limit(void) {
+    return md09_debug_layout_limit;
+}
+u8 resource_md09_debug_layout_fits(void) {
+    return md09_debug_layout_fits;
+}
+void resource_md09_debug_record_frame(u16 frame_offset) {
+    if (md09_debug_rendered_frames == 0 || frame_offset > md09_debug_max_frame) {
+        md09_debug_max_frame = frame_offset;
+    }
+    if (md09_debug_rendered_frames < 0xFFFFu) md09_debug_rendered_frames++;
+}
+u16 resource_md09_debug_max_frame(void) {
+    return md09_debug_max_frame;
+}
+u16 resource_md09_debug_rendered_frames(void) {
+    return md09_debug_rendered_frames;
+}
+#endif
 static struct {
     u16 animation_id;
     u16 frame_offset;
@@ -81,7 +122,12 @@ u8 resource_plan_battle_vram(
     out->system2_vram_tile = (u16)cursor;
     cursor += system2_tile_count;
     out->md09_vram_tile = (u16)cursor;
-    cursor += md09_animation_tile_count;
+    if (cursor <= limit) {
+        u32 available = limit - cursor;
+        out->md09_vram_capacity = (u16)(available < md09_animation_tile_count
+            ? available : md09_animation_tile_count);
+        cursor += out->md09_vram_capacity;
+    }
 
     out->end_vram_tile = (cursor <= 0xFFFFu) ? (u16)cursor : 0xFFFFu;
     out->max_user_tile_end = (u16)limit;
@@ -170,6 +216,59 @@ u8 resource_md09_add_frame_tile(
     return 1;
 }
 
+u8 resource_md09_add_frame_tile_seen(
+    u16 tile_index,
+    u8 opaque,
+    u16 *tile_indices,
+    u16 *tile_count,
+    u16 capacity,
+    u8 *seen,
+    u16 seen_capacity
+) {
+    if (!tile_indices || !tile_count || !seen || *tile_count > capacity) return 0;
+    if (!opaque) return 1;
+    if (tile_index >= seen_capacity) return 0;
+    if (seen[tile_index]) return 1;
+    if (*tile_count >= capacity) return 0;
+    seen[tile_index] = 1;
+    tile_indices[*tile_count] = tile_index;
+    (*tile_count)++;
+    return 1;
+}
+
+u8 resource_md09_cell_source_tile(
+    const Md09CellInfo *cell,
+    u8 tile_x,
+    u8 tile_y,
+    u16 *source_tile_index
+) {
+    if (!cell || !source_tile_index || !cell->valid
+        || cell->tile_columns == 0 || cell->row_stride < cell->tile_columns || cell->rows == 0
+        || tile_x >= cell->tile_columns || tile_y >= cell->rows) return 0;
+    u32 source_index = (u32)cell->first_tile + (u32)tile_y * cell->row_stride + tile_x;
+    if (source_index > 0xFFFFu) return 0;
+    *source_tile_index = (u16)source_index;
+    return 1;
+}
+
+u8 resource_md09_find_frame_tile(
+    u16 source_atlas_tile,
+    const u16 *frame_tile_indices,
+    u16 frame_tile_count,
+    u16 vram_base,
+    u16 *vram_tile
+) {
+    if (!frame_tile_indices || !vram_tile) return 0;
+    for (u16 i = 0; i < frame_tile_count; i++) {
+        if (frame_tile_indices[i] != source_atlas_tile) continue;
+        u32 destination = (u32)vram_base + i;
+        if (destination > 0xFFFFu) return 0;
+        *vram_tile = (u16)destination;
+        return 1;
+    }
+    return 0;
+}
+
 u8 resource_md09_animation_info(u16 animation_id, Md09AnimationInfo *out) {
     if (!out) return 0;
 #if !defined(MD08_RUNTIME_HOST_TEST)
@@ -190,6 +289,25 @@ u8 resource_md09_animation_info(u16 animation_id, Md09AnimationInfo *out) {
     (void)animation_id;
 #endif
     return 0;
+}
+
+u8 resource_md09_timeline_frame(
+    const Md09AnimationInfo *animation,
+    u16 elapsed_tick,
+    u16 *frame_offset,
+    u8 *finished
+) {
+    if (!animation || !frame_offset || !finished || animation->frame_count == 0) return 0;
+    if (elapsed_tick >= animation->duration_ticks) {
+        *frame_offset = (u16)(animation->frame_count - 1u);
+        *finished = 1;
+        return 1;
+    }
+    *frame_offset = elapsed_tick < animation->frame_count
+        ? elapsed_tick
+        : (u16)(animation->frame_count - 1u);
+    *finished = 0;
+    return 1;
 }
 
 u8 resource_md09_timing_info(u16 animation_id, u16 timing_offset, Md09TimingInfo *out) {
@@ -337,9 +455,28 @@ u8 resource_load_md09_frame_tiles(
 #if !defined(MD08_RUNTIME_HOST_TEST)
     Md09AnimationInfo animation;
     Md09FrameInfo frame;
-    if (!res || !resource_load_md09_animation(res, animation_id)
-        || !resource_md09_animation_info(animation_id, &animation)
-        || !resource_md09_frame_info(animation_id, frame_offset, &frame)) return 0;
+#ifdef QA_AUTODEMO
+    md09_debug_stage = 1;
+#endif
+    if (!res) return 0;
+    if (!resource_load_md09_animation(res, animation_id)) {
+#ifdef QA_AUTODEMO
+        md09_debug_stage = 2;
+#endif
+        return 0;
+    }
+    if (!resource_md09_animation_info(animation_id, &animation)) {
+#ifdef QA_AUTODEMO
+        md09_debug_stage = 3;
+#endif
+        return 0;
+    }
+    if (!resource_md09_frame_info(animation_id, frame_offset, &frame)) {
+#ifdef QA_AUTODEMO
+        md09_debug_stage = 4;
+#endif
+        return 0;
+    }
 
     if (!md09_frame_upload.valid
         || md09_frame_upload.animation_id != animation_id
@@ -349,25 +486,43 @@ u8 resource_load_md09_frame_tiles(
         md09_frame_upload.frame_offset = frame_offset;
         md09_frame_upload.tile_count = 0;
         md09_frame_upload.upload_cursor = 0;
+        memset(md09_frame_tile_seen, 0, sizeof(md09_frame_tile_seen));
         for (u16 i = 0; i < frame.cell_count; i++) {
             Md09CellInfo cell;
-            if (!resource_md09_cell_info((u16)(frame.first_cell + i), &cell)) return 0;
+            if (!resource_md09_cell_info((u16)(frame.first_cell + i), &cell)) {
+#ifdef QA_AUTODEMO
+                md09_debug_stage = 5;
+#endif
+                return 0;
+            }
             if (!cell.valid) continue;
             if (cell.tile_columns == 0 || cell.row_stride < cell.tile_columns || cell.rows == 0) {
                 res->telemetry.md09_atlas_load_failed = 1;
+#ifdef QA_AUTODEMO
+                md09_debug_stage = 6;
+#endif
                 return 0;
             }
             for (u16 y = 0; y < cell.rows; y++) {
                 for (u16 x = 0; x < cell.tile_columns; x++) {
-                    u32 source_index = (u32)cell.first_tile + (u32)y * cell.row_stride + x;
+                    u16 source_index;
                     Md09TileRefInfo tile_ref;
-                    if (source_index > 0xFFFFu
-                        || !resource_md09_source_tile((u16)source_index, &tile_ref)) {
+                    if (x > 0xFFu || y > 0xFFu
+                        || !resource_md09_cell_source_tile(&cell, (u8)x, (u8)y, &source_index)
+                        || !resource_md09_source_tile(source_index, &tile_ref)) {
                         res->telemetry.md09_atlas_load_failed = 1;
+#ifdef QA_AUTODEMO
+                        md09_debug_stage = 7;
+#endif
                         return 0;
                     }
                     const u8 *tile = resource_md09_tile_data(tile_ref.tile_index);
-                    if (!tile) return 0;
+                    if (!tile) {
+#ifdef QA_AUTODEMO
+                        md09_debug_stage = 8;
+#endif
+                        return 0;
+                    }
                     u8 opaque = 0;
                     for (u8 byte = 0; byte < MD_VRAM_TILE_BYTES; byte++) {
                         if (tile[byte] != 0) { opaque = 1; break; }
@@ -375,14 +530,23 @@ u8 resource_load_md09_frame_tiles(
                     if (!opaque) continue;
                     u16 capacity = res->md09_animation_vram_capacity;
                     if (capacity > MD09_MAX_FRAME_UNIQUE_TILES) capacity = MD09_MAX_FRAME_UNIQUE_TILES;
-                    if (!resource_md09_add_frame_tile(
+#ifdef QA_AUTODEMO
+                    md09_debug_tile_count = md09_frame_upload.tile_count;
+                    md09_debug_capacity = capacity;
+#endif
+                    if (!resource_md09_add_frame_tile_seen(
                             tile_ref.tile_index,
                             1,
                             md09_frame_upload.tile_indices,
                             &md09_frame_upload.tile_count,
-                            capacity
+                            capacity,
+                            md09_frame_tile_seen,
+                            (u16)sizeof(md09_frame_tile_seen)
                         )) {
                         res->telemetry.md09_atlas_load_failed = 1;
+#ifdef QA_AUTODEMO
+                        md09_debug_stage = 9;
+#endif
                         return 0;
                     }
                 }
@@ -400,6 +564,9 @@ u8 resource_load_md09_frame_tiles(
             if (!tile) {
                 md09_frame_upload.valid = 0;
                 res->telemetry.md09_atlas_load_failed = 1;
+#ifdef QA_AUTODEMO
+                md09_debug_stage = 10;
+#endif
                 return 0;
             }
             memcpy(md09_frame_upload_staging[i], tile, MD_VRAM_TILE_BYTES);
@@ -414,11 +581,51 @@ u8 resource_load_md09_frame_tiles(
         resource_telemetry_record_dma(&res->telemetry, bytes);
         md09_frame_upload.upload_cursor = (u16)(md09_frame_upload.upload_cursor + count);
     }
-    return (md09_frame_upload.upload_cursor == md09_frame_upload.tile_count) ? 1u : 2u;
+    u8 status = (md09_frame_upload.upload_cursor == md09_frame_upload.tile_count) ? 1u : 2u;
+#ifdef QA_AUTODEMO
+    md09_debug_stage = status == 1u ? 11u : 12u;
+#endif
+    return status;
 #else
     (void)res;
     (void)animation_id;
     (void)frame_offset;
+    return 0;
+#endif
+}
+
+u8 resource_md09_uploaded_source_tile(
+    u16 source_tile_index,
+    u16 vram_base,
+    u16 *vram_tile,
+    Md09TileRefInfo *tile_ref
+) {
+#if !defined(MD08_RUNTIME_HOST_TEST)
+    if (!vram_tile || !tile_ref || !md09_frame_upload.valid
+        || md09_frame_upload.upload_cursor != md09_frame_upload.tile_count
+        || !resource_md09_source_tile(source_tile_index, tile_ref)) return 0;
+    const u8 *tile = resource_md09_tile_data(tile_ref->tile_index);
+    if (!tile) return 0;
+    u8 opaque = 0;
+    for (u8 byte = 0; byte < MD_VRAM_TILE_BYTES; byte++) {
+        if (tile[byte] != 0) { opaque = 1; break; }
+    }
+    if (!opaque) {
+        *vram_tile = 0;
+        return 2;
+    }
+    return resource_md09_find_frame_tile(
+        tile_ref->tile_index,
+        md09_frame_upload.tile_indices,
+        md09_frame_upload.tile_count,
+        vram_base,
+        vram_tile
+    );
+#else
+    (void)source_tile_index;
+    (void)vram_base;
+    (void)vram_tile;
+    (void)tile_ref;
     return 0;
 #endif
 }
@@ -663,13 +870,18 @@ u8 resource_load_battle_vram(VdpResourceState *res) {
         TILE_USER_INDEX,
         vram_limit,
         MD08_BG_TILE_COUNT,
-        MD05_MAX_PARTY,
+        MD08_BATTLE_ACTOR_COUNT,
         MD08_ENEMY_TILE_COUNT,
         MD08_UI_TILE_COUNT,
         MD08_SYSTEM2_TILE_COUNT,
         MD09_MAX_FRAME_UNIQUE_TILES,
         &layout
     );
+#ifdef QA_AUTODEMO
+    md09_debug_layout_end = layout.end_vram_tile;
+    md09_debug_layout_limit = layout.max_user_tile_end;
+    md09_debug_layout_fits = fits;
+#endif
     /* Fail-closed: abort before any CRAM/VRAM transfer if layout exceeds safe user tile space. */
     if (!resource_gate_vram_layout(&res->telemetry, fits, layout.end_vram_tile)) {
         return 0;
@@ -681,7 +893,13 @@ u8 resource_load_battle_vram(VdpResourceState *res) {
     }
     res->battle_enemy_vram_tile = layout.battle_enemy_vram_tile;
     res->md09_animation_vram_tile = layout.md09_vram_tile;
-    res->md09_animation_vram_capacity = MD09_MAX_FRAME_UNIQUE_TILES;
+    res->md09_animation_vram_capacity = layout.md09_vram_capacity;
+    res->md09_rendered_animation_id = 0xFFFFu;
+    res->md09_rendered_frame_offset = 0xFFFFu;
+    res->md09_playing_animation_id = 0xFFFFu;
+    res->md09_animation_elapsed_tick = 0;
+    res->md09_frame_rendered = 0;
+    res->md09_animation_finished = 0;
     res->ui_vram_tile = layout.ui_vram_tile;
     res->system2_vram_tile = layout.system2_vram_tile;
 

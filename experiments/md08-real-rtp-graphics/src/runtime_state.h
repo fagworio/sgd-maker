@@ -189,6 +189,7 @@ typedef struct {
     u8 vram_load_aborted_count;
     u16 md09_atlas_load_count;
     u8 md09_atlas_load_failed;
+    u8 md09_sprite_budget_exceeded;
 } ResourceTelemetry;
 
 typedef struct {
@@ -217,6 +218,21 @@ typedef struct {
     u16 battle_enemy_vram_tile;
     u16 md09_animation_vram_tile;
     u16 md09_animation_vram_capacity;
+    u16 md09_rendered_animation_id;
+    u16 md09_rendered_frame_offset;
+    u16 md09_playing_animation_id;
+    u16 md09_animation_elapsed_tick;
+    u16 md09_timing_dispatched_tick;
+    u8 md09_screen_flash_active;
+    u8 md09_screen_flash_age;
+    s16 md09_screen_flash_red;
+    s16 md09_screen_flash_green;
+    s16 md09_screen_flash_blue;
+    s16 md09_screen_flash_power;
+    u8 md09_screen_shake_ticks_left;
+    s16 md09_screen_shake_position;
+    u8 md09_frame_rendered;
+    u8 md09_animation_finished;
     u8 last_hero_frame;
     u8 last_battle_pose[MD05_MAX_PARTY];
     ResourceTelemetry telemetry;

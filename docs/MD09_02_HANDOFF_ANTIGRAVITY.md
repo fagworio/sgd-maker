@@ -1,0 +1,69 @@
+# MD09.02 handoff to Antigravity
+
+Date: 2026-12-29
+
+## Resume point
+
+MD09.02 is still `IN_PROGRESS`. Continue in `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`, branch `feat/md09-animation-compiler`. The branch was at `f388364390ec46445a01f08879296bac60f14755` before this handoff commit. Preserve other worktree changes and inspect `git status` before editing. The original goal is `/home/joaofagner/.codex/attachments/318e6247-0e0c-435b-990c-9c77bb9f0af4/goal-objective.md`.
+
+This continuation fixed the black screen caused by writing an animation-only tilemap over BG_A: that plane's empty entries obscured the battle background. The current runtime composes animation tiles as sprites and the production scene is visible again. The current QA probe is Pollen / Animation 26 / skill index 10, scope all enemies. It was visible in BlastEm at frame 8 with `R1 E0`, and the HUD showed all three targets. This capture is a snapshot, not a full-timeline run for the final ROM hash.
+
+## Verified this continuation
+
+- `make test TEST_OUT_DIR=/tmp/md09-handoff-runtime-tests` passed (battle layout, FSM, event VM, runtime modules, seven linker tests, four SGDK asset emitter tests, and three SFX emitter tests).
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `git diff --check` passed on the handoff state.
+- `make build` passed without `QA_AUTODEMO`; the ROM SHA-256 is `0a8845da683ff85039ee06067081145fa4a7e7f88eb75c9072e1083db4e5c605`. BlastEm rendered the exploration scene at five seconds. Capture: `experiments/md08-real-rtp-graphics/out/captures/md09-blastem-production-handoff.png`, SHA-256 `98f6bca83ab9e1aaa384fa0f1af8e29875e6f611242d5d8e4c806de327960bd0`.
+- `make build QA_AUTODEMO=1` passed; the QA ROM SHA-256 is `671b619bb77ddbdf1171703958bb1b196209a024761e2fff0b276701ff9828d0`. BlastEm showed the three-enemy Pollen probe at frame 8, `R1 E0 M8 N9`. Capture: `experiments/md08-real-rtp-graphics/out/captures/md09-blastem-pollen-handoff-qa.png`, SHA-256 `866a7cc9d7464d7baa614081247cddf26b404ce315f0add7cc5c0a1ee68764b1`.
+- A Poison Breath / Animation 24 probe was visible, but it stopped with `E1`, no active frame and `M2 N3`; the current QA probe was returned to Pollen. Capture: `experiments/md08-real-rtp-graphics/out/captures/md09-blastem-poison-breath-budget-failure-qa.png`, SHA-256 `3babc641ca89d206b18dc4b3707bc6ade21ff037c7b576f4406308d71d74a640`.
+- The known earlier full-timeline Pollen result remains documented in the roadmap/DEVLOG for ROM `de8482dee248eeb95f3134ad344ce9f5de1fef79c40e9217794551a83b869bab`; it is not proof for the current ROM.
+
+## Bugs and discarded experiment
+
+1. The hybrid BG_A tilemap made the whole display black because unused map entries were opaque. The tilemap write and its buffer were removed; keep the sprite composition path until a plane compositor preserves the background correctly.
+2. A per-tile sprite entry can exceed the 80-entry SAT when an effect has many opaque tiles or fans out to multiple targets. Poison Breath still fails this path (`E1`). Keep the runtime fail-closed budget check. Do not call the compiler's estimated `72/80` a runtime pass.
+3. An attempted 4x4 sprite-chunk packer made both QA and production ROMs render black. It was removed. Do not restore it without diagnosing its startup/runtime failure and validating VDP pattern ordering, VRAM capacity, palette/flip grouping, and RAM cost.
+4. Non-neutral cell transforms (zoom, tone and nonzero transparency) still fail closed. The target-flash path and visual priority/parity also remain incomplete. Poison Breath has nonzero transparency later in its 30-frame sequence, so solving SAT alone will not close that animation.
+
+## Goal checklist status
+
+| Requirement | Status at handoff |
+| --- | --- |
+| 01 baseline | Verified at start; branch and baseline recorded above. Recheck current status before work. |
+| 02 MD09.01 differential | Done in existing evidence: 143,855 compared fields, zero differences, 206/206 resources resolved. |
+| 03 negative compiler gates | Done for missing mandatory asset and invalid cell index using temporary IR bundles; this is not an RPG Maker edit. |
+| 04 canonical asset resolution | Done in compiler implementation; preserve the shared resolver. |
+| 05 compiled contract | Done for identities, frames, cells, timelines, timings and references. |
+| 06 BattleCharSet | Compiled (384 poses in QA inventory). |
+| 07 BattleWeapon | Compiled (256 weapon records in QA inventory); independent runtime rendering remains a later MD09 gate. |
+| 08 Battle/Battle2 | Battle path is compiled. Battle2 geometry is covered, but the QA fixture has no resolved Battle2 asset, so editor/runtime behavior is not verified. |
+| 09 Monster | Compiled (115 records); runtime hue/transparency parity remains unverified. |
+| 10 timeline | Compiled and Pollen playback was previously observed. Audio/flash/shake host behavior has tests; full target and timing playback remains open. |
+| 11 PAL.02 | Shared palette planning ran with zero diagnostics for the fixture. Color-loss preview acceptance is still open. |
+| 12 atlas/dedup | 26 atlases and 53 validated sidecars exist; runtime packing and multi-bank physical layout remain open. |
+| 13 physical budgets | Estimates and negative SAT CLI gate exist. Runtime per-scanline and grouped SAT behavior are not proven; Poison Breath currently fails. |
+| 14 differential previews | Family/BGR9 previews exist. Comprehensive preview review and PAL.02 loss acceptance remain open. |
+| 15 RPG Maker round-trip | Not done. LAB-A–K editor mutations/readbacks have not been run. |
+| 16 regression gates | Current C tests/build and Rust workspace gates passed; editor/runtime cases remain open. |
+| 17 publish evidence | This report and captures are prepared; finish final Drive checkpoint/readback, commit and push, and add resulting hashes here. |
+
+LAB-A–I have no editor mutation/readback evidence. LAB-J/K have compiler-level negative tests only. LAB-L compiled a second QA project read-only; this does not substitute for A–K.
+
+## QA and transaction boundary
+
+No fixture LCF was mutated during this continuation. The existing transaction tooling and schemas support typed animation cell/timing scalar changes, but the connected QA host previously reported `write_capability=unavailable` and this process lacked an effective `--qa-automatic` connection. Do not bypass that gate or edit the fixture directly. If it remains unavailable, continue independent compiler/runtime work and record the exact host limitation.
+
+## Required next steps
+
+1. Verify the current branch, remotes and lock ownership. The previous sessions held the `md09-animation-compiler` and `shared-architecture` locks; release only this session's locks after the handoff is published.
+2. The workspace gates passed before this handoff commit. Retain these results in DEVLOG; rerun them after any Rust edit.
+3. Keep QA `main.c` diagnostic-only. Reproduce Pollen and Poison Breath after every renderer change. For Poison Breath, record which gate fails (SAT, VRAM, unsupported transparency, or another cause) instead of combining all errors into one flag.
+4. Design a safe physical compositor that respects transparent color 0, palette/flip variants, SAT 80, 20 sprites per scanline, working-set VRAM and DMA. The rejected 4x4 packer is not a valid baseline.
+5. Implement or explicitly gate transforms and target flash; validate attack/effect priority against BlastEm and RPG_RT.
+6. Use the dedicated disposable QA transaction host for LAB-A–K only when its effective QA authorization is available. Validate each edit, apply, read back through the editor-compatible LCF flow, and compare ROM output. Never mutate the real project or fixture base.
+7. Complete differential previews, second-project LAB-L evidence, Drive checkpoint readback, DEVLOG/roadmap updates, and the final requirement-by-requirement audit. Keep MD09.02 `IN_PROGRESS` until all requirements have evidence.
+
+## Handoff artifacts
+
+- `docs/DEVLOG.md` and `docs/ROADMAP_CONSOLIDADO.md` carry the project history and current status.
+- QA and production screenshots are in the ignored `experiments/md08-real-rtp-graphics/out/captures/` directory; copy approved evidence into the checkpoint/Drive before relying on it outside this workspace.
+- Build outputs and compact manifests under `experiments/md08-real-rtp-graphics/build/` and `/tmp/` are local generated artifacts, not committed source. Regenerate and hash them before using them as current evidence.

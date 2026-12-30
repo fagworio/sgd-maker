@@ -8,15 +8,16 @@ pub mod preview;
 
 use crate::lcf_lossless::{
     ATTRIBUTE_DEFAULT_PROFILE, ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning,
-    CLASS_DEFAULT_PROFILE, DatabaseActorGraphic, ENEMY_DEFAULT_PROFILE, LosslessEditError,
-    NewDatabaseActor, NewDatabaseSkill, NewNpcEvent, NpcCommand, NpcMovement, NpcPageCondition,
-    NpcPageSpec, STATE_DEFAULT_PROFILE, TROOP_DEFAULT_PROFILE, append_database_actor,
-    append_database_attribute, append_database_class, append_database_enemy, append_database_item,
-    append_database_skill, append_database_state, append_database_troop, append_npc_event,
-    append_npc_event_with_pages, database_actor_record_count, database_attribute_record_count,
-    database_class_record_count, database_enemy_record_count, database_item_record_count,
-    database_skill_record_count, database_state_record_count, database_troop_record_count,
-    replace_actor_name_windows_1252, replace_event_message_line,
+    AnimationCellScalar, AnimationTimingScalar, CLASS_DEFAULT_PROFILE, DatabaseActorGraphic,
+    ENEMY_DEFAULT_PROFILE, LosslessEditError, NewDatabaseActor, NewDatabaseSkill, NewNpcEvent,
+    NpcCommand, NpcMovement, NpcPageCondition, NpcPageSpec, STATE_DEFAULT_PROFILE,
+    TROOP_DEFAULT_PROFILE, append_database_actor, append_database_attribute, append_database_class,
+    append_database_enemy, append_database_item, append_database_skill, append_database_state,
+    append_database_troop, append_npc_event, append_npc_event_with_pages,
+    database_actor_record_count, database_attribute_record_count, database_class_record_count,
+    database_enemy_record_count, database_item_record_count, database_skill_record_count,
+    database_state_record_count, database_troop_record_count, replace_actor_name_windows_1252,
+    replace_animation_cell_scalar, replace_animation_timing_scalar, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -81,6 +82,23 @@ pub struct ActorGraphicReference {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", deny_unknown_fields)]
 pub enum ExecutableOperation {
+    #[serde(rename = "database.animation.timing.scalar.replace")]
+    ReplaceAnimationTimingScalar {
+        animation_id: u32,
+        timing_id: u32,
+        field: AnimationTimingScalar,
+        expected_value: i32,
+        replacement_value: i32,
+    },
+    #[serde(rename = "database.animation.cell.scalar.replace")]
+    ReplaceAnimationCellScalar {
+        animation_id: u32,
+        frame_id: u32,
+        cell_id: u32,
+        field: AnimationCellScalar,
+        expected_value: i32,
+        replacement_value: i32,
+    },
     #[serde(rename = "database.actor_name.replace")]
     ReplaceActorName {
         actor_id: u32,
@@ -359,6 +377,8 @@ pub fn plan_change_set(
         | ExecutableOperation::CreateNpcFromTemplate { map_id, .. }
         | ExecutableOperation::CreateNpc { map_id, .. } => Some(*map_id),
         ExecutableOperation::ReplaceActorName { .. }
+        | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
+        | ExecutableOperation::ReplaceAnimationCellScalar { .. }
         | ExecutableOperation::CreateActor { .. }
         | ExecutableOperation::CreateSkill { .. }
         | ExecutableOperation::CreateItem(_)
@@ -376,6 +396,8 @@ pub fn plan_change_set(
     }
     let expected_file = match &operation {
         ExecutableOperation::ReplaceActorName { .. }
+        | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
+        | ExecutableOperation::ReplaceAnimationCellScalar { .. }
         | ExecutableOperation::CreateActor { .. }
         | ExecutableOperation::CreateSkill { .. }
         | ExecutableOperation::CreateItem(_)
@@ -400,6 +422,84 @@ pub fn plan_change_set(
         ));
     }
     let (planned_bytes, operation_summary) = match operation {
+        ExecutableOperation::ReplaceAnimationTimingScalar {
+            animation_id,
+            timing_id,
+            field,
+            expected_value,
+            replacement_value,
+        } => {
+            validate_animation_timing_replacement_linkage(
+                context.proposal,
+                animation_id,
+                timing_id,
+                field,
+                expected_value,
+                replacement_value,
+            )?;
+            let planned = replace_animation_timing_scalar(
+                context.source_lmu,
+                animation_id,
+                timing_id,
+                field,
+                expected_value,
+                replacement_value,
+            )?;
+            (
+                planned,
+                json!({
+                    "operation": "database.animation.timing.scalar.replace",
+                    "animation_id": animation_id,
+                    "timing_id": timing_id,
+                    "field": field,
+                    "expected_value": expected_value,
+                    "replacement_value": replacement_value,
+                    "preservation_verified": true,
+                    "readback_verified": true,
+                }),
+            )
+        }
+        ExecutableOperation::ReplaceAnimationCellScalar {
+            animation_id,
+            frame_id,
+            cell_id,
+            field,
+            expected_value,
+            replacement_value,
+        } => {
+            validate_animation_cell_replacement_linkage(
+                context.proposal,
+                animation_id,
+                frame_id,
+                cell_id,
+                field,
+                expected_value,
+                replacement_value,
+            )?;
+            let planned = replace_animation_cell_scalar(
+                context.source_lmu,
+                animation_id,
+                frame_id,
+                cell_id,
+                field,
+                expected_value,
+                replacement_value,
+            )?;
+            (
+                planned,
+                json!({
+                    "operation": "database.animation.cell.scalar.replace",
+                    "animation_id": animation_id,
+                    "frame_id": frame_id,
+                    "cell_id": cell_id,
+                    "field": field,
+                    "expected_value": expected_value,
+                    "replacement_value": replacement_value,
+                    "preservation_verified": true,
+                    "readback_verified": true,
+                }),
+            )
+        }
         ExecutableOperation::ReplaceActorName {
             actor_id,
             expected_name,
@@ -1384,6 +1484,8 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
     match change_set.operations.into_iter().next() {
         Some(
             ExecutableOperation::ReplaceActorName { .. }
+            | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
+            | ExecutableOperation::ReplaceAnimationCellScalar { .. }
             | ExecutableOperation::CreateActor { .. }
             | ExecutableOperation::CreateSkill { .. }
             | ExecutableOperation::CreateItem(_)
@@ -1404,6 +1506,97 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
             "The experimental planner accepts exactly one operation.",
         )),
     }
+}
+
+fn validate_animation_timing_replacement_linkage(
+    proposal: &Value,
+    animation_id: u32,
+    timing_id: u32,
+    field: AnimationTimingScalar,
+    expected_value: i32,
+    replacement_value: i32,
+) -> Result<(), ChangeSetError> {
+    let payload = proposal.get("proposal");
+    let matches = proposal.get("kind").and_then(Value::as_str) == Some("animation_timing")
+        && payload
+            .and_then(|value| value.get("action"))
+            .and_then(Value::as_str)
+            == Some("replace_scalar")
+        && payload
+            .and_then(|value| value.get("animation_id"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(animation_id))
+        && payload
+            .and_then(|value| value.get("timing_id"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(timing_id))
+        && payload
+            .and_then(|value| value.get("field"))
+            .and_then(Value::as_str)
+            == Some(field.proposal_name())
+        && payload
+            .and_then(|value| value.get("expected_value"))
+            .and_then(Value::as_i64)
+            == Some(i64::from(expected_value))
+        && payload
+            .and_then(|value| value.get("replacement_value"))
+            .and_then(Value::as_i64)
+            == Some(i64::from(replacement_value));
+    if !matches {
+        return Err(error(
+            "animation_timing_proposal_mismatch",
+            "The animation timing field and values must match the reviewed proposal exactly.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_animation_cell_replacement_linkage(
+    proposal: &Value,
+    animation_id: u32,
+    frame_id: u32,
+    cell_id: u32,
+    field: AnimationCellScalar,
+    expected_value: i32,
+    replacement_value: i32,
+) -> Result<(), ChangeSetError> {
+    let payload = proposal.get("proposal");
+    let matches = proposal.get("kind").and_then(Value::as_str) == Some("animation_cell")
+        && payload
+            .and_then(|value| value.get("action"))
+            .and_then(Value::as_str)
+            == Some("replace_scalar")
+        && payload
+            .and_then(|value| value.get("animation_id"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(animation_id))
+        && payload
+            .and_then(|value| value.get("frame_id"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(frame_id))
+        && payload
+            .and_then(|value| value.get("cell_id"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(cell_id))
+        && payload
+            .and_then(|value| value.get("field"))
+            .and_then(Value::as_str)
+            == Some(field.field_name())
+        && payload
+            .and_then(|value| value.get("expected_value"))
+            .and_then(Value::as_i64)
+            == Some(i64::from(expected_value))
+        && payload
+            .and_then(|value| value.get("replacement_value"))
+            .and_then(Value::as_i64)
+            == Some(i64::from(replacement_value));
+    if !matches {
+        return Err(error(
+            "animation_cell_proposal_mismatch",
+            "The animation cell field and values must match the reviewed proposal exactly.",
+        ));
+    }
+    Ok(())
 }
 
 pub fn proposal_sha256(proposal: &Value) -> Result<String, ChangeSetError> {
@@ -1688,6 +1881,170 @@ mod tests {
             .unwrap_err()
             .code,
             "actor_name_proposal_mismatch"
+        );
+    }
+
+    #[test]
+    fn animation_cell_scalar_changeset_is_bound_to_exact_proposal_and_plans_in_memory() {
+        let project_id = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let project_revision =
+            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "kind": "animation_cell",
+            "proposal": {
+                "action": "replace_scalar",
+                "animation_id": 1,
+                "frame_id": 1,
+                "cell_id": 1,
+                "field": "x",
+                "expected_value": 10,
+                "replacement_value": 300
+            }
+        });
+        let change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "proposal_sha256": proposal_sha256(&proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.animation.cell.scalar.replace",
+                "animation_id": 1,
+                "frame_id": 1,
+                "cell_id": 1,
+                "field": "x",
+                "expected_value": 10,
+                "replacement_value": 300
+            }]
+        }))
+        .unwrap();
+        let source = crate::lcf_lossless::tests::ldb_animation_fixture();
+        let context = ChangeSetContext {
+            project_id,
+            project_revision,
+            proposal: &proposal,
+            map_id: 0,
+            source_file: "RPG_RT.ldb",
+            effective_encoding: None,
+            effective_encoding_source: "unverified",
+            encoding_evidence_sha256: None,
+            source_lmu: &source,
+            npc_candidate: None,
+            available_switch_ids: None,
+            available_variable_ids: None,
+        };
+
+        let preview = plan_change_set(&change_set, &context).unwrap();
+        assert_eq!(preview.source_file, "RPG_RT.ldb");
+        assert_eq!(
+            preview.operation["operation"],
+            "database.animation.cell.scalar.replace"
+        );
+        assert_eq!(preview.operation["preservation_verified"], true);
+        assert_eq!(preview.readback_status, "structural_pass");
+        assert!(!preview.write_applied);
+        assert_eq!(
+            crate::lcf_audit::audit_bytes(&preview.planned_bytes).status,
+            "ok"
+        );
+
+        let mut mismatched_proposal = proposal.clone();
+        mismatched_proposal["proposal"]["replacement_value"] = json!(301);
+        let mismatched_change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "proposal_sha256": proposal_sha256(&mismatched_proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.animation.cell.scalar.replace",
+                "animation_id": 1,
+                "frame_id": 1,
+                "cell_id": 1,
+                "field": "x",
+                "expected_value": 10,
+                "replacement_value": 300
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            plan_change_set(
+                &mismatched_change_set,
+                &ChangeSetContext {
+                    proposal: &mismatched_proposal,
+                    ..context
+                }
+            )
+            .unwrap_err()
+            .code,
+            "animation_cell_proposal_mismatch"
+        );
+    }
+
+    #[test]
+    fn animation_timing_scalar_changeset_is_bound_and_plans_nested_sound_field() {
+        let project_id = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let project_revision =
+            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "kind": "animation_timing",
+            "proposal": {
+                "action": "replace_scalar",
+                "animation_id": 1,
+                "timing_id": 1,
+                "field": "sound_volume",
+                "expected_value": 80,
+                "replacement_value": 200
+            }
+        });
+        let change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "proposal_sha256": proposal_sha256(&proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.animation.timing.scalar.replace",
+                "animation_id": 1,
+                "timing_id": 1,
+                "field": "sound_volume",
+                "expected_value": 80,
+                "replacement_value": 200
+            }]
+        }))
+        .unwrap();
+        let source = crate::lcf_lossless::tests::ldb_animation_fixture();
+        let context = ChangeSetContext {
+            project_id,
+            project_revision,
+            proposal: &proposal,
+            map_id: 0,
+            source_file: "RPG_RT.ldb",
+            effective_encoding: None,
+            effective_encoding_source: "unverified",
+            encoding_evidence_sha256: None,
+            source_lmu: &source,
+            npc_candidate: None,
+            available_switch_ids: None,
+            available_variable_ids: None,
+        };
+        let preview = plan_change_set(&change_set, &context).unwrap();
+        assert_eq!(
+            preview.operation["operation"],
+            "database.animation.timing.scalar.replace"
+        );
+        assert_eq!(preview.operation["field"], "sound_volume");
+        assert_eq!(preview.operation["readback_verified"], true);
+        assert_eq!(preview.readback_status, "structural_pass");
+        assert_eq!(
+            crate::lcf_audit::audit_bytes(&preview.planned_bytes).status,
+            "ok"
         );
     }
 

@@ -1,3 +1,4 @@
+pub mod animation;
 pub mod attribute;
 pub mod class;
 pub mod enemy;
@@ -6,6 +7,10 @@ pub mod skill;
 pub mod state;
 pub mod troop;
 
+pub use animation::{
+    AnimationCellScalar, AnimationTimingScalar, replace_animation_cell_scalar,
+    replace_animation_timing_scalar,
+};
 pub use attribute::{
     ATTRIBUTE_DEFAULT_PROFILE, MAX_ATTRIBUTE_COUNT, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE,
     NewDatabaseAttribute, append_database_attribute, database_attribute_record_count,

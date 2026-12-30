@@ -9,6 +9,9 @@
 #endif
 #include "../build/md07_inventory.h"
 
+#define MD05_MAX_BATTLE_TARGETS \
+    ((MD05_MAX_PARTY > MD05_MAX_ENEMIES) ? MD05_MAX_PARTY : MD05_MAX_ENEMIES)
+
 typedef enum {
     BATTLE_INIT = 0,
     BATTLE_ATB_TICK = 1,
@@ -29,6 +32,14 @@ typedef enum {
     ACT_ITEM = 2,
     ACT_DEFEND = 3
 } BattleActionKind;
+
+typedef enum {
+    SKILL_SCOPE_ONE_ENEMY = 0,
+    SKILL_SCOPE_ALL_ENEMIES = 1,
+    SKILL_SCOPE_SELF = 2,
+    SKILL_SCOPE_ONE_ALLY = 3,
+    SKILL_SCOPE_ALL_ALLIES = 4
+} BattleSkillScope;
 
 typedef enum {
     BSFX_NONE = 0,

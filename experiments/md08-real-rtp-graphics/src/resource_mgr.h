@@ -25,6 +25,7 @@ typedef struct {
     u16 ui_vram_tile;
     u16 system2_vram_tile;
     u16 md09_vram_tile;
+    u16 md09_vram_capacity;
     u16 end_vram_tile;
     u16 max_user_tile_end;
     u8 fits_vram;
@@ -129,9 +130,32 @@ u8 resource_md09_add_frame_tile(
     u16 *tile_count,
     u16 capacity
 );
+u8 resource_md09_add_frame_tile_seen(
+    u16 tile_index,
+    u8 opaque,
+    u16 *tile_indices,
+    u16 *tile_count,
+    u16 capacity,
+    u8 *seen,
+    u16 seen_capacity
+);
+/* Resolves one clipped cell tile through the source sheet row stride. */
+u8 resource_md09_cell_source_tile(
+    const Md09CellInfo *cell,
+    u8 tile_x,
+    u8 tile_y,
+    u16 *source_tile_index
+);
 
 /* MD09 compiled animation metadata and one-at-a-time decompressed atlas cache. */
 u8 resource_md09_animation_info(u16 animation_id, Md09AnimationInfo *out);
+/* One authoring frame per runtime tick; hold the last frame through timing-only tail ticks. */
+u8 resource_md09_timeline_frame(
+    const Md09AnimationInfo *animation,
+    u16 elapsed_tick,
+    u16 *frame_offset,
+    u8 *finished
+);
 u8 resource_md09_frame_info(u16 animation_id, u16 frame_offset, Md09FrameInfo *out);
 u8 resource_md09_timing_info(u16 animation_id, u16 timing_offset, Md09TimingInfo *out);
 u8 resource_md09_cell_info(u16 cell_index, Md09CellInfo *out);
@@ -141,6 +165,32 @@ u8 resource_load_md09_frame_tiles(
     VdpResourceState *res,
     u16 animation_id,
     u16 frame_offset
+);
+#ifdef QA_AUTODEMO
+u8 resource_md09_debug_stage(void);
+u16 resource_md09_debug_tile_count(void);
+u16 resource_md09_debug_capacity(void);
+u16 resource_md09_debug_layout_end(void);
+u16 resource_md09_debug_layout_limit(void);
+u8 resource_md09_debug_layout_fits(void);
+void resource_md09_debug_record_frame(u16 frame_offset);
+u16 resource_md09_debug_max_frame(void);
+u16 resource_md09_debug_rendered_frames(void);
+#endif
+/* Returns 1 for a resident opaque tile, 2 for a transparent tile, 0 if unavailable. */
+u8 resource_md09_uploaded_source_tile(
+    u16 source_tile_index,
+    u16 vram_base,
+    u16 *vram_tile,
+    Md09TileRefInfo *tile_ref
+);
+/* Pure frame working-set lookup (host-testable). */
+u8 resource_md09_find_frame_tile(
+    u16 source_atlas_tile,
+    const u16 *frame_tile_indices,
+    u16 frame_tile_count,
+    u16 vram_base,
+    u16 *vram_tile
 );
 u16 resource_md09_loaded_atlas(void);
 u8 resource_md09_source_tile(u16 source_tile_index, Md09TileRefInfo *out);

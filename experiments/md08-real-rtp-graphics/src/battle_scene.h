@@ -3,9 +3,63 @@
 
 #include "runtime_state.h"
 
+#define MD09_SPRITE_TILE_LIMIT 80u
+
+typedef struct {
+    s16 x;
+    s16 y;
+    u16 vram_tile;
+    u8 width_tiles;
+    u8 height_tiles;
+    u8 palette_index;
+    u8 flip_flags;
+} Md09SpriteTile;
+
 /* Pure battle pose selector (host-testable). */
 u8 battle_scene_select_hero_pose(const BattleContext *battle, u8 party_slot);
 u8 battle_scene_requested_animation(const BattleContext *battle, u16 *animation_id);
+/* Resolves the RM2K3 skill scope into live target slots for action and animation fan-out. */
+u8 battle_scene_md09_collect_skill_targets(
+    u8 skill_scope,
+    u8 active_slot,
+    u8 target_cursor,
+    u8 party_active_mask,
+    u8 enemy_active_mask,
+    u8 target_capacity,
+    u8 *targets_party,
+    u8 *target_count,
+    u8 *target_slots
+);
+/* Resolves RM2K3 target/screen animation anchors (scope 0=target, 1=screen; position up/middle/down). */
+u8 battle_scene_md09_anchor(
+    s16 scope,
+    s16 position,
+    s16 target_x,
+    s16 target_y,
+    s16 target_width,
+    s16 target_height,
+    s16 *anchor_x,
+    s16 *anchor_y
+);
+u16 battle_scene_animation_action_ticks(u16 current_ticks, u16 animation_duration_ticks);
+u8 battle_scene_md09_flash_power(u16 age_ticks, u8 authored_power);
+u8 battle_scene_md09_timing_due(u16 authored_frame, u16 elapsed_tick);
+s16 battle_scene_md09_shake_step(u8 ticks_left, s16 current_position);
+/* Adds one visible animation tile without collapsing overlapping instances. */
+u8 battle_scene_md09_queue_sprite_tile(
+    Md09SpriteTile *placements,
+    u8 *placement_count,
+    u8 capacity,
+    const Md09SpriteTile *placement
+);
+u8 battle_scene_md09_sprite_budget_fits(u8 battle_sprite_count, u8 animation_sprite_count);
+u16 battle_scene_md09_flash_color(
+    u16 base_bgr9,
+    u8 flash_red,
+    u8 flash_green,
+    u8 flash_blue,
+    u8 power
+);
 
 #if !defined(MD08_RUNTIME_HOST_TEST)
 void battle_scene_enter(RuntimeState *rt);

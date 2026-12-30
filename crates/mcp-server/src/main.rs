@@ -5379,6 +5379,65 @@ mod tests {
                 .next()
                 .is_some()
         );
+
+        let timing_changeset = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.animation.timing.scalar.replace",
+                "animation_id": 1,
+                "timing_id": 1,
+                "field": "flash_power",
+                "expected_value": 4,
+                "replacement_value": 8
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&timing_changeset)
+                .next()
+                .is_none()
+        );
+        assert!(operation_supported_for_staging(
+            &timing_changeset["operations"][0]
+        ));
+        assert!(operation_requires_disposable_write_root(
+            &timing_changeset["operations"][0]
+        ));
+        assert!(operation_allows_qa_automatic_approval(
+            &timing_changeset["operations"][0]
+        ));
+
+        let timing_proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "animation_timing",
+            "title": "Change flash power",
+            "summary": "Change an animation flash timing field.",
+            "evidence": [],
+            "proposal": {
+                "action": "replace_scalar",
+                "animation_id": 1,
+                "timing_id": 1,
+                "field": "flash_power",
+                "expected_value": 4,
+                "replacement_value": 8
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(
+            proposal_validator()
+                .iter_errors(&timing_proposal)
+                .next()
+                .is_none()
+        );
     }
 
     #[test]
@@ -5591,6 +5650,15 @@ mod tests {
     #[test]
     fn staging_allowlist_includes_qa_actor_creation_and_rejects_other_operations() {
         assert!(operation_supported_for_staging(&json!({
+            "operation": "database.animation.cell.scalar.replace"
+        })));
+        assert!(operation_requires_disposable_write_root(&json!({
+            "operation": "database.animation.cell.scalar.replace"
+        })));
+        assert!(operation_allows_qa_automatic_approval(&json!({
+            "operation": "database.animation.cell.scalar.replace"
+        })));
+        assert!(operation_supported_for_staging(&json!({
             "operation": "event.message_line.replace"
         })));
         assert!(operation_supported_for_staging(&json!({
@@ -5620,6 +5688,65 @@ mod tests {
         assert!(operation_allows_qa_automatic_approval(&json!({
             "operation": "database.actor_name.replace"
         })));
+    }
+
+    #[test]
+    fn animation_cell_changeset_and_proposal_schemas_are_typed_and_bounded() {
+        let changeset = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.animation.cell.scalar.replace",
+                "animation_id": 1,
+                "frame_id": 1,
+                "cell_id": 1,
+                "field": "zoom",
+                "expected_value": 100,
+                "replacement_value": 125
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "animation_cell",
+            "title": "Change a cell zoom",
+            "summary": "Set animation cell zoom from 100 to 125.",
+            "evidence": [],
+            "proposal": {
+                "action": "replace_scalar",
+                "animation_id": 1,
+                "frame_id": 1,
+                "cell_id": 1,
+                "field": "zoom",
+                "expected_value": 100,
+                "replacement_value": 125
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+
+        let mut invalid = changeset;
+        invalid["operations"][0]["field"] = json!("arbitrary");
+        assert!(
+            change_set_validator()
+                .iter_errors(&invalid)
+                .next()
+                .is_some()
+        );
     }
 
     #[test]

@@ -1670,6 +1670,179 @@ mod tests {
 
     static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
 
+    fn animation_lcf_varint(mut value: u32) -> Vec<u8> {
+        let mut bytes = vec![(value & 0x7f) as u8];
+        value >>= 7;
+        while value > 0 {
+            bytes.insert(0, ((value & 0x7f) as u8) | 0x80);
+            value >>= 7;
+        }
+        bytes
+    }
+
+    fn animation_lcf_chunk(id: u32, payload: &[u8]) -> Vec<u8> {
+        let mut bytes = animation_lcf_varint(id);
+        bytes.extend(animation_lcf_varint(payload.len() as u32));
+        bytes.extend_from_slice(payload);
+        bytes
+    }
+
+    fn animation_lcf_object(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let mut bytes = chunks.concat();
+        bytes.push(0);
+        bytes
+    }
+
+    fn animation_lcf_fixture() -> Vec<u8> {
+        let cell = animation_lcf_object(&[
+            animation_lcf_chunk(0x01, &[1]),
+            animation_lcf_chunk(0x02, &[1]),
+            animation_lcf_chunk(0x03, &animation_lcf_varint(10)),
+            animation_lcf_chunk(0x04, &[0]),
+            animation_lcf_chunk(0x05, &animation_lcf_varint(100)),
+        ]);
+        let mut cells = animation_lcf_varint(1);
+        cells.extend(animation_lcf_varint(1));
+        cells.extend(cell);
+        let frame = animation_lcf_object(&[animation_lcf_chunk(0x01, &cells)]);
+        let mut frames = animation_lcf_varint(1);
+        frames.extend(animation_lcf_varint(1));
+        frames.extend(frame);
+        let sound = animation_lcf_object(&[
+            animation_lcf_chunk(0x01, b"QA SE"),
+            animation_lcf_chunk(0x03, &animation_lcf_varint(80)),
+            animation_lcf_chunk(0x04, &animation_lcf_varint(100)),
+            animation_lcf_chunk(0x05, &animation_lcf_varint(50)),
+        ]);
+        let timing = animation_lcf_object(&[
+            animation_lcf_chunk(0x01, &animation_lcf_varint(1)),
+            animation_lcf_chunk(0x02, &sound),
+            animation_lcf_chunk(0x03, &animation_lcf_varint(2)),
+            animation_lcf_chunk(0x07, &animation_lcf_varint(4)),
+        ]);
+        let mut timings = animation_lcf_varint(1);
+        timings.extend(animation_lcf_varint(1));
+        timings.extend(timing);
+        let animation = animation_lcf_object(&[
+            animation_lcf_chunk(0x01, b"Animation"),
+            animation_lcf_chunk(0x06, &timings),
+            animation_lcf_chunk(0x0c, &frames),
+        ]);
+        let mut animations = animation_lcf_varint(1);
+        animations.extend(animation_lcf_varint(1));
+        animations.extend(animation);
+        let database = animation_lcf_object(&[animation_lcf_chunk(0x13, &animations)]);
+        let header = b"LcfDataBase";
+        let mut bytes = animation_lcf_varint(header.len() as u32);
+        bytes.extend_from_slice(header);
+        bytes.extend(database);
+        bytes
+    }
+
+    #[test]
+    fn animation_cell_scalar_operation_requires_exact_typed_fields_and_readback() {
+        let valid = serde_json::json!({
+            "operation": "database.animation.cell.scalar.replace",
+            "animation_id": 1,
+            "frame_id": 2,
+            "cell_id": 3,
+            "field": "transparency",
+            "expected_value": 0,
+            "replacement_value": 30,
+            "preservation_verified": true,
+            "readback_verified": true
+        });
+        assert!(ensure_supported_operation(&valid).is_ok());
+
+        let mut unknown_field = valid.clone();
+        unknown_field["field"] = serde_json::json!("raw_lcf_bytes");
+        assert_eq!(
+            ensure_supported_operation(&unknown_field).unwrap_err().code,
+            "operation_invalid"
+        );
+        let mut missing_readback = valid;
+        missing_readback["readback_verified"] = serde_json::json!(false);
+        assert_eq!(
+            ensure_supported_operation(&missing_readback)
+                .unwrap_err()
+                .code,
+            "operation_invalid"
+        );
+    }
+
+    #[test]
+    fn animation_cell_transaction_recomputes_exact_planned_ldb_from_typed_operation() {
+        let before = animation_lcf_fixture();
+        let after = sgd_maker_project_core::lcf_lossless::replace_animation_cell_scalar(
+            &before,
+            1,
+            1,
+            1,
+            sgd_maker_project_core::lcf_lossless::AnimationCellScalar::X,
+            10,
+            300,
+        )
+        .unwrap();
+        let operation = serde_json::json!({
+            "operation": "database.animation.cell.scalar.replace",
+            "animation_id": 1,
+            "frame_id": 1,
+            "cell_id": 1,
+            "field": "x",
+            "expected_value": 10,
+            "replacement_value": 300,
+            "preservation_verified": true,
+            "readback_verified": true
+        });
+        assert!(ensure_supported_operation(&operation).is_ok());
+        assert!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &after).is_ok()
+        );
+
+        let mut tampered = after.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &tampered)
+                .unwrap_err()
+                .code,
+            "planned_operation_mismatch"
+        );
+    }
+
+    #[test]
+    fn animation_timing_transaction_recomputes_nested_sound_from_typed_operation() {
+        let before = animation_lcf_fixture();
+        let after = sgd_maker_project_core::lcf_lossless::replace_animation_timing_scalar(
+            &before,
+            1,
+            1,
+            sgd_maker_project_core::lcf_lossless::AnimationTimingScalar::SoundVolume,
+            80,
+            200,
+        )
+        .unwrap();
+        let operation = serde_json::json!({
+            "operation": "database.animation.timing.scalar.replace",
+            "animation_id": 1,
+            "timing_id": 1,
+            "field": "sound_volume",
+            "expected_value": 80,
+            "replacement_value": 200,
+            "preservation_verified": true,
+            "readback_verified": true
+        });
+        assert!(ensure_supported_operation(&operation).is_ok());
+        assert!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &after).is_ok()
+        );
+        assert_eq!(
+            validate_planned_operation_bytes("Map0001.lmu", &operation, &before, &after)
+                .unwrap_err()
+                .code,
+            "source_operation_mismatch"
+        );
+    }
+
     #[test]
     fn actor_parameter_curve_operation_enforces_editor_documented_range() {
         let curves = |value| {

@@ -6,7 +6,7 @@
 #define MD05_MAX_ACTOR_SKILLS 8
 #define MD05_ATB_MAX 30000
 #define MD05_ACTOR_COUNT 4
-#define MD05_SKILL_COUNT 1
+#define MD05_SKILL_COUNT 5
 #define MD05_STATE_COUNT 2
 #define MD05_ENEMY_COUNT 1
 #define MD05_TROOP_COUNT 1
@@ -79,14 +79,18 @@ typedef struct {
 } Md05TroopSpec;
 
 static const Md05ActorSpec md05_actors[MD05_ACTOR_COUNT] = {
-    { "TestHero1", 100, 30, 20, 15, 18, 20, 95, 5, 0, 1, { 0 } },
-    { "TestHero2", 110, 35, 21, 16, 19, 21, 95, 5, 0, 1, { 0 } },
-    { "TestHero3", 120, 40, 22, 17, 20, 22, 95, 5, 0, 1, { 0 } },
-    { "TestHero4", 130, 45, 23, 18, 21, 23, 95, 5, 0, 1, { 0 } }
+    { "TestHero1", 100, 30, 20, 15, 18, 20, 95, 5, 0, 5, { 0, 1, 2, 3, 4 } },
+    { "TestHero2", 110, 35, 21, 16, 19, 21, 95, 5, 0, 5, { 0, 1, 2, 3, 4 } },
+    { "TestHero3", 120, 40, 22, 17, 20, 22, 95, 5, 0, 5, { 0, 1, 2, 3, 4 } },
+    { "TestHero4", 130, 45, 23, 18, 21, 23, 95, 5, 0, 5, { 0, 1, 2, 3, 4 } }
 };
 
 static const Md05SkillSpec md05_skills[MD05_SKILL_COUNT] = {
-    { "TestSpell", 0, 4, 20, 100, 0, 3, 4, 2, 0, 7, 1 }
+    { "Test Enemy",  0, 4, 20, 100, 0, 3, 4, 2, 0, 7, 1 },
+    { "Test Enemies",1, 4, 20, 100, 0, 3, 4, 2, 0, 8, 1 },
+    { "Test Self",   2, 4, 20, 100, 1, 0, 4, 2, 0, 9, 1 },
+    { "Test Ally",   3, 4, 20, 100, 1, 0, 4, 2, 0, 10, 1 },
+    { "Test Party",  4, 4, 20, 100, 1, 0, 4, 2, 0, 11, 1 }
 };
 
 static const Md05StateSpec md05_states[MD05_STATE_COUNT] = {

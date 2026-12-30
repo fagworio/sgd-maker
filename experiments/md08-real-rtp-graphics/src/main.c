@@ -11,6 +11,33 @@
 /* Single authoritative runtime instance in Mega Drive Work RAM (zero heap allocation). */
 static RuntimeState g_runtime;
 
+#ifdef QA_AUTODEMO
+static void start_qa_md09_battle_demo(RuntimeState *rt) {
+    /* QA-only render probe: Pollen (skill index 10, Animation 26) targets all enemies. */
+    runtime_party_init_from_ldb(&rt->party);
+    battle_scene_enter(rt);
+    rt->battle.state = BATTLE_EXECUTE_ACTION;
+    rt->battle.active_slot = 0;
+    rt->battle.chosen_action = ACT_SKILL;
+    rt->battle.chosen_skill_idx = 10;
+    rt->battle.target_cursor = 0;
+    rt->battle.party[0].hp = 32767;
+    rt->battle.party[0].max_hp = 32767;
+    for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
+        rt->battle.enemies[i].active = (u8)(i < md05_troops[0].member_count);
+        rt->battle.enemies[i].dead = 0;
+        if (rt->battle.enemies[i].active) {
+            rt->battle.enemies[i].hp = 1000;
+            rt->battle.enemies[i].max_hp = 1000;
+        }
+        rt->battle.enemies[i].agi = 0;
+        rt->battle.enemies[i].atb_gauge = 0;
+    }
+    rt->battle.timer_frames = 0;
+    rt->battle.ui_dirty = 1;
+}
+#endif
+
 static void init_hardware_vdp(void) {
     SYS_disableInts();
     VDP_setScreenWidth320();
@@ -47,6 +74,9 @@ int main(bool hardReset) {
     audio_init(&g_runtime.audio);
     runtime_state_init(&g_runtime);
     explore_scene_enter(&g_runtime);
+#ifdef QA_AUTODEMO
+    start_qa_md09_battle_demo(&g_runtime);
+#endif
 
     while (1) {
         u16 joy = JOY_readJoypad(JOY_1);

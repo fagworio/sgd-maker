@@ -50,6 +50,9 @@ assets: check-repo-deps
 		out/captures/md09-shared-battle-palette-preview.png
 	cargo run --quiet --manifest-path ../../integrations/md-audio/Cargo.toml --bin md07_compile -- \
 		res build/md07_inventory.h build/md07_budget_report.json
+	python3 "$(REPO_ROOT)/scripts/emit_md09_sfx_resources.py" \
+		build/md09_animation_manifest.json "$(RM2K3_PROJECT_DIR)" "$(RM2K3_RTP_DIR)" \
+		res/resources.res build/md09_sfx build/md09_sfx_map.h
 	python3 "$(REPO_ROOT)/scripts/link_build_manifest.py" \
 		--experiment-dir "$(CURDIR)" \
 		--out "$(CURDIR)/build/md08_build_manifest.json"
@@ -60,6 +63,10 @@ palette-audit:
 
 build:
 	mkdir -p out src/boot
+	@if [ ! -f out/.last_extra_flags ] || [ "$$(cat out/.last_extra_flags)" != "$(EXTRA_CFLAGS)" ]; then \
+		printf '%s\n' '$(EXTRA_CFLAGS)' > out/.last_extra_flags; \
+		find out -name '*.o' -delete; \
+	fi
 	docker run --rm --user $(shell id -u):$(shell id -g) -v "$(CURDIR)":/src -w /src $(SGDK_IMAGE) \
 		release "EXTRA_FLAGS=$(EXTRA_CFLAGS)"
 	sha256sum out/rom.bin
@@ -97,6 +104,7 @@ test-runtime-modules:
 test-build-manifest:
 	python3 "$(REPO_ROOT)/scripts/test_link_build_manifest.py"
 	python3 "$(REPO_ROOT)/scripts/test_emit_md09_sgdk_assets.py"
+	python3 "$(REPO_ROOT)/scripts/test_emit_md09_sfx_resources.py"
 
 test: test-layout test-battle-fsm test-event-vm test-runtime-modules test-build-manifest
 

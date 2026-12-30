@@ -194,6 +194,26 @@ static u8 first_living_party(const BattleContext *bc) {
     return 0;
 }
 
+static u8 battle_skill_scope_targets_party(u8 scope) {
+    return (u8)(scope == SKILL_SCOPE_SELF || scope == SKILL_SCOPE_ONE_ALLY
+        || scope == SKILL_SCOPE_ALL_ALLIES);
+}
+
+static u8 battle_skill_scope_uses_all_targets(u8 scope) {
+    return (u8)(scope == SKILL_SCOPE_ALL_ENEMIES || scope == SKILL_SCOPE_ALL_ALLIES);
+}
+
+static u8 battle_skill_scope_requires_target_choice(u8 scope) {
+    return (u8)(scope == SKILL_SCOPE_ONE_ENEMY || scope == SKILL_SCOPE_ONE_ALLY);
+}
+
+static u8 battle_skill_scope_first_target(const BattleContext *bc, u8 scope) {
+    if (scope == SKILL_SCOPE_SELF) return bc->active_slot;
+    return battle_skill_scope_targets_party(scope)
+        ? first_living_party(bc)
+        : first_living_enemy(bc);
+}
+
 static u8 step_living_target(const BattlerSlot *slots, u8 count, u8 cursor, s8 direction) {
     if (count == 0) return 0;
     for (u8 step = 0; step < count; step++) {
@@ -388,9 +408,17 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                 if (caster->mp >= (s16)sk->mp_cost) {
                     bc->chosen_action = ACT_SKILL;
                     bc->chosen_skill_idx = sk_idx;
-                    bc->target_cursor = sk->is_heal ? first_living_party(bc) : first_living_enemy(bc);
-                    bc->state = BATTLE_TARGET_SELECT;
-                    sprintf(bc->log_line, "%s target", sk->is_heal ? "Choose ally" : "Choose enemy");
+                    bc->target_cursor = battle_skill_scope_first_target(bc, sk->scope);
+                    if (battle_skill_scope_requires_target_choice(sk->scope)) {
+                        bc->state = BATTLE_TARGET_SELECT;
+                        sprintf(bc->log_line, "%s target",
+                            battle_skill_scope_targets_party(sk->scope)
+                                ? "Choose ally" : "Choose enemy");
+                    } else {
+                        bc->state = BATTLE_EXECUTE_ACTION;
+                        bc->timer_frames = 0;
+                        sprintf(bc->log_line, "%s", sk->name);
+                    }
                     bc->pending_sfx = BSFX_CONFIRM;
                 } else {
                     sprintf(bc->log_line, "Not enough MP!");
@@ -434,7 +462,8 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                 bc->ui_dirty = 1;
             } else if (left || up || right || down) {
                 u8 targets_party = (u8)(bc->chosen_action == ACT_ITEM
-                    || (bc->chosen_action == ACT_SKILL && md05_skills[bc->chosen_skill_idx].is_heal));
+                    || (bc->chosen_action == ACT_SKILL
+                        && battle_skill_scope_targets_party(md05_skills[bc->chosen_skill_idx].scope)));
                 const BattlerSlot *slots = targets_party ? bc->party : bc->enemies;
                 u8 count = targets_party ? MD05_MAX_PARTY : MD05_MAX_ENEMIES;
                 s8 direction = (left || up) ? -1 : 1;
@@ -494,24 +523,36 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                     const Md05SkillSpec *sk = &md05_skills[bc->chosen_skill_idx];
                     actor->mp -= (s16)sk->mp_cost;
                     if (actor->mp < 0) actor->mp = 0;
-                    BattlerSlot *tgt = sk->is_heal
-                        ? &bc->party[bc->target_cursor]
-                        : &bc->enemies[bc->target_cursor];
-                    u16 amt = battle_calc_skill_amount(actor, tgt, sk, &bc->rng_state);
-                    if (sk->is_heal) {
-                        tgt->hp += (s16)amt;
-                        if (tgt->hp > (s16)tgt->max_hp) tgt->hp = (s16)tgt->max_hp;
-                        bc->pending_sfx = BSFX_HEAL;
-                        sprintf(bc->log_line, "%s heals %u HP", actor->name, (unsigned)amt);
-                    } else {
-                        apply_damage(tgt, amt);
-                        bc->pending_sfx = BSFX_SKILL;
-                        if (sk->state_id == 2 && !tgt->dead) {
-                            tgt->poison_turns = 3;
-                            sprintf(bc->log_line, "%s:%u +PSN!", sk->name, (unsigned)amt);
+                    u8 targets_party = battle_skill_scope_targets_party(sk->scope);
+                    BattlerSlot *slots = targets_party ? bc->party : bc->enemies;
+                    u8 slot_count = targets_party ? MD05_MAX_PARTY : MD05_MAX_ENEMIES;
+                    u8 first = battle_skill_scope_uses_all_targets(sk->scope)
+                        ? 0
+                        : (sk->scope == SKILL_SCOPE_SELF ? bc->active_slot : bc->target_cursor);
+                    u8 end = battle_skill_scope_uses_all_targets(sk->scope)
+                        ? slot_count
+                        : (u8)(first + 1u);
+                    u8 affected = 0;
+                    for (u8 i = first; i < end; i++) {
+                        BattlerSlot *tgt = &slots[i];
+                        if (!tgt->active || tgt->dead) continue;
+                        u16 amount = battle_calc_skill_amount(actor, tgt, sk, &bc->rng_state);
+                        if (sk->is_heal) {
+                            tgt->hp += (s16)amount;
+                            if (tgt->hp > (s16)tgt->max_hp) tgt->hp = (s16)tgt->max_hp;
                         } else {
-                            sprintf(bc->log_line, "%s:%u DMG!", sk->name, (unsigned)amt);
+                            apply_damage(tgt, amount);
+                            if (sk->state_id == 2 && !tgt->dead) tgt->poison_turns = 3;
                         }
+                        affected++;
+                    }
+                    bc->pending_sfx = sk->is_heal ? BSFX_HEAL : BSFX_SKILL;
+                    if (battle_skill_scope_uses_all_targets(sk->scope)) {
+                        sprintf(bc->log_line, "%s affects %u", sk->name, (unsigned)affected);
+                    } else if (sk->is_heal) {
+                        sprintf(bc->log_line, "%s heals", actor->name);
+                    } else {
+                        sprintf(bc->log_line, "%s used", sk->name);
                     }
                 }
                 actor->atb_gauge = 0;

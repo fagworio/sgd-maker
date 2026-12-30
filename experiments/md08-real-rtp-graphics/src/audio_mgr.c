@@ -2,6 +2,8 @@
 #if !defined(MD08_RUNTIME_HOST_TEST)
 #include <snd/xgm2.h>
 #include "../res/resources.h"
+#include "../build/md09_sfx_map.h"
+#include <string.h>
 #endif
 
 void audio_state_init(AudioState *audio) {
@@ -63,6 +65,19 @@ void audio_play_sfx(BattleSfxEvent ev) {
         case BSFX_ERROR:   XGM2_playPCM(sfx_error, sizeof(sfx_error), SOUND_PCM_CH3); break;
         default: break;
     }
+}
+
+u8 audio_play_md09_animation_se(const char *name, s16 volume, s16 tempo, s16 balance) {
+    if (!name || balance != 50) return 0;
+    for (u16 i = 0; i < MD09_SFX_COUNT; i++) {
+        const Md09SfxSpec *spec = &md09_sfx_specs[i];
+        if (spec->volume == volume && spec->tempo == tempo && spec->balance == balance
+            && strcmp(spec->name, name) == 0) {
+            XGM2_playPCM(spec->sample, spec->bytes, SOUND_PCM_CH2);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 void audio_play_save_sfx(void) {

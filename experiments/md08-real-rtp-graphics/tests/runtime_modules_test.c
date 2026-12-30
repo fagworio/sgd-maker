@@ -179,7 +179,20 @@ static void test_resource_budgets_and_telemetry(void) {
     BattleVramLayout md09_peak_frame;
     assert(resource_plan_battle_vram(16, MD_VRAM_BATTLE_TILE_DATA_LIMIT, 778, MD05_MAX_PARTY, 202, 17, 120, 253, &md09_peak_frame) == 1);
     assert(md09_peak_frame.md09_vram_tile == 1277);
+    assert(md09_peak_frame.md09_vram_capacity == 253);
     assert(md09_peak_frame.end_vram_tile == 1530);
+    BattleVramLayout constrained_md09_frame;
+    assert(resource_plan_battle_vram(16, 1441, 778, MD05_MAX_PARTY, 202, 17, 120, 253,
+        &constrained_md09_frame) == 1);
+    assert(constrained_md09_frame.md09_vram_tile == 1277);
+    assert(constrained_md09_frame.md09_vram_capacity == 164);
+    assert(constrained_md09_frame.end_vram_tile == 1441);
+    BattleVramLayout active_party_md09_frame;
+    assert(resource_plan_battle_vram(16, 1441, 778, 1, 202, 17, 120, 253,
+        &active_party_md09_frame) == 1);
+    assert(active_party_md09_frame.md09_vram_tile == 1169);
+    assert(active_party_md09_frame.md09_vram_capacity == 253);
+    assert(active_party_md09_frame.end_vram_tile == 1422);
     assert(md09_peak_frame.end_vram_tile < MD_VRAM_BATTLE_TILE_DATA_LIMIT);
 
     /* MD09 frame sets omit transparent tiles, deduplicate repeats, and fail closed at capacity. */
@@ -194,7 +207,59 @@ static void test_resource_budgets_and_telemetry(void) {
     assert(resource_md09_add_frame_tile(7, 1, frame_tile_ids, &frame_tile_count, 2) == 1);
     assert(frame_tile_count == 2 && frame_tile_ids[1] == 7);
     assert(resource_md09_add_frame_tile(5, 1, frame_tile_ids, &frame_tile_count, 2) == 0);
+    u8 frame_tile_seen[8] = {0};
+    u16 fast_frame_tile_ids[2] = {0};
+    u16 fast_frame_tile_count = 0;
+    assert(resource_md09_add_frame_tile_seen(3, 1, fast_frame_tile_ids,
+        &fast_frame_tile_count, 2, frame_tile_seen, 8) == 1);
+    assert(resource_md09_add_frame_tile_seen(3, 1, fast_frame_tile_ids,
+        &fast_frame_tile_count, 2, frame_tile_seen, 8) == 1);
+    assert(fast_frame_tile_count == 1 && fast_frame_tile_ids[0] == 3);
+    assert(resource_md09_add_frame_tile_seen(5, 1, fast_frame_tile_ids,
+        &fast_frame_tile_count, 2, frame_tile_seen, 8) == 1);
+    assert(resource_md09_add_frame_tile_seen(6, 1, fast_frame_tile_ids,
+        &fast_frame_tile_count, 2, frame_tile_seen, 8) == 0);
+    assert(resource_md09_add_frame_tile_seen(8, 1, fast_frame_tile_ids,
+        &fast_frame_tile_count, 2, frame_tile_seen, 8) == 0);
     assert(frame_tile_count == 2);
+    u16 vram_tile = 0;
+    assert(resource_md09_find_frame_tile(7, frame_tile_ids, frame_tile_count, 1277, &vram_tile) == 1);
+    assert(vram_tile == 1278);
+    assert(resource_md09_find_frame_tile(99, frame_tile_ids, frame_tile_count, 1277, &vram_tile) == 0);
+    assert(vram_tile == 1278);
+    assert(resource_md09_find_frame_tile(7, frame_tile_ids, frame_tile_count, 0xFFFFu, &vram_tile) == 0);
+
+    Md09CellInfo cell = {
+        .first_tile = 720,
+        .valid = 1,
+        .tile_columns = 12,
+        .row_stride = 60,
+        .rows = 12,
+    };
+    u16 source_tile = 0;
+    assert(resource_md09_cell_source_tile(&cell, 11, 1, &source_tile) == 1);
+    assert(source_tile == 791);
+    assert(resource_md09_cell_source_tile(&cell, 12, 1, &source_tile) == 0);
+    assert(source_tile == 791);
+    cell.first_tile = 0xFFFFu;
+    assert(resource_md09_cell_source_tile(&cell, 0, 1, &source_tile) == 0);
+    cell.first_tile = 0;
+    cell.row_stride = 11;
+    assert(resource_md09_cell_source_tile(&cell, 0, 0, &source_tile) == 0);
+
+    Md09AnimationInfo animation = { .frame_count = 2, .duration_ticks = 3 };
+    u8 finished = 9;
+    u16 frame_offset = 99;
+    assert(resource_md09_timeline_frame(&animation, 0, &frame_offset, &finished) == 1);
+    assert(frame_offset == 0 && finished == 0);
+    assert(resource_md09_timeline_frame(&animation, 1, &frame_offset, &finished) == 1);
+    assert(frame_offset == 1 && finished == 0);
+    assert(resource_md09_timeline_frame(&animation, 2, &frame_offset, &finished) == 1);
+    assert(frame_offset == 1 && finished == 0);
+    assert(resource_md09_timeline_frame(&animation, 3, &frame_offset, &finished) == 1);
+    assert(frame_offset == 1 && finished == 1);
+    animation.frame_count = 0;
+    assert(resource_md09_timeline_frame(&animation, 0, &frame_offset, &finished) == 0);
 
     /* Negative test: battle overflow into reserved VDP tables fails closed. */
     BattleVramLayout overflow_bat;
@@ -453,6 +518,133 @@ static void test_battle_md09_animation_request(void) {
     assert(battle_scene_requested_animation(&battle, NULL) == 0);
 }
 
+static void test_battle_md09_skill_scope_targets(void) {
+    u8 targets_party = 0;
+    u8 target_count = 0;
+    u8 slots[MD05_MAX_BATTLE_TARGETS] = { 0 };
+    const u8 party_mask = 0x0Fu;
+    const u8 enemy_mask = 0x0Du; /* slots 0, 2 and 3 are alive */
+
+    assert(battle_scene_md09_collect_skill_targets(SKILL_SCOPE_ONE_ENEMY, 1, 2,
+        party_mask, enemy_mask, MD05_MAX_BATTLE_TARGETS,
+        &targets_party, &target_count, slots) == 1);
+    assert(targets_party == 0 && target_count == 1 && slots[0] == 2);
+    assert(battle_scene_md09_collect_skill_targets(SKILL_SCOPE_ALL_ENEMIES, 1, 0,
+        party_mask, enemy_mask, MD05_MAX_BATTLE_TARGETS,
+        &targets_party, &target_count, slots) == 1);
+    assert(targets_party == 0 && target_count == 3);
+    assert(slots[0] == 0 && slots[1] == 2 && slots[2] == 3);
+    assert(battle_scene_md09_collect_skill_targets(SKILL_SCOPE_SELF, 2, 0,
+        party_mask, enemy_mask, MD05_MAX_BATTLE_TARGETS,
+        &targets_party, &target_count, slots) == 1);
+    assert(targets_party == 1 && target_count == 1 && slots[0] == 2);
+    assert(battle_scene_md09_collect_skill_targets(SKILL_SCOPE_ONE_ALLY, 1, 3,
+        party_mask, enemy_mask, MD05_MAX_BATTLE_TARGETS,
+        &targets_party, &target_count, slots) == 1);
+    assert(targets_party == 1 && target_count == 1 && slots[0] == 3);
+    assert(battle_scene_md09_collect_skill_targets(SKILL_SCOPE_ALL_ALLIES, 1, 0,
+        party_mask, enemy_mask, MD05_MAX_BATTLE_TARGETS,
+        &targets_party, &target_count, slots) == 1);
+    assert(targets_party == 1 && target_count == 4);
+    assert(battle_scene_md09_collect_skill_targets(SKILL_SCOPE_ONE_ENEMY, 1, 1,
+        party_mask, enemy_mask, MD05_MAX_BATTLE_TARGETS,
+        &targets_party, &target_count, slots) == 0);
+    assert(battle_scene_md09_collect_skill_targets(5, 1, 0,
+        party_mask, enemy_mask, MD05_MAX_BATTLE_TARGETS,
+        &targets_party, &target_count, slots) == 0);
+    assert(battle_scene_md09_collect_skill_targets(SKILL_SCOPE_ALL_ALLIES, 1, 0,
+        party_mask, enemy_mask, 2, &targets_party, &target_count, slots) == 0);
+}
+
+static void test_battle_md09_anchor(void) {
+    s16 anchor_x = -1;
+    s16 anchor_y = -1;
+    assert(battle_scene_md09_anchor(0, 0, 10, 20, 40, 60, &anchor_x, &anchor_y) == 1);
+    assert(anchor_x == 30 && anchor_y == 20);
+    assert(battle_scene_md09_anchor(0, 1, 10, 20, 40, 60, &anchor_x, &anchor_y) == 1);
+    assert(anchor_x == 30 && anchor_y == 50);
+    assert(battle_scene_md09_anchor(0, 2, 10, 20, 40, 60, &anchor_x, &anchor_y) == 1);
+    assert(anchor_x == 30 && anchor_y == 80);
+    assert(battle_scene_md09_anchor(1, 0, 0, 0, 0, 0, &anchor_x, &anchor_y) == 1);
+    assert(anchor_x == 160 && anchor_y == 0);
+    assert(battle_scene_md09_anchor(1, 1, 0, 0, 0, 0, &anchor_x, &anchor_y) == 1);
+    assert(anchor_x == 160 && anchor_y == 72);
+    assert(battle_scene_md09_anchor(1, 2, 0, 0, 0, 0, &anchor_x, &anchor_y) == 1);
+    assert(anchor_x == 160 && anchor_y == 144);
+    assert(battle_scene_md09_anchor(0, 1, 10, 20, 0, 60, &anchor_x, &anchor_y) == 0);
+    assert(battle_scene_md09_anchor(2, 1, 10, 20, 40, 60, &anchor_x, &anchor_y) == 0);
+    assert(battle_scene_md09_anchor(0, 3, 10, 20, 40, 60, &anchor_x, &anchor_y) == 0);
+    assert(battle_scene_md09_anchor(1, 1, 0, 0, 0, 0, NULL, &anchor_y) == 0);
+    assert(battle_scene_animation_action_ticks(45, 99) == 99);
+    assert(battle_scene_animation_action_ticks(45, 20) == 45);
+    assert(battle_scene_md09_timing_due(1, 0) == 1);
+    assert(battle_scene_md09_timing_due(3, 2) == 1);
+    assert(battle_scene_md09_timing_due(3, 3) == 0);
+    assert(battle_scene_md09_timing_due(0, 0) == 0);
+    assert(battle_scene_md09_shake_step(32, 0) == 0);
+    assert(battle_scene_md09_shake_step(31, 0) == -4);
+    assert(battle_scene_md09_shake_step(30, -4) == -6);
+    assert(battle_scene_md09_shake_step(29, -6) == -6);
+    assert(battle_scene_md09_shake_step(1, 0) == -4);
+    assert(battle_scene_md09_shake_step(0, -4) == 0);
+    assert(battle_scene_md09_shake_step(33, 2) == 0);
+    s16 shake_position = 0;
+    for (u8 ticks_left = 31; ticks_left > 0u; ticks_left--) {
+        s16 next_position = battle_scene_md09_shake_step(ticks_left, shake_position);
+        s16 delta = (s16)(next_position - shake_position);
+        assert(delta >= -5 && delta <= 5);
+        assert(next_position >= -7 && next_position <= 7);
+        shake_position = next_position;
+    }
+    assert(battle_scene_md09_shake_step(0, shake_position) == 0);
+    assert(battle_scene_md09_flash_power(0, 31) == 31);
+    assert(battle_scene_md09_flash_power(3, 31) == 25);
+    assert(battle_scene_md09_flash_power(10, 31) == 10);
+    assert(battle_scene_md09_flash_power(11, 31) == 0);
+    assert(battle_scene_md09_flash_power(0, 0) == 0);
+    assert(battle_scene_md09_flash_color(0x0E00u, 31, 0, 0, 31) == 0x000Eu);
+    assert(battle_scene_md09_flash_color(0x0E00u, 31, 0, 0, 0) == 0x0E00u);
+}
+
+static void test_battle_md09_sprite_composition(void) {
+    Md09SpriteTile placements[MD09_SPRITE_TILE_LIMIT];
+    u8 count = 0;
+    Md09SpriteTile first = { 13, 27, 42, 2, 2, 1, 0 };
+    Md09SpriteTile overlapping = { 13, 27, 43, 1, 1, 2, 3 };
+    assert(battle_scene_md09_queue_sprite_tile(
+        placements, &count, MD09_SPRITE_TILE_LIMIT, &first));
+    assert(battle_scene_md09_queue_sprite_tile(
+        placements, &count, MD09_SPRITE_TILE_LIMIT, &overlapping));
+    assert(count == 2);
+    assert(placements[0].x == 13 && placements[0].y == 27 && placements[0].vram_tile == 42);
+    assert(placements[1].x == 13 && placements[1].y == 27 && placements[1].vram_tile == 43);
+    assert(placements[0].palette_index == 1 && placements[1].palette_index == 2);
+    assert(placements[1].flip_flags == 3);
+
+    Md09SpriteTile invalid = { 0, 0, 1, 1, 1, 4, 0 };
+    assert(!battle_scene_md09_queue_sprite_tile(
+        placements, &count, MD09_SPRITE_TILE_LIMIT, &invalid));
+    invalid.palette_index = 0;
+    invalid.flip_flags = 4;
+    assert(!battle_scene_md09_queue_sprite_tile(
+        placements, &count, MD09_SPRITE_TILE_LIMIT, &invalid));
+    assert(count == 2);
+
+    while (count < MD09_SPRITE_TILE_LIMIT) {
+        Md09SpriteTile tile = { (s16)count, 40, (u16)(100u + count), 1, 1, 0, 0 };
+        assert(battle_scene_md09_queue_sprite_tile(
+            placements, &count, MD09_SPRITE_TILE_LIMIT, &tile));
+    }
+    assert(count == MD09_SPRITE_TILE_LIMIT);
+    assert(!battle_scene_md09_queue_sprite_tile(
+        placements, &count, MD09_SPRITE_TILE_LIMIT, &first));
+    assert(!battle_scene_md09_queue_sprite_tile(placements, &count, 81, &first));
+    assert(battle_scene_md09_sprite_budget_fits(64, 16));
+    assert(battle_scene_md09_sprite_budget_fits(0, 80));
+    assert(!battle_scene_md09_sprite_budget_fits(65, 16));
+    assert(!battle_scene_md09_sprite_budget_fits(81, 0));
+}
+
 int main(void) {
     test_party_domain();
     test_resource_budgets_and_telemetry();
@@ -461,6 +653,9 @@ int main(void) {
     test_explore_camera_priority_and_movement();
     test_ui_and_battle_pose_helpers();
     test_battle_md09_animation_request();
+    test_battle_md09_skill_scope_targets();
+    test_battle_md09_anchor();
+    test_battle_md09_sprite_composition();
     printf("runtime modules: state, resource_mgr, audio_mgr, persistence_mgr, ui_renderer, explore_scene and battle_scene passed\n");
     return 0;
 }
