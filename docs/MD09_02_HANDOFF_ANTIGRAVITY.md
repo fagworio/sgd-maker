@@ -1,5 +1,32 @@
 # MD09.02 handoff — Transferência para Codex local (fechamento definitivo)
 
+## Handoff atual — parar aqui e continuar a resolução do bug (2026-12-30, base `c838bc8`)
+
+O trabalho foi interrompido a pedido do operador. Não houve alteração de código nesta continuação. A branch `feat/md09-animation-compiler` e `main` estavam ambas em `c838bc8a99c6a14ff3c7f177b0840f4b0f737df1`, igual a `origin/main`; a worktree MD09 estava limpa antes deste handoff. Na worktree principal existe `md08-Map0002.emu` não rastreado, preexistente e fora do escopo; preservar e não incluir no commit.
+
+### Bugs e bloqueios para o próximo agente
+
+1. **Bloqueio principal — adaptadores MCP tipados faltantes.** O host `sgd-maker-r03-qa --qa-automatic` foi desbloqueado e verificado no Codex local (CLI 0.175.0), mas `crates/mcp-server/src/tools/changeset.rs` ainda não implementa as mutações tipadas requeridas por `LAB-A`, `LAB-B`, `LAB-C`, `LAB-D`, `LAB-H` e `LAB-I`: BattleCharSet de ator, pose de combate, animação associada à arma, sequência de frames de magia, `enemy.battler_hue` e velocidade/contagem de frames. Não marcar esses laboratórios como falha do host; o estado atual é `ADAPTER_NOT_IMPLEMENTED`. Antes de criar adapters, conferir `AGENTS.md`: somente operações autorizadas no allowlist para cópia QA descartável, com journal/recibo, validação, backup, readback e undo; não ampliar escopo silenciosamente.
+2. **Renderer MD09 ainda parcial.** As evidências anteriores registram falha de `Poison Breath`/Animation 24 (`E1`, sem frame útil, `M2 N3`) e experimento de agrupamento 4×4 que deixou ROM QA e produção pretas e foi revertido. Retomar do renderer atual por sprites; primeiro reproduzir no hash atual e discriminar gate (atlas/VRAM/SAT/scanline/transparência), sem restaurar o experimento descartado. Transformações/tonalidade/transparência e paridade visual precisam de homologação no runtime; os `LAB-F` PASS comprovam mutação/readback/undo de campos no LCF, não renderização dessas transformações.
+3. **Cobertura externa incompleta.** Não há assets `Battle2` encontrados na busca registrada. Falta execução pareada `RPG_RT` × `BlastEm`, sequência completa de Poison Breath, cenário jogável `LAB-L` e caso com quatro personagens. `LAB-K` continua `COMPILER_NEGATIVE_PASS`, não homologação de editor/runtime.
+
+### Evidência nova já registrada em `c838bc8`
+
+- O erro anterior de startup do servidor QA foi identificado como `encoding_lineage_gap` na cópia antiga `experiments/r03-dialogue/SGD Maker QA Fixture`. O trabalho preparou uma cópia descartável MD09 separada e staging externo; o recibo de transação mínima `tx-8ae02397f2d582f922af0605` aplicou e desfez uma alteração com revisão original restaurada.
+- `LAB-E`, `LAB-F` (zoom e transparência), `LAB-G` e `LAB-J` estão `PASS` em `docs/MD09_LAB_RESULTS.json`, com recibos/readback/undo descritos ali. `LAB-L` está `PASS` apenas para compilação cruzada de segunda fixture sem edição C.
+- `LAB-A/B/C/D/H/I` estão `ADAPTER_NOT_IMPLEMENTED`; `LAB-K` é negativo de compilador. O conjunto A–L não está completo, portanto MD09.02 permanece `IN_PROGRESS`.
+- `docs/MD09_TEST_GATE_REPORT.json` registra os gates Rust/C/Python/diferencial/build e CI remota `#389` como PASS no commit `20c3349`. Esta continuação foi documental: não repetiu os testes.
+
+### Retomada
+
+1. Inspecionar `git status`, branch, HEAD, `origin/main`, locks e worktrees; manter `md08-Map0002.emu` intocado.
+2. Resolver o bug no adaptador tipado por fatias pequenas, com contrato/validação/testes e allowlist restrito ao QA autorizado. Para cada operação, executar fluxo transacional na cópia descartável: proposta → preview → stage/approve/apply → readback de LCF/IR → undo → confirmar hash original. Nunca editar a fixture diretamente.
+3. Retomar diagnóstico de Poison Breath no ROM QA atual, classificando o gate exato e mantendo a produção sem overlay de QA. Capturar linha temporal e validar cada mudança em BlastEm; a comparação `RPG_RT` continua pendente.
+4. Completar `LAB-A..L`, atualizar reconciliação/matrizes/roadmap e relatórios com recibos reais. Só declarar `MD09.02 DONE` depois dos gates funcionais completos. Executar os comandos de qualidade definidos no `AGENTS.md` quando houver mudanças de código.
+5. O commit de handoff deve conter apenas os documentos MD09 relacionados. Publicar em `main` e verificar o hash remoto; atualizar o checkpoint GDrive existente e ler de volta apenas se houver acesso/documento disponível.
+
+---
+
 Date: 2026-12-30 (sessão `agy-s33-20261230`, commit de código `c937c7a646f469419a8e988851a2077437609bbd`)
 
 ## Estado atual pronto para o Codex local

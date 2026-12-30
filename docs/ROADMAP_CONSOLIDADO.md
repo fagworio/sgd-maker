@@ -561,6 +561,13 @@ Sequência oficial após o fechamento da `P2.27`. `MD09` passa para `READY` (pr�
 - O handoff com checklist 01–17, comandos, hashes e passos para retomar está em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`. MD09.02 continua `IN_PROGRESS`.
 - Gates do handoff: `make test`, builds SGDK normal e QA, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` e `git diff --check` passaram.
 
+### MD09.02 — handoff atualizado (2026-12-30, base `c838bc8`)
+
+- A evidência anterior de host QA indisponível foi superada: `docs/MD09_LAB_RESULTS.json` registra servidor `sgd-maker-r03-qa --qa-automatic` verificado, transação mínima com undo exato e `LAB-E/F/G/J=PASS`. `LAB-L=PASS` cobre compilação cruzada sem edição C; `LAB-K=COMPILER_NEGATIVE_PASS` cobre somente gate negativo do compilador.
+- **Bug bloqueador atual:** faltam adapters MCP tipados em `crates/mcp-server/src/tools/changeset.rs` para `LAB-A/B/C/D/H/I` (BattleCharSet, pose, animação de arma, sequência de frames, hue de monstro e velocidade/contagem de frames). Estado: `ADAPTER_NOT_IMPLEMENTED`; cumprir o fluxo transacional QA, sem editar fixture diretamente.
+- O runtime de animação continua sem homologação completa de Poison Breath/Animation 24, composição/orçamento físico e transforms/paridade visual. Permanecem pendentes comparação RPG_RT × BlastEm, Poison Breath integral, `LAB-L` jogável com quatro atores e busca/fixture Battle2. MD09.02 continua `IN_PROGRESS`.
+- O ponto de parada, evidências, bugs e sequência segura de retomada estão em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md` (seção “Handoff atual”, 2026-12-30).
+
 ### MD10 — Motor de eventos, Pictures, câmera e cutscenes (`PLANNED`)
 
 **Propósito:** executar a narrativa autorada no RPG Maker por meio da VM genérica, fechando pilha de `CommonEvent`, `MoveRoute` completo, interpolação de `MovePicture`, pool dinâmico de Pictures e efeitos de câmera/tela.

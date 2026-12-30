@@ -1,3 +1,10 @@
+## 2026-12-30 — Handoff solicitado: pausa da implementação MD09 (`c838bc8`)
+
+- A implementação foi pausada a pedido do operador; esta continuação alterou somente documentação.
+- Handoff atualizado em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md` com o estado dos recibos QA de `c838bc8`, bugs, limites da evidência e ordem de retomada. O roadmap consolida o mesmo estado.
+- Bug prioritário: adapters MCP tipados ainda ausentes para `LAB-A/B/C/D/H/I` em `crates/mcp-server/src/tools/changeset.rs`, apesar do host QA estar ativo e `LAB-E/F/G/J` já terem recibos `PASS`. Além disso, Poison Breath/Animation 24 e a paridade/composição do renderer continuam sem homologação final; comparar `RPG_RT` × `BlastEm` ainda está pendente.
+- Estado final permanece `MD09.02=IN_PROGRESS`. Não foram executados testes nesta alteração exclusivamente documental; a referência de gates existentes está em `docs/MD09_TEST_GATE_REPORT.json`.
+
 ## 2026-12-30 — Desbloqueio Real do MCP QA via Codex Local (`agy-s34-20261230`): Causa Raiz `encoding_lineage_gap`, Fechamento de P0.1–P0.3 e Execução Real de `LAB-E`, `LAB-F`, `LAB-G` e `LAB-J` — IN_PROGRESS
 
 - **Baseline de entrada:** `main@93ce129` (`feat/md09-animation-compiler`), sessão `agy-s34-20261230`.
