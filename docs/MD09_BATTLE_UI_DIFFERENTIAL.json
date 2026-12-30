@@ -1,0 +1,21 @@
+{
+  "schema_version": "sgd.md09_battle_ui_differential.v1",
+  "date": "2026-12-30",
+  "menu_09_status": "PARTIAL",
+  "cases": [
+    { "id": "UI-B01", "feature": "Global battle menu (Fight/Auto/Escape) from LDB IrTerms", "status": "HOST_C_VERIFIED", "evidence": "battle_fsm_test::test_global_menu_fight_auto_escape + ui_compiler::global_battle_cmds" },
+    { "id": "UI-B02", "feature": "ATB Active/Wait mode and actor selection", "status": "HOST_C_VERIFIED", "evidence": "battle_fsm_test::test_wait_mode_atb_behavior" },
+    { "id": "UI-B03", "feature": "Actor commands from LDB IrTerms (Attack/Skill/Item/Defend)", "status": "PARTIAL", "evidence": "ui_compiler::battle_cmds; custom per-class RM2K3 BattleCommands pending" },
+    { "id": "UI-B04", "feature": "Attack and enemy target selection", "status": "HOST_C_VERIFIED", "evidence": "battle_fsm_test::test_atb_ready_and_skill_path" },
+    { "id": "UI-B05", "feature": "Skills list, MP cost and all 5 scopes", "status": "HOST_C_VERIFIED", "evidence": "battle_fsm_test::test_skill_scopes_apply_to_every_battler" },
+    { "id": "UI-B06", "feature": "Items list and dead target skipping", "status": "PARTIAL", "evidence": "battle_fsm_test::test_item_path_and_dead_target_skipping (medicine subset)" },
+    { "id": "UI-B07", "feature": "Defend, Auto and Escape allowed/blocked", "status": "HOST_C_VERIFIED", "evidence": "battle_fsm_test::test_global_menu_fight_auto_escape" },
+    { "id": "UI-B08", "feature": "Party 1-4 live propagation with numeric HP/MP/ATB", "status": "PARTIAL", "evidence": "battle_scene_enter live party + md09-blastem-battle-full.png; battle portraits pending" },
+    { "id": "UI-B09", "feature": "Troop propagation from CallBattle", "status": "IMPLEMENTED", "evidence": "battle_scene_enter reads rt->vm.pending_battle_troop_id" },
+    { "id": "UI-B10", "feature": "Damage/heal/poison/KO", "status": "HOST_C_VERIFIED", "evidence": "battle_fsm_test" },
+    { "id": "UI-B11", "feature": "Victory EXP/Gold (LDB term) and Defeat/Return", "status": "IMPLEMENTED", "evidence": "battle_scene.c uses md08_terms.gold" },
+    { "id": "UI-B12", "feature": "Dynamic System/Terms/Font propagation", "status": "PARTIAL", "evidence": "ui_compiler.rs emits battle_cmds, global_battle_cmds, hp_short, sp_short, gold; editor round-trip blocked" },
+    { "id": "UI-B13", "feature": "CallBattle + Save/Load continuity", "status": "NOT_RUN", "evidence": "Pending full RPG_RT vs BlastEm video pair" },
+    { "id": "UI-B14", "feature": "Second fixture without C edits (LAB-L)", "status": "PASS", "evidence": "SGD Maker QA Menu Laboratory P2.15 compiled cleanly" }
+  ]
+}

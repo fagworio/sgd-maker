@@ -216,6 +216,7 @@ pub struct CompiledTerms {
     pub slot_labels: [String; 5],
     pub stat_labels: [String; 4],
     pub battle_cmds: [String; 4],
+    pub global_battle_cmds: [String; 3],
     pub hp_short: String,
     pub sp_short: String,
 }
@@ -816,6 +817,11 @@ pub fn compile_ui_data_from_ir(
             t_or(terms_ir.map(|t| t.command_skill.as_str()), 9, "Skill"),
             t_or(terms_ir.map(|t| t.command_item.as_str()), 9, "Item"),
             t_or(terms_ir.map(|t| t.command_defend.as_str()), 9, "Defend"),
+        ],
+        global_battle_cmds: [
+            t_or(terms_ir.map(|t| t.battle_fight.as_str()), 9, "Fight"),
+            t_or(terms_ir.map(|t| t.battle_auto.as_str()), 9, "Auto"),
+            t_or(terms_ir.map(|t| t.battle_escape.as_str()), 9, "Escape"),
         ],
         hp_short: t_or(terms_ir.map(|t| t.hp_short.as_str()), 4, "HP"),
         sp_short: t_or(terms_ir.map(|t| t.sp_short.as_str()), 4, "MP"),
@@ -1743,11 +1749,11 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
     out.push_str("};\n\n");
 
     out.push_str(
-        "typedef struct {\n    const char *gold;\n    const char *status;\n    const char *normal_status;\n    const char *new_game;\n    const char *load_game;\n    const char *exit_game;\n    const char *save_msg;\n    const char *load_msg;\n    const char *file_label;\n    const char *yes_label;\n    const char *no_label;\n    const char *row_label;\n    const char *order_label;\n    const char *wait_on_label;\n    const char *wait_off_label;\n    const char *shop_greeting;\n    const char *shop_buy;\n    const char *shop_sell;\n    const char *shop_leave;\n    const char *shop_buy_select;\n    const char *shop_sell_select;\n    const char *owned_label;\n    const char *equipped_label;\n    const char *level_label;\n    const char *inn_greeting_1;\n    const char *inn_greeting_2;\n    const char *inn_accept;\n    const char *inn_cancel;\n    const char *slot_labels[5];\n    const char *stat_labels[4];\n    const char *battle_cmds[4];\n    const char *hp_short;\n    const char *sp_short;\n} Md08TermsDef;\n",
+        "typedef struct {\n    const char *gold;\n    const char *status;\n    const char *normal_status;\n    const char *new_game;\n    const char *load_game;\n    const char *exit_game;\n    const char *save_msg;\n    const char *load_msg;\n    const char *file_label;\n    const char *yes_label;\n    const char *no_label;\n    const char *row_label;\n    const char *order_label;\n    const char *wait_on_label;\n    const char *wait_off_label;\n    const char *shop_greeting;\n    const char *shop_buy;\n    const char *shop_sell;\n    const char *shop_leave;\n    const char *shop_buy_select;\n    const char *shop_sell_select;\n    const char *owned_label;\n    const char *equipped_label;\n    const char *level_label;\n    const char *inn_greeting_1;\n    const char *inn_greeting_2;\n    const char *inn_accept;\n    const char *inn_cancel;\n    const char *slot_labels[5];\n    const char *stat_labels[4];\n    const char *battle_cmds[4];\n    const char *global_battle_cmds[3];\n    const char *hp_short;\n    const char *sp_short;\n} Md08TermsDef;\n",
     );
     let _ = writeln!(
         out,
-        "static const Md08TermsDef md08_terms = {{\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    {{ \"{}\", \"{}\", \"{}\", \"{}\", \"{}\" }},\n    {{ \"{}\", \"{}\", \"{}\", \"{}\" }},\n    {{ \"{}\", \"{}\", \"{}\", \"{}\" }},\n    \"{}\", \"{}\"\n}};\n",
+        "static const Md08TermsDef md08_terms = {{\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\", \"{}\",\n    {{ \"{}\", \"{}\", \"{}\", \"{}\", \"{}\" }},\n    {{ \"{}\", \"{}\", \"{}\", \"{}\" }},\n    {{ \"{}\", \"{}\", \"{}\", \"{}\" }},\n    {{ \"{}\", \"{}\", \"{}\" }},\n    \"{}\", \"{}\"\n}};\n",
         c_escape(&ui.terms.gold),
         c_escape(&ui.terms.status),
         c_escape(&ui.terms.normal_status),
@@ -1789,6 +1795,9 @@ pub fn emit_ui_data_c(ui: &CompiledUiData) -> String {
         c_escape(&ui.terms.battle_cmds[1]),
         c_escape(&ui.terms.battle_cmds[2]),
         c_escape(&ui.terms.battle_cmds[3]),
+        c_escape(&ui.terms.global_battle_cmds[0]),
+        c_escape(&ui.terms.global_battle_cmds[1]),
+        c_escape(&ui.terms.global_battle_cmds[2]),
         c_escape(&ui.terms.hp_short),
         c_escape(&ui.terms.sp_short),
     );

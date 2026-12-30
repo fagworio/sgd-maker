@@ -21,8 +21,8 @@ static void start_qa_md09_battle_demo(RuntimeState *rt) {
     rt->battle.chosen_action = ACT_SKILL;
     rt->battle.chosen_skill_idx = 10;
     rt->battle.target_cursor = 0;
-    rt->battle.party[0].hp = 32767;
-    rt->battle.party[0].max_hp = 32767;
+    rt->battle.party[0].hp = 9999;
+    rt->battle.party[0].max_hp = 9999;
     for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
         rt->battle.enemies[i].active = (u8)(i < md05_troops[0].member_count);
         rt->battle.enemies[i].dead = 0;

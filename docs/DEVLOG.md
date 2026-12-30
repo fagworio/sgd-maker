@@ -1,3 +1,21 @@
+## 2026-12-30 — sgd-maker26.md (Ciclo Completo Executável): Comandos Globais `Fight/Auto/Escape` via `IrTerms`, Propagação de Party Viva e `CallBattle`, Orçamento Global Composto VDP, `LAB-L`, Capturas/Vídeo 1024×896 e Relatórios JSON — IN_PROGRESS
+
+- **Baseline de entrada:** `main@008b3a2` (`feat/md09-animation-compiler`), locks `md09-animation-compiler` e `shared-architecture` (`agy-s26-full-20261229`).
+- **UI de batalha orientada a dados RM2K3 (`battle_fsm.h/.c`, `ui_compiler.rs`, `battle_scene.c`):**
+  - Implementado `BATTLE_GLOBAL_MENU` (`Fight`, `Auto`, `Escape`) com `auto_battle`, `can_escape` e fuga determinística (0 EXP/Gold em fuga), alimentado por `md08_terms.global_battle_cmds[3]` (`battle_fight`, `battle_auto`, `battle_escape` do LDB) e coberto por `battle_fsm_test::test_global_menu_fight_auto_escape`.
+  - Propagação real da party viva (`rt->party.members[i].actor_spec_index`) e de `rt->vm.pending_battle_troop_id` (`CallBattle`) em `battle_scene_enter`.
+  - Polimento visual validado em captura completa `1024x896`: borda da janela esquerda preservada quando inativa e alinhamento exato `NAME / HP (9999/9999) / MP (999) / ATB` sem sobreposição nem texto QA.
+- **Orçamento físico global composto VDP (`battle_scene.c`):**
+  - `render_battle_sprites` agora valida `battle_scene_md09_global_scanline_budget_fits` sobre o array composto completo (**monstros + heróis + efeito**) antes de submeter ao VDP (20 sprites/scanline e 320px/scanline).
+- **Evidências, relatórios e `LAB-L` (100% PASS):**
+  - Criados `docs/MD09_02_RECONCILIATION.md/.json`, `docs/MD09_COMPOSITION_BUDGET_REPORT.json`, `docs/MD09_BATTLE_UI_DIFFERENTIAL.json`, `docs/MD09_LAB_RESULTS.json` e `docs/MD09_TEST_GATE_REPORT.json`.
+  - `LAB-L` (`SGD Maker QA Menu Laboratory P2.15`, zero edições C): **PASS** (`md06_assets.h` `897a9084…`, `md09_anim_manifest.json` `27deac1d…`).
+  - 2 builds limpas determinísticas de produção (`QA_AUTODEMO=0`): `302c4479bfd18759f9b6e9f63526b9af8fdf6f508b4195f2dfc3a03056f945bf`.
+  - Build QA limpa (`QA_AUTODEMO=1`): `a0dbed8205859403fad52f2f0e921f139501098dbf92b2aef569f34c009b1180`.
+  - Capturas completas `1024x896` + vídeo + prancha diferencial: `md09-blastem-prod-full.png` (`c478f744…`), `md09-blastem-battle-full.png` (`81cde896…`), `MD09_BATTLE_UI_DIFF_BOARD.png` (`b0fa1e5c…`), `MD09_BATTLE_UI_MD.mp4` (`1425ec80…`).
+  - `cargo fmt`, `cargo clippy -D warnings`, `cargo test --workspace`, `verify_architecture_contracts.py`, `verify_ir_differential.py --include-qa-fixture --require-qa-fixture`, `make test` e `git diff --check`: **100% PASS**.
+- **Pendências externas que mantêm `MD09.02` em `IN_PROGRESS` e `MENU.09` em `PARTIAL`:** `LAB-A..K` (host `--qa-automatic` indisponível — `sgd-maker-r10-human-qa` ativo), comandos customizados por classe do LDB, retratos em batalha e transformações não neutras (`zoom`, `tone`, `transparency > 0`).
+
 ## 2026-12-30 — sgd-maker26.md: Reabertura Direcionada de `MENU.09` (UI de Batalha RM2K3, Separação `QA_OVERLAY`, Orçamento Global 20 Sprites/320px por Scanline e Revisão de Matriz) — IN_PROGRESS
 
 - **Baseline de entrada:** `main@4469ac7` (`feat/md09-animation-compiler`), locks `md09-animation-compiler` e `shared-architecture` (`agy-md09-battle-ui-20261229`).

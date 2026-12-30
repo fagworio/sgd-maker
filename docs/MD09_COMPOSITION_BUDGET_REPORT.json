@@ -1,0 +1,51 @@
+{
+  "schema_version": "sgd.md09_composition_budget_report.v1",
+  "date": "2026-12-30",
+  "hardware_limits_h40": {
+    "sat_entries_max": 80,
+    "sprites_per_scanline_max": 20,
+    "sprite_pixels_per_scanline_max": 320,
+    "vram_bytes_max": 65536,
+    "dma_per_frame_budget_bytes": 2048
+  },
+  "runtime_enforcement": {
+    "composed_global_scanline_gate": "battle_scene_md09_global_scanline_budget_fits (heroes + monsters + effect sprites)",
+    "vertical_coalescing": "battle_scene_md09_coalesce_sprites (1x1..1x4 column-major without VRAM copy)",
+    "error_codes": {
+      "0": "MD09_ERR_NONE",
+      "1": "MD09_ERR_METADATA",
+      "2": "MD09_ERR_TRANSFORM",
+      "3": "MD09_ERR_ATLAS_VRAM",
+      "4": "MD09_ERR_SAT_BUDGET",
+      "5": "MD09_ERR_SCANLINE"
+    },
+    "host_c_unit_tests": [
+      "20/21 sprites per scanline",
+      "320/328 sprite pixels per scanline",
+      "80/81 SAT entries",
+      "1x1..1x4 column-major coalescing with vflip/palette guards"
+    ]
+  },
+  "fixtures_measured": {
+    "sgd_maker_qa_fixture": {
+      "animations": 140,
+      "atlases": 26,
+      "poses": 384,
+      "weapons": 256,
+      "monsters": 115,
+      "pal02_tiles": 93600,
+      "sfx_variants": 120,
+      "timing_events": 215
+    },
+    "sgd_maker_qa_menu_laboratory_p2_15": {
+      "animations": 140,
+      "atlases": 26,
+      "poses": 384,
+      "weapons": 256,
+      "monsters": 115,
+      "pal02_tiles": 93600,
+      "md06_assets_sha256": "897a908441c60075edd655a5d8f71bd51cafd2b9864df81a8b59170527937365",
+      "md09_manifest_sha256": "27deac1dcc6f5d7f434b71411caa5c6d9c3b6ab9cc83e537a705f50ac8089049"
+    }
+  }
+}

@@ -201,6 +201,44 @@ static void test_wait_mode_atb_behavior(void) {
     assert(bc.enemies[0].atb_gauge > enemy_atb_before);
 }
 
+static void test_global_menu_fight_auto_escape(void) {
+    BattleContext bc;
+    u8 inventory[MD07_MAX_INV_SLOTS] = { 0 };
+    start_test_battle(&bc, inventory);
+    assert(bc.state == BATTLE_PLAYER_MENU);
+
+    /* B opens global menu (Fight / Auto / Escape). */
+    press(&bc, BUTTON_B);
+    assert(bc.state == BATTLE_GLOBAL_MENU && bc.global_cursor == 0);
+
+    /* Confirm Fight returns to actor command menu. */
+    press(&bc, BUTTON_A);
+    assert(bc.state == BATTLE_PLAYER_MENU && bc.auto_battle == 0);
+
+    /* Reopen global menu, block escape and test Escape refusal. */
+    press(&bc, BUTTON_B);
+    bc.can_escape = 0;
+    press(&bc, BUTTON_DOWN); /* Auto */
+    press(&bc, BUTTON_DOWN); /* Escape */
+    assert(bc.global_cursor == 2);
+    press(&bc, BUTTON_A);
+    assert(bc.state == BATTLE_GLOBAL_MENU && bc.escaped == 0 && bc.pending_sfx == BSFX_ERROR);
+
+    /* Allow escape with faster party -> exits cleanly with 0 EXP/Gold. */
+    bc.can_escape = 1;
+    bc.party[0].agi = 999;
+    press(&bc, BUTTON_A);
+    assert(bc.state == BATTLE_EXIT && bc.escaped == 1 && bc.total_exp == 0 && bc.total_gold == 0);
+
+    /* Auto mode executes attack automatically. */
+    start_test_battle(&bc, inventory);
+    press(&bc, BUTTON_B);
+    press(&bc, BUTTON_DOWN); /* Auto */
+    assert(bc.global_cursor == 1);
+    press(&bc, BUTTON_A);
+    assert(bc.auto_battle == 1 && bc.state == BATTLE_EXECUTE_ACTION && bc.chosen_action == ACT_ATTACK);
+}
+
 int main(void) {
     test_project_party_order_and_actor_mapping();
     test_atb_ready_and_skill_path();
@@ -208,6 +246,7 @@ int main(void) {
     test_skill_scopes_apply_to_every_battler();
     test_item_path_and_dead_target_skipping();
     test_wait_mode_atb_behavior();
-    puts("battle FSM: four-member party, ATB, wait mode, skills, items and target skipping passed");
+    test_global_menu_fight_auto_escape();
+    puts("battle FSM: four-member party, ATB, wait mode, global Fight/Auto/Escape, skills, items and target skipping passed");
     return 0;
 }

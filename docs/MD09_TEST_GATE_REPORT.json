@@ -1,0 +1,34 @@
+{
+  "schema_version": "sgd.md09_test_gate_report.v1",
+  "date": "2026-12-30",
+  "gates": {
+    "cargo_fmt_workspace": "PASS",
+    "cargo_clippy_workspace_deny_warnings": "PASS",
+    "cargo_test_workspace": "PASS",
+    "md_assets_clippy_and_tests": "PASS (82/82)",
+    "verify_architecture_contracts": "PASS (6 root crates)",
+    "verify_ir_differential_with_qa_fixture": "PASS (765 values, 0 divergences)",
+    "make_test_host_c_and_python": "PASS (battle_layout, battle_fsm + Fight/Auto/Escape, event_vm, runtime_modules + 20 sprites/320px/scanline, 7 linker, 4 sgdk, 3 sfx)",
+    "deterministic_prod_builds_x2": {
+      "status": "PASS",
+      "sha256": "302c4479bfd18759f9b6e9f63526b9af8fdf6f508b4195f2dfc3a03056f945bf"
+    },
+    "qa_clean_build": {
+      "status": "PASS",
+      "sha256": "a0dbed8205859403fad52f2f0e921f139501098dbf92b2aef569f34c009b1180"
+    },
+    "lab_l_second_fixture": {
+      "status": "PASS",
+      "fixture": "SGD Maker QA Menu Laboratory P2.15",
+      "md06_assets_sha256": "897a908441c60075edd655a5d8f71bd51cafd2b9864df81a8b59170527937365",
+      "md09_manifest_sha256": "27deac1dcc6f5d7f434b71411caa5c6d9c3b6ab9cc83e537a705f50ac8089049"
+    },
+    "git_diff_check": "PASS"
+  },
+  "captures": {
+    "md09-blastem-prod-full.png": "c478f744658638cf54b3032c1d64a0f00ff5063fe02ecb4be79627d6b317a319",
+    "md09-blastem-battle-full.png": "81cde896fa865cff41724b0a2393125fd92f44e5e334c11fa4dae5b020b8e297",
+    "MD09_BATTLE_UI_DIFF_BOARD.png": "b0fa1e5c6ca655dc11553aec6650bc7f78bedd86a1456ca2082ebf3b12ffa2a9",
+    "MD09_BATTLE_UI_MD.mp4": "1425ec805d7ce27f3a7a841753b79358a610995ef1b28b5a5bba75b40a4dafa5"
+  }
+}

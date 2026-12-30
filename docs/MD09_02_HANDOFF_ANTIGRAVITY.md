@@ -73,6 +73,15 @@ No fixture LCF was mutated during this continuation. The existing transaction to
   - Pollen QA ROM (`QA_AUTODEMO=1`): SHA-256 `c53d11a6f43bbcead7c4cc536420e9726c96a136aafc9105e01614c0a9592dfb`; BlastEm capture `md09-blastem-pollen-antigravity-qa.png` (`1fdd0158d2a332fcbeaeedce52ab8e5d31c5a6feca3e44bfa4e28b06326aeb75`), showing `R1 E0 M0 N1 FIT1` with foreground priority.
 - **Remaining open gates for `MD09.02` (`IN_PROGRESS`):** `LAB-A..K` editor mutation/readback (blocked by unavailable `--qa-automatic` write host) and non-neutral transform rendering/parity (`zoom`, `tone`, `transparency`).
 
+## Antigravity `sgd-maker26.md` completion update (2026-12-30)
+
+- **Battle UI (`MENU.09 = PARTIAL`):** implemented `BATTLE_GLOBAL_MENU` (`Fight`/`Auto`/`Escape` via LDB `IrTerms`), LDB-driven actor commands (`Attack`/`Skill`/`Item`/`Defend`, `HP`/`MP`, `Gold`), live party & `CallBattle` troop propagation in `battle_scene_enter`, removed permanent enemy HP/ATB panel, separated `QA_OVERLAY` from `QA_AUTODEMO`, and verified crisp `1024x896` BlastEm layout (`md09-blastem-battle-full.png`, `MD09_BATTLE_UI_DIFF_BOARD.png`, `MD09_BATTLE_UI_MD.mp4`).
+- **Global VDP composition gate (`A1`):** wired `battle_scene_md09_global_scanline_budget_fits` over composed heroes + monsters + effect sprites (20 sprites/scanline & 320px/scanline) in `render_battle_sprites`.
+- **Second fixture (`LAB-L`):** compiled `SGD Maker QA Menu Laboratory P2.15` cleanly with zero C edits (`md06_assets.h` `897a9084…`, `md09_anim_manifest.json` `27deac1d…`).
+- **Deterministic builds & full gates:** `PROD_DET=OK` (`302c4479bfd18759f9b6e9f63526b9af8fdf6f508b4195f2dfc3a03056f945bf`), QA clean (`a0dbed8205859403fad52f2f0e921f139501098dbf92b2aef569f34c009b1180`), all Rust/C/Python/IR differential gates PASS.
+- **Reports generated:** `docs/MD09_02_RECONCILIATION.md/.json`, `docs/MD09_COMPOSITION_BUDGET_REPORT.json`, `docs/MD09_BATTLE_UI_DIFFERENTIAL.json`, `docs/MD09_LAB_RESULTS.json`, `docs/MD09_TEST_GATE_REPORT.json`.
+- **Remaining blocked/open gates:** `LAB-A..K` (`BLOCKED` by unavailable `--qa-automatic` MCP host), custom per-class RM2K3 BattleCommands, battle portraits, and non-neutral cell transforms (`zoom`/`tone`/`transparency`).
+
 ## Handoff artifacts
 
 - `docs/DEVLOG.md` and `docs/ROADMAP_CONSOLIDADO.md` carry the project history and current status.

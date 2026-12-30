@@ -23,7 +23,8 @@ typedef enum {
     BATTLE_DEFEAT = 7,
     BATTLE_EXIT = 8,
     BATTLE_SKILL_SELECT = 9,
-    BATTLE_ITEM_SELECT = 10
+    BATTLE_ITEM_SELECT = 10,
+    BATTLE_GLOBAL_MENU = 11
 } BattleFsmState;
 
 typedef enum {
@@ -94,6 +95,10 @@ typedef struct {
     u8 ui_dirty;
     u8 pending_sfx;
     u8 wait_mode; /* 1 = Wait ON (ATB pauses in menus), 0 = Active (ATB ticks in menus) */
+    u8 global_cursor; /* 0=Fight, 1=Auto, 2=Escape */
+    u8 auto_battle;
+    u8 can_escape;
+    u8 escaped;
     u8 *inv_qty_ptr;
     char log_line[36];
     BattlerSlot party[MD05_MAX_PARTY];

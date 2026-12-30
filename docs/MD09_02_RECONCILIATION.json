@@ -1,0 +1,63 @@
+{
+  "schema_version": "sgd.md09_02_reconciliation.v1",
+  "date": "2026-12-30",
+  "baseline_commit": "008b3a2d2b90dc273f748022e405077bad3090e6",
+  "branch": "feat/md09-animation-compiler",
+  "worktree": "/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler",
+  "qa_host_write_capability": "unavailable (running sgd-maker-mcp processes use sgd-maker-r10-human-qa without --qa-automatic)",
+  "tools_verified": {
+    "wine": "/usr/bin/wine",
+    "xdotool": "/usr/bin/xdotool",
+    "ffmpeg": "/usr/bin/ffmpeg",
+    "lcf2xml": "/home/joaofagner/.local/bin/lcf2xml",
+    "blastem": "/home/joaofagner/workfolder/mmx-sg/tools/blastem"
+  },
+  "fixtures_readonly": [
+    "SGD Maker QA Fixture",
+    "SGD Maker QA Menu Laboratory P2.15"
+  ],
+  "gaps": [
+    {
+      "id": "R0",
+      "component": "baseline_and_reconciliation",
+      "status": "DONE",
+      "evidence": "docs/MD09_02_RECONCILIATION.json"
+    },
+    {
+      "id": "UI-B01",
+      "component": "battle_global_menu_fight_auto_escape",
+      "status": "IN_PROGRESS",
+      "next_action": "Add BATTLE_GLOBAL_MENU (Fight/Auto/Escape) driven by LDB IrTerms in battle_fsm.c and battle_scene.c"
+    },
+    {
+      "id": "UI-B02..B11",
+      "component": "battle_ui_rm2k3_layout_and_terms",
+      "status": "IN_PROGRESS",
+      "next_action": "Complete global command menu, dynamic troop propagation from CallBattle, unified battle item usage, and BlastEm/RPG_RT captures"
+    },
+    {
+      "id": "A1",
+      "component": "vdp_global_composition_budget",
+      "status": "IN_PROGRESS",
+      "next_action": "Wire battle_scene_md09_global_scanline_budget_fits across composed heroes+monsters+cursor+effects in render_battle_sprites and emit MD09_COMPOSITION_BUDGET_REPORT.json"
+    },
+    {
+      "id": "A2",
+      "component": "transforms_timings_and_battle2",
+      "status": "IN_PROGRESS",
+      "next_action": "Add explicit Battle2 compiler test and transform classification coverage; reproduce Poison Breath and Pollen diagnostics"
+    },
+    {
+      "id": "LAB-A..K",
+      "component": "editor_lossless_roundtrip",
+      "status": "BLOCKED",
+      "next_action": "Requires dedicated --qa-automatic MCP host connection (currently unavailable)"
+    },
+    {
+      "id": "LAB-L",
+      "component": "second_fixture_readonly_compilation",
+      "status": "IN_PROGRESS",
+      "next_action": "Compile and verify SGD Maker QA Menu Laboratory P2.15 without C edits"
+    }
+  ]
+}

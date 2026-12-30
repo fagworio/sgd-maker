@@ -676,9 +676,44 @@ static void render_battle_sprites(RuntimeState *rt) {
         }
     }
     if (rt->resources.md09_frame_rendered && md09_animation_sprite_count > 0u) {
+        Md09SpriteTile composed[MD09_SPRITE_TILE_LIMIT];
+        u8 composed_count = 0;
+        for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
+            const Md08BattleRect *r = &enemy_by_slot[i];
+            if (r->width == 0) continue;
+            const Md08EnemyAssetSpec *asset = &md08_enemy_assets[enemy_asset_by_slot[i]];
+            for (u8 c = 0; c < asset->chunk_count && composed_count < MD09_SPRITE_TILE_LIMIT; c++) {
+                const Md08SpriteChunkSpec *ch = &md08_enemy_sprite_chunks[asset->first_chunk + c];
+                composed[composed_count++] = (Md09SpriteTile){
+                    (s16)(r->x + ch->x_px), (s16)(r->y + ch->y_px), 0,
+                    ch->width_tiles, ch->height_tiles, PAL2, 0
+                };
+            }
+        }
+        for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+            const Md08BattleRect *r = &hero_by_slot[i];
+            if (r->width == 0) continue;
+            if (composed_count + 4u <= MD09_SPRITE_TILE_LIMIT) {
+                composed[composed_count++] = (Md09SpriteTile){ r->x, r->y, 0, 4, 4, PAL1, 0 };
+                composed[composed_count++] = (Md09SpriteTile){ (s16)(r->x + 32), r->y, 0, 2, 4, PAL1, 0 };
+                composed[composed_count++] = (Md09SpriteTile){ r->x, (s16)(r->y + 32), 0, 4, 2, PAL1, 0 };
+                composed[composed_count++] = (Md09SpriteTile){ (s16)(r->x + 32), (s16)(r->y + 32), 0, 2, 2, PAL1, 0 };
+            }
+        }
+        for (u8 i = 0; i < md09_animation_sprite_count && composed_count < MD09_SPRITE_TILE_LIMIT; i++) {
+            composed[composed_count++] = md09_animation_sprite_tiles[i];
+        }
         if (!battle_scene_md09_sprite_budget_fits(spr_idx, md09_animation_sprite_count)) {
             rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
             rt->resources.telemetry.md09_last_error = MD09_ERR_SAT_BUDGET;
+            rt->resources.md09_animation_finished = 1;
+            rt->resources.md09_frame_rendered = 0;
+            md09_animation_sprite_count = 0;
+        } else if (!battle_scene_md09_global_scanline_budget_fits(
+                composed, composed_count, MD09_SPRITES_PER_SCANLINE_LIMIT,
+                MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT)) {
+            rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
+            rt->resources.telemetry.md09_last_error = MD09_ERR_SCANLINE;
             rt->resources.md09_animation_finished = 1;
             rt->resources.md09_frame_rendered = 0;
             md09_animation_sprite_count = 0;
@@ -782,16 +817,29 @@ static void render_battle_ui(RuntimeState *rt) {
             || battle->state == BATTLE_ITEM_SELECT) && battle->active_slot == i);
         char marker = party_target ? '>' : (is_active_actor ? '*' : ' ');
         u16 hp_val = (u16)(actor->hp > 0 ? actor->hp : 0);
+        u16 max_hp_val = actor->max_hp > 9999u ? 9999u : actor->max_hp;
+        if (hp_val > 9999u) hp_val = 9999u;
         u16 mp_val = (u16)(actor->mp > 0 ? actor->mp : 0);
-        sprintf(line, "%c%-8.8s %3u/%3u %3u", marker, actor->name,
-            (unsigned)hp_val, (unsigned)actor->max_hp, (unsigned)mp_val);
+        if (mp_val > 999u) mp_val = 999u;
+        sprintf(line, "%c%-7.7s%4u/%4u %3u", marker, actor->name,
+            (unsigned)hp_val, (unsigned)max_hp_val, (unsigned)mp_val);
         VDP_drawTextBG(WINDOW, line, 13, y);
         ui_draw_bar(ui_tile, 35, y, 2, actor->atb_gauge, 1000, UI_TILE_BAR_ATB);
         VDP_drawTextBG(WINDOW, ui_battle_state_code(actor), 37, y);
     }
 
-    /* Left panel (x=0..11, y=22..26): Actor commands (from LDB Terms) / Skills / Items / Target / Results. */
-    if (battle->state == BATTLE_PLAYER_MENU) {
+    /* Left panel (x=0..11, y=22..26): Global / Actor commands (from LDB Terms) / Skills / Items / Target / Results. */
+    if (battle->state == BATTLE_GLOBAL_MENU) {
+        VDP_drawTextBG(WINDOW, "BATTLE   ", 1, 22);
+        for (u8 c = 0; c < 3; c++) {
+            u8 y = (u8)(23 + c);
+            VDP_drawTextBG(WINDOW, " ", 1, y);
+            sprintf(line, "%-9.9s", md08_terms.global_battle_cmds[c]);
+            VDP_drawTextBG(WINDOW, line, 2, y);
+            if (battle->global_cursor == c) ui_draw_cursor(ui_tile, 1, y);
+        }
+        VDP_drawTextBG(WINDOW, "          ", 1, 26);
+    } else if (battle->state == BATTLE_PLAYER_MENU) {
         VDP_drawTextBG(WINDOW, "COMMAND  ", 1, 22);
         for (u8 c = 0; c < 4; c++) {
             u8 y = (u8)(23 + c);
@@ -866,11 +914,7 @@ static void render_battle_ui(RuntimeState *rt) {
         VDP_drawTextBG(WINDOW, "          ", 1, 25);
         VDP_drawTextBG(WINDOW, "          ", 1, 26);
     } else {
-        VDP_drawTextBG(WINDOW, "         ", 1, 22);
-        VDP_drawTextBG(WINDOW, "          ", 1, 23);
-        VDP_drawTextBG(WINDOW, "          ", 1, 24);
-        VDP_drawTextBG(WINDOW, "          ", 1, 25);
-        VDP_drawTextBG(WINDOW, "          ", 1, 26);
+        ui_draw_box(ui_tile, 0, 22, 12, 6);
     }
 }
 
@@ -918,8 +962,25 @@ void battle_scene_enter(RuntimeState *rt) {
         }
     }
 
+    u8 troop_idx = 0;
+    if (rt->vm.pending_battle_troop_id > 0 && (u16)(rt->vm.pending_battle_troop_id - 1u) < MD05_TROOP_COUNT) {
+        troop_idx = (u8)(rt->vm.pending_battle_troop_id - 1u);
+    }
+    rt->vm.pending_battle_troop_id = 0;
+    u16 live_party_specs[MD05_MAX_PARTY];
+    u8 live_party_count = 0;
+    for (u8 i = 0; i < rt->party.member_count && i < MD05_MAX_PARTY; i++) {
+        u16 actor_spec = rt->party.members[i].actor_spec_index;
+        if (actor_spec >= MD05_ACTOR_COUNT) actor_spec = md08_start_party_actor_spec_indices[0];
+        live_party_specs[live_party_count++] = actor_spec;
+    }
+    if (live_party_count == 0) {
+        for (u8 i = 0; i < MD08_BATTLE_ACTOR_COUNT && i < MD05_MAX_PARTY; i++) {
+            live_party_specs[live_party_count++] = md08_start_party_actor_spec_indices[i];
+        }
+    }
     battle_start_with_party(
-        &rt->battle, 0, md08_start_party_actor_spec_indices, MD08_BATTLE_ACTOR_COUNT, 0x20260701u,
+        &rt->battle, troop_idx, live_party_specs, live_party_count, 0x20260701u,
         rt->party.hp, rt->party.max_hp, rt->party.mp, rt->party.max_mp,
         runtime_party_atk_bonus(&rt->party), runtime_party_def_bonus(&rt->party), rt->party.inv_qty
     );

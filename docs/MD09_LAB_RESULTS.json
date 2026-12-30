@@ -1,0 +1,26 @@
+{
+  "schema_version": "sgd.md09_lab_results.v1",
+  "date": "2026-12-30",
+  "qa_host_status": "BLOCKED (running sgd-maker-mcp uses sgd-maker-r10-human-qa without --qa-automatic)",
+  "labs": {
+    "LAB-A..I": {
+      "status": "BLOCKED",
+      "reason": "Requires dedicated --qa-automatic MCP host connection for lossless LCF mutation and editor readback"
+    },
+    "LAB-J": {
+      "status": "COMPILER_NEGATIVE_PASS",
+      "reason": "Missing mandatory asset fails closed in animation_compiler unit tests; editor round-trip blocked by QA host"
+    },
+    "LAB-K": {
+      "status": "COMPILER_NEGATIVE_PASS",
+      "reason": "Invalid cell/timing index fails closed in animation_compiler unit tests; editor round-trip blocked by QA host"
+    },
+    "LAB-L": {
+      "status": "PASS",
+      "fixture": "SGD Maker QA Menu Laboratory P2.15",
+      "c_edits_required": 0,
+      "md06_assets_sha256": "897a908441c60075edd655a5d8f71bd51cafd2b9864df81a8b59170527937365",
+      "md09_manifest_sha256": "27deac1dcc6f5d7f434b71411caa5c6d9c3b6ab9cc83e537a705f50ac8089049"
+    }
+  }
+}

@@ -100,6 +100,10 @@ void battle_start_with_party(
     bc->state = BATTLE_INIT;
     bc->troop_index = (troop_index < MD05_TROOP_COUNT) ? troop_index : 0;
     bc->rng_state = rng_seed ? rng_seed : 0xCAFEBABEu;
+    bc->can_escape = 1;
+    bc->auto_battle = 0;
+    bc->escaped = 0;
+    bc->global_cursor = 0;
     bc->timer_frames = 30;
     bc->ui_dirty = 1;
     bc->wait_mode = 1;
@@ -276,6 +280,12 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
             break;
 
         case BATTLE_ATB_TICK: {
+            if (bc->auto_battle && cancel) {
+                bc->auto_battle = 0;
+                bc->pending_sfx = BSFX_CANCEL;
+                sprintf(bc->log_line, "Auto battle off");
+                bc->ui_dirty = 1;
+            }
             for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
                 BattlerSlot *s = &bc->party[i];
                 if (!s->active || s->dead) continue;
@@ -285,8 +295,15 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                     s->defending = 0;
                     bc->active_slot = i;
                     bc->menu_cursor = 0;
-                    bc->state = BATTLE_PLAYER_MENU;
-                    sprintf(bc->log_line, "%s ready! Choose cmd", s->name);
+                    if (bc->auto_battle) {
+                        bc->chosen_action = ACT_ATTACK;
+                        bc->target_cursor = first_living_enemy(bc);
+                        bc->state = BATTLE_EXECUTE_ACTION;
+                        bc->timer_frames = 0;
+                    } else {
+                        bc->state = BATTLE_PLAYER_MENU;
+                        sprintf(bc->log_line, "%s ready! Choose cmd", s->name);
+                    }
                     bc->ui_dirty = 1;
                     return;
                 }
@@ -347,6 +364,12 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                 bc->menu_cursor += 2;
                 bc->pending_sfx = BSFX_CURSOR;
                 bc->ui_dirty = 1;
+            } else if (cancel) {
+                bc->global_cursor = 0;
+                bc->state = BATTLE_GLOBAL_MENU;
+                sprintf(bc->log_line, "Fight / Auto / Escape");
+                bc->pending_sfx = BSFX_CANCEL;
+                bc->ui_dirty = 1;
             } else if (confirm) {
                 if (bc->menu_cursor == 0) {
                     bc->chosen_action = ACT_ATTACK;
@@ -380,6 +403,68 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                     bc->state = BATTLE_EXECUTE_ACTION;
                     bc->timer_frames = 0;
                     bc->pending_sfx = BSFX_CONFIRM;
+                }
+                bc->ui_dirty = 1;
+            }
+            break;
+
+        case BATTLE_GLOBAL_MENU:
+            if (cancel) {
+                bc->state = BATTLE_PLAYER_MENU;
+                sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
+                bc->pending_sfx = BSFX_CANCEL;
+                bc->ui_dirty = 1;
+            } else if (up || left) {
+                bc->global_cursor = (bc->global_cursor == 0) ? 2u : (u8)(bc->global_cursor - 1u);
+                bc->pending_sfx = BSFX_CURSOR;
+                bc->ui_dirty = 1;
+            } else if (down || right) {
+                bc->global_cursor = (u8)((bc->global_cursor + 1u) % 3u);
+                bc->pending_sfx = BSFX_CURSOR;
+                bc->ui_dirty = 1;
+            } else if (confirm) {
+                if (bc->global_cursor == 0) {
+                    bc->auto_battle = 0;
+                    bc->state = BATTLE_PLAYER_MENU;
+                    sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
+                    bc->pending_sfx = BSFX_CONFIRM;
+                } else if (bc->global_cursor == 1) {
+                    bc->auto_battle = 1;
+                    bc->chosen_action = ACT_ATTACK;
+                    bc->target_cursor = first_living_enemy(bc);
+                    bc->state = BATTLE_EXECUTE_ACTION;
+                    bc->timer_frames = 0;
+                    sprintf(bc->log_line, "Auto battle!");
+                    bc->pending_sfx = BSFX_CONFIRM;
+                } else {
+                    if (!bc->can_escape) {
+                        sprintf(bc->log_line, "Cannot escape!");
+                        bc->pending_sfx = BSFX_ERROR;
+                    } else {
+                        u32 p_agi = 0, p_cnt = 0, e_agi = 0, e_cnt = 0;
+                        for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+                            if (bc->party[i].active && !bc->party[i].dead) { p_agi += bc->party[i].agi; p_cnt++; }
+                        }
+                        for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
+                            if (bc->enemies[i].active && !bc->enemies[i].dead) { e_agi += bc->enemies[i].agi; e_cnt++; }
+                        }
+                        bc->rng_state = bc->rng_state * 1664525u + 1013904223u;
+                        u8 ok = (u8)((p_cnt > 0 && e_cnt > 0 && (p_agi / p_cnt) >= (e_agi / e_cnt))
+                            || ((bc->rng_state >> 16) & 1u) == 0u);
+                        if (ok) {
+                            bc->escaped = 1;
+                            bc->total_exp = 0;
+                            bc->total_gold = 0;
+                            bc->state = BATTLE_EXIT;
+                            sprintf(bc->log_line, "Escaped safely!");
+                            bc->pending_sfx = BSFX_CONFIRM;
+                        } else {
+                            bc->party[bc->active_slot].atb_gauge = 0;
+                            bc->state = BATTLE_ATB_TICK;
+                            sprintf(bc->log_line, "Escape failed!");
+                            bc->pending_sfx = BSFX_ERROR;
+                        }
+                    }
                 }
                 bc->ui_dirty = 1;
             }
@@ -473,6 +558,12 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                     bc->pending_sfx = BSFX_CURSOR;
                     bc->ui_dirty = 1;
                 }
+            } else if (cancel) {
+                bc->global_cursor = 0;
+                bc->state = BATTLE_GLOBAL_MENU;
+                sprintf(bc->log_line, "Fight / Auto / Escape");
+                bc->pending_sfx = BSFX_CANCEL;
+                bc->ui_dirty = 1;
             } else if (confirm) {
                 bc->state = BATTLE_EXECUTE_ACTION;
                 bc->timer_frames = 0;
