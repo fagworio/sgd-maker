@@ -220,6 +220,145 @@ pub fn replace_actor_name_windows_1252(
     )
 }
 
+/// Replaces the BattleCharSet reference for an existing actor using a lossless
+/// compare-and-swap edit. The caller must bind the replacement filename to the
+/// authorized project asset snapshot and transaction policy.
+pub fn replace_actor_battler_graphic(
+    input: &[u8],
+    actor_id: u32,
+    expected_name: &str,
+    expected_index: u8,
+    replacement_name: &str,
+    replacement_index: u8,
+) -> Result<Vec<u8>, LosslessEditError> {
+    if actor_id == 0 {
+        return Err(error(
+            "actor_id_invalid",
+            "An RPG Maker actor ID must be greater than zero.",
+        ));
+    }
+    validate_database_actor_graphic(
+        Some(DatabaseActorGraphic {
+            name: expected_name,
+            index: expected_index,
+        }),
+        "character",
+    )?;
+    validate_database_actor_graphic(
+        Some(DatabaseActorGraphic {
+            name: replacement_name,
+            index: replacement_index,
+        }),
+        "character",
+    )?;
+
+    let before = lcf_audit::audit_bytes(input);
+    if before.status != "ok" || before.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "lcf_structure_unverified",
+            "The input is not a structurally valid LDB supported by the current schema.",
+        ));
+    }
+    let actors_chunk = unique_chunk(&before, "Database.actors")?;
+    let prefix = format!("Database.actors[id={actor_id}].Actor");
+    let name_path = format!("{prefix}.character_name");
+    let index_path = format!("{prefix}.character_index");
+    let name_chunk = unique_chunk(&before, &name_path)?;
+    let index_chunk = unique_chunk(&before, &index_path)?;
+    let name_end = name_chunk
+        .payload_offset
+        .checked_add(name_chunk.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The actor graphic name range is invalid.",
+            )
+        })?;
+    if input.get(name_chunk.payload_offset..name_end) != Some(expected_name.as_bytes()) {
+        return Err(error(
+            "actor_graphic_expected_value_mismatch",
+            "The actor BattleCharSet filename no longer matches the expected value.",
+        ));
+    }
+    let index_end = index_chunk
+        .payload_offset
+        .checked_add(index_chunk.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| {
+            error(
+                "lcf_range_invalid",
+                "The actor graphic index range is invalid.",
+            )
+        })?;
+    let mut cursor = index_chunk.payload_offset;
+    let current_index = read_varint(input, &mut cursor, index_end)
+        .map_err(|_| error("lcf_range_invalid", "The actor graphic index is malformed."))?;
+    if cursor != index_end || current_index != u32::from(expected_index) {
+        return Err(error(
+            "actor_graphic_expected_value_mismatch",
+            "The actor BattleCharSet index no longer matches the expected value.",
+        ));
+    }
+
+    let actors_end = actors_chunk
+        .payload_offset
+        .checked_add(actors_chunk.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| error("lcf_range_invalid", "The actors array range is invalid."))?;
+    let index_payload = encode_varint(u32::from(replacement_index));
+    let mut patches = vec![
+        Replacement {
+            start: name_chunk.offset,
+            end: name_end,
+            bytes: rebuild_chunk(input, name_chunk, replacement_name.as_bytes())?,
+        },
+        Replacement {
+            start: index_chunk.offset,
+            end: index_end,
+            bytes: rebuild_chunk(input, index_chunk, &index_payload)?,
+        },
+    ];
+    patches.sort_by_key(|patch| patch.start);
+    let actors_payload =
+        apply_replacements(input, actors_chunk.payload_offset, actors_end, &patches)?;
+    let actors_patch = Replacement {
+        start: actors_chunk.offset,
+        end: actors_end,
+        bytes: rebuild_chunk(input, actors_chunk, &actors_payload)?,
+    };
+    let rewritten = apply_replacements(input, 0, input.len(), &[actors_patch])?;
+    let after = lcf_audit::audit_bytes(&rewritten);
+    if after.status != "ok" || after.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "rewrite_readback_failed",
+            "The rewritten LDB failed structural readback.",
+        ));
+    }
+    verify_actor_graphic(
+        &rewritten,
+        &after,
+        actor_id,
+        DatabaseActorGraphic {
+            name: replacement_name,
+            index: replacement_index,
+        },
+        "character_name",
+        "character_index",
+    )?;
+    if !unmodified_chunks_preserved(
+        &before,
+        &after,
+        &["Database.actors", name_path.as_str(), index_path.as_str()],
+    ) {
+        return Err(error(
+            "unmodified_chunk_changed",
+            "An LDB chunk outside the selected actor BattleCharSet and actors array changed.",
+        ));
+    }
+    Ok(rewritten)
+}
+
 fn replace_actor_name_bytes(
     input: &[u8],
     actor_id: u32,

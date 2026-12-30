@@ -1,3 +1,11 @@
+## 2026-12-30 — Adapter tipado LAB-A BattleCharSet — IN_PROGRESS
+
+- **Baseline:** `feat/md09-animation-compiler@aacf5da2551ce024adff8711a3ee07aadee36cc7`; worktree isolada MD09. Locks `md09-animation-compiler` e `shared-architecture` adquiridos lexicalmente.
+- **Implementado:** `database.actor.battler_graphic.replace` faz CAS lossless nos campos actor `character_name`/`character_index`; verifica formato/faixa, readback estrutural e preservação de chunks; o preview liga operação e proposal, exige exatamente a referência de substituição; Project Core exige asset caracterizado já presente no snapshot. Transaction Store recalcula bytes desde o LDB original e bloqueia tampering. Schemas/MCP permitem staging em raiz descartável.
+- **Gate de autorização:** operation deliberadamente não adicionada à função `operation_allows_qa_automatic_approval`; não aplicar mutation QA sem homologação/allowlist efetiva. LAB-A permanece `NOT_RUN`, `adapter_status=IMPLEMENTED`; nenhuma transação real aconteceu.
+- **Gates completos:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test --manifest-path integrations/md-assets/Cargo.toml --workspace`, `python3 -m unittest discover -s scripts -p 'test_*.py'`, `python3 scripts/verify_matrix_coherence.py`, parse JSON dos resultados/schemas e `git diff --check` passaram. No `md-assets`: 86 lib + 4 CLI + 6 integração; Python: 68 testes.
+- B/C/D, QA funcional de A/H/I e os gates gerais restantes de MD09.02 continuam pendentes.
+
 ## 2026-12-30 — Correção factual dos bloqueios LAB-A–D — IN_PROGRESS
 
 - **Baseline:** `feat/md09-animation-compiler@461553e2e64c6488633ccb3a0dda33a6d4bc992c`; nenhuma alteração de código nesta fatia. Locks `md09-animation-compiler` e `shared-architecture` foram adquiridos em ordem lexical.

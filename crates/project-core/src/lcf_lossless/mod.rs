@@ -37,8 +37,8 @@ pub use database::{
 };
 pub use ldb::{
     ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
-    NewDatabaseActor, append_database_actor, database_actor_record_count, replace_actor_name_ascii,
-    replace_actor_name_windows_1252,
+    NewDatabaseActor, append_database_actor, database_actor_record_count,
+    replace_actor_battler_graphic, replace_actor_name_ascii, replace_actor_name_windows_1252,
 };
 pub use lmu::{
     NewNpcEvent, NpcChoice, NpcChoiceCancelBehavior, NpcChoiceCommand, NpcCommand, NpcMovement,
@@ -566,6 +566,90 @@ pub(crate) mod tests {
                 .unwrap_err()
                 .code,
             "lcf_structure_unverified"
+        );
+    }
+
+    #[test]
+    fn actor_battler_graphic_replacement_is_lossless_compare_and_swap() {
+        let actor = object(&[
+            chunk(0x01, b"Brian"),
+            chunk(0x02, b"QA actor"),
+            chunk(0x03, b"People2"),
+            chunk(0x04, &encode_varint(3)),
+            chunk(0x7e, b"actor-extension-preserve-me"),
+        ]);
+        let mut actors = encode_varint(1);
+        actors.extend(encode_varint(1));
+        actors.extend(actor);
+        let database = object(&[
+            chunk(0x0b, &actors),
+            chunk(0x7f, b"database-extension-preserve-me"),
+        ]);
+        let mut original = encode_varint(b"LcfDataBase".len() as u32);
+        original.extend_from_slice(b"LcfDataBase");
+        original.extend(database);
+
+        let rewritten =
+            replace_actor_battler_graphic(&original, 1, "People2", 3, "Actor4", 6).unwrap();
+        let report = lcf_audit::audit_bytes(&rewritten);
+        let character_name =
+            unique_chunk(&report, "Database.actors[id=1].Actor.character_name").unwrap();
+        assert_eq!(
+            &rewritten[character_name.payload_offset
+                ..character_name.payload_offset + character_name.size],
+            b"Actor4"
+        );
+        let character_index =
+            unique_chunk(&report, "Database.actors[id=1].Actor.character_index").unwrap();
+        let mut cursor = character_index.payload_offset;
+        assert_eq!(
+            read_varint(
+                &rewritten,
+                &mut cursor,
+                character_index.payload_offset + character_index.size,
+            )
+            .unwrap(),
+            6
+        );
+        let before_report = lcf_audit::audit_bytes(&original);
+        for path in [
+            "Database.actors[id=1].Actor.unknown_0x7e",
+            "Database.unknown_0x7f",
+        ] {
+            let before = unique_chunk(&before_report, path).unwrap();
+            let after = unique_chunk(&report, path).unwrap();
+            assert_eq!(
+                &original[before.payload_offset..before.payload_offset + before.size],
+                &rewritten[after.payload_offset..after.payload_offset + after.size]
+            );
+        }
+        assert_eq!(
+            replace_actor_battler_graphic(&rewritten, 1, "Actor4", 6, "People2", 3).unwrap(),
+            original
+        );
+        assert_eq!(
+            replace_actor_battler_graphic(&original, 1, "Stale", 3, "Actor4", 6)
+                .unwrap_err()
+                .code,
+            "actor_graphic_expected_value_mismatch"
+        );
+        assert_eq!(
+            replace_actor_battler_graphic(&original, 1, "People2", 4, "Actor4", 6)
+                .unwrap_err()
+                .code,
+            "actor_graphic_expected_value_mismatch"
+        );
+        assert_eq!(
+            replace_actor_battler_graphic(&original, 1, "People2", 3, "../Actor4", 6)
+                .unwrap_err()
+                .code,
+            "actor_graphic_reference_invalid"
+        );
+        assert_eq!(
+            replace_actor_battler_graphic(&original, 1, "People2", 3, "Actor4", 8)
+                .unwrap_err()
+                .code,
+            "actor_graphic_index_invalid"
         );
     }
 

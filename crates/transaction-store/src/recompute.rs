@@ -315,6 +315,64 @@ pub(super) fn ensure_supported_operation(
             }
             Ok(())
         }
+        Some("database.actor.battler_graphic.replace") => {
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "actor_id"
+                            | "expected_character_graphic"
+                            | "replacement_character_graphic"
+                            | "preservation_verified"
+                            | "readback_verified"
+                    )
+                })
+            });
+            let graphic_valid = |name: &str| {
+                operation.get(name).is_some_and(|graphic| {
+                    let fields_valid = graphic.as_object().is_some_and(|fields| {
+                        fields.len() == 2
+                            && fields.contains_key("name")
+                            && fields.contains_key("index")
+                    });
+                    let filename = graphic.get("name").and_then(serde_json::Value::as_str);
+                    let index = graphic.get("index").and_then(serde_json::Value::as_u64);
+                    fields_valid
+                        && filename.is_some_and(|filename| {
+                            !filename.is_empty()
+                                && filename.len() <= 255
+                                && filename.is_ascii()
+                                && !filename.bytes().any(|byte| {
+                                    byte.is_ascii_control() || matches!(byte, b'/' | b'\\')
+                                })
+                        })
+                        && index.is_some_and(|index| index <= 7)
+                })
+            };
+            let actor_id = operation
+                .get("actor_id")
+                .and_then(serde_json::Value::as_u64);
+            if !keys_valid
+                || actor_id.is_none_or(|id| !(1..=5000).contains(&id))
+                || !graphic_valid("expected_character_graphic")
+                || !graphic_valid("replacement_character_graphic")
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || operation
+                    .get("readback_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The actor BattleCharSet operation is malformed or missing readback metadata.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.actor.create") => {
             let actor_id = operation
                 .get("new_actor_id")
@@ -836,6 +894,7 @@ pub(super) fn validate_operation_source_binding(
             | "database.animation.timing.scalar.replace"
             | "database.enemy.battler_hue.replace"
             | "database.battler_animation.speed.replace"
+            | "database.actor.battler_graphic.replace"
             | "database.actor_name.replace"
             | "database.actor.create"
             | "database.skill.create"
@@ -1000,6 +1059,62 @@ pub(super) fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the typed battler animation speed operation recomputed from the original bytes.",
+            ));
+        }
+    }
+    if operation_name == Some("database.actor.battler_graphic.replace") {
+        let actor_id = operation["actor_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| (1..=5000).contains(id))
+            .ok_or_else(|| error("operation_invalid", "The actor ID is invalid."))?;
+        let graphic = |name: &str| -> Result<(String, u8), StagingError> {
+            let value = &operation[name];
+            let filename = value
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .filter(|filename| {
+                    !filename.is_empty()
+                        && filename.len() <= 255
+                        && filename.is_ascii()
+                        && !filename
+                            .bytes()
+                            .any(|byte| byte.is_ascii_control() || matches!(byte, b'/' | b'\\'))
+                })
+                .ok_or_else(|| {
+                    error(
+                        "operation_invalid",
+                        "The actor graphic filename is invalid.",
+                    )
+                })?;
+            let index = value
+                .get("index")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|index| u8::try_from(index).ok())
+                .filter(|index| *index <= 7)
+                .ok_or_else(|| error("operation_invalid", "The actor graphic index is invalid."))?;
+            Ok((filename.to_owned(), index))
+        };
+        let (expected_name, expected_index) = graphic("expected_character_graphic")?;
+        let (replacement_name, replacement_index) = graphic("replacement_character_graphic")?;
+        let recomputed = sgd_maker_project_core::lcf_lossless::replace_actor_battler_graphic(
+            before_bytes,
+            actor_id,
+            &expected_name,
+            expected_index,
+            &replacement_name,
+            replacement_index,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The staged BattleCharSet could not be independently recomputed from the original LDB.",
+            )
+        })?;
+        if recomputed != after_bytes {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the typed BattleCharSet operation recomputed from the original bytes.",
             ));
         }
     }

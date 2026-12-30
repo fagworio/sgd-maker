@@ -5888,6 +5888,57 @@ mod tests {
     }
 
     #[test]
+    fn actor_battler_graphic_changeset_is_typed_but_not_qa_auto_approved() {
+        let changeset = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.actor.battler_graphic.replace",
+                "actor_id": 1,
+                "expected_character_graphic": {"name": "People2", "index": 3},
+                "replacement_character_graphic": {"name": "Actor4", "index": 6}
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "actor_battler_graphic",
+            "title": "Change an actor BattleCharSet",
+            "summary": "Replace the actor BattleCharSet from an existing project reference.",
+            "evidence": [],
+            "proposal": {
+                "action": "replace",
+                "actor_id": 1,
+                "expected_character_graphic": {"name": "People2", "index": 3},
+                "replacement_character_graphic": {"name": "Actor4", "index": 6},
+                "resource_references": ["Actor4"]
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        assert!(operation_supported_for_staging(&changeset["operations"][0]));
+        assert!(operation_requires_disposable_write_root(
+            &changeset["operations"][0]
+        ));
+        assert!(!operation_allows_qa_automatic_approval(
+            &changeset["operations"][0]
+        ));
+    }
+
+    #[test]
     fn npc_change_set_allows_only_fresh_creation_into_the_staging_gate() {
         assert!(operation_supported_for_staging(&json!({
             "operation": "event.message_line.replace"

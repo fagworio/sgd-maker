@@ -576,6 +576,12 @@ Sequência oficial após o fechamento da `P2.27`. `MD09` passa para `READY` (pr�
 - Corrigidos os status LAB-A/B/C/D para `NOT_RUN` + `adapter_status=NOT_IMPLEMENTED`; adapters de BattleCharSet, pose, animação de arma e sequência de frames ainda faltam. Não houve mutação QA nesta fatia.
 - Não aplicar escrita sem conexão QA dedicada e política efetiva confirmadas, nem ampliar implicitamente o allowlist. H/I continuam `NOT_RUN`; MD09.02 permanece `IN_PROGRESS`.
 
+### MD09.02 — adapter tipado LAB-A BattleCharSet (2026-12-30)
+
+- Implementada a troca CAS de `Actor.character_name` e `character_index`, com validação da referência no snapshot, binding de proposal, preview lossless, readback e recomputação independente do Transaction Store.
+- Schemas/MCP permitem staging apenas em raiz descartável. A operação foi deliberadamente excluída do allowlist de auto-approval; sem execução de apply/readback/undo e sem homologação do RPG Maker/runtime, LAB-A segue `NOT_RUN` (`adapter_status=IMPLEMENTED`). LAB-B/C/D seguem sem adapter.
+- Testes focados de Project Core (2), Transaction Store (1) e MCP (1) passaram. Também passaram fmt, Clippy/test workspace raiz, `md-assets` (86 lib + 4 CLI + 6 integração), 68 testes Python, parse JSON, verificador de matriz e `git diff --check`. MD09.02 segue `IN_PROGRESS`.
+
 ### MD10 — Motor de eventos, Pictures, câmera e cutscenes (`PLANNED`)
 
 **Propósito:** executar a narrativa autorada no RPG Maker por meio da VM genérica, fechando pilha de `CommonEvent`, `MoveRoute` completo, interpolação de `MovePicture`, pool dinâmico de Pictures e efeitos de câmera/tela.

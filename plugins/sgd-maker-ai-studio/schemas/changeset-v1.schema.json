@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/fagworio/sgd-maker/blob/main/plugins/sgd-maker-ai-studio/schemas/changeset-v1.schema.json",
   "title": "SGD Maker experimental executable ChangeSet v1",
-  "description": "Typed contract for one bounded dialogue replacement, fresh NPC event creation, actor rename, blank actor creation, or compare-and-swap replacement of one approved LDB scalar. Database writes require the dedicated opt-in QA_AUTOMATIC connection on a marked disposable copy; these operations do not establish editor/runtime homologation, and the ChangeSet itself grants no authorization.",
+  "description": "Typed contract for one bounded dialogue replacement, fresh NPC event creation, actor rename, blank actor creation, supported scalar replacement, or staged actor BattleCharSet replacement. Database writes require a marked disposable copy and the applicable approval policy; the actor BattleCharSet operation is not enabled for QA_AUTOMATIC. These operations do not establish editor/runtime homologation, and the ChangeSet itself grants no authorization.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -84,6 +84,29 @@
               "battler_animation_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
               "expected_speed": { "enum": [8, 14, 20] },
               "replacement_speed": { "enum": [8, 14, 20] }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operation", "actor_id", "expected_character_graphic", "replacement_character_graphic"],
+            "properties": {
+              "operation": { "const": "database.actor.battler_graphic.replace" },
+              "actor_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+              "expected_character_graphic": {
+                "type": "object", "additionalProperties": false, "required": ["name", "index"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[\\x20-\\x7E]+$" },
+                  "index": { "type": "integer", "minimum": 0, "maximum": 7 }
+                }
+              },
+              "replacement_character_graphic": {
+                "type": "object", "additionalProperties": false, "required": ["name", "index"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[\\x20-\\x7E]+$" },
+                  "index": { "type": "integer", "minimum": 0, "maximum": 7 }
+                }
+              }
             }
           },
           {

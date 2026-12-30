@@ -91,6 +91,26 @@ pub(super) fn bind_proposal_to_change_set(
                     == Some(expected_name.as_str())
                 && payload.get("name").and_then(Value::as_str) == Some(name.as_str())
         }
+        ExecutableOperation::ReplaceActorBattlerGraphic {
+            actor_id,
+            expected_character_name,
+            expected_character_index,
+            replacement_character_name,
+            replacement_character_index,
+        } => {
+            proposal.get("kind").and_then(Value::as_str) == Some("actor_battler_graphic")
+                && payload.get("action").and_then(Value::as_str) == Some("replace")
+                && payload.get("actor_id").and_then(Value::as_u64) == Some(u64::from(*actor_id))
+                && payload.get("expected_character_graphic")
+                    == Some(
+                        &json!({"name": expected_character_name, "index": expected_character_index}),
+                    )
+                && payload.get("replacement_character_graphic")
+                    == Some(
+                        &json!({"name": replacement_character_name, "index": replacement_character_index}),
+                    )
+                && payload.get("resource_references") == Some(&json!([replacement_character_name]))
+        }
         ExecutableOperation::ReplaceEnemyBattlerHue {
             enemy_id,
             expected_hue,

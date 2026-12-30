@@ -16,8 +16,8 @@
     "LAB-A": {
       "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Trocar o BattleCharSet de um ator)",
-      "reason": "Adapter tipado para BattleCharSet de ator ainda não implementado. A revalidação atual de doctor mcp-qa retornou process_count=0 e HOST_APPROVAL_UNVERIFIED; nenhum apply/readback/undo foi executado nesta retomada.",
-      "adapter_status": "NOT_IMPLEMENTED"
+      "reason": "Typed database.actor.battler_graphic.replace now has lossless CAS, proposal binding, disposable-root staging, schemas, and independent transaction recomputation tests. It is intentionally not in the QA_AUTOMATIC approval allowlist; no live apply/readback/undo was run. Current doctor mcp-qa also reports process_count=0 and HOST_APPROVAL_UNVERIFIED.",
+      "adapter_status": "IMPLEMENTED"
     },
     "LAB-B": {
       "status": "NOT_RUN",

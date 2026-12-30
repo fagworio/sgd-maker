@@ -1779,6 +1779,27 @@ mod tests {
         bytes
     }
 
+    fn actor_battler_graphic_lcf_fixture() -> Vec<u8> {
+        let actor = animation_lcf_object(&[
+            animation_lcf_chunk(0x01, b"QA actor"),
+            animation_lcf_chunk(0x03, b"People2"),
+            animation_lcf_chunk(0x04, &animation_lcf_varint(3)),
+            animation_lcf_chunk(0x7e, b"actor-extension"),
+        ]);
+        let mut actors = animation_lcf_varint(1);
+        actors.extend(animation_lcf_varint(1));
+        actors.extend(actor);
+        let database = animation_lcf_object(&[
+            animation_lcf_chunk(0x0b, &actors),
+            animation_lcf_chunk(0x7f, b"database-extension"),
+        ]);
+        let header = b"LcfDataBase";
+        let mut bytes = animation_lcf_varint(header.len() as u32);
+        bytes.extend_from_slice(header);
+        bytes.extend(database);
+        bytes
+    }
+
     #[test]
     fn animation_cell_scalar_operation_requires_exact_typed_fields_and_readback() {
         let valid = serde_json::json!({
@@ -1958,6 +1979,47 @@ mod tests {
         );
         let mut invalid = operation.clone();
         invalid["replacement_speed"] = serde_json::json!(10);
+        assert_eq!(
+            ensure_supported_operation(&invalid).unwrap_err().code,
+            "operation_invalid"
+        );
+    }
+
+    #[test]
+    fn actor_battler_graphic_transaction_recomputes_exact_planned_ldb() {
+        let before = actor_battler_graphic_lcf_fixture();
+        let after = sgd_maker_project_core::lcf_lossless::replace_actor_battler_graphic(
+            &before, 1, "People2", 3, "Actor4", 6,
+        )
+        .unwrap();
+        let operation = serde_json::json!({
+            "operation": "database.actor.battler_graphic.replace",
+            "actor_id": 1,
+            "expected_character_graphic": {"name": "People2", "index": 3},
+            "replacement_character_graphic": {"name": "Actor4", "index": 6},
+            "preservation_verified": true,
+            "readback_verified": true
+        });
+        assert!(ensure_supported_operation(&operation).is_ok());
+        assert!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &after).is_ok()
+        );
+        assert_eq!(
+            validate_planned_operation_bytes("Map0001.lmu", &operation, &before, &after)
+                .unwrap_err()
+                .code,
+            "source_operation_mismatch"
+        );
+        let mut tampered = after.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &tampered)
+                .unwrap_err()
+                .code,
+            "planned_operation_mismatch"
+        );
+        let mut invalid = operation;
+        invalid["replacement_character_graphic"]["index"] = serde_json::json!(8);
         assert_eq!(
             ensure_supported_operation(&invalid).unwrap_err().code,
             "operation_invalid"
