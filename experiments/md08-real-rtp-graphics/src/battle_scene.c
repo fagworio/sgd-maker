@@ -722,8 +722,8 @@ static void draw_battle_ui_frame(u16 ui_tile) {
     ui_draw_box(ui_tile, 0, 22, 12, 6);
     ui_draw_box(ui_tile, 12, 22, 28, 6);
     VDP_drawTextBG(WINDOW, "NAME", 14, 22);
-    VDP_drawTextBG(WINDOW, "HP", 24, 22);
-    VDP_drawTextBG(WINDOW, "MP", 31, 22);
+    VDP_drawTextBG(WINDOW, md08_terms.hp_short, 24, 22);
+    VDP_drawTextBG(WINDOW, md08_terms.sp_short, 31, 22);
     VDP_drawTextBG(WINDOW, "ATB", 35, 22);
 }
 
@@ -790,14 +790,14 @@ static void render_battle_ui(RuntimeState *rt) {
         VDP_drawTextBG(WINDOW, ui_battle_state_code(actor), 37, y);
     }
 
-    /* Left panel (x=0..11, y=22..26): Actor commands / Skills / Items / Target / Results. */
+    /* Left panel (x=0..11, y=22..26): Actor commands (from LDB Terms) / Skills / Items / Target / Results. */
     if (battle->state == BATTLE_PLAYER_MENU) {
-        const char *cmds[4] = { "Attack   ", "Skill    ", "Item     ", "Defend   " };
         VDP_drawTextBG(WINDOW, "COMMAND  ", 1, 22);
         for (u8 c = 0; c < 4; c++) {
             u8 y = (u8)(23 + c);
             VDP_drawTextBG(WINDOW, " ", 1, y);
-            VDP_drawTextBG(WINDOW, cmds[c], 2, y);
+            sprintf(line, "%-9.9s", md08_terms.battle_cmds[c]);
+            VDP_drawTextBG(WINDOW, line, 2, y);
             if (battle->menu_cursor == c) ui_draw_cursor(ui_tile, 1, y);
         }
     } else if (battle->state == BATTLE_SKILL_SELECT) {
