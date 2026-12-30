@@ -78,6 +78,17 @@
           {
             "type": "object",
             "additionalProperties": false,
+            "required": ["operation", "battler_animation_id", "expected_speed", "replacement_speed"],
+            "properties": {
+              "operation": { "const": "database.battler_animation.speed.replace" },
+              "battler_animation_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+              "expected_speed": { "enum": [8, 14, 20] },
+              "replacement_speed": { "enum": [8, 14, 20] }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
             "required": ["operation", "new_actor_id", "name", "title", "encoding"],
             "properties": {
               "operation": { "const": "database.actor.create" },

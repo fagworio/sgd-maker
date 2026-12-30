@@ -13,27 +13,27 @@ pub mod lmu;
 pub use codec::LosslessEditError;
 pub use database::{
     ATTRIBUTE_DEFAULT_PROFILE, AnimationCellScalar, AnimationTimingScalar,
-    CLASS_BATTLE_COMMAND_SLOTS, CLASS_DEFAULT_BATTLE_COMMANDS, CLASS_DEFAULT_PROFILE,
-    DEFAULT_WEAPON_HIT, ENEMY_DEFAULT_PROFILE, EquipmentStats, MAX_ATTRIBUTE_COUNT,
-    MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE, MAX_CLASS_COUNT, MAX_CLASS_EXP_VALUE,
-    MAX_CLASS_NAME_BYTES, MAX_ENEMY_BATTLER_HUE, MAX_ENEMY_BATTLER_NAME_BYTES, MAX_ENEMY_COUNT,
-    MAX_ENEMY_HP, MAX_ENEMY_NAME_BYTES, MAX_ENEMY_REWARD, MAX_ENEMY_SP, MAX_ENEMY_STAT,
-    MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT, MAX_ITEM_DESCRIPTION_BYTES, MAX_ITEM_NAME_BYTES,
-    MAX_ITEM_PRICE, MAX_ITEM_RECOVER_HP, MAX_ITEM_RECOVER_HP_RATE, MAX_ITEM_RECOVER_SP,
-    MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES, MAX_PERCENT_RATE, MAX_RANGED_TARGET,
-    MAX_RANGED_TRAJECTORY, MAX_STATE_COUNT, MAX_STATE_MESSAGE_BYTES, MAX_STATE_NAME_BYTES,
-    MAX_TROOP_COUNT, MAX_TROOP_MEMBERS, MAX_TROOP_MESSAGE_LINE_BYTES, MAX_TROOP_NAME_BYTES,
-    MAX_TROOP_PAGES, MAX_TROOP_X, MAX_TROOP_Y, MAX_WEAPON_SP_COST, MIN_EQUIPMENT_STAT,
-    NewDatabaseAttribute, NewDatabaseClass, NewDatabaseEnemy, NewDatabaseEnemyAction,
-    NewDatabaseItem, NewDatabaseItemKind, NewDatabaseSkill, NewDatabaseState, NewDatabaseTroop,
-    NewDatabaseTroopCommand, NewDatabaseTroopMember, NewDatabaseTroopPage,
-    NewDatabaseTroopPageCondition, ProtectiveSlot, STATE_DEFAULT_PROFILE, TROOP_DEFAULT_PROFILE,
-    append_database_attribute, append_database_class, append_database_enemy, append_database_item,
-    append_database_skill, append_database_state, append_database_troop,
+    BATTLER_ANIMATION_SPEEDS, CLASS_BATTLE_COMMAND_SLOTS, CLASS_DEFAULT_BATTLE_COMMANDS,
+    CLASS_DEFAULT_PROFILE, DEFAULT_WEAPON_HIT, ENEMY_DEFAULT_PROFILE, EquipmentStats,
+    MAX_ATTRIBUTE_COUNT, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE, MAX_CLASS_COUNT,
+    MAX_CLASS_EXP_VALUE, MAX_CLASS_NAME_BYTES, MAX_ENEMY_BATTLER_HUE, MAX_ENEMY_BATTLER_NAME_BYTES,
+    MAX_ENEMY_COUNT, MAX_ENEMY_HP, MAX_ENEMY_NAME_BYTES, MAX_ENEMY_REWARD, MAX_ENEMY_SP,
+    MAX_ENEMY_STAT, MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT, MAX_ITEM_DESCRIPTION_BYTES,
+    MAX_ITEM_NAME_BYTES, MAX_ITEM_PRICE, MAX_ITEM_RECOVER_HP, MAX_ITEM_RECOVER_HP_RATE,
+    MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES, MAX_PERCENT_RATE,
+    MAX_RANGED_TARGET, MAX_RANGED_TRAJECTORY, MAX_STATE_COUNT, MAX_STATE_MESSAGE_BYTES,
+    MAX_STATE_NAME_BYTES, MAX_TROOP_COUNT, MAX_TROOP_MEMBERS, MAX_TROOP_MESSAGE_LINE_BYTES,
+    MAX_TROOP_NAME_BYTES, MAX_TROOP_PAGES, MAX_TROOP_X, MAX_TROOP_Y, MAX_WEAPON_SP_COST,
+    MIN_EQUIPMENT_STAT, NewDatabaseAttribute, NewDatabaseClass, NewDatabaseEnemy,
+    NewDatabaseEnemyAction, NewDatabaseItem, NewDatabaseItemKind, NewDatabaseSkill,
+    NewDatabaseState, NewDatabaseTroop, NewDatabaseTroopCommand, NewDatabaseTroopMember,
+    NewDatabaseTroopPage, NewDatabaseTroopPageCondition, ProtectiveSlot, STATE_DEFAULT_PROFILE,
+    TROOP_DEFAULT_PROFILE, append_database_attribute, append_database_class, append_database_enemy,
+    append_database_item, append_database_skill, append_database_state, append_database_troop,
     database_attribute_record_count, database_class_record_count, database_enemy_record_count,
     database_item_record_count, database_skill_record_count, database_state_record_count,
     database_troop_record_count, replace_animation_cell_scalar, replace_animation_timing_scalar,
-    replace_enemy_battler_hue, validate_class_parameter_curves,
+    replace_battler_animation_speed, replace_enemy_battler_hue, validate_class_parameter_curves,
 };
 pub use ldb::{
     ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
@@ -51,6 +51,7 @@ pub use lmu::{
 pub(crate) mod tests {
     use super::codec::*;
     use super::database::animation::*;
+    use super::database::battler_animation::replace_battler_animation_speed;
     use super::database::enemy::{database_enemy_record_count, replace_enemy_battler_hue};
     use super::database::skill::*;
     use super::ldb::*;
@@ -106,6 +107,27 @@ pub(crate) mod tests {
         enemies.extend(enemy);
         let database = object(&[
             chunk(0x0e, &enemies),
+            chunk(0x7f, b"database-extension-preserve-me"),
+        ]);
+        let mut bytes = encode_varint(b"LcfDataBase".len() as u32);
+        bytes.extend_from_slice(b"LcfDataBase");
+        bytes.extend(database);
+        bytes
+    }
+
+    pub(crate) fn ldb_battler_animation_fixture(battler_animation_id: u32, speed: i32) -> Vec<u8> {
+        let battler_animation = object(&[
+            chunk(0x01, b"QA battler animation"),
+            chunk(0x02, &encode_varint(speed as u32)),
+            chunk(0x0a, &[0]),
+            chunk(0x0b, &[0]),
+            chunk(0x7e, b"battler-animation-extension-preserve-me"),
+        ]);
+        let mut battler_animations = encode_varint(1);
+        battler_animations.extend(encode_varint(battler_animation_id));
+        battler_animations.extend(battler_animation);
+        let database = object(&[
+            chunk(0x20, &battler_animations),
             chunk(0x7f, b"database-extension-preserve-me"),
         ]);
         let mut bytes = encode_varint(b"LcfDataBase".len() as u32);
@@ -446,6 +468,50 @@ pub(crate) mod tests {
         let out_of_range = replace_enemy_battler_hue(&original, 1, 17, 361).unwrap_err();
         assert_eq!(out_of_range.code, "enemy_battler_hue_out_of_range");
         let missing = replace_enemy_battler_hue(&original, 2, 17, 18).unwrap_err();
+        assert_eq!(missing.code, "target_record_not_found");
+    }
+
+    #[test]
+    fn battler_animation_speed_replacement_is_compare_and_swap_and_preserves_extensions() {
+        let original = ldb_battler_animation_fixture(1, 20);
+        let before = lcf_audit::audit_bytes(&original);
+        assert_eq!(before.status, "ok");
+        let rewritten = replace_battler_animation_speed(&original, 1, 20, 8).unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(after.status, "ok");
+        for path in [
+            "Database.battleranimations[id=1].BattlerAnimation.unknown_0x7e",
+            "Database.unknown_0x7f",
+        ] {
+            let old = unique_chunk(&before, path).unwrap();
+            let new = unique_chunk(&after, path).unwrap();
+            assert_eq!(
+                &original[old.payload_offset..old.payload_offset + old.size],
+                &rewritten[new.payload_offset..new.payload_offset + new.size],
+                "unknown chunk changed at {path}"
+            );
+        }
+        let speed = unique_chunk(
+            &after,
+            "Database.battleranimations[id=1].BattlerAnimation.speed",
+        )
+        .unwrap();
+        let mut cursor = speed.payload_offset;
+        assert_eq!(
+            read_varint(&rewritten, &mut cursor, rewritten.len()).unwrap(),
+            8
+        );
+        let restored = replace_battler_animation_speed(&rewritten, 1, 8, 20).unwrap();
+        assert_eq!(restored, original);
+
+        let stale = replace_battler_animation_speed(&original, 1, 14, 8).unwrap_err();
+        assert_eq!(
+            stale.code,
+            "battler_animation_speed_expected_value_mismatch"
+        );
+        let invalid = replace_battler_animation_speed(&original, 1, 20, 9).unwrap_err();
+        assert_eq!(invalid.code, "battler_animation_speed_invalid");
+        let missing = replace_battler_animation_speed(&original, 2, 20, 8).unwrap_err();
         assert_eq!(missing.code, "target_record_not_found");
     }
 

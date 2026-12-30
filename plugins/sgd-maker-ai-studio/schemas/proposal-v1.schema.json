@@ -22,7 +22,7 @@
     "contract_version": { "const": "1.0" },
     "project_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
     "project_revision": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-    "kind": { "enum": ["npc", "character", "event", "skill", "item", "state", "attribute", "enemy", "enemy_battler_hue", "troop", "class", "animation_cell", "animation_timing"] },
+    "kind": { "enum": ["npc", "character", "event", "skill", "item", "state", "attribute", "enemy", "enemy_battler_hue", "battler_animation_speed", "troop", "class", "animation_cell", "animation_timing"] },
     "title": { "type": "string", "minLength": 1, "maxLength": 120 },
     "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
     "evidence": {
@@ -746,6 +746,27 @@
               "enemy_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
               "expected_hue": { "type": "integer", "minimum": 0, "maximum": 360 },
               "replacement_hue": { "type": "integer", "minimum": 0, "maximum": 360 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": { "kind": { "const": "battler_animation_speed" } }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "battler_animation_id", "expected_speed", "replacement_speed"],
+            "properties": {
+              "action": { "const": "replace_scalar" },
+              "battler_animation_id": { "type": "integer", "minimum": 1, "maximum": 5000 },
+              "expected_speed": { "enum": [8, 14, 20] },
+              "replacement_speed": { "enum": [8, 14, 20] }
             }
           }
         }

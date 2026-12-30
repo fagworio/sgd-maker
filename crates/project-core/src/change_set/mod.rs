@@ -8,17 +8,17 @@ pub mod preview;
 
 use crate::lcf_lossless::{
     ATTRIBUTE_DEFAULT_PROFILE, ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning,
-    AnimationCellScalar, AnimationTimingScalar, CLASS_DEFAULT_PROFILE, DatabaseActorGraphic,
-    ENEMY_DEFAULT_PROFILE, LosslessEditError, NewDatabaseActor, NewDatabaseSkill, NewNpcEvent,
-    NpcCommand, NpcMovement, NpcPageCondition, NpcPageSpec, STATE_DEFAULT_PROFILE,
-    TROOP_DEFAULT_PROFILE, append_database_actor, append_database_attribute, append_database_class,
-    append_database_enemy, append_database_item, append_database_skill, append_database_state,
-    append_database_troop, append_npc_event, append_npc_event_with_pages,
+    AnimationCellScalar, AnimationTimingScalar, BATTLER_ANIMATION_SPEEDS, CLASS_DEFAULT_PROFILE,
+    DatabaseActorGraphic, ENEMY_DEFAULT_PROFILE, LosslessEditError, NewDatabaseActor,
+    NewDatabaseSkill, NewNpcEvent, NpcCommand, NpcMovement, NpcPageCondition, NpcPageSpec,
+    STATE_DEFAULT_PROFILE, TROOP_DEFAULT_PROFILE, append_database_actor, append_database_attribute,
+    append_database_class, append_database_enemy, append_database_item, append_database_skill,
+    append_database_state, append_database_troop, append_npc_event, append_npc_event_with_pages,
     database_actor_record_count, database_attribute_record_count, database_class_record_count,
     database_enemy_record_count, database_item_record_count, database_skill_record_count,
     database_state_record_count, database_troop_record_count, replace_actor_name_windows_1252,
-    replace_animation_cell_scalar, replace_animation_timing_scalar, replace_enemy_battler_hue,
-    replace_event_message_line,
+    replace_animation_cell_scalar, replace_animation_timing_scalar,
+    replace_battler_animation_speed, replace_enemy_battler_hue, replace_event_message_line,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -105,6 +105,12 @@ pub enum ExecutableOperation {
         enemy_id: u32,
         expected_hue: u16,
         replacement_hue: u16,
+    },
+    #[serde(rename = "database.battler_animation.speed.replace")]
+    ReplaceBattlerAnimationSpeed {
+        battler_animation_id: u32,
+        expected_speed: i32,
+        replacement_speed: i32,
     },
     #[serde(rename = "database.actor_name.replace")]
     ReplaceActorName {
@@ -385,6 +391,7 @@ pub fn plan_change_set(
         | ExecutableOperation::CreateNpc { map_id, .. } => Some(*map_id),
         ExecutableOperation::ReplaceActorName { .. }
         | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
+        | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
         | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
         | ExecutableOperation::ReplaceAnimationCellScalar { .. }
         | ExecutableOperation::CreateActor { .. }
@@ -405,6 +412,7 @@ pub fn plan_change_set(
     let expected_file = match &operation {
         ExecutableOperation::ReplaceActorName { .. }
         | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
+        | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
         | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
         | ExecutableOperation::ReplaceAnimationCellScalar { .. }
         | ExecutableOperation::CreateActor { .. }
@@ -533,6 +541,43 @@ pub fn plan_change_set(
                     "enemy_id": enemy_id,
                     "expected_hue": expected_hue,
                     "replacement_hue": replacement_hue,
+                    "preservation_verified": true,
+                    "readback_verified": true,
+                }),
+            )
+        }
+        ExecutableOperation::ReplaceBattlerAnimationSpeed {
+            battler_animation_id,
+            expected_speed,
+            replacement_speed,
+        } => {
+            validate_battler_animation_speed_linkage(
+                context.proposal,
+                battler_animation_id,
+                expected_speed,
+                replacement_speed,
+            )?;
+            if !BATTLER_ANIMATION_SPEEDS.contains(&expected_speed)
+                || !BATTLER_ANIMATION_SPEEDS.contains(&replacement_speed)
+            {
+                return Err(error(
+                    "battler_animation_speed_invalid",
+                    "Battler animation speed must be one of 8, 14, or 20.",
+                ));
+            }
+            let planned = replace_battler_animation_speed(
+                context.source_lmu,
+                battler_animation_id,
+                expected_speed,
+                replacement_speed,
+            )?;
+            (
+                planned,
+                json!({
+                    "operation": "database.battler_animation.speed.replace",
+                    "battler_animation_id": battler_animation_id,
+                    "expected_speed": expected_speed,
+                    "replacement_speed": replacement_speed,
                     "preservation_verified": true,
                     "readback_verified": true,
                 }),
@@ -1523,6 +1568,7 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
         Some(
             ExecutableOperation::ReplaceActorName { .. }
             | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
+            | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
             | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
             | ExecutableOperation::ReplaceAnimationCellScalar { .. }
             | ExecutableOperation::CreateActor { .. }
@@ -1575,6 +1621,39 @@ fn validate_enemy_battler_hue_replacement_linkage(
         return Err(error(
             "enemy_battler_hue_proposal_mismatch",
             "Enemy ID and hue values must match the reviewed proposal exactly.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_battler_animation_speed_linkage(
+    proposal: &Value,
+    battler_animation_id: u32,
+    expected_speed: i32,
+    replacement_speed: i32,
+) -> Result<(), ChangeSetError> {
+    let payload = proposal.get("proposal");
+    let matches = proposal.get("kind").and_then(Value::as_str) == Some("battler_animation_speed")
+        && payload
+            .and_then(|value| value.get("action"))
+            .and_then(Value::as_str)
+            == Some("replace_scalar")
+        && payload
+            .and_then(|value| value.get("battler_animation_id"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(battler_animation_id))
+        && payload
+            .and_then(|value| value.get("expected_speed"))
+            .and_then(Value::as_i64)
+            == Some(i64::from(expected_speed))
+        && payload
+            .and_then(|value| value.get("replacement_speed"))
+            .and_then(Value::as_i64)
+            == Some(i64::from(replacement_speed));
+    if !matches {
+        return Err(error(
+            "battler_animation_speed_proposal_mismatch",
+            "Battler animation ID and speed values must match the reviewed proposal exactly.",
         ));
     }
     Ok(())
@@ -2203,6 +2282,92 @@ mod tests {
             .unwrap_err()
             .code,
             "enemy_battler_hue_proposal_mismatch"
+        );
+    }
+
+    #[test]
+    fn battler_animation_speed_changeset_is_bound_and_plans_in_memory() {
+        let project_id = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let project_revision =
+            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "kind": "battler_animation_speed",
+            "proposal": {
+                "action": "replace_scalar",
+                "battler_animation_id": 1,
+                "expected_speed": 20,
+                "replacement_speed": 8
+            }
+        });
+        let change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "proposal_sha256": proposal_sha256(&proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.battler_animation.speed.replace",
+                "battler_animation_id": 1,
+                "expected_speed": 20,
+                "replacement_speed": 8
+            }]
+        }))
+        .unwrap();
+        let source = crate::lcf_lossless::tests::ldb_battler_animation_fixture(1, 20);
+        let context = ChangeSetContext {
+            project_id,
+            project_revision,
+            proposal: &proposal,
+            map_id: 0,
+            source_file: "RPG_RT.ldb",
+            effective_encoding: None,
+            effective_encoding_source: "unverified",
+            encoding_evidence_sha256: None,
+            source_lmu: &source,
+            npc_candidate: None,
+            available_switch_ids: None,
+            available_variable_ids: None,
+        };
+        let preview = plan_change_set(&change_set, &context).unwrap();
+        assert_eq!(preview.source_file, "RPG_RT.ldb");
+        assert_eq!(
+            preview.operation["operation"],
+            "database.battler_animation.speed.replace"
+        );
+        assert_eq!(preview.operation["readback_verified"], true);
+        assert_eq!(preview.readback_status, "structural_pass");
+        assert!(!preview.write_applied);
+
+        let mut mismatched_proposal = proposal.clone();
+        mismatched_proposal["proposal"]["replacement_speed"] = json!(14);
+        let mismatch_change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "proposal_sha256": proposal_sha256(&mismatched_proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.battler_animation.speed.replace",
+                "battler_animation_id": 1,
+                "expected_speed": 20,
+                "replacement_speed": 8
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            plan_change_set(
+                &mismatch_change_set,
+                &ChangeSetContext {
+                    proposal: &mismatched_proposal,
+                    ..context
+                }
+            )
+            .unwrap_err()
+            .code,
+            "battler_animation_speed_proposal_mismatch"
         );
     }
 

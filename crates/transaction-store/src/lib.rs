@@ -1757,6 +1757,28 @@ mod tests {
         bytes
     }
 
+    fn battler_animation_lcf_fixture(battler_animation_id: u32, speed: u32) -> Vec<u8> {
+        let battler_animation = animation_lcf_object(&[
+            animation_lcf_chunk(0x01, b"QA battler animation"),
+            animation_lcf_chunk(0x02, &animation_lcf_varint(speed)),
+            animation_lcf_chunk(0x0a, &[0]),
+            animation_lcf_chunk(0x0b, &[0]),
+            animation_lcf_chunk(0x7e, b"battler-animation-extension"),
+        ]);
+        let mut battler_animations = animation_lcf_varint(1);
+        battler_animations.extend(animation_lcf_varint(battler_animation_id));
+        battler_animations.extend(battler_animation);
+        let database = animation_lcf_object(&[
+            animation_lcf_chunk(0x20, &battler_animations),
+            animation_lcf_chunk(0x7f, b"database-extension"),
+        ]);
+        let header = b"LcfDataBase";
+        let mut bytes = animation_lcf_varint(header.len() as u32);
+        bytes.extend_from_slice(header);
+        bytes.extend(database);
+        bytes
+    }
+
     #[test]
     fn animation_cell_scalar_operation_requires_exact_typed_fields_and_readback() {
         let valid = serde_json::json!({
@@ -1897,6 +1919,47 @@ mod tests {
         oversized["replacement_hue"] = serde_json::json!(361);
         assert_eq!(
             ensure_supported_operation(&oversized).unwrap_err().code,
+            "operation_invalid"
+        );
+    }
+
+    #[test]
+    fn battler_animation_speed_transaction_recomputes_exact_planned_ldb() {
+        let before = battler_animation_lcf_fixture(1, 20);
+        let after = sgd_maker_project_core::lcf_lossless::replace_battler_animation_speed(
+            &before, 1, 20, 8,
+        )
+        .unwrap();
+        let operation = serde_json::json!({
+            "operation": "database.battler_animation.speed.replace",
+            "battler_animation_id": 1,
+            "expected_speed": 20,
+            "replacement_speed": 8,
+            "preservation_verified": true,
+            "readback_verified": true
+        });
+        assert!(ensure_supported_operation(&operation).is_ok());
+        assert!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &after).is_ok()
+        );
+        assert_eq!(
+            validate_planned_operation_bytes("Map0001.lmu", &operation, &before, &after)
+                .unwrap_err()
+                .code,
+            "source_operation_mismatch"
+        );
+        let mut tampered = after.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &tampered)
+                .unwrap_err()
+                .code,
+            "planned_operation_mismatch"
+        );
+        let mut invalid = operation.clone();
+        invalid["replacement_speed"] = serde_json::json!(10);
+        assert_eq!(
+            ensure_supported_operation(&invalid).unwrap_err().code,
             "operation_invalid"
         );
     }

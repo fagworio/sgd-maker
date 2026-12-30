@@ -561,12 +561,14 @@ Sequência oficial após o fechamento da `P2.27`. `MD09` passa para `READY` (pr�
 - O handoff com checklist 01–17, comandos, hashes e passos para retomar está em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`. MD09.02 continua `IN_PROGRESS`.
 - Gates do handoff: `make test`, builds SGDK normal e QA, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` e `git diff --check` passaram.
 
-### MD09.02 — handoff atualizado (2026-12-30, base `c838bc8`)
+### MD09.02 — adapters tipados H/I e handoff atualizado (2026-12-30)
 
 - A evidência anterior de host QA indisponível foi superada: `docs/MD09_LAB_RESULTS.json` registra servidor `sgd-maker-r03-qa --qa-automatic` verificado, transação mínima com undo exato e `LAB-E/F/G/J=PASS`. `LAB-L=PASS` cobre compilação cruzada sem edição C; `LAB-K=COMPILER_NEGATIVE_PASS` cobre somente gate negativo do compilador.
-- **Bug bloqueador atual:** faltam adapters MCP tipados em `crates/mcp-server/src/tools/changeset.rs` para `LAB-A/B/C/D/H/I` (BattleCharSet, pose, animação de arma, sequência de frames, hue de monstro e velocidade/contagem de frames). Estado: `ADAPTER_NOT_IMPLEMENTED`; cumprir o fluxo transacional QA, sem editar fixture diretamente.
+- **Estado atualizado dos adapters:** LAB-H (`database.enemy.battler_hue.replace`) e LAB-I (`database.battler_animation.speed.replace`) estão implementados e com testes; ambos usam `status=NOT_RUN`, `adapter_status=IMPLEMENTED`. LAB-A/B/C/D ainda não têm adapter tipado. Para I, o speed do editor usa os enums `8=fast`, `14=medium`, `20=slow` conforme liblcf. Nenhum adapter equivale a prova do editor/runtime antes de executar transação QA completa.
+- **Gates desta revisão:** fmt, Clippy e testes Rust workspace passaram; o workspace `md-assets` (86 lib + 4 CLI + 6 integração), `make test` C/runtime (7 linker + 4 emitter MD09 + 3 emitter SFX), verificador de coerência e JSON também passaram. Isso não substitui execução QA transacional nem homologação visual.
+- **Host QA desta sessão:** `cargo run -p sgd-maker -- doctor mcp-qa` retornou `process_count=0` e `HOST_APPROVAL_UNVERIFIED`; conexão dedicada `sgd-maker-r03-qa --qa-automatic` não está montada. Preservar recibos E/F/G/J como históricos, sem inferir disponibilidade atual; não usar human-qa para escrita.
 - O runtime de animação continua sem homologação completa de Poison Breath/Animation 24, composição/orçamento físico e transforms/paridade visual. Permanecem pendentes comparação RPG_RT × BlastEm, Poison Breath integral, `LAB-L` jogável com quatro atores e busca/fixture Battle2. MD09.02 continua `IN_PROGRESS`.
-- O ponto de parada, evidências, bugs e sequência segura de retomada estão em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md` (seção “Handoff atual”, 2026-12-30).
+- O ponto de parada, evidências, bugs e sequência segura de retomada estão em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md` (seções de retomada 2026-12-30). MD09.02 segue `IN_PROGRESS`.
 
 ### MD10 — Motor de eventos, Pictures, câmera e cutscenes (`PLANNED`)
 

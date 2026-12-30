@@ -1,3 +1,12 @@
+## 2026-12-30 — Adapter tipado LAB-I para velocidade de BattlerAnimation — IN_PROGRESS
+
+- **Baseline:** `feat/md09-animation-compiler@7d89287b446de7b3b667109b633f6d747f592dee`; worktree isolada MD09. Locks `md09-animation-compiler` e `shared-architecture` foram adquiridos em ordem lexical para esta continuação.
+- **Implementado:** operação CAS `database.battler_animation.speed.replace` em Project Core, transação e MCP, vinculada à proposal, validada/recalculada desde os bytes originais e restrita ao `RPG_RT.ldb` da cópia QA descartável. O domínio segue os enums do liblcf: `8=fast`, `14=medium`, `20=slow`; outros números falham fechado.
+- **Gates executados nesta revisão:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test --manifest-path integrations/md-assets/Cargo.toml --workspace`, `make test TEST_OUT_DIR=/tmp/md09-lab-i-tests-20261230`, `python3 scripts/verify_matrix_coherence.py`, validação JSON e `git diff --check` passaram. Core: 210 pass/5 ignored; Transaction Store: 73/73; `md-assets`: 86 lib + 4 CLI + 6 integração.
+- **Estado LAB-I:** `status=NOT_RUN`, `adapter_status=IMPLEMENTED`, sem recibo QA; não promover a `PASS` até `apply → LCF/IR readback → undo → hash restaurado` na conexão dedicada realmente aprovada.
+- **Bloqueio externo atual:** `doctor mcp-qa` retornou `HOST_APPROVAL_UNVERIFIED`, `process_count=0`, sem `sgd-maker-r03-qa --qa-automatic` montado; as ferramentas disponíveis são o MCP padrão read-only e `r10-human-qa`. Não usar `r10-human-qa` para escrita nem alterar política do host.
+- **Pendências da meta:** adapters LAB-A/B/C/D ainda ausentes; H e I aguardam QA transacional; Poison Breath/Animation 24, transforms/paridade, LAB-L jogável com quatro atores e os demais gates MD09.02 continuam abertos. Manter `MD09.02=IN_PROGRESS`.
+
 ## 2026-12-30 — Handoff de pausa: adapter LAB-H e host QA indisponível — IN_PROGRESS
 
 - **Pedido:** pausar o trabalho atual e entregar handoff do bug, preservando a retomada por outro agente.

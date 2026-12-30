@@ -5669,6 +5669,21 @@ mod tests {
         assert!(operation_supported_for_staging(&enemy_hue));
         assert!(operation_requires_disposable_write_root(&enemy_hue));
         assert!(operation_allows_qa_automatic_approval(&enemy_hue));
+        let battler_animation_speed = json!({
+            "operation": "database.battler_animation.speed.replace",
+            "battler_animation_id": 1,
+            "expected_speed": 20,
+            "replacement_speed": 8,
+            "preservation_verified": true,
+            "readback_verified": true
+        });
+        assert!(operation_supported_for_staging(&battler_animation_speed));
+        assert!(operation_requires_disposable_write_root(
+            &battler_animation_speed
+        ));
+        assert!(operation_allows_qa_automatic_approval(
+            &battler_animation_speed
+        ));
         assert!(operation_supported_for_staging(&json!({
             "operation": "event.message_line.replace"
         })));
@@ -5807,6 +5822,66 @@ mod tests {
         assert!(
             change_set_validator()
                 .iter_errors(&invalid_hue)
+                .next()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn battler_animation_speed_changeset_and_proposal_schemas_are_typed_and_qa_gated() {
+        let changeset = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.battler_animation.speed.replace",
+                "battler_animation_id": 1,
+                "expected_speed": 20,
+                "replacement_speed": 8
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "battler_animation_speed",
+            "title": "Change battler animation speed",
+            "summary": "Set battler animation speed from slow to fast.",
+            "evidence": [],
+            "proposal": {
+                "action": "replace_scalar",
+                "battler_animation_id": 1,
+                "expected_speed": 20,
+                "replacement_speed": 8
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+
+        let mut invalid_speed = changeset;
+        invalid_speed["operations"][0]["replacement_speed"] = json!(10);
+        assert!(
+            change_set_validator()
+                .iter_errors(&invalid_speed)
+                .next()
+                .is_some()
+        );
+        let mut invalid_proposal = proposal;
+        invalid_proposal["proposal"]["expected_speed"] = json!(6);
+        assert!(
+            proposal_validator()
+                .iter_errors(&invalid_proposal)
                 .next()
                 .is_some()
         );

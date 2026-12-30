@@ -6,6 +6,14 @@ use crate::lcf_audit::{self, AuditReport};
 use crate::lcf_binary::{encode_varint, read_varint};
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy)]
+pub(super) struct ScalarPathErrors {
+    pub(super) malformed_code: &'static str,
+    pub(super) mismatch_code: &'static str,
+    pub(super) mismatch_message: &'static str,
+    pub(super) malformed_message: &'static str,
+}
+
 /// Numeric animation-cell fields that can be changed without reserializing the
 /// rest of the `AnimationCellData` record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -123,10 +131,12 @@ pub fn replace_animation_cell_scalar(
         &target_path,
         expected_value,
         replacement_value,
-        "animation_scalar_value_invalid",
-        "animation_cell_expected_value_mismatch",
-        "The animation-cell field no longer matches the expected value.",
-        "The animation-cell value is malformed.",
+        ScalarPathErrors {
+            malformed_code: "animation_scalar_value_invalid",
+            mismatch_code: "animation_cell_expected_value_mismatch",
+            mismatch_message: "The animation-cell field no longer matches the expected value.",
+            malformed_message: "The animation-cell value is malformed.",
+        },
     )
 }
 
@@ -162,10 +172,12 @@ pub fn replace_animation_timing_scalar(
         &target_path,
         expected_value,
         replacement_value,
-        "animation_scalar_value_invalid",
-        "animation_timing_expected_value_mismatch",
-        "The animation timing field no longer matches the expected value.",
-        "The animation timing value is malformed.",
+        ScalarPathErrors {
+            malformed_code: "animation_scalar_value_invalid",
+            mismatch_code: "animation_timing_expected_value_mismatch",
+            mismatch_message: "The animation timing field no longer matches the expected value.",
+            malformed_message: "The animation timing value is malformed.",
+        },
     )
 }
 
@@ -174,10 +186,7 @@ pub(super) fn replace_i32_scalar_path(
     target_path: &str,
     expected_value: i32,
     replacement_value: i32,
-    malformed_code: &'static str,
-    mismatch_code: &'static str,
-    mismatch_message: &'static str,
-    malformed_message: &'static str,
+    errors: ScalarPathErrors,
 ) -> Result<Vec<u8>, LosslessEditError> {
     let before = lcf_audit::audit_bytes(input);
     require_valid_ldb(&before)?;
@@ -191,11 +200,11 @@ pub(super) fn replace_i32_scalar_path(
         input
             .get(target.payload_offset..payload_end)
             .ok_or_else(|| error("lcf_range_invalid", "The scalar field is truncated."))?,
-        malformed_code,
-        malformed_message,
+        errors.malformed_code,
+        errors.malformed_message,
     )?;
     if current_value != expected_value {
-        return Err(error(mismatch_code, mismatch_message));
+        return Err(error(errors.mismatch_code, errors.mismatch_message));
     }
 
     let mut encoded_value = Vec::new();
@@ -277,8 +286,8 @@ pub(super) fn replace_i32_scalar_path(
                     "The updated scalar field is truncated.",
                 )
             })?,
-        malformed_code,
-        malformed_message,
+        errors.malformed_code,
+        errors.malformed_message,
     )?;
     if actual_value != replacement_value {
         return Err(error(

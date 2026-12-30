@@ -104,6 +104,20 @@ pub(super) fn bind_proposal_to_change_set(
                 && payload.get("replacement_hue").and_then(Value::as_u64)
                     == Some(u64::from(*replacement_hue))
         }
+        ExecutableOperation::ReplaceBattlerAnimationSpeed {
+            battler_animation_id,
+            expected_speed,
+            replacement_speed,
+        } => {
+            proposal.get("kind").and_then(Value::as_str) == Some("battler_animation_speed")
+                && payload.get("action").and_then(Value::as_str) == Some("replace_scalar")
+                && payload.get("battler_animation_id").and_then(Value::as_u64)
+                    == Some(u64::from(*battler_animation_id))
+                && payload.get("expected_speed").and_then(Value::as_i64)
+                    == Some(i64::from(*expected_speed))
+                && payload.get("replacement_speed").and_then(Value::as_i64)
+                    == Some(i64::from(*replacement_speed))
+        }
         ExecutableOperation::CreateActor {
             new_actor_id,
             name,

@@ -1090,6 +1090,7 @@ impl ProjectSession {
             change_set.operations.as_slice(),
             [ExecutableOperation::ReplaceActorName { .. }
                 | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
+                | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
                 | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
                 | ExecutableOperation::ReplaceAnimationCellScalar { .. }
                 | ExecutableOperation::CreateActor { .. }

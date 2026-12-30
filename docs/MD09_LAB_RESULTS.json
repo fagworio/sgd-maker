@@ -66,14 +66,16 @@
       "evidence": "Animation 1 timing 2 flash_power (17->24->17) via Codex local sgd-maker-r03-qa --qa-automatic; LCF readback + md01_dump_ir + exact undo verified"
     },
     "LAB-H": {
-      "status": "ADAPTER_IMPLEMENTED_NOT_RUN",
+      "status": "NOT_RUN",
+      "adapter_status": "IMPLEMENTED",
       "source": "MD09.02 lab plan (Alterar tonalidade de um monstro)",
-      "reason": "Typed database.enemy.battler_hue.replace implementation and focused automated tests are present in uncommitted checkpoint; no live QA transaction/apply/readback/undo was run because current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED"
+      "reason": "Typed database.enemy.battler_hue.replace implementation is committed and focused automated tests pass; no live QA transaction/apply/readback/undo was run because current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED"
     },
     "LAB-I": {
-      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "status": "NOT_RUN",
+      "adapter_status": "IMPLEMENTED",
       "source": "MD09.02 lab plan (Alterar velocidade da animacao)",
-      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement animation speed/frame-count mutation"
+      "reason": "Typed database.battler_animation.speed.replace implementation and focused automated tests are present; no live QA transaction/apply/readback/undo was run because current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED"
     },
     "LAB-J": {
       "status": "PASS",

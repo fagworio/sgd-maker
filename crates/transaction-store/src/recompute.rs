@@ -271,6 +271,50 @@ pub(super) fn ensure_supported_operation(
             }
             Ok(())
         }
+        Some("database.battler_animation.speed.replace") => {
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "battler_animation_id"
+                            | "expected_speed"
+                            | "replacement_speed"
+                            | "preservation_verified"
+                            | "readback_verified"
+                    )
+                })
+            });
+            let speed_valid = |name: &str| {
+                operation
+                    .get(name)
+                    .and_then(serde_json::Value::as_i64)
+                    .and_then(|value| i32::try_from(value).ok())
+                    .is_some_and(|speed| matches!(speed, 8 | 14 | 20))
+            };
+            let battler_animation_id = operation
+                .get("battler_animation_id")
+                .and_then(serde_json::Value::as_u64);
+            if !keys_valid
+                || battler_animation_id.is_none_or(|id| !(1..=5000).contains(&id))
+                || !speed_valid("expected_speed")
+                || !speed_valid("replacement_speed")
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || operation
+                    .get("readback_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The typed battler animation speed operation is malformed or missing readback metadata.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.actor.create") => {
             let actor_id = operation
                 .get("new_actor_id")
@@ -791,6 +835,7 @@ pub(super) fn validate_operation_source_binding(
             "database.animation.cell.scalar.replace"
             | "database.animation.timing.scalar.replace"
             | "database.enemy.battler_hue.replace"
+            | "database.battler_animation.speed.replace"
             | "database.actor_name.replace"
             | "database.actor.create"
             | "database.skill.create"
@@ -920,6 +965,41 @@ pub(super) fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the typed enemy battler hue operation recomputed from the original bytes.",
+            ));
+        }
+    }
+    if operation_name == Some("database.battler_animation.speed.replace") {
+        let battler_animation_id = operation["battler_animation_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| (1..=5000).contains(id))
+            .ok_or_else(|| error("operation_invalid", "The battler animation ID is invalid."))?;
+        let speed = |name: &str| {
+            operation[name]
+                .as_i64()
+                .and_then(|value| i32::try_from(value).ok())
+                .filter(|value| matches!(value, 8 | 14 | 20))
+                .ok_or_else(|| error("operation_invalid", "A battler animation speed is invalid."))
+        };
+        let expected_speed = speed("expected_speed")?;
+        let replacement_speed = speed("replacement_speed")?;
+        let recomputed =
+            sgd_maker_project_core::lcf_lossless::replace_battler_animation_speed(
+                before_bytes,
+                battler_animation_id,
+                expected_speed,
+                replacement_speed,
+            )
+            .map_err(|_| {
+                error(
+                    "planned_operation_readback_failed",
+                    "The staged battler animation speed could not be independently recomputed from the original LDB.",
+                )
+            })?;
+        if recomputed != after_bytes {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the typed battler animation speed operation recomputed from the original bytes.",
             ));
         }
     }

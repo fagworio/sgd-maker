@@ -1,5 +1,14 @@
 # MD09.02 handoff — Transferência para Codex local (fechamento definitivo)
 
+## Retomada Codex — adapter LAB-I (2026-12-30, baseline `7d89287`)
+
+- O goal MD09.02 continua ativo; a pausa do checkpoint anterior foi retomada pelo objetivo persistente. Branch `feat/md09-animation-compiler`, baseline `7d89287b446de7b3b667109b633f6d747f592dee`; locks `md09-animation-compiler` e `shared-architecture` adquiridos em ordem lexical.
+- **LAB-I:** operação tipada `database.battler_animation.speed.replace` percorre LCF/CAS, Project Core, preview vinculado à proposal, source binding `RPG_RT.ldb`, recomputação independente do Transaction Store, schemas e allowlists MCP. Enum oficial: `8=fast`, `14=medium`, `20=slow` conforme [liblcf BattlerAnimation](https://raw.githubusercontent.com/EasyRPG/liblcf/master/src/generated/lcf/rpg/battleranimation.h). Valores fora do enum falham fechado.
+- **Provas:** teste LCF cobre speed, stale CAS, ID faltante, faixa, chunks desconhecidos preservados e restauração byte a byte; Project Core cobre proposal binding/preview; Transaction Store cobre recomputação e tamper; MCP cobre schemas/allowlists. Todos os testes focados passaram. Workspace Clippy/test e fluxo QA real ainda não rodaram.
+- **Status:** LAB-I e LAB-H permanecem `status=NOT_RUN`, `adapter_status=IMPLEMENTED`; nenhum recibo transacional novo foi criado. `doctor mcp-qa` continua a reportar `process_count=0` e `HOST_APPROVAL_UNVERIFIED`; aguardar a conexão QA dedicada aprovada, sem usar `r10-human-qa` para mutação.
+- **Gates desta revisão:** `cargo fmt --all -- --check`, Clippy e testes do workspace raiz passaram; `md-assets` (86 lib + 4 CLI + 6 integração), `make test` C/runtime, verificador de coerência, validação JSON e `git diff --check` passaram. Clippy inicialmente apontou aridade excessiva no helper LCF compartilhado; o helper foi refatorado e a repetição do gate passou.
+- LAB-A/B/C/D ainda precisam de adapters tipados. Poison Breath/Animation 24, transforms/paridade, LAB-L jogável com quatro atores e os restantes requisitos da checklist 01–17 continuam pendentes; MD09.02 permanece `IN_PROGRESS`.
+
 ## Handoff atual — parar aqui e continuar a resolução do bug (2026-12-30, base `c838bc8`)
 
 O trabalho foi interrompido a pedido do operador. Não houve alteração de código nesta continuação. A branch `feat/md09-animation-compiler` e `main` estavam ambas em `c838bc8a99c6a14ff3c7f177b0840f4b0f737df1`, igual a `origin/main`; a worktree MD09 estava limpa antes deste handoff. Na worktree principal existe `md08-Map0002.emu` não rastreado, preexistente e fora do escopo; preservar e não incluir no commit.

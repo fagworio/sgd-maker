@@ -2,7 +2,7 @@ use super::super::codec::{
     LosslessEditError, append_database_record, database_collection_record_count, error, push_chunk,
     unique_chunk,
 };
-use super::animation::replace_i32_scalar_path;
+use super::animation::{ScalarPathErrors, replace_i32_scalar_path};
 use crate::lcf_binary::encode_varint;
 
 pub const MAX_ENEMY_COUNT: u32 = 5000;
@@ -85,10 +85,12 @@ pub fn replace_enemy_battler_hue(
         &target_path,
         i32::from(expected_hue),
         i32::from(replacement_hue),
-        "enemy_battler_hue_invalid",
-        "enemy_battler_hue_expected_value_mismatch",
-        "The enemy battler hue no longer matches the expected value.",
-        "The enemy battler hue field is malformed.",
+        ScalarPathErrors {
+            malformed_code: "enemy_battler_hue_invalid",
+            mismatch_code: "enemy_battler_hue_expected_value_mismatch",
+            mismatch_message: "The enemy battler hue no longer matches the expected value.",
+            malformed_message: "The enemy battler hue field is malformed.",
+        },
     )
 }
 
