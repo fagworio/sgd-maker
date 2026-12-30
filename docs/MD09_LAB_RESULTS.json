@@ -1,7 +1,7 @@
 {
   "schema_version": "sgd.md09_lab_results.v1",
   "date": "2026-12-30",
-  "qa_host_status": "CURRENT SESSION BLOCKED: cargo run -p sgd-maker -- doctor mcp-qa reported process_count=0 and overall_status=HOST_APPROVAL_UNVERIFIED; prior QA receipts below remain historical evidence from their recorded transactions and do not prove current host availability",
+  "qa_host_status": "CURRENT SESSION BLOCKED: cargo run -p sgd-maker -- doctor mcp-qa exited 1; mcp_processes.process_count=0, overall_status=HOST_APPROVAL_UNVERIFIED, and active catalog/host config/transport are UNVERIFIED. The config declares sgd-maker-r03-qa and qa_automatic flags, but this does not prove host policy approval or a connected server.",
   "qa_minimal_transaction": {
     "status": "PASS",
     "transaction_id": "tx-8ae02397f2d582f922af0605",
@@ -16,14 +16,14 @@
     "LAB-A": {
       "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Trocar o BattleCharSet de um ator)",
-      "reason": "Typed database.actor.battler_graphic.replace now has lossless CAS, proposal binding, disposable-root staging, schemas, and independent transaction recomputation tests. It is intentionally not in the QA_AUTOMATIC approval allowlist; no live apply/readback/undo was run. Current doctor mcp-qa also reports process_count=0 and HOST_APPROVAL_UNVERIFIED.",
+      "reason": "The earlier database.actor.battler_graphic.replace operation changes Actor.character_name/index (map graphic), not BattleCharSet. A separate database.actor.battler_animation.replace adapter now changes the actual Actor.battler_animation profile reference with lossless CAS, proposal binding, project-snapshot profile validation, independent transaction recomputation and focused Core/Store/MCP tests. It remains outside QA_AUTOMATIC; no live apply/readback/undo was run. Current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED.",
       "adapter_status": "IMPLEMENTED"
     },
     "LAB-B": {
       "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Alterar uma pose de combate)",
-      "reason": "Adapter tipado para database.battler_animation.pose.graphic.replace está parcialmente implementado nesta revisão, mas ainda faltam testes de integração Project Core/Transaction Store/MCP e gates completos. Não houve apply/readback/undo; a operação não foi adicionada ao allowlist QA_AUTOMATIC. A intenção semântica de 'pose de combate' também precisa ser confirmada: o adapter troca a referência BattleCharSet battler_name/index e não battle_animation_id.",
-      "adapter_status": "PARTIAL_UNVERIFIED"
+      "reason": "Typed database.battler_animation.pose.graphic.replace now has lossless CAS, exact proposal linkage, Project Core planning, strict transaction validation/recomputation, MCP schemas and focused tests across all three layers. It remains outside the QA_AUTOMATIC approval allowlist; no live apply/readback/undo was run. Current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED.",
+      "adapter_status": "IMPLEMENTED"
     },
     "LAB-C": {
       "status": "NOT_RUN",

@@ -2215,3 +2215,15 @@ O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (P
 - **Bug/bloqueio:** não há testes de integração cobrindo a cadeia Project Core → Transaction Store → MCP (incluindo mismatch/tamper, staging e rejeição do allowlist), nem execução QA real, readback, undo ou gates completos. A operação continua fora de `operation_allows_qa_automatic_approval`; não habilitar auto-approval para contornar isso.
 - **Questão semântica para resolver antes de continuar:** o adapter interpreta “Alterar uma pose de combate” como substituição de `BattlerAnimationPose.battler_name/index` (BattleCharSet). Confirmar se o checklist pretendia alterar esses gráficos ou `battle_animation_id`, que referencia uma animação comum.
 - Estado de `docs/MD09_LAB_RESULTS.json`: LAB-B `NOT_RUN`, `PARTIAL_UNVERIFIED`; MD09.02 continua `IN_PROGRESS`. Nenhuma mutação foi feita em projeto LCF.
+
+## 2026-12-30 — LAB-B contrato tipado e bug de desserialização corrigido
+
+- O primeiro teste de integração sintética revelou `changeset_invalid`: o schema/MCP e Transaction Store enviavam `expected_battler_graphic`/`replacement_battler_graphic` como objetos `{name,index}`, mas `ExecutableOperation::ReplaceBattlerAnimationPoseGraphic` esperava quatro strings/escalares achatados. O serde rejeitava o ChangeSet antes do planner.
+- Unifiquei o enum Rust com os objetos do schema e ajuste de linkage/validação de asset. Adicionei testes de Project Core (planejamento e proposal mismatch), Transaction Store (recomputação exata, source mismatch, byte tamper, IDs/campos inválidos) e MCP (schemas, disposable root e rejeição explícita de QA auto-approval). Os três testes focados passaram.
+- `cargo run -p sgd-maker -- doctor mcp-qa` saiu com código 1, `process_count=0`, `overall_status=HOST_APPROVAL_UNVERIFIED`; catálogo ativo, host e transporte continuam `UNVERIFIED`. LAB-B permanece `NOT_RUN` embora `adapter_status=IMPLEMENTED`; nenhuma escrita QA foi feita e o allowlist não foi ampliado.
+
+## 2026-12-30 — correção semântica do LAB-A BattleCharSet
+
+- Auditoria do LCF mostrou que `Actor.character_name/index` são o gráfico de mapa. O adapter anterior `database.actor.battler_graphic.replace` alterava esse campo, portanto não comprovava a troca de BattleCharSet pedida no LAB-A.
+- Adicionado `database.actor.battler_animation.replace`, que faz CAS lossless em `Database.actors[id].Actor.battler_animation`, valida que o perfil substituto existe no snapshot autorizado e liga ChangeSet/proposal/bytes recomputados. O adapter anterior permanece disponível, mas agora é documentado corretamente como gráfico de mapa.
+- Testes focados Project Core (2), Transaction Store (1) e MCP (1) passaram. Ambos os adapters de perfil/pose ficam fora do allowlist `QA_AUTOMATIC`; nenhum apply/readback/undo ocorreu. A revalidação `doctor mcp-qa` registra `process_count=0` e `HOST_APPROVAL_UNVERIFIED`.

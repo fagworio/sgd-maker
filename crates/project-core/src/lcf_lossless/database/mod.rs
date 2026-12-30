@@ -16,7 +16,9 @@ pub use attribute::{
     ATTRIBUTE_DEFAULT_PROFILE, MAX_ATTRIBUTE_COUNT, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE,
     NewDatabaseAttribute, append_database_attribute, database_attribute_record_count,
 };
-pub use battler_animation::{BATTLER_ANIMATION_SPEEDS, replace_battler_animation_speed};
+pub use battler_animation::{
+    BATTLER_ANIMATION_SPEEDS, replace_actor_battler_animation, replace_battler_animation_speed,
+};
 pub use class::{
     CLASS_BATTLE_COMMAND_SLOTS, CLASS_DEFAULT_BATTLE_COMMANDS, CLASS_DEFAULT_PROFILE,
     MAX_CLASS_COUNT, MAX_CLASS_EXP_VALUE, MAX_CLASS_NAME_BYTES, NewDatabaseClass,

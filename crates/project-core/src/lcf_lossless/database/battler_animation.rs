@@ -1,6 +1,39 @@
 use super::super::codec::{LosslessEditError, error};
 use super::animation::{ScalarPathErrors, replace_i32_scalar_path};
 
+/// Replaces the battler-animation profile assigned to one existing actor.
+/// This edits `Actor.battler_animation`; it does not alter the actor's map
+/// character graphic or any pose record in the shared battler animation.
+pub fn replace_actor_battler_animation(
+    input: &[u8],
+    actor_id: u32,
+    expected_battler_animation_id: u32,
+    replacement_battler_animation_id: u32,
+) -> Result<Vec<u8>, LosslessEditError> {
+    if !(1..=5000).contains(&actor_id)
+        || !(1..=5000).contains(&expected_battler_animation_id)
+        || !(1..=5000).contains(&replacement_battler_animation_id)
+    {
+        return Err(error(
+            "actor_battler_animation_id_invalid",
+            "Actor and battler-animation IDs must be within 1..=5000.",
+        ));
+    }
+    let target_path = format!("Database.actors[id={actor_id}].Actor.battler_animation");
+    replace_i32_scalar_path(
+        input,
+        &target_path,
+        expected_battler_animation_id as i32,
+        replacement_battler_animation_id as i32,
+        ScalarPathErrors {
+            malformed_code: "actor_battler_animation_malformed",
+            mismatch_code: "actor_battler_animation_expected_value_mismatch",
+            mismatch_message: "The actor battler-animation reference no longer matches the expected value.",
+            malformed_message: "The actor battler-animation reference is malformed.",
+        },
+    )
+}
+
 /// Exact RPG Maker 2003 battler animation speed enum values from liblcf.
 /// Smaller values advance frames faster: fast=8, medium=14, slow=20.
 pub const BATTLER_ANIMATION_SPEEDS: [i32; 3] = [8, 14, 20];

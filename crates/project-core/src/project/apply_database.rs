@@ -111,13 +111,28 @@ pub(super) fn bind_proposal_to_change_set(
                     )
                 && payload.get("resource_references") == Some(&json!([replacement_character_name]))
         }
+        ExecutableOperation::ReplaceActorBattlerAnimation {
+            actor_id,
+            expected_battler_animation_id,
+            replacement_battler_animation_id,
+        } => {
+            proposal.get("kind").and_then(Value::as_str) == Some("actor_battler_animation")
+                && payload.get("action").and_then(Value::as_str) == Some("replace")
+                && payload.get("actor_id").and_then(Value::as_u64) == Some(u64::from(*actor_id))
+                && payload
+                    .get("expected_battler_animation_id")
+                    .and_then(Value::as_u64)
+                    == Some(u64::from(*expected_battler_animation_id))
+                && payload
+                    .get("replacement_battler_animation_id")
+                    .and_then(Value::as_u64)
+                    == Some(u64::from(*replacement_battler_animation_id))
+        }
         ExecutableOperation::ReplaceBattlerAnimationPoseGraphic {
             battler_animation_id,
             pose_id,
-            expected_battler_name,
-            expected_battler_index,
-            replacement_battler_name,
-            replacement_battler_index,
+            expected_battler_graphic,
+            replacement_battler_graphic,
         } => {
             proposal.get("kind").and_then(Value::as_str) == Some("battler_pose_graphic")
                 && payload.get("action").and_then(Value::as_str) == Some("replace")
@@ -126,13 +141,14 @@ pub(super) fn bind_proposal_to_change_set(
                 && payload.get("pose_id").and_then(Value::as_u64) == Some(u64::from(*pose_id))
                 && payload.get("expected_battler_graphic")
                     == Some(
-                        &json!({"name": expected_battler_name, "index": expected_battler_index}),
+                        &json!({"name": expected_battler_graphic.name, "index": expected_battler_graphic.index}),
                     )
                 && payload.get("replacement_battler_graphic")
                     == Some(
-                        &json!({"name": replacement_battler_name, "index": replacement_battler_index}),
+                        &json!({"name": replacement_battler_graphic.name, "index": replacement_battler_graphic.index}),
                     )
-                && payload.get("resource_references") == Some(&json!([replacement_battler_name]))
+                && payload.get("resource_references")
+                    == Some(&json!([replacement_battler_graphic.name]))
         }
         ExecutableOperation::ReplaceEnemyBattlerHue {
             enemy_id,

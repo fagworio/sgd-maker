@@ -220,9 +220,9 @@ pub fn replace_actor_name_windows_1252(
     )
 }
 
-/// Replaces the BattleCharSet reference for an existing actor using a lossless
-/// compare-and-swap edit. The caller must bind the replacement filename to the
-/// authorized project asset snapshot and transaction policy.
+/// Replaces the map character graphic reference for an existing actor using a
+/// lossless compare-and-swap edit. It does not alter the actor's battler
+/// animation profile or any BattleCharSet used by that profile.
 pub fn replace_actor_battler_graphic(
     input: &[u8],
     actor_id: u32,
@@ -278,7 +278,7 @@ pub fn replace_actor_battler_graphic(
     if input.get(name_chunk.payload_offset..name_end) != Some(expected_name.as_bytes()) {
         return Err(error(
             "actor_graphic_expected_value_mismatch",
-            "The actor BattleCharSet filename no longer matches the expected value.",
+            "The actor map character filename no longer matches the expected value.",
         ));
     }
     let index_end = index_chunk
@@ -297,7 +297,7 @@ pub fn replace_actor_battler_graphic(
     if cursor != index_end || current_index != u32::from(expected_index) {
         return Err(error(
             "actor_graphic_expected_value_mismatch",
-            "The actor BattleCharSet index no longer matches the expected value.",
+            "The actor map character index no longer matches the expected value.",
         ));
     }
 
@@ -353,7 +353,7 @@ pub fn replace_actor_battler_graphic(
     ) {
         return Err(error(
             "unmodified_chunk_changed",
-            "An LDB chunk outside the selected actor BattleCharSet and actors array changed.",
+            "An LDB chunk outside the selected actor map character graphic and actors array changed.",
         ));
     }
     Ok(rewritten)

@@ -5913,8 +5913,8 @@ mod tests {
             "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "kind": "actor_battler_graphic",
-            "title": "Change an actor BattleCharSet",
-            "summary": "Replace the actor BattleCharSet from an existing project reference.",
+            "title": "Change an actor map character graphic",
+            "summary": "Replace the actor map character graphic from an existing project reference.",
             "evidence": [],
             "proposal": {
                 "action": "replace",
@@ -5936,6 +5936,143 @@ mod tests {
         assert!(!operation_allows_qa_automatic_approval(
             &changeset["operations"][0]
         ));
+    }
+
+    #[test]
+    fn actor_battler_animation_changeset_is_typed_but_not_qa_auto_approved() {
+        let changeset = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.actor.battler_animation.replace",
+                "actor_id": 1,
+                "expected_battler_animation_id": 2,
+                "replacement_battler_animation_id": 3
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "actor_battler_animation",
+            "title": "Change an actor battle animation profile",
+            "summary": "Assign an existing battler-animation profile to an actor.",
+            "evidence": [],
+            "proposal": {
+                "action": "replace",
+                "actor_id": 1,
+                "expected_battler_animation_id": 2,
+                "replacement_battler_animation_id": 3
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        assert!(operation_supported_for_staging(&changeset["operations"][0]));
+        assert!(operation_requires_disposable_write_root(
+            &changeset["operations"][0]
+        ));
+        assert!(!operation_allows_qa_automatic_approval(
+            &changeset["operations"][0]
+        ));
+
+        let mut invalid_changeset = changeset;
+        invalid_changeset["operations"][0]["replacement_battler_animation_id"] = json!(0);
+        assert!(
+            change_set_validator()
+                .iter_errors(&invalid_changeset)
+                .next()
+                .is_some()
+        );
+        let mut invalid_proposal = proposal;
+        invalid_proposal["proposal"]["replacement_battler_animation_id"] = json!(5001);
+        assert!(
+            proposal_validator()
+                .iter_errors(&invalid_proposal)
+                .next()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn battler_pose_graphic_changeset_is_typed_but_not_qa_auto_approved() {
+        let changeset = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.battler_animation.pose.graphic.replace",
+                "battler_animation_id": 1,
+                "pose_id": 1,
+                "expected_battler_graphic": {"name": "People2", "index": 3},
+                "replacement_battler_graphic": {"name": "Actor4", "index": 6}
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "battler_pose_graphic",
+            "title": "Change a battler pose graphic",
+            "summary": "Replace one existing BattleCharSet reference used by a battler pose.",
+            "evidence": [],
+            "proposal": {
+                "action": "replace",
+                "battler_animation_id": 1,
+                "pose_id": 1,
+                "expected_battler_graphic": {"name": "People2", "index": 3},
+                "replacement_battler_graphic": {"name": "Actor4", "index": 6},
+                "resource_references": ["Actor4"]
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        assert!(operation_supported_for_staging(&changeset["operations"][0]));
+        assert!(operation_requires_disposable_write_root(
+            &changeset["operations"][0]
+        ));
+        assert!(!operation_allows_qa_automatic_approval(
+            &changeset["operations"][0]
+        ));
+
+        let mut invalid_changeset = changeset;
+        invalid_changeset["operations"][0]["pose_id"] = json!(0);
+        assert!(
+            change_set_validator()
+                .iter_errors(&invalid_changeset)
+                .next()
+                .is_some()
+        );
+        let mut invalid_proposal = proposal;
+        invalid_proposal["proposal"]["replacement_battler_graphic"]["index"] = json!(8);
+        assert!(
+            proposal_validator()
+                .iter_errors(&invalid_proposal)
+                .next()
+                .is_some()
+        );
     }
 
     #[test]

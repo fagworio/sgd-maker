@@ -32,8 +32,9 @@ pub use database::{
     append_database_item, append_database_skill, append_database_state, append_database_troop,
     database_attribute_record_count, database_class_record_count, database_enemy_record_count,
     database_item_record_count, database_skill_record_count, database_state_record_count,
-    database_troop_record_count, replace_animation_cell_scalar, replace_animation_timing_scalar,
-    replace_battler_animation_speed, replace_enemy_battler_hue, validate_class_parameter_curves,
+    database_troop_record_count, replace_actor_battler_animation, replace_animation_cell_scalar,
+    replace_animation_timing_scalar, replace_battler_animation_speed, replace_enemy_battler_hue,
+    validate_class_parameter_curves,
 };
 pub use ldb::{
     ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
@@ -52,7 +53,9 @@ pub use lmu::{
 pub(crate) mod tests {
     use super::codec::*;
     use super::database::animation::*;
-    use super::database::battler_animation::replace_battler_animation_speed;
+    use super::database::battler_animation::{
+        replace_actor_battler_animation, replace_battler_animation_speed,
+    };
     use super::database::enemy::{database_enemy_record_count, replace_enemy_battler_hue};
     use super::database::skill::*;
     use super::ldb::*;
@@ -126,6 +129,60 @@ pub(crate) mod tests {
         ]);
         let mut battler_animations = encode_varint(1);
         battler_animations.extend(encode_varint(battler_animation_id));
+        battler_animations.extend(battler_animation);
+        let database = object(&[
+            chunk(0x20, &battler_animations),
+            chunk(0x7f, b"database-extension-preserve-me"),
+        ]);
+        let mut bytes = encode_varint(b"LcfDataBase".len() as u32);
+        bytes.extend_from_slice(b"LcfDataBase");
+        bytes.extend(database);
+        bytes
+    }
+
+    pub(crate) fn ldb_actor_battler_animation_fixture(
+        actor_id: u32,
+        battler_animation_id: u32,
+    ) -> Vec<u8> {
+        let actor = object(&[
+            chunk(0x01, b"QA actor"),
+            chunk(0x3e, &encode_varint(battler_animation_id)),
+            chunk(0x7e, b"actor-extension-preserve-me"),
+        ]);
+        let mut actors = encode_varint(1);
+        actors.extend(encode_varint(actor_id));
+        actors.extend(actor);
+        let database = object(&[
+            chunk(0x0b, &actors),
+            chunk(0x7f, b"database-extension-preserve-me"),
+        ]);
+        let mut bytes = encode_varint(b"LcfDataBase".len() as u32);
+        bytes.extend_from_slice(b"LcfDataBase");
+        bytes.extend(database);
+        bytes
+    }
+
+    pub(crate) fn ldb_battler_pose_graphic_fixture() -> Vec<u8> {
+        let pose = object(&[
+            chunk(0x01, b"Idle"),
+            chunk(0x02, b"People2"),
+            chunk(0x03, &encode_varint(3)),
+            chunk(0x04, &encode_varint(1)),
+            chunk(0x05, &encode_varint(6)),
+            chunk(0x7d, b"pose-extension-preserve-me"),
+        ]);
+        let mut poses = encode_varint(1);
+        poses.extend(encode_varint(1));
+        poses.extend(pose);
+        let battler_animation = object(&[
+            chunk(0x01, b"QA battler animation"),
+            chunk(0x02, &encode_varint(20)),
+            chunk(0x0a, &poses),
+            chunk(0x0b, &[0]),
+            chunk(0x7e, b"battler-animation-extension-preserve-me"),
+        ]);
+        let mut battler_animations = encode_varint(1);
+        battler_animations.extend(encode_varint(1));
         battler_animations.extend(battler_animation);
         let database = object(&[
             chunk(0x20, &battler_animations),
@@ -517,6 +574,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn actor_battler_animation_replacement_is_compare_and_swap_and_preserves_extensions() {
+        let original = ldb_actor_battler_animation_fixture(1, 2);
+        let rewritten = replace_actor_battler_animation(&original, 1, 2, 3).unwrap();
+        let report = lcf_audit::audit_bytes(&rewritten);
+        let field = unique_chunk(&report, "Database.actors[id=1].Actor.battler_animation").unwrap();
+        let mut cursor = field.payload_offset;
+        assert_eq!(
+            read_varint(&rewritten, &mut cursor, field.payload_offset + field.size).unwrap(),
+            3
+        );
+        assert_eq!(
+            replace_actor_battler_animation(&rewritten, 1, 3, 2).unwrap(),
+            original
+        );
+        assert_eq!(
+            replace_actor_battler_animation(&original, 1, 4, 3)
+                .unwrap_err()
+                .code,
+            "actor_battler_animation_expected_value_mismatch"
+        );
+        assert_eq!(
+            replace_actor_battler_animation(&original, 2, 2, 3)
+                .unwrap_err()
+                .code,
+            "target_record_not_found"
+        );
+        assert_eq!(
+            replace_actor_battler_animation(&original, 1, 2, 5001)
+                .unwrap_err()
+                .code,
+            "actor_battler_animation_id_invalid"
+        );
+    }
+
+    #[test]
     fn actor_name_ascii_replacement_rejects_stale_and_invalid_inputs() {
         let original = ldb_fixture(1, b"Brian");
 
@@ -656,34 +748,7 @@ pub(crate) mod tests {
 
     #[test]
     fn battler_pose_graphic_replacement_is_lossless_compare_and_swap() {
-        let pose = object(&[
-            chunk(0x01, b"Idle"),
-            chunk(0x02, b"People2"),
-            chunk(0x03, &encode_varint(3)),
-            chunk(0x04, &encode_varint(1)),
-            chunk(0x05, &encode_varint(6)),
-            chunk(0x7d, b"pose-extension-preserve-me"),
-        ]);
-        let mut poses = encode_varint(1);
-        poses.extend(encode_varint(1));
-        poses.extend(pose);
-        let battler_animation = object(&[
-            chunk(0x01, b"QA battler animation"),
-            chunk(0x02, &encode_varint(20)),
-            chunk(0x0a, &poses),
-            chunk(0x0b, &[0]),
-            chunk(0x7e, b"battler-animation-extension-preserve-me"),
-        ]);
-        let mut battler_animations = encode_varint(1);
-        battler_animations.extend(encode_varint(1));
-        battler_animations.extend(battler_animation);
-        let database = object(&[
-            chunk(0x20, &battler_animations),
-            chunk(0x7f, b"database-extension-preserve-me"),
-        ]);
-        let mut original = encode_varint(b"LcfDataBase".len() as u32);
-        original.extend_from_slice(b"LcfDataBase");
-        original.extend(database);
+        let original = ldb_battler_pose_graphic_fixture();
 
         let rewritten =
             replace_battler_animation_pose_graphic(&original, 1, 1, "People2", 3, "Actor4", 6)

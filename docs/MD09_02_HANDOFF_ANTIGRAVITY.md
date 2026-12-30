@@ -1,4 +1,28 @@
-# MD09.02 handoff — Transferência para Codex local (fechamento definitivo)
+# MD09.02 handoff — estado atual para Antigravity (2026-12-30)
+
+## Ponto de parada desta sessão
+
+- O operador pediu explicitamente para parar implementação, listar o bug e deixar a continuidade para Antigravity. O objetivo MD09.02 continua ativo e incompleto; esta pausa não fecha a checklist 01–17 nem LAB-A–L.
+- Baseline antes destas alterações: `4eda966a39820c8e47187bc6a202dc3158f136ce` (`main` = `origin/main`). As alterações estão na worktree `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`, branch `feat/md09-animation-compiler`. A worktree principal tem `?? md08-Map0002.emu`, preexistente e fora do escopo; preservar.
+- O trabalho desta retomada implementou e testou adapters tipados para LAB-A e LAB-B, mas não executou apply/readback/undo no editor. LAB-A e LAB-B permanecem `NOT_RUN`; MD09.02 permanece `IN_PROGRESS`.
+
+## Bug confirmado e correção em curso
+
+1. **Erro semântico LAB-A:** `database.actor.battler_graphic.replace` escreve `Actor.character_name/index`, que são a imagem de personagem no mapa. O nome/documentação anterior sugeria BattleCharSet, mas essa operação nunca alterou o campo de batalha. Ela foi reclassificada como mudança do gráfico de mapa; não usar seu teste anterior como prova do LAB-A.
+2. **Correção tipada LAB-A:** foi adicionada `database.actor.battler_animation.replace`, com CAS lossless em `Database.actors[id].Actor.battler_animation`, vínculo com proposal, validação do perfil substituto no snapshot e recomputação independente no Transaction Store. Testes focados de LCF, Project Core, Transaction Store e MCP passaram. A operação permanece fora do allowlist `QA_AUTOMATIC`.
+3. **Bug de contrato LAB-B:** o enum Rust esperava campos achatados, enquanto schema/MCP/Transaction Store enviavam `{name,index}`; `plan_change_set` rejeitava a operação como `changeset_invalid`. Os tipos foram alinhados e foram adicionados testes de proposal/plano, recomputação/tamper/readback e staging/allowlist. Testes focados nas três camadas passaram.
+4. **Bloqueio QA atual:** `cargo run -p sgd-maker -- doctor mcp-qa` saiu com código 1, `process_count=0`, `overall_status=HOST_APPROVAL_UNVERIFIED`; catálogo ativo, configuração do host e transporte aparecem `UNVERIFIED`. Não houve transação real. Não usar `sgd-maker-r10-human-qa`, não escrever na fixture-base/projeto real e não ampliar auto-approval.
+
+## Estado do código e continuidade
+
+- Há 17 arquivos modificados, todos em crates/schema/documentação MD09; nenhum arquivo foi adicionado ao índice até este checkpoint. O último `git diff --check` passou.
+- Nesta revisão passaram `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace` (MCP 94, Project Core 216 pass/5 ignored, Transaction Store 76; demais crates também passaram). Também passaram anteriormente nesta retomada os gates de `integrations/md-assets`, 68 testes Python e `python3 scripts/verify_matrix_coherence.py`; `git diff --check` e parse dos JSON/schema passaram após a revisão do handoff.
+- Próximo passo de Antigravity: verificar branch/status/locks; terminar os gates definidos em `AGENTS.md`; revisar o diff; confirmar que os campos `actor_battler_animation` e `battler_pose_graphic` não entraram em `operation_allows_qa_automatic_approval`; registrar bug/resultado e commit no histórico abaixo. Em seguida, retomar apenas quando houver host QA dedicado efetivamente aprovado; LAB-A/B ficam `NOT_RUN` até transação em cópia descartável com readback e undo.
+- LAB-C/D continuam sem adapter: validar a semântica do campo de arma e da sequência de frames com schema/IR antes de implementar. Depois seguir LAB-C..L e itens 01–17 pela checklist original indicada no histórico abaixo. Nenhum PASS deve ser inferido de testes sintéticos para gates de editor/runtime.
+
+---
+
+## Histórico de continuidade
 
 ## Retomada Codex — adapter LAB-A BattleCharSet (2026-12-30)
 
@@ -234,3 +258,15 @@ No fixture LCF was mutated during this continuation. The existing transaction to
 - **Questão semântica:** o adapter troca `BattlerAnimationPose.battler_name/index` (referência a BattleCharSet), enquanto a pose também contém `battle_animation_id`. Antes de seguir, confirmar qual campo o caso “Alterar uma pose de combate” quer mudar; não inferir que pose significa gráfico.
 - **Verificações:** teste sintético `battler_pose_graphic_replacement_is_lossless_compare_and_swap` passou após corrigir a reconstrução do chunk externo `Database.battleranimations`; neste checkpoint passaram `cargo fmt --all -- --check`, `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, parse JSON e `git diff --check`. A suíte existente não cobre a cadeia completa específica desta operação; nenhuma dessas verificações equivale a QA do editor ou homologação.
 - **Próximos passos:** (1) resolver a semântica com o roteiro LAB-B; (2) completar testes da cadeia tipada e de rejeição sem incluir a operação no allowlist de QA automático; (3) executar fmt, Clippy e `cargo test --workspace` conforme AGENTS; (4) revisar o diff e manter `LAB-B=NOT_RUN` até uma fixture descartável autorizada completar apply/readback/undo; (5) registrar novos comandos/resultados neste handoff, DEVLOG e roadmap. Não executar escrita no projeto real nem em `sgd-maker-r10-human-qa`.
+
+## Continuação Codex — correção do contrato LAB-B após teste (2026-12-30)
+
+- A falha encontrada foi concreta: `plan_change_set` retornava `changeset_invalid` porque o enum Rust esperava campos gráficos achatados enquanto schemas/MCP/Transaction Store usavam objetos `{name,index}`. Corrigido o enum para usar `BattlerPoseGraphicReference` e alinhados proposal linkage, asset snapshot e readback.
+- Cobertura adicionada: Project Core valida plano em memória e rejeita proposal mismatch; Transaction Store testa recomputação independente, source errada, bytes adulterados, IDs/índices inválidos, campos desconhecidos e readback falso; MCP valida os schemas e exige raiz descartável, mantendo `QA_AUTOMATIC` negado. Testes focados das três crates passaram.
+- Revalidação read-only do host: `cargo run -p sgd-maker -- doctor mcp-qa` saiu 1 com `process_count=0` e `HOST_APPROVAL_UNVERIFIED`; active catalog, host config e transport permanecem `UNVERIFIED`. LAB-B continua `NOT_RUN` sem escrita real.
+
+## Correção de campo do LAB-A — 2026-12-30
+
+- A inspeção do schema LCF confirmou que `Actor.character_name/index` são o gráfico de mapa. O adapter anterior `database.actor.battler_graphic.replace`, apesar do nome e comentário antigo, não mudava BattleCharSet e não satisfazia LAB-A.
+- O adapter correto é `database.actor.battler_animation.replace`: CAS em `Actor.battler_animation`, verificação do perfil de destino no snapshot, vínculo tipado e recomputação independente. Coberto por testes focados LCF/Project Core/Transaction Store/MCP. A operação nova não foi adicionada ao allowlist `QA_AUTOMATIC` e não houve escrita no projeto.
+- Reclassificar o adapter antigo como mudança de gráfico de mapa; manter LAB-A `NOT_RUN` até uma fixture descartável provar apply/readback/undo no editor. O host atual está sem processo QA (`process_count=0`, `HOST_APPROVAL_UNVERIFIED`).
