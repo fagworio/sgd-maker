@@ -570,6 +570,12 @@ Sequência oficial após o fechamento da `P2.27`. `MD09` passa para `READY` (pr�
 - O runtime de animação continua sem homologação completa de Poison Breath/Animation 24, composição/orçamento físico e transforms/paridade visual. Permanecem pendentes comparação RPG_RT × BlastEm, Poison Breath integral, `LAB-L` jogável com quatro atores e busca/fixture Battle2. MD09.02 continua `IN_PROGRESS`.
 - O ponto de parada, evidências, bugs e sequência segura de retomada estão em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md` (seções de retomada 2026-12-30). MD09.02 segue `IN_PROGRESS`.
 
+### MD09.02 — revalidação QA e correção LAB-A–D (2026-12-30)
+
+- `cargo run -p sgd-maker -- doctor mcp-qa` foi reexecutado após o push `461553e`: `process_count=0`, `HOST_APPROVAL_UNVERIFIED`, catálogo/configuração/transporte `UNVERIFIED`. A configuração declarada não confirma que o host ativo foi conectado ou recarregado.
+- Corrigidos os status LAB-A/B/C/D para `NOT_RUN` + `adapter_status=NOT_IMPLEMENTED`; adapters de BattleCharSet, pose, animação de arma e sequência de frames ainda faltam. Não houve mutação QA nesta fatia.
+- Não aplicar escrita sem conexão QA dedicada e política efetiva confirmadas, nem ampliar implicitamente o allowlist. H/I continuam `NOT_RUN`; MD09.02 permanece `IN_PROGRESS`.
+
 ### MD10 — Motor de eventos, Pictures, câmera e cutscenes (`PLANNED`)
 
 **Propósito:** executar a narrativa autorada no RPG Maker por meio da VM genérica, fechando pilha de `CommonEvent`, `MoveRoute` completo, interpolação de `MovePicture`, pool dinâmico de Pictures e efeitos de câmera/tela.

@@ -14,24 +14,28 @@
   },
   "labs": {
     "LAB-A": {
-      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Trocar o BattleCharSet de um ator)",
-      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement a typed BattleCharSet mutation operation"
+      "reason": "Adapter tipado para BattleCharSet de ator ainda não implementado. A revalidação atual de doctor mcp-qa retornou process_count=0 e HOST_APPROVAL_UNVERIFIED; nenhum apply/readback/undo foi executado nesta retomada.",
+      "adapter_status": "NOT_IMPLEMENTED"
     },
     "LAB-B": {
-      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Alterar uma pose de combate)",
-      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement a typed battler pose mutation operation"
+      "reason": "Adapter tipado para pose de combate ainda não implementado. A revalidação atual de doctor mcp-qa retornou process_count=0 e HOST_APPROVAL_UNVERIFIED; nenhum apply/readback/undo foi executado nesta retomada.",
+      "adapter_status": "NOT_IMPLEMENTED"
     },
     "LAB-C": {
-      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Trocar a animacao associada a arma)",
-      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement a typed weapon animation mutation operation"
+      "reason": "Adapter tipado para animação associada à arma ainda não implementado. A revalidação atual de doctor mcp-qa retornou process_count=0 e HOST_APPROVAL_UNVERIFIED; nenhum apply/readback/undo foi executado nesta retomada.",
+      "adapter_status": "NOT_IMPLEMENTED"
     },
     "LAB-D": {
-      "status": "ADAPTER_NOT_IMPLEMENTED",
+      "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Alterar a sequencia de frames de uma magia)",
-      "reason": "MCP QA host sgd-maker-r03-qa --qa-automatic is active and verified, but crates/mcp-server changeset allowlist does not yet implement frame-sequence structural mutation"
+      "reason": "Adapter tipado para sequência de frames de magia ainda não implementado. A revalidação atual de doctor mcp-qa retornou process_count=0 e HOST_APPROVAL_UNVERIFIED; nenhum apply/readback/undo foi executado nesta retomada.",
+      "adapter_status": "NOT_IMPLEMENTED"
     },
     "LAB-E": {
       "status": "PASS",

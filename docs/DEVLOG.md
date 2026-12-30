@@ -1,3 +1,11 @@
+## 2026-12-30 — Correção factual dos bloqueios LAB-A–D — IN_PROGRESS
+
+- **Baseline:** `feat/md09-animation-compiler@461553e2e64c6488633ccb3a0dda33a6d4bc992c`; nenhuma alteração de código nesta fatia. Locks `md09-animation-compiler` e `shared-architecture` foram adquiridos em ordem lexical.
+- Revalidei `cargo run -p sgd-maker -- doctor mcp-qa`: exit 1, `process_count=0`, `HOST_APPROVAL_UNVERIFIED`, catálogo/configuração/transporte `UNVERIFIED`. A configuração declarada não prova host ativo nem política efetiva.
+- Corrigi `docs/MD09_LAB_RESULTS.json`: LAB-A/B/C/D agora registram `NOT_RUN` + `adapter_status=NOT_IMPLEMENTED`, sem afirmar disponibilidade de host. Nenhuma mutação QA ocorreu.
+- Seguem pendentes adapters tipados para BattleCharSet, pose, animação de arma e sequência de frames. Preserve o escopo de escrita QA: não aplicar operações fora do allowlist efetivamente autorizado e não usar human-qa para escrita.
+- MD09.02 permanece `IN_PROGRESS`; o checkpoint e o roadmap registram os gates maiores ainda abertos.
+
 ## 2026-12-30 — Adapter tipado LAB-I para velocidade de BattlerAnimation — IN_PROGRESS
 
 - **Baseline:** `feat/md09-animation-compiler@7d89287b446de7b3b667109b633f6d747f592dee`; worktree isolada MD09. Locks `md09-animation-compiler` e `shared-architecture` foram adquiridos em ordem lexical para esta continuação.
