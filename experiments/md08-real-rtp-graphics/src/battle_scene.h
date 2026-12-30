@@ -5,6 +5,7 @@
 
 #define MD09_SPRITE_TILE_LIMIT 80u
 #define MD09_SPRITES_PER_SCANLINE_LIMIT 20u
+#define MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT 320u
 
 typedef enum {
     MD09_ERR_NONE = 0,
@@ -65,7 +66,13 @@ u8 battle_scene_md09_queue_sprite_tile(
 u8 battle_scene_md09_sprite_budget_fits(u8 battle_sprite_count, u8 animation_sprite_count);
 /* Safely coalesces vertically contiguous column-major VRAM tiles (1x1..1x4) to reduce SAT entries. */
 u8 battle_scene_md09_coalesce_sprites(Md09SpriteTile *placements, u8 count);
-/* Checks Mega Drive hardware 20-sprite-per-scanline limit across all animation placements. */
+/* Checks Mega Drive hardware 20-sprite-per-scanline and 320px-per-scanline limits across composed sprites. */
+u8 battle_scene_md09_global_scanline_budget_fits(
+    const Md09SpriteTile *all_sprites,
+    u8 count,
+    u8 max_per_scanline,
+    u16 max_pixels_per_scanline
+);
 u8 battle_scene_md09_scanline_budget_fits(
     const Md09SpriteTile *placements,
     u8 count,

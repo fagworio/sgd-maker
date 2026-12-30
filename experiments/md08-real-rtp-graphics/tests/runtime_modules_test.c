@@ -659,13 +659,23 @@ static void test_battle_md09_sprite_composition(void) {
     assert(strip[1].height_tiles == 1 && strip[1].vram_tile == 204);
     assert(strip[2].height_tiles == 1 && strip[2].flip_flags == 2);
 
-    /* Hardware 20-sprite-per-scanline check. */
+    /* Hardware 20-sprite-per-scanline and 320px-per-scanline global budget checks. */
     Md09SpriteTile line[21];
     for (u8 i = 0; i < 21; i++) {
         line[i] = (Md09SpriteTile){ (s16)(i * 8), 32, (u16)(300u + i), 1, 1, 0, 0 };
     }
     assert(battle_scene_md09_scanline_budget_fits(line, 20, MD09_SPRITES_PER_SCANLINE_LIMIT) == 1);
     assert(battle_scene_md09_scanline_budget_fits(line, 21, MD09_SPRITES_PER_SCANLINE_LIMIT) == 0);
+
+    Md09SpriteTile wide[11];
+    for (u8 i = 0; i < 10; i++) {
+        wide[i] = (Md09SpriteTile){ (s16)(i * 32), 40, (u16)(400u + i), 4, 2, 0, 0 };
+    }
+    wide[10] = (Md09SpriteTile){ 0, 40, 410, 1, 1, 0, 0 };
+    assert(battle_scene_md09_global_scanline_budget_fits(
+        wide, 10, MD09_SPRITES_PER_SCANLINE_LIMIT, MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT) == 1);
+    assert(battle_scene_md09_global_scanline_budget_fits(
+        wide, 11, MD09_SPRITES_PER_SCANLINE_LIMIT, MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT) == 0);
 }
 
 int main(void) {

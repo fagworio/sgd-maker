@@ -1,3 +1,20 @@
+## 2026-12-30 — sgd-maker26.md: Reabertura Direcionada de `MENU.09` (UI de Batalha RM2K3, Separação `QA_OVERLAY`, Orçamento Global 20 Sprites/320px por Scanline e Revisão de Matriz) — IN_PROGRESS
+
+- **Baseline de entrada:** `main@4469ac7` (`feat/md09-animation-compiler`), locks `md09-animation-compiler` e `shared-architecture` (`agy-md09-battle-ui-20261229`).
+- **UI de batalha orientada ao RM2K3 (`battle_scene.c`):**
+  - Removido o painel permanente `ENEMY HP/T/S` (o RM2K3 não expõe HP/ATB de inimigos na janela inferior).
+  - Movida a janela de comandos do ator para a **esquerda** (`x=0..11`, `y=22..27`) com rótulos expandidos (`Attack`, `Skill`, `Item`, `Defend`, skills até 9 chars, itens com quantidade e `+Gold` via `md08_terms.gold`).
+  - Expandida a janela de status do grupo à **direita** (`x=12..39`, `y=22..27`) exibindo 1–4 membros com nome até 8 chars, **HP numérico (`%3u/%3u`)**, **MP numérico (`%3u`)**, barra ATB e estado.
+  - Separado `QA_OVERLAY` de `QA_AUTODEMO`: zero texto técnico sobre a UI na ROM de produção e nas capturas limpas de QA; quando `QA_OVERLAY` é ativado explicitamente, sentinelas `0xFFFF` são exibidas como `NONE`.
+- **Orçamento físico global VDP (`battle_scene.h/.c`, `runtime_modules_test.c`):**
+  - Implementado `battle_scene_md09_global_scanline_budget_fits` validando simultaneamente **20 sprites/scanline** e **320 pixels de sprite/scanline** (H40), com testes unitários C cobrindo 20/21 sprites e 320/328 pixels.
+- **Revisão de matriz (`RM2K3_MENU_COMPATIBILITY_MATRIX.md`):**
+  - `MENU.09` rebaixado de `VERIFIED` para `PARTIAL` (preservando `P2.22` como histórico de estabilidade temporal `110/110` frames) até fechamento completo de comandos globais/por ator do LDB, retratos em batalha e `LAB-A..K`.
+- **Gates, determinismo e BlastEm (100% PASS):**
+  - `make test TEST_OUT_DIR=/tmp/md09-ui-tests`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `git diff --check`: **PASS**.
+  - 2 builds limpas determinísticas de produção (`QA_AUTODEMO=0`): `BUILD1 == BUILD2 == 2d248480d5d82dc82c9f008762a8348cceba21befac2a4b9292594f1d04802ea`; captura BlastEm `md09-blastem-prod-s26.png` (`63540023…`).
+  - Build QA limpa (`QA_AUTODEMO=1`, sem `QA_OVERLAY`): `6bd9cff79f0f77ab6491088de980625f465268a63e9f46442e8f72df0f85a1ca`; captura BlastEm `md09-blastem-battle-ui-clean.png` (`c6978464…`, sem overlay técnico e com HP/MP numéricos + efeito Pollen em primeiro plano).
+
 ## 2026-12-30 — MD09.02 Continuação do Handoff (Diagnósticos Separados `MD09_ERR_*`, Coalescing Column-Major `1x1..1x4`, Gate Scanline 20 Sprites, Prioridade Foreground e Target Flash) — IN_PROGRESS
 
 - **Baseline de entrada:** `main@cb58230` (`feat/md09-animation-compiler`), locks `md09-animation-compiler` e `shared-architecture` (`agy-md09-02-handoff-20261229`).
