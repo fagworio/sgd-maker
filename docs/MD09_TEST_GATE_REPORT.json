@@ -11,7 +11,7 @@
     "md09_transform_variant_clean_rom_build": "PASS (production ROM 3407872 bytes, SGDK sizebnd passed, repeat builds byte-identical, SHA-256 408e068cbf5116171f7127ae786403747a0ea151645e9222b5795fea91323d46; no QA_OVERLAY/QA_AUTODEMO strings)",
     "md09_transform_variant_physical_rom_budget": "Measured build passed; target hardware/mapper ceiling is not declared or physically validated.",
     "md09_transform_variant_high_index_blastem": "PASS (isolated QA harness, animation 140 Deep Freeze max referenced variant tile 13858; QA ROM SHA-256 bc97202e9ac44aa20aa083233973f90c3fe36f44d1b62d76cf0788ea83c68b5c; captures t0..t4 in docs/MD09_TRANSFORM_BUDGET_EVIDENCE.json)",
-    "md09_poison_breath_current_manifest": "BLOCKED (QA overlay ROM build passed, SHA-256 665efcbc122e8d75d15d76ddad2fa1f63cdbf38f9a4e116cacaf2a4267d53291; isolated BlastEm/Xvfb runner did not launch child process or create captures, so no runtime conclusion)",
+    "md09_poison_breath_current_manifest": "FAIL (reproduced in BlastEm; animation 24 fails at frame 2 with E4=MD09_ERR_SAT_BUDGET across 3 target instances; evidence/capture hashes in MD09_TRANSFORM_BUDGET_EVIDENCE.json)",
     "md09_live_qa_host": "BLOCKED (doctor mcp-qa: process_count=0, HOST_APPROVAL_UNVERIFIED; no writes attempted)",
     "md_battle_clippy_and_tests": "PASS (10/10 + 3/3)",
     "md_ir_tests": "PASS (18/18 + 2/2 + 2/2)",

@@ -32,14 +32,30 @@
     "harness_scope": "The skill slot was changed only in an isolated temporary QA worktree to trigger this animation; main.c was restored before the clean production build and is unchanged in the product branch."
   },
   "poison_breath_follow_up": {
-    "status": "CAPTURE_BLOCKED_NOT_REPRODUCED",
+    "status": "REPRODUCED_RUNTIME_BUDGET_FAILURE",
     "animation_id": 24,
     "animation_name": "Poison Breath",
     "temporary_qa_harness_skill_slot": 8,
     "qa_overlay_rom_sha256": "665efcbc122e8d75d15d76ddad2fa1f63cdbf38f9a4e116cacaf2a4267d53291",
     "build": "PASS (make build EXTRA_CFLAGS='@out/qa_flags.rsp'; QA_AUTODEMO and QA_OVERLAY)",
-    "blastem_capture": "NOT_RUN: isolated md00-blastem-emu container started Xvfb but did not start its child bash/BlastEm process or create captures; this is a harness/container launch failure, not a product result.",
-    "next_action": "Retry the same ROM with a verified isolated Xvfb/BlastEm runner and record overlay error code and timeline before classifying the earlier Poison Breath failure."
+    "blastem_runtime": {
+      "runner": "Host BlastEm under a private Xvfb display, private HOME/blastem.cfg with vsync off, and ffmpeg x11grab captures",
+      "overlay_at_failure": "AN24 F2 R0 E4 M2 N3",
+      "error_code": 4,
+      "error_name": "MD09_ERR_SAT_BUDGET",
+      "frame": 2,
+      "target_instances": 3,
+      "cell_count": 1,
+      "cell_dimensions_px": [96, 96],
+      "cell_dimensions_tiles": [12, 12],
+      "behavior": "The frame renderer fails closed while building the animation sprite list at the 80-entry SAT budget, clears the effect, and the following capture reports AN:NONE while E4 remains latched."
+    },
+    "captures": [
+      {"capture": "md09-poison-breath-budget-e4-t2.png", "sha256": "0d4e38c05317b5b099c122e137f9e7005edad86e3ad393083adfc3761e2e43a3", "overlay": "AN24 F2 R0 E4 M2 N3"},
+      {"capture": "md09-poison-breath-budget-e4-stopped.png", "sha256": "6d48cb1229ade63b489f897c3ec2b030ac9f806355ad204e4bbe91cf3ca7c1a6", "overlay": "AN:NONE F:NONE R0 E4 M2 N3"}
+    ],
+    "harness_scope": "Skill slot 8 was changed only in /tmp/sgd-maker-md09-budget-audit for this QA ROM. Product source and the current runtime C harness in the main worktree were not changed.",
+    "next_action": "Reduce per-tile SAT entries without changing authored cell layout, palette, transparency, flip, and sprite tile mapping; validate the full composed actor+monster+effect SAT and scanline budgets, then repeat the three-target runtime probe."
   },
   "clean_production_build": {
     "command": "make -C experiments/md08-real-rtp-graphics build EXTRA_CFLAGS=''",
@@ -61,6 +77,8 @@
     "timeline_t1": "https://drive.google.com/file/d/1ys1b6D3b5YURlujEum4iBwJedQdMkebx/view",
     "timeline_t2": "https://drive.google.com/file/d/1RxMucosSeoZl8DI-2EWDWZalhVIG8b0B/view",
     "timeline_t3": "https://drive.google.com/file/d/1JPAAbQv1uAjjfnF1rIaxCkXI3RdszSzj/view",
-    "timeline_t4": "https://drive.google.com/file/d/1V3dvANsDt_ewcYYmdfStvS2BEUmjwXca/view"
+    "timeline_t4": "https://drive.google.com/file/d/1V3dvANsDt_ewcYYmdfStvS2BEUmjwXca/view",
+    "poison_breath_e4_frame_2": "https://drive.google.com/file/d/14sPn8GXF8j7wHdwyrqNfeTZmBGvGRNy0/view",
+    "poison_breath_e4_stopped": "https://drive.google.com/file/d/14qA12_tEkxOn2J92skwy2EwVVb-JhZ6Z/view"
   }
 }

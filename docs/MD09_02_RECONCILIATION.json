@@ -45,13 +45,20 @@
       "id": "A2",
       "component": "transforms_timings_and_battle2",
       "status": "IN_PROGRESS",
-      "next_action": "Reproduce Poison Breath on the current manifest, validate a real Battle2 asset/runtime case, and compare RPG_RT with BlastEm; current high-index transform and Pollen timelines are recorded in MD09_TRANSFORM_BUDGET_EVIDENCE.json",
+      "next_action": "Fix the reproduced Poison Breath E4 SAT budget failure without relaxing hardware limits; validate total composition, then validate a real Battle2 asset/runtime case and compare RPG_RT with BlastEm",
       "current_evidence": {
         "manifest_sha256": "e85ee2c13b6fe662bf9fe038fc1822b815c52619404eb873135130901682ece5",
         "unique_transform_tiles": 13859,
         "animation_140_max_transform_tile_index": 13858,
         "blastem_animation_140_frames": [0, 4, 9, 15, 19],
         "blastem_error_code": 0,
+        "poison_breath_current_manifest": {
+          "status": "REPRODUCED_FAIL",
+          "animation_id": 24,
+          "overlay": "AN24 F2 R0 E4 M2 N3",
+          "error": "MD09_ERR_SAT_BUDGET",
+          "qa_overlay_rom_sha256": "665efcbc122e8d75d15d76ddad2fa1f63cdbf38f9a4e116cacaf2a4267d53291"
+        },
         "production_rom_sha256": "408e068cbf5116171f7127ae786403747a0ea151645e9222b5795fea91323d46",
         "production_rom_bytes": 3407872
       }
