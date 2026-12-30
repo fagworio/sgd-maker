@@ -759,6 +759,64 @@ static void test_battle_md09_sprite_composition(void) {
     assert(runtime_actor_db_for(&invalid_member) == NULL);
 }
 
+static void test_resource_md09_sprite_block_packing(void) {
+    Md09SpriteBlockTileRef row_major[16];
+    Md09SpriteBlockTileRef column_major[16];
+    u8 palette = 0xFFu;
+    for (u8 y = 0; y < 4u; y++) {
+        for (u8 x = 0; x < 4u; x++) {
+            row_major[(u16)y * 4u + x] = (Md09SpriteBlockTileRef){
+                (u16)(100u + y * 4u + x), 2, 0, 1
+            };
+        }
+    }
+    /* Transparent positions do not constrain the block palette/flip and upload as blank tiles. */
+    row_major[2u * 4u + 1u] = (Md09SpriteBlockTileRef){ 900, 3, 3, 0 };
+    assert(resource_md09_pack_sprite_block(row_major, column_major, &palette) == 1);
+    assert(palette == 2u);
+    for (u8 x = 0; x < 4u; x++) {
+        for (u8 y = 0; y < 4u; y++) {
+            Md09SpriteBlockTileRef *actual = &column_major[(u16)x * 4u + y];
+            Md09SpriteBlockTileRef *expected = &row_major[(u16)y * 4u + x];
+            if (x == 1u && y == 2u) {
+                assert(actual->opaque == 0u && actual->tile_key == 0u);
+            } else {
+                assert(actual->opaque == 1u && actual->tile_key == expected->tile_key);
+            }
+        }
+    }
+
+    Md09SpriteBlockTileRef invalid[16];
+    memcpy(invalid, row_major, sizeof(invalid));
+    invalid[0].palette_index = 1;
+    memset(column_major, 0xA5, sizeof(column_major));
+    palette = 0xFFu;
+    assert(resource_md09_pack_sprite_block(invalid, column_major, &palette) == 0);
+    assert(((const u8 *)column_major)[0] == 0xA5u && palette == 0xFFu);
+    memcpy(invalid, row_major, sizeof(invalid));
+    invalid[0].flip_flags = 1;
+    assert(resource_md09_pack_sprite_block(invalid, column_major, &palette) == 0);
+    for (u8 i = 0; i < 16u; i++) invalid[i].opaque = 0;
+    assert(resource_md09_pack_sprite_block(invalid, column_major, &palette) == 0);
+
+    u16 tile_indices[20];
+    u8 blank_tiles[20];
+    for (u8 i = 0; i < 20u; i++) {
+        tile_indices[i] = 0xAAAAu;
+        blank_tiles[i] = 0xAAu;
+    }
+    u16 tile_count = 5;
+    assert(resource_md09_append_sprite_block(column_major, tile_indices, blank_tiles, &tile_count, 20) == 0);
+    assert(tile_count == 5u && tile_indices[5] == 0xAAAAu && blank_tiles[5] == 0xAAu);
+    tile_count = 0;
+    palette = 0xFFu;
+    assert(resource_md09_pack_sprite_block(row_major, column_major, &palette) == 1);
+    assert(resource_md09_append_sprite_block(column_major, tile_indices, blank_tiles, &tile_count, 16) == 1);
+    assert(tile_count == 16u && blank_tiles[6] == 1u && tile_indices[6] == 0u);
+    assert(tile_indices[0] == row_major[0].tile_key);
+    assert(tile_indices[4] == row_major[1].tile_key);
+}
+
 int main(void) {
     test_party_domain();
     test_resource_budgets_and_telemetry();
@@ -770,6 +828,7 @@ int main(void) {
     test_battle_md09_skill_scope_targets();
     test_battle_md09_anchor();
     test_battle_md09_sprite_composition();
+    test_resource_md09_sprite_block_packing();
     printf("runtime modules: state, resource_mgr, audio_mgr, persistence_mgr, ui_renderer, explore_scene and battle_scene passed\n");
     return 0;
 }

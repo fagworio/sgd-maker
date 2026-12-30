@@ -73,6 +73,14 @@ typedef struct {
     u8 flip_flags;
 } Md09TileRefInfo;
 
+/* One 8x8 tile in a candidate 4x4 sprite block; tile_key uses the runtime atlas/variant key. */
+typedef struct {
+    u16 tile_key;
+    u8 palette_index;
+    u8 flip_flags;
+    u8 opaque;
+} Md09SpriteBlockTileRef;
+
 typedef struct {
     u16 frame;
     u16 presence;
@@ -140,6 +148,20 @@ u8 resource_md09_add_frame_tile_seen(
     u8 *seen,
     u16 seen_capacity
 );
+/* Validates uniform palette/no flips and reorders row-major inputs to VDP column-major patterns. */
+u8 resource_md09_pack_sprite_block(
+    const Md09SpriteBlockTileRef row_major[16],
+    Md09SpriteBlockTileRef column_major[16],
+    u8 *palette_index
+);
+/* Appends one already-validated 4x4 block atomically; transparent slots become blank upload tiles. */
+u8 resource_md09_append_sprite_block(
+    const Md09SpriteBlockTileRef column_major[16],
+    u16 *tile_indices,
+    u8 *blank_tiles,
+    u16 *tile_count,
+    u16 capacity
+);
 /* Resolves one clipped cell tile through the source sheet row stride. */
 u8 resource_md09_cell_source_tile(
     const Md09CellInfo *cell,
@@ -196,6 +218,15 @@ u8 resource_md09_uploaded_variant_tile(
     u16 vram_base,
     u16 *vram_tile,
     Md09TileRefInfo *tile_ref
+);
+/* Returns the base VRAM pattern and palette for a packed 4x4 cell block, or 0 for tile fallback. */
+u8 resource_md09_uploaded_sprite_block(
+    u16 cell_index,
+    u8 block_x,
+    u8 block_y,
+    u16 vram_base,
+    u16 *vram_tile,
+    u8 *palette_index
 );
 /* Pure frame working-set lookup (host-testable). */
 u8 resource_md09_find_frame_tile(

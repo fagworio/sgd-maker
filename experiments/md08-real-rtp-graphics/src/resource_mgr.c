@@ -4,6 +4,19 @@
 #include "../build/md09_runtime_assets.h"
 #define MD09_NO_ATLAS 0xFFFFu
 #define MD09_FRAME_UPLOAD_TILES_PER_CALL 128u
+#define MD09_SPRITE_BLOCK_SIDE 4u
+#define MD09_SPRITE_BLOCK_TILES (MD09_SPRITE_BLOCK_SIDE * MD09_SPRITE_BLOCK_SIDE)
+#define MD09_FRAME_UPLOAD_CAPACITY (MD09_MAX_FRAME_UNIQUE_TILES ? MD09_MAX_FRAME_UNIQUE_TILES : 1u)
+#define MD09_FRAME_UPLOAD_BLOCK_CAPACITY ((MD09_MAX_FRAME_UNIQUE_TILES / MD09_SPRITE_BLOCK_TILES) + 1u)
+
+typedef struct {
+    u16 cell_index;
+    u16 tile_offset;
+    u8 block_x;
+    u8 block_y;
+    u8 palette_index;
+} Md09UploadedSpriteBlock;
+
 static u8 md09_cached_tiles[MD09_MAX_ATLAS_TILE_BYTES];
 static u8 md09_cached_refs[MD09_MAX_ATLAS_REF_BYTES];
 static u8 md09_frame_tile_seen[MD09_MAX_ATLAS_TILE_BYTES / MD_VRAM_TILE_BYTES];
@@ -54,7 +67,10 @@ static struct {
     u16 frame_offset;
     u16 tile_count;
     u16 upload_cursor;
-    u16 tile_indices[MD09_MAX_FRAME_UNIQUE_TILES ? MD09_MAX_FRAME_UNIQUE_TILES : 1u];
+    u16 tile_indices[MD09_FRAME_UPLOAD_CAPACITY];
+    u8 blank_tiles[MD09_FRAME_UPLOAD_CAPACITY];
+    Md09UploadedSpriteBlock sprite_blocks[MD09_FRAME_UPLOAD_BLOCK_CAPACITY];
+    u8 sprite_block_count;
     u8 valid;
 } md09_frame_upload;
 #endif
@@ -233,6 +249,57 @@ u8 resource_md09_add_frame_tile_seen(
     seen[tile_index] = 1;
     tile_indices[*tile_count] = tile_index;
     (*tile_count)++;
+    return 1;
+}
+
+u8 resource_md09_pack_sprite_block(
+    const Md09SpriteBlockTileRef row_major[16],
+    Md09SpriteBlockTileRef column_major[16],
+    u8 *palette_index
+) {
+    if (!row_major || !column_major || !palette_index) return 0;
+    Md09SpriteBlockTileRef packed[16];
+    u8 palette = 0xFFu;
+    u8 opaque_count = 0;
+    for (u8 x = 0; x < 4u; x++) {
+        for (u8 y = 0; y < 4u; y++) {
+            const Md09SpriteBlockTileRef *src = &row_major[(u16)y * 4u + x];
+            Md09SpriteBlockTileRef *dst = &packed[(u16)x * 4u + y];
+            if (src->opaque) {
+                if (src->palette_index >= 4u || src->flip_flags != 0u) return 0;
+                if (palette == 0xFFu) palette = src->palette_index;
+                else if (palette != src->palette_index) return 0;
+                *dst = *src;
+                opaque_count++;
+            } else {
+                *dst = (Md09SpriteBlockTileRef){ 0, 0, 0, 0 };
+            }
+        }
+    }
+    if (!opaque_count) return 0;
+    memcpy(column_major, packed, sizeof(packed));
+    *palette_index = palette;
+    return 1;
+}
+
+u8 resource_md09_append_sprite_block(
+    const Md09SpriteBlockTileRef column_major[16],
+    u16 *tile_indices,
+    u8 *blank_tiles,
+    u16 *tile_count,
+    u16 capacity
+) {
+    if (!column_major || !tile_indices || !blank_tiles || !tile_count || *tile_count > capacity
+        || (u32)*tile_count + 16u > capacity) return 0;
+    for (u8 i = 0; i < 16u; i++) {
+        if (column_major[i].opaque > 1u) return 0;
+    }
+    u16 start = *tile_count;
+    for (u8 i = 0; i < 16u; i++) {
+        tile_indices[start + i] = column_major[i].opaque ? column_major[i].tile_key : 0u;
+        blank_tiles[start + i] = (u8)!column_major[i].opaque;
+    }
+    *tile_count = (u16)(start + 16u);
     return 1;
 }
 
@@ -493,6 +560,118 @@ static u8 resource_md09_variant_tile_ref(u32 ref_idx, Md09TileRefInfo *out) {
     return 0;
 #endif
 }
+
+static u8 resource_md09_read_sprite_block_tiles(
+    const Md09CellInfo *cell,
+    u8 block_x,
+    u8 block_y,
+    Md09SpriteBlockTileRef row_major[16]
+) {
+    if (!cell || !row_major || !cell->valid) return 0;
+    u8 cols = cell->tile_columns;
+    u8 rows = cell->rows;
+    u8 use_variant = (u8)(cell->variant_index != 0xFFFFu);
+    u32 variant_first = 0;
+    if (use_variant && !resource_md09_variant_info(cell->variant_index, &cols, &rows, &variant_first)) return 0;
+    if ((u16)block_x + MD09_SPRITE_BLOCK_SIDE > cols
+        || (u16)block_y + MD09_SPRITE_BLOCK_SIDE > rows) return 0;
+
+    for (u8 y = 0; y < MD09_SPRITE_BLOCK_SIDE; y++) {
+        for (u8 x = 0; x < MD09_SPRITE_BLOCK_SIDE; x++) {
+            u8 tile_x = (u8)(block_x + x);
+            u8 tile_y = (u8)(block_y + y);
+            Md09SpriteBlockTileRef *dst = &row_major[(u16)y * MD09_SPRITE_BLOCK_SIDE + x];
+            Md09TileRefInfo tile_ref;
+            u16 tile_key;
+            if (use_variant) {
+                u8 status = resource_md09_variant_tile_ref(
+                    variant_first + (u32)tile_y * cols + tile_x, &tile_ref);
+                if (status == 2u) {
+                    *dst = (Md09SpriteBlockTileRef){ 0, 0, 0, 0 };
+                    continue;
+                }
+                if (status != 1u) return 0;
+                tile_key = (u16)(0x8000u | tile_ref.tile_index);
+            } else {
+                u16 source_index;
+                if (!resource_md09_cell_source_tile(cell, tile_x, tile_y, &source_index)
+                    || !resource_md09_source_tile(source_index, &tile_ref)) return 0;
+                tile_key = tile_ref.tile_index;
+            }
+            const u8 *tile = resource_md09_tile_data(tile_key);
+            if (!tile) return 0;
+            u8 opaque = 0;
+            for (u8 byte = 0; byte < MD_VRAM_TILE_BYTES; byte++) {
+                if (tile[byte] != 0u) { opaque = 1; break; }
+            }
+            *dst = (Md09SpriteBlockTileRef){
+                tile_key, tile_ref.palette_index, tile_ref.flip_flags, opaque
+            };
+        }
+    }
+    return 1;
+}
+
+static u8 resource_md09_pack_frame_sprite_blocks(
+    VdpResourceState *res,
+    const Md09FrameInfo *frame
+) {
+    if (!res || !frame) return 0;
+    u16 capacity = res->md09_animation_vram_capacity;
+    if (capacity > MD09_MAX_FRAME_UNIQUE_TILES) capacity = MD09_MAX_FRAME_UNIQUE_TILES;
+    u16 base_tile_count = md09_frame_upload.tile_count;
+    md09_frame_upload.sprite_block_count = 0;
+    for (u16 i = 0; i < frame->cell_count; i++) {
+        u16 cell_index = (u16)(frame->first_cell + i);
+        Md09CellInfo cell;
+        if (!resource_md09_cell_info(cell_index, &cell)) return 0;
+        if (!cell.valid || cell.zoom <= 0 || cell.transparency >= 100) continue;
+        u8 cols = cell.tile_columns;
+        u8 rows = cell.rows;
+        if (cell.variant_index != 0xFFFFu) {
+            u32 ignored_variant_first = 0;
+            if (!resource_md09_variant_info(
+                    cell.variant_index, &cols, &rows, &ignored_variant_first)) return 0;
+        }
+        for (u16 by = 0; by + MD09_SPRITE_BLOCK_SIDE <= rows; by += MD09_SPRITE_BLOCK_SIDE) {
+            for (u16 bx = 0; bx + MD09_SPRITE_BLOCK_SIDE <= cols; bx += MD09_SPRITE_BLOCK_SIDE) {
+                Md09SpriteBlockTileRef row_major[MD09_SPRITE_BLOCK_TILES];
+                Md09SpriteBlockTileRef column_major[MD09_SPRITE_BLOCK_TILES];
+                u8 palette_index = 0;
+                if (!resource_md09_read_sprite_block_tiles(&cell, (u8)bx, (u8)by, row_major)) return 0;
+                if (!resource_md09_pack_sprite_block(row_major, column_major, &palette_index)) continue;
+                if (md09_frame_upload.sprite_block_count >= MD09_FRAME_UPLOAD_BLOCK_CAPACITY) {
+                    md09_frame_upload.tile_count = base_tile_count;
+                    md09_frame_upload.sprite_block_count = 0;
+                    memset(&md09_frame_upload.blank_tiles[base_tile_count], 0,
+                        (size_t)(capacity - base_tile_count) * sizeof(md09_frame_upload.blank_tiles[0]));
+                    return 1;
+                }
+                u16 tile_offset = md09_frame_upload.tile_count;
+                if (!resource_md09_append_sprite_block(
+                        column_major,
+                        md09_frame_upload.tile_indices,
+                        md09_frame_upload.blank_tiles,
+                        &md09_frame_upload.tile_count,
+                        capacity)) {
+                    md09_frame_upload.tile_count = base_tile_count;
+                    md09_frame_upload.sprite_block_count = 0;
+                    memset(&md09_frame_upload.blank_tiles[base_tile_count], 0,
+                        (size_t)(capacity - base_tile_count) * sizeof(md09_frame_upload.blank_tiles[0]));
+                    return 1;
+                }
+                Md09UploadedSpriteBlock *block =
+                    &md09_frame_upload.sprite_blocks[md09_frame_upload.sprite_block_count++];
+                block->cell_index = cell_index;
+                block->tile_offset = tile_offset;
+                block->block_x = (u8)bx;
+                block->block_y = (u8)by;
+                block->palette_index = palette_index;
+            }
+        }
+    }
+    return 1;
+}
 #endif
 
 u8 resource_load_md09_frame_tiles(
@@ -534,6 +713,8 @@ u8 resource_load_md09_frame_tiles(
         md09_frame_upload.frame_offset = frame_offset;
         md09_frame_upload.tile_count = 0;
         md09_frame_upload.upload_cursor = 0;
+        md09_frame_upload.sprite_block_count = 0;
+        memset(md09_frame_upload.blank_tiles, 0, sizeof(md09_frame_upload.blank_tiles));
         memset(md09_frame_tile_seen, 0, sizeof(md09_frame_tile_seen));
         for (u16 i = 0; i < frame.cell_count; i++) {
             Md09CellInfo cell;
@@ -633,6 +814,11 @@ u8 resource_load_md09_frame_tiles(
                 }
             }
         }
+        if (!resource_md09_pack_frame_sprite_blocks(res, &frame)) {
+            res->telemetry.md09_atlas_load_failed = 1;
+            md09_frame_upload.sprite_block_count = 0;
+            return 0;
+        }
         md09_frame_upload.valid = 1;
     }
 
@@ -640,7 +826,12 @@ u8 resource_load_md09_frame_tiles(
         u16 count = (u16)(md09_frame_upload.tile_count - md09_frame_upload.upload_cursor);
         if (count > MD09_FRAME_UPLOAD_TILES_PER_CALL) count = MD09_FRAME_UPLOAD_TILES_PER_CALL;
         for (u16 i = 0; i < count; i++) {
-            u16 source_tile = md09_frame_upload.tile_indices[md09_frame_upload.upload_cursor + i];
+            u16 upload_index = (u16)(md09_frame_upload.upload_cursor + i);
+            if (md09_frame_upload.blank_tiles[upload_index]) {
+                memset(md09_frame_upload_staging[i], 0, MD_VRAM_TILE_BYTES);
+                continue;
+            }
+            u16 source_tile = md09_frame_upload.tile_indices[upload_index];
             const u8 *tile = resource_md09_tile_data(source_tile);
             if (!tile) {
                 md09_frame_upload.valid = 0;
@@ -735,6 +926,34 @@ u8 resource_md09_uploaded_variant_tile(
     );
 #else
     (void)ref_idx; (void)vram_base; (void)vram_tile; (void)tile_ref;
+    return 0;
+#endif
+}
+
+u8 resource_md09_uploaded_sprite_block(
+    u16 cell_index,
+    u8 block_x,
+    u8 block_y,
+    u16 vram_base,
+    u16 *vram_tile,
+    u8 *palette_index
+) {
+#if !defined(MD08_RUNTIME_HOST_TEST)
+    if (!vram_tile || !palette_index || !md09_frame_upload.valid
+        || md09_frame_upload.upload_cursor != md09_frame_upload.tile_count) return 0;
+    for (u8 i = 0; i < md09_frame_upload.sprite_block_count; i++) {
+        const Md09UploadedSpriteBlock *block = &md09_frame_upload.sprite_blocks[i];
+        if (block->cell_index != cell_index || block->block_x != block_x || block->block_y != block_y) continue;
+        u32 destination = (u32)vram_base + block->tile_offset;
+        if (destination > 0xFFFFu) return 0;
+        *vram_tile = (u16)destination;
+        *palette_index = block->palette_index;
+        return 1;
+    }
+    return 0;
+#else
+    (void)cell_index; (void)block_x; (void)block_y; (void)vram_base;
+    (void)vram_tile; (void)palette_index;
     return 0;
 #endif
 }

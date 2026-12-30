@@ -1,5 +1,11 @@
 # MD09.02 — Reconciliação de Baseline e Lacunas (`sgd-maker26.md` R0)
 
+## Interrupção e estado do experimento VDP (2026-12-30)
+
+- Worktree `feat/md09-vdp-resume` contém experimento não homologado de empacotamento de tiles 4×4 e testes unitários. O build passou, mas a captura BlastEm/Xvfb ficou preta ou não utilizável; não há evidência de correção em runtime. A seleção de skill QA foi restaurada para Pollen.
+- Poison Breath continua com bug SAT aberto; validar contagem da lista de efeito separada do orçamento de composição global. LAB-D segue sem adapter; os outros estados são os do `MD09_LAB_RESULTS.json`. Host QA dedicado precisa estar efetivamente ativo para os gates transacionais.
+- Detalhes, resultados exatos e sequência de retomada: `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`, seção “Interrupção solicitada — experimento de agrupamento VDP”.
+
 ## Retomada atual — orçamento de variante e build (2026-12-30)
 
 - A2 avançou: a fixture atual compila 13.859 tiles de transform; `Deep Freeze`/Animation 140 usa o tile 13.858. BlastEm QA com overlay mostrou os frames 0, 4, 9, 15 e 19 com `E0`. Manifest SHA `e85ee2c13b6fe662bf9fe038fc1822b815c52619404eb873135130901682ece5`.

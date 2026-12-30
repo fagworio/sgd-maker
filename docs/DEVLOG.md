@@ -1,3 +1,9 @@
+## 2026-12-30 — Interrupção QA e handoff do compositor VDP
+
+- Em worktree isolada `feat/md09-vdp-resume`, analisado o asset Poison Breath: célula 96×96, 20 tiles opacos distribuídos em três blocos 4×4 de paleta uniforme. Implementada hipótese experimental de sprite packing 4×4, com fallback e testes de helper.
+- `make assets`, `make test TEST_OUT_DIR=/tmp/md09-vdp-resume-tests-20261230` e build QA passaram. ROM SHA-256 `17699779af226b1fd11244bdeeb68bc96bd1fd465730c2028e9ed92cbc6070f2`.
+- A captura runtime ficou preta/não utilizável e foi interrompida a pedido. Otimização não homologada; manter A2, LABs e MD09.02 nos estados atuais. Bug e roteiro completo em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`.
+
 ## 2026-12-30 — Handoff solicitado: Poison Breath E4 e bloqueios MD09.02 — IN_PROGRESS
 
 - O usuário pediu para interromper a trilha, registrar os bugs para continuidade por Antigravity e publicar na `main`. Baseline `db43490b9063c03739ab8bb35211a6e8585f769d`; manter `md08-Map0002.emu` fora do commit.
