@@ -62,6 +62,17 @@ No fixture LCF was mutated during this continuation. The existing transaction to
 6. Use the dedicated disposable QA transaction host for LAB-A–K only when its effective QA authorization is available. Validate each edit, apply, read back through the editor-compatible LCF flow, and compare ROM output. Never mutate the real project or fixture base.
 7. Complete differential previews, second-project LAB-L evidence, Drive checkpoint readback, DEVLOG/roadmap updates, and the final requirement-by-requirement audit. Keep MD09.02 `IN_PROGRESS` until all requirements have evidence.
 
+## Antigravity continuation (2026-12-30, base `cb58230`)
+
+- **Separated failure diagnostics (`MD09_ERR_*`):** added `Md09AnimErrorCode` (`0=NONE`, `1=METADATA`, `2=TRANSFORM`, `3=ATLAS_VRAM`, `4=SAT_BUDGET`, `5=SCANLINE`) in `battle_scene.h` / `runtime_state.h` and wired `E<code >` in the QA HUD so Poison Breath and any future animation report the exact failing gate instead of collapsing into `E1`.
+- **Safe column-major vertical sprite coalescing + scanline gate + visual priority:** added `battle_scene_md09_coalesce_sprites` (merges vertically contiguous `1x1..1x4` strips with identical palette/flip and consecutive `vram_tile` without altering VRAM layout) and `battle_scene_md09_scanline_budget_fits` (20 sprites/scanline hardware limit), cleaned up duplicate static declarations in `battle_scene.c`, set animation sprite `priority = TRUE` so effects draw in front of heroes/enemies, and added Target Flash (`flash_scope == 1`) support via `md09_screen_flash_pal_mask`.
+- **Verified gates & BlastEm captures:**
+  - `make test TEST_OUT_DIR=/tmp/md09-handoff-runtime-tests` (including new coalescing + 20-sprite/scanline host C tests): **PASS**.
+  - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `git diff --check`: **PASS**.
+  - Production ROM (`QA_AUTODEMO=0`): SHA-256 `b486e748e13cc06daa9a371edcfa1cd53c2247c66a2c3b522c29681e316a93d8`; BlastEm exploration capture `md09-blastem-production-antigravity.png` (`1d209ed6266ababe3488ec759836f3c5a48ffd3025ea5c9c290359967a784803`).
+  - Pollen QA ROM (`QA_AUTODEMO=1`): SHA-256 `c53d11a6f43bbcead7c4cc536420e9726c96a136aafc9105e01614c0a9592dfb`; BlastEm capture `md09-blastem-pollen-antigravity-qa.png` (`1fdd0158d2a332fcbeaeedce52ab8e5d31c5a6feca3e44bfa4e28b06326aeb75`), showing `R1 E0 M0 N1 FIT1` with foreground priority.
+- **Remaining open gates for `MD09.02` (`IN_PROGRESS`):** `LAB-A..K` editor mutation/readback (blocked by unavailable `--qa-automatic` write host) and non-neutral transform rendering/parity (`zoom`, `tone`, `transparency`).
+
 ## Handoff artifacts
 
 - `docs/DEVLOG.md` and `docs/ROADMAP_CONSOLIDADO.md` carry the project history and current status.

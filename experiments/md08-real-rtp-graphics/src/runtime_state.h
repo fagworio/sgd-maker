@@ -190,6 +190,7 @@ typedef struct {
     u16 md09_atlas_load_count;
     u8 md09_atlas_load_failed;
     u8 md09_sprite_budget_exceeded;
+    u8 md09_last_error; /* 0=none, 1=metadata, 2=transform, 3=atlas_vram, 4=sat, 5=scanline */
 } ResourceTelemetry;
 
 typedef struct {
@@ -225,6 +226,7 @@ typedef struct {
     u16 md09_timing_dispatched_tick;
     u8 md09_screen_flash_active;
     u8 md09_screen_flash_age;
+    u8 md09_screen_flash_pal_mask;
     s16 md09_screen_flash_red;
     s16 md09_screen_flash_green;
     s16 md09_screen_flash_blue;

@@ -643,6 +643,29 @@ static void test_battle_md09_sprite_composition(void) {
     assert(battle_scene_md09_sprite_budget_fits(0, 80));
     assert(!battle_scene_md09_sprite_budget_fits(65, 16));
     assert(!battle_scene_md09_sprite_budget_fits(81, 0));
+
+    /* Column-major vertical coalescing (1x1..1x4) preserves palette, flip and VRAM order. */
+    Md09SpriteTile strip[6] = {
+        { 40, 16, 200, 1, 1, 1, 0 },
+        { 40, 24, 201, 1, 1, 1, 0 },
+        { 40, 32, 202, 1, 1, 1, 0 },
+        { 40, 40, 203, 1, 1, 1, 0 },
+        { 40, 48, 204, 1, 1, 1, 0 }, /* starts a new strip (max height 4) */
+        { 40, 56, 205, 1, 1, 1, 2 }  /* vflip != 0 must not merge */
+    };
+    u8 merged = battle_scene_md09_coalesce_sprites(strip, 6);
+    assert(merged == 3);
+    assert(strip[0].height_tiles == 4 && strip[0].vram_tile == 200);
+    assert(strip[1].height_tiles == 1 && strip[1].vram_tile == 204);
+    assert(strip[2].height_tiles == 1 && strip[2].flip_flags == 2);
+
+    /* Hardware 20-sprite-per-scanline check. */
+    Md09SpriteTile line[21];
+    for (u8 i = 0; i < 21; i++) {
+        line[i] = (Md09SpriteTile){ (s16)(i * 8), 32, (u16)(300u + i), 1, 1, 0, 0 };
+    }
+    assert(battle_scene_md09_scanline_budget_fits(line, 20, MD09_SPRITES_PER_SCANLINE_LIMIT) == 1);
+    assert(battle_scene_md09_scanline_budget_fits(line, 21, MD09_SPRITES_PER_SCANLINE_LIMIT) == 0);
 }
 
 int main(void) {

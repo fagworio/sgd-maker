@@ -4,6 +4,16 @@
 #include "runtime_state.h"
 
 #define MD09_SPRITE_TILE_LIMIT 80u
+#define MD09_SPRITES_PER_SCANLINE_LIMIT 20u
+
+typedef enum {
+    MD09_ERR_NONE = 0,
+    MD09_ERR_METADATA = 1,
+    MD09_ERR_TRANSFORM = 2,
+    MD09_ERR_ATLAS_VRAM = 3,
+    MD09_ERR_SAT_BUDGET = 4,
+    MD09_ERR_SCANLINE = 5
+} Md09AnimErrorCode;
 
 typedef struct {
     s16 x;
@@ -53,6 +63,14 @@ u8 battle_scene_md09_queue_sprite_tile(
     const Md09SpriteTile *placement
 );
 u8 battle_scene_md09_sprite_budget_fits(u8 battle_sprite_count, u8 animation_sprite_count);
+/* Safely coalesces vertically contiguous column-major VRAM tiles (1x1..1x4) to reduce SAT entries. */
+u8 battle_scene_md09_coalesce_sprites(Md09SpriteTile *placements, u8 count);
+/* Checks Mega Drive hardware 20-sprite-per-scanline limit across all animation placements. */
+u8 battle_scene_md09_scanline_budget_fits(
+    const Md09SpriteTile *placements,
+    u8 count,
+    u8 max_per_scanline
+);
 u16 battle_scene_md09_flash_color(
     u16 base_bgr9,
     u8 flash_red,

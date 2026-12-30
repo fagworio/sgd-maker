@@ -137,6 +137,59 @@ u8 battle_scene_md09_sprite_budget_fits(u8 battle_sprite_count, u8 animation_spr
         && (u16)battle_sprite_count + animation_sprite_count <= MD09_SPRITE_TILE_LIMIT);
 }
 
+u8 battle_scene_md09_coalesce_sprites(Md09SpriteTile *placements, u8 count) {
+    if (!placements || count <= 1u) return count;
+    u8 out_count = 0;
+    for (u8 i = 0; i < count; i++) {
+        const Md09SpriteTile *cur = &placements[i];
+        u8 merged = 0;
+        /* Only merge non-vflipped 1-column strips whose VRAM tiles are contiguous column-major. */
+        if (cur->width_tiles == 1u && cur->height_tiles == 1u && (cur->flip_flags & 2u) == 0u) {
+            for (u8 j = 0; j < out_count; j++) {
+                Md09SpriteTile *dst = &placements[j];
+                if (dst->width_tiles == 1u && dst->height_tiles < 4u
+                    && dst->x == cur->x
+                    && dst->y + (s16)dst->height_tiles * 8 == cur->y
+                    && dst->palette_index == cur->palette_index
+                    && dst->flip_flags == cur->flip_flags
+                    && (u16)(dst->vram_tile + dst->height_tiles) == cur->vram_tile) {
+                    dst->height_tiles++;
+                    merged = 1;
+                    break;
+                }
+            }
+        }
+        if (!merged) {
+            placements[out_count++] = *cur;
+        }
+    }
+    return out_count;
+}
+
+u8 battle_scene_md09_scanline_budget_fits(
+    const Md09SpriteTile *placements,
+    u8 count,
+    u8 max_per_scanline
+) {
+    if (!placements || count == 0u) return 1;
+    for (u8 i = 0; i < count; i++) {
+        s16 y0 = placements[i].y;
+        s16 y1 = (s16)(y0 + (s16)placements[i].height_tiles * 8);
+        if (y1 <= 0 || y0 >= 224) continue;
+        if (y0 < 0) y0 = 0;
+        u8 overlap = 0;
+        for (u8 j = 0; j < count; j++) {
+            s16 oy0 = placements[j].y;
+            s16 oy1 = (s16)(oy0 + (s16)placements[j].height_tiles * 8);
+            if (oy0 <= y0 && oy1 > y0) {
+                overlap++;
+                if (overlap > max_per_scanline) return 0;
+            }
+        }
+    }
+    return 1;
+}
+
 s16 battle_scene_md09_shake_step(u8 ticks_left, s16 current_position) {
     static const s8 positions[32] = {
         0, -4, -6, -6, -2, 2, 5, 6, 4, 0, -3, -6, -6, -3, 1, 5,
@@ -171,9 +224,6 @@ u16 battle_scene_md09_flash_color(
 }
 
 #if !defined(MD08_RUNTIME_HOST_TEST)
-static Md09SpriteTile md09_animation_sprite_tiles[MD09_SPRITE_TILE_LIMIT];
-static u8 md09_animation_sprite_count;
-
 static Md09SpriteTile md09_animation_sprite_tiles[MD09_SPRITE_TILE_LIMIT];
 static u8 md09_animation_sprite_count;
 
@@ -259,7 +309,10 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
     s16 anchor_y[MD05_MAX_BATTLE_TARGETS];
     u8 instance_count = 1;
     if (!resource_md09_animation_info(animation_id, &animation)
-        || !resource_md09_frame_info(animation_id, frame_offset, &frame)) return 0;
+        || !resource_md09_frame_info(animation_id, frame_offset, &frame)) {
+        rt->resources.telemetry.md09_last_error = MD09_ERR_METADATA;
+        return 0;
+    }
     if (animation.scope == 0) {
         if (rt->battle.chosen_skill_idx >= MD05_SKILL_COUNT) return 0;
         u8 skill_scope = md05_skills[rt->battle.chosen_skill_idx].scope;
@@ -299,7 +352,10 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
             if (!resource_md09_cell_info((u16)(frame.first_cell + i), &cell)) return 0;
             if (!cell.valid) continue;
             if (cell.zoom != 100 || cell.tone_red != 100 || cell.tone_green != 100
-                || cell.tone_blue != 100 || cell.tone_gray != 100 || cell.transparency != 0) return 0;
+                || cell.tone_blue != 100 || cell.tone_gray != 100 || cell.transparency != 0) {
+                rt->resources.telemetry.md09_last_error = MD09_ERR_TRANSFORM;
+                return 0;
+            }
         }
     }
 
@@ -325,6 +381,8 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
                         source_tile, rt->resources.md09_animation_vram_tile, &vram_tile, &tile_ref);
                     if (resident == 2u) continue;
                     if (resident != 1u) {
+                        rt->resources.telemetry.md09_atlas_load_failed = 1;
+                        rt->resources.telemetry.md09_last_error = MD09_ERR_ATLAS_VRAM;
                         md09_animation_sprite_count = 0;
                         return 0;
                     }
@@ -338,7 +396,12 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
                         .flip_flags = tile_ref.flip_flags
                     };
                     if (md09_animation_sprite_count >= MD09_SPRITE_TILE_LIMIT) {
+                        md09_animation_sprite_count = battle_scene_md09_coalesce_sprites(
+                            md09_animation_sprite_tiles, md09_animation_sprite_count);
+                    }
+                    if (md09_animation_sprite_count >= MD09_SPRITE_TILE_LIMIT) {
                         rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
+                        rt->resources.telemetry.md09_last_error = MD09_ERR_SAT_BUDGET;
                         md09_animation_sprite_count = 0;
                         return 0;
                     }
@@ -347,12 +410,23 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
                             &md09_animation_sprite_count,
                             MD09_SPRITE_TILE_LIMIT,
                             &placement)) {
+                        rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
+                        rt->resources.telemetry.md09_last_error = MD09_ERR_SAT_BUDGET;
                         md09_animation_sprite_count = 0;
                         return 0;
                     }
                 }
             }
         }
+    }
+    md09_animation_sprite_count = battle_scene_md09_coalesce_sprites(
+        md09_animation_sprite_tiles, md09_animation_sprite_count);
+    if (!battle_scene_md09_scanline_budget_fits(
+            md09_animation_sprite_tiles, md09_animation_sprite_count, MD09_SPRITES_PER_SCANLINE_LIMIT)) {
+        rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
+        rt->resources.telemetry.md09_last_error = MD09_ERR_SCANLINE;
+        md09_animation_sprite_count = 0;
+        return 0;
     }
     return 1;
 }
@@ -388,7 +462,10 @@ static void battle_scene_update_md09_screen_flash(RuntimeState *rt) {
         md08_battle_pal0, md08_battle_pal1, md08_battle_pal2, md08_system_palette
     };
     u16 flashed[16];
+    u8 pal_mask = rt->resources.md09_screen_flash_pal_mask ? rt->resources.md09_screen_flash_pal_mask : 0x0Fu;
+    u8 dma_pals = 0;
     for (u8 palette = 0; palette < 4u; palette++) {
+        if ((pal_mask & (u8)(1u << palette)) == 0u) continue;
         flashed[0] = source[palette][0];
         for (u8 color = 1; color < 16u; color++) {
             flashed[color] = battle_scene_md09_flash_color(
@@ -400,8 +477,9 @@ static void battle_scene_update_md09_screen_flash(RuntimeState *rt) {
             );
         }
         PAL_setPalette(palette, flashed, DMA);
+        dma_pals++;
     }
-    resource_telemetry_record_dma(&rt->resources.telemetry, 4u * MD_CRAM_PALETTE_BYTES);
+    resource_telemetry_record_dma(&rt->resources.telemetry, (u16)dma_pals * MD_CRAM_PALETTE_BYTES);
     rt->resources.md09_screen_flash_age++;
 }
 
@@ -588,6 +666,7 @@ static void render_battle_sprites(RuntimeState *rt) {
     if (rt->resources.md09_frame_rendered && md09_animation_sprite_count > 0u) {
         if (!battle_scene_md09_sprite_budget_fits(spr_idx, md09_animation_sprite_count)) {
             rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
+            rt->resources.telemetry.md09_last_error = MD09_ERR_SAT_BUDGET;
             rt->resources.md09_animation_finished = 1;
             rt->resources.md09_frame_rendered = 0;
             md09_animation_sprite_count = 0;
@@ -601,7 +680,7 @@ static void render_battle_sprites(RuntimeState *rt) {
                     SPRITE_SIZE(tile->width_tiles, tile->height_tiles),
                     TILE_ATTR_FULL(
                         tile->palette_index,
-                        FALSE,
+                        TRUE,
                         (tile->flip_flags & 2u) != 0,
                         (tile->flip_flags & 1u) != 0,
                         tile->vram_tile
@@ -876,6 +955,7 @@ u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
             rt->resources.md09_playing_animation_id = animation_id;
             rt->resources.md09_timing_dispatched_tick = 0xFFFFu;
             rt->resources.telemetry.md09_sprite_budget_exceeded = 0;
+            rt->resources.telemetry.md09_last_error = MD09_ERR_NONE;
             Md09AnimationInfo animation;
             if (resource_md09_animation_info(animation_id, &animation)) {
                 rt->battle.timer_frames = battle_scene_animation_action_ticks(
@@ -924,11 +1004,21 @@ u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
                         }
                         if ((timing.presence & ((1u << 4) | (1u << 8)))
                                 == ((1u << 4) | (1u << 8))
-                            && timing.flash_scope == 2 && timing.flash_power > 0
+                            && (timing.flash_scope == 1 || timing.flash_scope == 2)
+                            && timing.flash_power > 0
                             && timing.flash_red >= 0 && timing.flash_green >= 0
                             && timing.flash_blue >= 0) {
                             rt->resources.md09_screen_flash_active = 1;
                             rt->resources.md09_screen_flash_age = 0;
+                            if (timing.flash_scope == 2) {
+                                rt->resources.md09_screen_flash_pal_mask = 0x0Fu;
+                            } else {
+                                u8 heal = (u8)(rt->battle.chosen_action == ACT_SKILL
+                                    && rt->battle.chosen_skill_idx < MD05_SKILL_COUNT
+                                    && md05_skills[rt->battle.chosen_skill_idx].is_heal);
+                                rt->resources.md09_screen_flash_pal_mask =
+                                    heal ? (u8)(1u << PAL1) : (u8)(1u << PAL2);
+                            }
                             rt->resources.md09_screen_flash_red =
                                 timing.flash_red > 31 ? 31 : timing.flash_red;
                             rt->resources.md09_screen_flash_green =
@@ -947,6 +1037,7 @@ u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
                     &rt->resources, animation_id, frame_offset);
                 if (load_status == 0u) {
                     rt->resources.telemetry.md09_atlas_load_failed = 1;
+                    rt->resources.telemetry.md09_last_error = MD09_ERR_ATLAS_VRAM;
                     battle_scene_stop_md09_animation(rt);
                     rt->resources.md09_playing_animation_id = animation_id;
                     rt->resources.md09_animation_finished = 1;
@@ -995,8 +1086,11 @@ u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
         resource_md09_debug_layout_limit(), resource_md09_debug_layout_fits(),
         rt->resources.md09_animation_vram_capacity);
     VDP_drawTextBG(WINDOW, qa_frame, 0, 21);
-    u8 qa_error = (u8)(rt->resources.telemetry.md09_atlas_load_failed
-        || rt->resources.telemetry.md09_sprite_budget_exceeded);
+    u8 qa_error = rt->resources.telemetry.md09_last_error;
+    if (qa_error == MD09_ERR_NONE) {
+        if (rt->resources.telemetry.md09_atlas_load_failed) qa_error = MD09_ERR_ATLAS_VRAM;
+        else if (rt->resources.telemetry.md09_sprite_budget_exceeded) qa_error = MD09_ERR_SAT_BUDGET;
+    }
     sprintf(qa_frame, "AN%u F%u R%u E%u M%u N%u", rt->resources.md09_playing_animation_id,
         rt->resources.md09_rendered_frame_offset, rt->resources.md09_frame_rendered,
         qa_error, resource_md09_debug_max_frame(),

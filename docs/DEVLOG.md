@@ -1,3 +1,17 @@
+## 2026-12-30 — MD09.02 Continuação do Handoff (Diagnósticos Separados `MD09_ERR_*`, Coalescing Column-Major `1x1..1x4`, Gate Scanline 20 Sprites, Prioridade Foreground e Target Flash) — IN_PROGRESS
+
+- **Baseline de entrada:** `main@cb58230` (`feat/md09-animation-compiler`), locks `md09-animation-compiler` e `shared-architecture` (`agy-md09-02-handoff-20261229`).
+- **Diagnósticos separados e compositor seguro (`battle_scene.h/.c`, `runtime_state.h`):**
+  - Adicionado `Md09AnimErrorCode` (`0=NONE`, `1=METADATA`, `2=TRANSFORM`, `3=ATLAS_VRAM`, `4=SAT_BUDGET`, `5=SCANLINE`) em `ResourceTelemetry.md09_last_error` e exibido diretamente no HUD QA (`E<code>`), separando falhas de SAT, scanline, VRAM/atlas e transformações não neutras.
+  - Adicionados `battle_scene_md09_coalesce_sprites` (fusão segura vertical `1x1..1x4` em ordem column-major sem alterar VRAM, preservando transparência índice 0, paleta e flip) e `battle_scene_md09_scanline_budget_fits` (limite hardware 20 sprites/scanline), além da limpeza da declaração duplicada de `md09_animation_sprite_tiles`.
+  - Ajustada prioridade dos sprites de animação para `priority = TRUE` (renderizando efeitos à frente de heróis/inimigos) e adicionado suporte a Target Flash (`flash_scope == 1`) via `md09_screen_flash_pal_mask`.
+- **Validação e capturas BlastEm (100% PASS):**
+  - `make test TEST_OUT_DIR=/tmp/md09-handoff-runtime-tests` (incluindo novos testes C de coalescing e scanline): **PASS**.
+  - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `git diff --check`: **PASS**.
+  - ROM produção (`QA_AUTODEMO=0`): `b486e748e13cc06daa9a371edcfa1cd53c2247c66a2c3b522c29681e316a93d8`; captura BlastEm `md09-blastem-production-antigravity.png` (`1d209ed6…`).
+  - ROM Pollen QA (`QA_AUTODEMO=1`): `c53d11a6f43bbcead7c4cc536420e9726c96a136aafc9105e01614c0a9592dfb`; captura BlastEm `md09-blastem-pollen-antigravity-qa.png` (`1fdd0158…`, `R1 E0 M0 N1 FIT1`).
+- **Pendências abertas (`MD09.02` permanece `IN_PROGRESS`):** `LAB-A..K` (mutação/readback no editor bloqueada por host `--qa-automatic` indisponível) e paridade de transformações não neutras (`zoom`, `tone`, `transparency`).
+
 ## 2026-12-29 — MD09.01 Inventário Canônico de Animações e Recursos de Combate, Extração de `AnimationTiming`, Diferencial LCF×IR (`18.550/0`) e Referência `RPG_RT` (`sgd-maker24.md`) — DONE
 
 - **Baseline de entrada:** `main@cfaf806` (`feat/md08-pal02-actor-graphics-selection`), locks `megadrive` e `shared-architecture` (`agy-md09-01-20261229`).
