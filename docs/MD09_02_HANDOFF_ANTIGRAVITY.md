@@ -320,3 +320,33 @@ No fixture LCF was mutated during this continuation. The existing transaction to
 - **Bug/gate de captura:** a execução do BlastEm no host/Xvfb produziu apenas tela preta. O job isolado no container também não produziu captura utilizável e foi interrompido. Portanto, nenhum overlay `VDP B/E/T`, cena Poison Breath, regressão Pollen ou comportamento visual desta versão foi observado. **Não declarar correção do bug nem PASS de runtime.**
 - **LABs e QA:** o estado autoritativo permanece em `docs/MD09_LAB_RESULTS.json`: LAB-A/B/C/H/I `NOT_RUN` apesar dos adapters indicados como implementados; LAB-D `NOT_RUN`, adapter ausente; os recibos antigos E/F/G/J e demais estados não foram alterados. `doctor mcp-qa` da sessão anterior retornou `HOST_APPROVAL_UNVERIFIED`, `process_count=0`; sem host QA dedicado efetivo não fazer apply/readback/undo nem mudar allowlist. LAB-L não cobre uma batalha jogável completa de quatro atores.
 - **Próxima retomada:** revisar o diff de `resource_mgr.c/.h` e `battle_scene.c`; executar build e testes; capturar com um runner que produza imagem real (confirmar ROM e overlay); testar Poison Breath e Pollen; provar contagens base/efeitos/composição global e fallback; verificar colisões/transparência/flip/paleta e scanlines. Depois retomar adapters/LABs pelo fluxo QA autorizado, obter fixture Battle2 real e comparação pareada `RPG_RT` × BlastEm/Test Play. Atualizar resultados só com evidência. MD09.02 segue `IN_PROGRESS`.
+
+## Atualização do handoff — diagnóstico válido após retomada (2026-12-30)
+
+Esta seção substitui os resultados de captura acima quando eles conflitam: o runner de BlastEm/Xvfb foi corrigido e produziu imagens legíveis. O build interrompido no final era o experimento de recorte de blocos; ele não teve captura posterior, então os números abaixo descrevem a versão anterior do packer 4×4, não o código mais novo.
+
+### Bug reproduzido e observável
+
+| ID | Bug / estado observado | Impacto | Próximo passo |
+| --- | --- | --- | --- |
+| VDP-01 | Poison Breath / Animation 24, frame 2, três alvos: `E5=SCANLINE`; diagnóstico `S13/344` (13 sprites e 344 pixels na linha avaliada) | A composição global excede 20 sprites/320 pixels por scanline e falha fechado. O packer reduziu o efeito para 9 sprites (`P3`, três blocos por alvo), mas não tornou a cena válida. | Capturar a versão com blocos aparados 1×2 + 4×4 e confirmar as contagens por linha, o frame e o overlay. Não afrouxar limites nem transformar falha em sucesso. |
+| VDP-02 | O contador do efeito `E9` mostrou 9 sprites de efeito; a falha é posterior à composição global com sprites base (heróis/monstros/cursor/efeitos). | O limite agregado ainda falha mesmo com redução significativa do efeito. | Instrumentar e reportar separadamente listas/base/efeito e a linha exata excedente. Confirmar a interpretação de `S13/344` no código antes de afirmar distribuição por fonte. |
+| VDP-03 | Packer original de células 4×4 gasta área opaca ineficientemente nas faixas laterais da célula Poison: os blocos laterais têm 2 pixels opacos cada, contra 16 no bloco central. | Blocos largos ocupam mais pixels por scanline do que a arte precisa. | Avaliar a alteração local mais recente, que encontra o retângulo opaco e emite laterais 1×2 e centro 4×4; ainda não tem evidência BlastEm. |
+| QA-01 | O host `sgd-maker-r03-qa` permanece sem processo efetivo (`process_count=0`, `HOST_APPROVAL_UNVERIFIED`). | LABs que dependem de escrita/readback não podem ser homologados. | Configurar e validar o host dedicado conforme as regras do projeto; não simular aprovação nem usar a conexão read-only. |
+
+### Evidência posterior
+
+- Manifest recompilado em fixture descartável: SHA-256 `e85ee2c13b6fe662bf9fe038fc1822b815c52619404eb873135130901682ece5`.
+- Pollen no packer anterior: ROM `b82e144ed087e9bdac1d56397809f804f6035e24834c51b727803318e40b5cfb`, captura `53d9505d620dc6537d84e2458b6df928874c0c36f766de4be106002632b48286`, overlay `AN26 F6 R1 E0 M6 N7`, `VDP B31 E8 T39`. Isto mostra um caso válido específico; não fecha a regressão de todas as animações.
+- Poison com empacotamento 4×4 anterior ao recorte: ROM `1e9c9caa81ecc2693a936b78660e5c19e23214d16f1bd412378c74e115df21d3`, captura `63118aa954b37e2ef0c66b8a525fe5291339eea19be91bb1e95fc00db0c553f4`, overlay `AN24 F2 R0 E5 M2 N3 P3 S13/344`, `VDP B31 E9 T31`. `P3` e `E9` confirmam os 9 sprites do efeito; `R0/E5` confirma que a animação não renderizou.
+- O build/teste unitário da versão aparada passou (`make -C experiments/md08-real-rtp-graphics test TEST_OUT_DIR=/tmp/md09-vdp-trim-tests`, `git diff --check`), mas o build/runtime BlastEm dessa revisão não foi concluído. O último build em andamento foi interrompido com a solicitação do proprietário.
+- As alterações experimentais atuais permanecem sem commit em `/home/joaofagner/workfolder/sgd-maker-md09-vdp-resume`, branch `feat/md09-vdp-resume`, sobre `b9c6440`: `battle_scene.c`, `resource_mgr.c/.h`, `runtime_modules_test.c` e `main.c`. `main.c` está temporariamente selecionando skill slot 8 (Poison) e precisa voltar ao slot 10 antes de qualquer captura Pollen/commit desse código. Não mover nem descartar essas alterações sem revisar o diff.
+- `make assets` e os testes C citados passaram; não foram executados novamente nesta interrupção. Nenhum gate de homologação final, comparação RPG_RT × BlastEm, Battle2 real ou Test Play foi concluído.
+
+### Sequência de retomada
+
+1. Conferir branch/HEAD/status e locks; preservar o arquivo não rastreado `md08-Map0002.emu` na raiz e não tocar worktrees de outras trilhas.
+2. Revisar o diff da worktree `feat/md09-vdp-resume`, restaurar o harness para slot 10 após a captura Poison, e refazer build/capturas separadas de Poison e Pollen com a versão aparada. Registrar hash ROM, captura e overlay.
+3. Se Poison ainda falhar, localizar sprites e linha excedente na lista global e reduzir consumo sem alterar semântica de transparência, paleta, flip, prioridade ou ordem VRAM. Manter limites SAT e scanline fail-closed.
+4. Atualizar relatórios de composição e matriz somente com resultado reproduzível. Manter `MD09.02=IN_PROGRESS`.
+5. Retomar adapters/LABs somente com o host dedicado efetivamente autorizado; validar apply/readback/undo e reconciliação. Depois completar Battle2 real e comparação pareada com RPG_RT/Test Play.
