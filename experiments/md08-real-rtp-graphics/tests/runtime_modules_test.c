@@ -127,13 +127,31 @@ static void test_party_domain(void) {
     assert(party.level == 2);
     assert(party.exp == 10);
     assert(party.gold == 35);
-    assert(party.hp == (s16)party.max_hp);
+    assert(party.hp == 70); /* RM2K3 level-up does not auto-heal HP/MP */
 
-    /* Defeat recovers cleanly in town. */
-    bc.party[0].hp = 0;
+    /* Escape preserves HP/MP and never grants EXP or gold. */
+    bc.escaped = 1;
+    bc.total_exp = 500;
+    bc.total_gold = 200;
+    bc.party[0].hp = 55;
     runtime_party_commit_battle_rewards(&party, &bc);
-    assert(party.hp == (s16)party.max_hp);
-    assert(party.mp == (s16)party.max_mp);
+    assert(party.hp == 55 && party.gold == 35 && party.exp == 10);
+    bc.escaped = 0;
+
+    /* Level 99 cap must not infinite-loop when runtime_member_next_level_exp returns 0. */
+    party.members[0].level = 99;
+    bc.party[0].hp = 55;
+    bc.total_exp = 9999;
+    bc.total_gold = 0;
+    runtime_party_commit_battle_rewards(&party, &bc);
+    assert(party.level == 99);
+
+    /* Defeat preserves KO state (hp == 0, KO flag) without auto-healing or granting rewards. */
+    bc.party[0].hp = 0;
+    bc.total_gold = 500;
+    runtime_party_commit_battle_rewards(&party, &bc);
+    assert(party.hp == 0 && (party.members[0].status_flags & MD08_MEMBER_STATUS_KO) != 0);
+    assert(party.gold == 35);
 }
 
 static void test_resource_budgets_and_telemetry(void) {

@@ -531,7 +531,9 @@ void runtime_party_commit_battle_rewards(PartyRuntime *party, const BattleContex
         if (battle->party[i].active && battle->party[i].hp > 0) any_alive = 1;
     }
     if (any_alive) {
-        party->gold += battle->total_gold;
+        if (!battle->escaped) {
+            party->gold += battle->total_gold;
+        }
         for (u8 i = 0; i < party->member_count && i < MD05_MAX_PARTY; i++) {
             if (!battle->party[i].active) continue;
             PartyMemberRuntime *m = &party->members[i];
@@ -542,26 +544,30 @@ void runtime_party_commit_battle_rewards(PartyRuntime *party, const BattleContex
                 m->status_flags |= MD08_MEMBER_STATUS_KO;
             } else {
                 m->status_flags &= (u8)~MD08_MEMBER_STATUS_KO;
-                m->exp += battle->total_exp;
-                while (m->exp >= runtime_member_next_level_exp(m)) {
-                    m->exp -= runtime_member_next_level_exp(m);
-                    m->level++;
-                    m->max_hp += 15;
-                    m->max_mp += 5;
-                    m->atk_base += 2;
-                    m->def_base += 1;
-                    m->spi_base += 1;
-                    m->agi_base += 1;
-                    m->hp = (s16)m->max_hp;
-                    m->mp = (s16)m->max_mp;
+                if (!battle->escaped) {
+                    m->exp += battle->total_exp;
+                    u32 need = runtime_member_next_level_exp(m);
+                    while (need > 0u && m->exp >= need && m->level < 99u) {
+                        m->exp -= need;
+                        m->level++;
+                        m->max_hp += 15;
+                        m->max_mp += 5;
+                        m->atk_base += 2;
+                        m->def_base += 1;
+                        m->spi_base += 1;
+                        m->agi_base += 1;
+                        need = runtime_member_next_level_exp(m);
+                    }
                 }
             }
         }
     } else {
-        for (u8 i = 0; i < party->member_count; i++) {
-            party->members[i].hp = (s16)party->members[i].max_hp;
-            party->members[i].mp = (s16)party->members[i].max_mp;
-            party->members[i].status_flags = 0;
+        /* Defeat: preserve KO state without granting rewards or auto-healing (transitions to SCENE_GAMEOVER). */
+        for (u8 i = 0; i < party->member_count && i < MD05_MAX_PARTY; i++) {
+            if (!battle->party[i].active) continue;
+            party->members[i].hp = 0;
+            party->members[i].mp = battle->party[i].mp;
+            party->members[i].status_flags |= MD08_MEMBER_STATUS_KO;
         }
     }
     runtime_party_sync_lead(party);

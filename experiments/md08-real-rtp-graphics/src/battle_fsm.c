@@ -593,8 +593,16 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
 
         case BATTLE_TARGET_SELECT:
             if (cancel) {
-                bc->state = BATTLE_PLAYER_MENU;
-                sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
+                if (bc->chosen_action == ACT_SKILL) {
+                    bc->state = BATTLE_SKILL_SELECT;
+                    sprintf(bc->log_line, "Choose a skill");
+                } else if (bc->chosen_action == ACT_ITEM) {
+                    bc->state = BATTLE_ITEM_SELECT;
+                    sprintf(bc->log_line, "Choose an item");
+                } else {
+                    bc->state = BATTLE_PLAYER_MENU;
+                    sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
+                }
                 bc->pending_sfx = BSFX_CANCEL;
                 bc->ui_dirty = 1;
             } else if (left || up || right || down) {
@@ -610,12 +618,6 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                     bc->pending_sfx = BSFX_CURSOR;
                     bc->ui_dirty = 1;
                 }
-            } else if (cancel) {
-                bc->global_cursor = 0;
-                bc->state = BATTLE_GLOBAL_MENU;
-                sprintf(bc->log_line, "Fight / Auto / Escape");
-                bc->pending_sfx = BSFX_CANCEL;
-                bc->ui_dirty = 1;
             } else if (confirm) {
                 bc->state = BATTLE_EXECUTE_ACTION;
                 bc->timer_frames = 0;

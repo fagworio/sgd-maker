@@ -268,6 +268,23 @@ static void test_global_menu_fight_auto_escape(void) {
     assert(bc.menu_cursor == 1);
     press(&bc, BUTTON_A);
     assert(bc.state == BATTLE_EXECUTE_ACTION && bc.chosen_action == ACT_DEFEND);
+
+    /* Cancel from BATTLE_TARGET_SELECT returns to origin submenu preserving cursor. */
+    start_test_battle(&bc, inventory);
+    bc.state = BATTLE_SKILL_SELECT;
+    bc.skill_cursor = 3; /* ally skill */
+    press(&bc, BUTTON_A);
+    assert(bc.state == BATTLE_TARGET_SELECT && bc.chosen_action == ACT_SKILL);
+    press(&bc, BUTTON_B);
+    assert(bc.state == BATTLE_SKILL_SELECT && bc.skill_cursor == 3);
+
+    inventory[0] = 2;
+    bc.state = BATTLE_ITEM_SELECT;
+    bc.item_cursor = 0;
+    press(&bc, BUTTON_A);
+    assert(bc.state == BATTLE_TARGET_SELECT && bc.chosen_action == ACT_ITEM);
+    press(&bc, BUTTON_B);
+    assert(bc.state == BATTLE_ITEM_SELECT && bc.item_cursor == 0);
 }
 
 int main(void) {
