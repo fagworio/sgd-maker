@@ -21,9 +21,9 @@
 
 ## Estado do código e continuidade
 
-- Foram alterados crates/schema e documentação MD09; revisar o `git status` e `git diff` da branch para o número final de arquivos. O commit precisa conter apenas os arquivos MD09 relacionados; preservar `md08-Map0002.emu`.
+- Commit desta retomada: `dc147b6` (`feat(md09): add typed LAB-C weapon animation adapter`), já integrado e enviado à `main`; inclui somente 16 arquivos de crates/schema/documentação MD09. Preservar `md08-Map0002.emu`, não incluído.
 - Nesta revisão passaram `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace`, incluindo as regressões novas de LAB-C em Project Core, Transaction Store e MCP. Também passaram anteriormente os gates de `integrations/md-assets`, testes Python e `python3 scripts/verify_matrix_coherence.py`; `git diff --check` e parse dos JSON/schema passaram após a revisão do handoff.
-- Próximo passo de Antigravity: verificar branch/status/locks; terminar os gates definidos em `AGENTS.md`; revisar o diff; confirmar que os campos `actor_battler_animation` e `battler_pose_graphic` não entraram em `operation_allows_qa_automatic_approval`; registrar bug/resultado e commit no histórico abaixo. Em seguida, retomar apenas quando houver host QA dedicado efetivamente aprovado; LAB-A/B ficam `NOT_RUN` até transação em cópia descartável com readback e undo.
+- Próximo passo de Antigravity: conferir a `main` no commit publicado, verificar branch/status/locks, e continuar os gates de `AGENTS.md`. LAB-C requer confirmar `Item.weapon_animation` no editor/Test Play; LAB-A/B/C/H/I ficam `NOT_RUN` até transação autorizada em cópia QA descartável com readback e undo. Não ampliar o allowlist QA automaticamente.
 - LAB-C tem adapter tipado com testes sintéticos; LAB-D continua sem adapter. Confirmar o escopo `Item.weapon_animation` no editor/Test Play, aguardar host QA autorizado para apply/readback/undo e prosseguir LAB-D..L e itens 01–17. Não inferir PASS de editor/runtime a partir de testes sintéticos.
 
 ---
