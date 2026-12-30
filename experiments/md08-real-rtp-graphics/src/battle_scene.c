@@ -4,6 +4,35 @@
 #include "resource_mgr.h"
 #include "ui_renderer.h"
 
+u8 battle_scene_resolve_troop_index(
+    u16 req_troop_ldb_id,
+    const Md05TroopSpec *troops,
+    u8 troop_count,
+    u8 *out_index
+) {
+    if (!troops || !out_index || troop_count == 0u) return 0;
+    if (req_troop_ldb_id == 0u) {
+        *out_index = 0u;
+        return 1;
+    }
+    for (u8 t = 0; t < troop_count; t++) {
+        if (troops[t].ldb_id == req_troop_ldb_id) {
+            *out_index = t;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+u8 battle_scene_md09_transparency_visible(u8 transparency, u8 vblank_tick, u8 cell_idx) {
+    if (transparency == 0u) return 1;
+    if (transparency >= 100u) return 0;
+    u8 phase = (u8)((vblank_tick + cell_idx) & 3u);
+    if (transparency <= 33u) return (u8)(phase != 0u);  /* ~75% visible (3 of 4 VBlanks) */
+    if (transparency <= 66u) return (u8)((phase & 1u) != 0u); /* 50% visible (2 of 4 VBlanks) */
+    return (u8)(phase == 0u); /* ~25% visible (1 of 4 VBlanks) */
+}
+
 u8 battle_scene_select_hero_pose(const BattleContext *battle, u8 party_slot) {
     u8 desired_pose = (u8)(battle->state == BATTLE_VICTORY ? 3 : 0);
     if (battle->state == BATTLE_EXECUTE_ACTION && battle->active_slot == party_slot) {
@@ -152,6 +181,8 @@ u8 battle_scene_md09_coalesce_sprites(Md09SpriteTile *placements, u8 count) {
                     && dst->y + (s16)dst->height_tiles * 8 == cur->y
                     && dst->palette_index == cur->palette_index
                     && dst->flip_flags == cur->flip_flags
+                    && dst->priority == cur->priority
+                    && dst->transparency == cur->transparency
                     && (u16)(dst->vram_tile + dst->height_tiles) == cur->vram_tile) {
                     dst->height_tiles++;
                     merged = 1;
@@ -363,9 +394,7 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
             Md09CellInfo cell;
             if (!resource_md09_cell_info((u16)(frame.first_cell + i), &cell)) return 0;
             if (!cell.valid) continue;
-            /* RM2K3 transparency policy: >=100 invisible; 50..99 deterministic 60Hz temporal translucency; <50 solid. */
             if (cell.transparency >= 100) continue;
-            if (cell.transparency >= 50 && ((frame_offset + i) & 1u) == 0u) continue;
             if (cell.zoom != 100 || cell.tone_red != 100 || cell.tone_green != 100
                 || cell.tone_blue != 100 || cell.tone_gray != 100) {
                 rt->resources.telemetry.md09_last_error = MD09_ERR_TRANSFORM;
@@ -380,9 +409,7 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
             Md09CellInfo cell;
             if (!resource_md09_cell_info((u16)(frame.first_cell + i), &cell)) return 0;
             if (!cell.valid) continue;
-            /* RM2K3 transparency policy: >=100 invisible; 50..99 deterministic 60Hz temporal translucency; <50 solid. */
             if (cell.transparency >= 100) continue;
-            if (cell.transparency >= 50 && ((frame_offset + i) & 1u) == 0u) continue;
             s16 cell_x = (s16)(anchor_x[instance] + cell.x);
             s16 cell_y = (s16)(anchor_y[instance] + cell.y);
             for (u8 y = 0; y < cell.rows; y++) {
@@ -411,7 +438,9 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
                         .width_tiles = 1,
                         .height_tiles = 1,
                         .palette_index = tile_ref.palette_index,
-                        .flip_flags = tile_ref.flip_flags
+                        .flip_flags = tile_ref.flip_flags,
+                        .priority = 1,
+                        .transparency = (u8)(cell.transparency > 0 ? cell.transparency : 0)
                     };
                     if (md09_animation_sprite_count >= MD09_SPRITE_TILE_LIMIT) {
                         md09_animation_sprite_count = battle_scene_md09_coalesce_sprites(
@@ -521,47 +550,6 @@ static void battle_scene_update_md09_screen_shake(RuntimeState *rt) {
     VDP_setVerticalScroll(BG_B, 0);
 }
 
-static u8 append_battle_monster(
-    const RuntimeState *rt,
-    u8 spr_idx,
-    u8 asset_index,
-    s16 x,
-    s16 y
-) {
-    const Md08EnemyAssetSpec *asset = &md08_enemy_assets[asset_index];
-    for (u8 i = 0; i < asset->chunk_count; i++) {
-        const Md08SpriteChunkSpec *chunk = &md08_enemy_sprite_chunks[asset->first_chunk + i];
-        VDP_setSpriteFull(
-            spr_idx,
-            (s16)(x + chunk->x_px),
-            (s16)(y + chunk->y_px),
-            SPRITE_SIZE(chunk->width_tiles, chunk->height_tiles),
-            TILE_ATTR_FULL(PAL2, 0, FALSE, FALSE, rt->resources.battle_enemy_vram_tile + chunk->tile_offset),
-            (u8)(spr_idx + 1)
-        );
-        spr_idx++;
-    }
-    return spr_idx;
-}
-
-static u8 append_battle_hero(u8 spr_idx, s16 x, s16 y, u16 hero_tile) {
-    /* RM2K3 BattleCharSet poses already face left toward the enemies; do not H-flip them. */
-    VDP_setSpriteFull(spr_idx, x,      y,      SPRITE_SIZE(4, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, hero_tile + 0),  (u8)(spr_idx + 1)); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x + 32, y,      SPRITE_SIZE(2, 4), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, hero_tile + 16), (u8)(spr_idx + 1)); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x,      y + 32, SPRITE_SIZE(4, 2), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, hero_tile + 24), (u8)(spr_idx + 1)); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x + 32, y + 32, SPRITE_SIZE(2, 2), TILE_ATTR_FULL(PAL1, 0, FALSE, FALSE, hero_tile + 32), (u8)(spr_idx + 1)); spr_idx++;
-    return spr_idx;
-}
-
-static u8 append_battle_target_cursor(u16 system2_vram_tile, u8 spr_idx, s16 x, s16 y) {
-    if (y < 1) y = 1;
-    VDP_setSpriteFull(spr_idx, x, y, SPRITE_SIZE(1, 1), TILE_ATTR_FULL(PAL3, 0, FALSE, FALSE, system2_vram_tile + 0), (u8)(spr_idx + 1)); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x + 8, y, SPRITE_SIZE(1, 1), TILE_ATTR_FULL(PAL3, 0, FALSE, FALSE, system2_vram_tile + 1), (u8)(spr_idx + 1)); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x, y + 8, SPRITE_SIZE(1, 1), TILE_ATTR_FULL(PAL3, 0, FALSE, FALSE, system2_vram_tile + 10), (u8)(spr_idx + 1)); spr_idx++;
-    VDP_setSpriteFull(spr_idx, x + 8, y + 8, SPRITE_SIZE(1, 1), TILE_ATTR_FULL(PAL3, 0, FALSE, FALSE, system2_vram_tile + 11), (u8)(spr_idx + 1)); spr_idx++;
-    return spr_idx;
-}
-
 static void render_battle_sprites(RuntimeState *rt) {
     const BattleContext *battle = &rt->battle;
     u8 hero_slots[MD05_MAX_PARTY];
@@ -621,6 +609,10 @@ static void render_battle_sprites(RuntimeState *rt) {
         for (u8 i = 0; i < enemy_count; i++) enemy_by_slot[enemy_slots[i]] = enemy_rects[i];
     }
 
+    /* Single canonical VDP composition list: validated AND emitted from the exact same array (zero silent truncation). */
+    Md09SpriteTile vdp_list[MD09_SPRITE_TILE_LIMIT];
+    u8 vdp_count = 0;
+
     for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
         Md08BattleRect *r = &enemy_by_slot[i];
         if (r->width == 0) continue;
@@ -630,84 +622,20 @@ static void render_battle_sprites(RuntimeState *rt) {
             && battle->target_cursor < MD05_MAX_PARTY && hero_by_slot[battle->target_cursor].width) {
             lunge = md08_battle_attack_lunge_x(r, &hero_by_slot[battle->target_cursor], 16);
         }
-        spr_idx = append_battle_monster(
-            rt,
-            spr_idx,
-            enemy_asset_by_slot[i],
-            (s16)(r->x + lunge + rt->resources.md09_screen_shake_position),
-            r->y
-        );
+        s16 ex = (s16)(r->x + lunge + rt->resources.md09_screen_shake_position);
+        const Md08EnemyAssetSpec *asset = &md08_enemy_assets[enemy_asset_by_slot[i]];
+        for (u8 c = 0; c < asset->chunk_count; c++) {
+            const Md08SpriteChunkSpec *ch = &md08_enemy_sprite_chunks[asset->first_chunk + c];
+            Md09SpriteTile sp = {
+                (s16)(ex + ch->x_px), (s16)(r->y + ch->y_px),
+                (u16)(rt->resources.battle_enemy_vram_tile + ch->tile_offset),
+                ch->width_tiles, ch->height_tiles, PAL2, 0, 0, 0
+            };
+            (void)battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &sp);
+        }
     }
     for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
         Md08BattleRect *r = &hero_by_slot[i];
-        if (r->width == 0) continue;
-        s16 lunge = 0;
-        if (battle->state == BATTLE_EXECUTE_ACTION && battle->active_slot == i && battle->timer_frames > 30) {
-            u8 attack_target = (u8)(battle->chosen_action == ACT_ATTACK);
-            u8 damaging_skill = (u8)(battle->chosen_action == ACT_SKILL
-                && !battle_fsm_action_targets_party(battle));
-            if ((attack_target || damaging_skill) && battle->target_cursor < MD05_MAX_ENEMIES
-                && enemy_by_slot[battle->target_cursor].width) {
-                lunge = md08_battle_attack_lunge_x(
-                    r,
-                    &enemy_by_slot[battle->target_cursor],
-                    attack_target ? 16 : 8
-                );
-            }
-        }
-        spr_idx = append_battle_hero(
-            spr_idx,
-            (s16)(r->x + lunge + rt->resources.md09_screen_shake_position),
-            r->y,
-            rt->resources.battle_hero_vram_tile[i]
-        );
-    }
-
-    u8 cursor_drawn = 0;
-    s16 cursor_x = 0;
-    s16 cursor_y = 0;
-    if (battle->state == BATTLE_TARGET_SELECT) {
-        u8 party_target = battle_fsm_action_targets_party(battle);
-        Md08BattleRect *target = party_target
-            ? &hero_by_slot[battle->target_cursor]
-            : &enemy_by_slot[battle->target_cursor];
-        if (target->width) {
-            cursor_x = (s16)(target->x + (target->width - 16) / 2 + rt->resources.md09_screen_shake_position);
-            cursor_y = (s16)(target->y - 18);
-            if (cursor_y < 1) cursor_y = 1;
-            spr_idx = append_battle_target_cursor(
-                rt->resources.system2_vram_tile,
-                spr_idx,
-                cursor_x,
-                cursor_y
-            );
-            cursor_drawn = 1;
-        }
-    }
-    /* Single unified VDP composition list (final post-lunge/post-shake coordinates + cursor + effects). */
-    Md09SpriteTile composed[MD09_SPRITE_TILE_LIMIT];
-    u8 composed_count = 0;
-    for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
-        const Md08BattleRect *r = &enemy_by_slot[i];
-        if (r->width == 0) continue;
-        s16 lunge = 0;
-        if (battle->state == BATTLE_EXECUTE_ACTION && battle->active_slot == MD05_MAX_PARTY + i
-            && battle->chosen_action == ACT_ATTACK && battle->timer_frames > 30
-            && battle->target_cursor < MD05_MAX_PARTY && hero_by_slot[battle->target_cursor].width) {
-            lunge = md08_battle_attack_lunge_x(r, &hero_by_slot[battle->target_cursor], 16);
-        }
-        const Md08EnemyAssetSpec *asset = &md08_enemy_assets[enemy_asset_by_slot[i]];
-        for (u8 c = 0; c < asset->chunk_count && composed_count < MD09_SPRITE_TILE_LIMIT; c++) {
-            const Md08SpriteChunkSpec *ch = &md08_enemy_sprite_chunks[asset->first_chunk + c];
-            composed[composed_count++] = (Md09SpriteTile){
-                (s16)(r->x + lunge + rt->resources.md09_screen_shake_position + ch->x_px),
-                (s16)(r->y + ch->y_px), 0,
-                ch->width_tiles, ch->height_tiles, PAL2, 0
-            };
-        }
-    }
-    for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
-        const Md08BattleRect *r = &hero_by_slot[i];
         if (r->width == 0) continue;
         s16 lunge = 0;
         if (battle->state == BATTLE_EXECUTE_ACTION && battle->active_slot == i && battle->timer_frames > 30) {
@@ -721,60 +649,91 @@ static void render_battle_sprites(RuntimeState *rt) {
             }
         }
         s16 hx = (s16)(r->x + lunge + rt->resources.md09_screen_shake_position);
-        if (composed_count + 4u <= MD09_SPRITE_TILE_LIMIT) {
-            composed[composed_count++] = (Md09SpriteTile){ hx, r->y, 0, 4, 4, PAL1, 0 };
-            composed[composed_count++] = (Md09SpriteTile){ (s16)(hx + 32), r->y, 0, 2, 4, PAL1, 0 };
-            composed[composed_count++] = (Md09SpriteTile){ hx, (s16)(r->y + 32), 0, 4, 2, PAL1, 0 };
-            composed[composed_count++] = (Md09SpriteTile){ (s16)(hx + 32), (s16)(r->y + 32), 0, 2, 2, PAL1, 0 };
+        u16 ht = rt->resources.battle_hero_vram_tile[i];
+        Md09SpriteTile hparts[4] = {
+            { hx, r->y, (u16)(ht + 0), 4, 4, PAL1, 0, 0, 0 },
+            { (s16)(hx + 32), r->y, (u16)(ht + 16), 2, 4, PAL1, 0, 0, 0 },
+            { hx, (s16)(r->y + 32), (u16)(ht + 24), 4, 2, PAL1, 0, 0, 0 },
+            { (s16)(hx + 32), (s16)(r->y + 32), (u16)(ht + 32), 2, 2, PAL1, 0, 0, 0 }
+        };
+        for (u8 p = 0; p < 4u; p++) {
+            (void)battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &hparts[p]);
         }
     }
-    if (cursor_drawn && composed_count + 4u <= MD09_SPRITE_TILE_LIMIT) {
-        composed[composed_count++] = (Md09SpriteTile){ cursor_x, cursor_y, 0, 1, 1, PAL3, 0 };
-        composed[composed_count++] = (Md09SpriteTile){ (s16)(cursor_x + 8), cursor_y, 0, 1, 1, PAL3, 0 };
-        composed[composed_count++] = (Md09SpriteTile){ cursor_x, (s16)(cursor_y + 8), 0, 1, 1, PAL3, 0 };
-        composed[composed_count++] = (Md09SpriteTile){ (s16)(cursor_x + 8), (s16)(cursor_y + 8), 0, 1, 1, PAL3, 0 };
+    if (battle->state == BATTLE_TARGET_SELECT) {
+        u8 party_target = battle_fsm_action_targets_party(battle);
+        Md08BattleRect *target = party_target
+            ? &hero_by_slot[battle->target_cursor]
+            : &enemy_by_slot[battle->target_cursor];
+        if (target->width) {
+            s16 cx = (s16)(target->x + (target->width - 16) / 2 + rt->resources.md09_screen_shake_position);
+            s16 cy = (s16)(target->y - 18);
+            if (cy < 1) cy = 1;
+            u16 ct = rt->resources.system2_vram_tile;
+            Md09SpriteTile cparts[4] = {
+                { cx, cy, (u16)(ct + 0), 1, 1, PAL3, 0, 0, 0 },
+                { (s16)(cx + 8), cy, (u16)(ct + 1), 1, 1, PAL3, 0, 0, 0 },
+                { cx, (s16)(cy + 8), (u16)(ct + 10), 1, 1, PAL3, 0, 0, 0 },
+                { (s16)(cx + 8), (s16)(cy + 8), (u16)(ct + 11), 1, 1, PAL3, 0, 0, 0 }
+            };
+            for (u8 p = 0; p < 4u; p++) {
+                (void)battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &cparts[p]);
+            }
+        }
     }
+
+    u8 base_count = vdp_count;
     if (rt->resources.md09_frame_rendered && md09_animation_sprite_count > 0u) {
-        for (u8 i = 0; i < md09_animation_sprite_count && composed_count < MD09_SPRITE_TILE_LIMIT; i++) {
+        u8 sat_ok = 1;
+        for (u8 i = 0; i < md09_animation_sprite_count; i++) {
             Md09SpriteTile eff = md09_animation_sprite_tiles[i];
+            if (!battle_scene_md09_transparency_visible(
+                    eff.transparency, rt->resources.md09_vblank_tick, i)) {
+                continue;
+            }
             eff.x = (s16)(eff.x + rt->resources.md09_screen_shake_position);
-            composed[composed_count++] = eff;
+            if (!battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &eff)) {
+                sat_ok = 0;
+                break;
+            }
         }
-        if (!battle_scene_md09_sprite_budget_fits(spr_idx, md09_animation_sprite_count)) {
+        if (!sat_ok) {
+            vdp_count = base_count;
             rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
             rt->resources.telemetry.md09_last_error = MD09_ERR_SAT_BUDGET;
             rt->resources.md09_animation_finished = 1;
             rt->resources.md09_frame_rendered = 0;
             md09_animation_sprite_count = 0;
         } else if (!battle_scene_md09_global_scanline_budget_fits(
-                composed, composed_count, MD09_SPRITES_PER_SCANLINE_LIMIT,
+                vdp_list, vdp_count, MD09_SPRITES_PER_SCANLINE_LIMIT,
                 MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT)) {
+            vdp_count = base_count;
             rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
             rt->resources.telemetry.md09_last_error = MD09_ERR_SCANLINE;
             rt->resources.md09_animation_finished = 1;
             rt->resources.md09_frame_rendered = 0;
             md09_animation_sprite_count = 0;
-        } else {
-            for (u8 i = 0; i < md09_animation_sprite_count; i++) {
-                const Md09SpriteTile *tile = &md09_animation_sprite_tiles[i];
-                VDP_setSpriteFull(
-                    spr_idx,
-                    (s16)(tile->x + rt->resources.md09_screen_shake_position),
-                    tile->y,
-                    SPRITE_SIZE(tile->width_tiles, tile->height_tiles),
-                    TILE_ATTR_FULL(
-                        tile->palette_index,
-                        TRUE,
-                        (tile->flip_flags & 2u) != 0,
-                        (tile->flip_flags & 1u) != 0,
-                        tile->vram_tile
-                    ),
-                    (u8)(spr_idx + 1u)
-                );
-                spr_idx++;
-            }
         }
     }
+
+    for (u8 i = 0; i < vdp_count; i++) {
+        const Md09SpriteTile *sp = &vdp_list[i];
+        VDP_setSpriteFull(
+            i,
+            sp->x,
+            sp->y,
+            SPRITE_SIZE(sp->width_tiles, sp->height_tiles),
+            TILE_ATTR_FULL(
+                sp->palette_index,
+                sp->priority ? TRUE : FALSE,
+                (sp->flip_flags & 2u) != 0,
+                (sp->flip_flags & 1u) != 0,
+                sp->vram_tile
+            ),
+            (u8)(i + 1u)
+        );
+    }
+    spr_idx = vdp_count;
     resource_telemetry_record_sprites(&rt->resources.telemetry, spr_idx);
     if (spr_idx > 0) VDP_setSpriteLink(spr_idx - 1, 0);
     VDP_updateSprites(spr_idx, DMA);
@@ -879,12 +838,22 @@ static void render_battle_ui(RuntimeState *rt) {
     } else if (battle->state == BATTLE_PLAYER_MENU) {
         ui_draw_box(ui_tile, 0, 22, 12, 6);
         VDP_drawTextBG(WINDOW, "COMMAND  ", 1, 22);
-        for (u8 c = 0; c < 4; c++) {
-            u8 y = (u8)(23 + c);
+        u8 cmd_n = (battle->actor_cmd_count > 0 && battle->actor_cmd_count <= 6u)
+            ? battle->actor_cmd_count : 4u;
+        u8 first = (battle->menu_cursor >= 4u) ? (u8)(battle->menu_cursor - 3u) : 0u;
+        for (u8 row = 0; row < 4u; row++) {
+            u8 y = (u8)(23 + row);
             VDP_drawTextBG(WINDOW, " ", 1, y);
-            sprintf(line, "%-9.9s", md08_terms.battle_cmds[c]);
-            VDP_drawTextBG(WINDOW, line, 2, y);
-            if (battle->menu_cursor == c) ui_draw_cursor(ui_tile, 1, y);
+            if (first + row < cmd_n) {
+                u8 idx = (u8)(first + row);
+                u8 kind = battle->actor_cmd_kinds[idx];
+                const char *lbl = md08_terms.battle_cmds[kind < 4u ? kind : 0u];
+                sprintf(line, "%-9.9s", lbl);
+                VDP_drawTextBG(WINDOW, line, 2, y);
+                if (battle->menu_cursor == idx) ui_draw_cursor(ui_tile, 1, y);
+            } else {
+                VDP_drawTextBG(WINDOW, "         ", 2, y);
+            }
         }
     } else if (battle->state == BATTLE_SKILL_SELECT) {
         ui_draw_box(ui_tile, 0, 22, 12, 6);
@@ -1009,21 +978,17 @@ void battle_scene_enter(RuntimeState *rt) {
 
     u8 troop_idx = 0;
     u16 req_troop = rt->vm.pending_battle_troop_id;
-    u8 troop_out_of_range = 0;
-    if (req_troop > 0) {
-        u8 found = 0;
-        for (u8 t = 0; t < MD05_TROOP_COUNT; t++) {
-            if (md05_troops[t].ldb_id == req_troop) {
-                troop_idx = t;
-                found = 1;
-                break;
-            }
-        }
-        if (!found) {
-            troop_out_of_range = 1;
-        }
-    }
     rt->vm.pending_battle_troop_id = 0;
+    if (!battle_scene_resolve_troop_index(req_troop, md05_troops, MD05_TROOP_COUNT, &troop_idx)) {
+        /* Fail-closed: never silently launch a wrong troop battle. */
+        rt->battle.state = BATTLE_EXIT;
+        rt->battle.total_exp = 0;
+        rt->battle.total_gold = 0;
+        sprintf(rt->battle.log_line, "Troop #%u not compiled", (unsigned)req_troop);
+        SYS_doVBlankProcess();
+        VDP_setEnable(TRUE);
+        return;
+    }
     u16 live_party_specs[MD05_MAX_PARTY];
     u8 live_party_count = 0;
     for (u8 i = 0; i < rt->party.member_count && i < MD05_MAX_PARTY; i++) {
@@ -1057,16 +1022,14 @@ void battle_scene_enter(RuntimeState *rt) {
         bs->agi = (u16)(m->agi_base + runtime_member_agi_bonus(m));
         bs->dead = (u8)(m->hp <= 0 || (m->status_flags & MD08_MEMBER_STATUS_KO) != 0);
         if (m->status_flags & MD08_MEMBER_STATUS_POISON) bs->poison_turns = 3;
-        /* Resolve battle sprite asset_index by actor identity (spec_index), never by party slot order. */
+        /* Resolve battle sprite asset_index by actor identity (spec_index); explicitly invalidate to 0xFF if absent. */
+        bs->asset_index = 0xFFu;
         for (u8 a = 0; a < MD08_BATTLE_ACTOR_COUNT; a++) {
             if (md08_start_party_actor_spec_indices[a] == bs->spec_index) {
                 bs->asset_index = a;
                 break;
             }
         }
-    }
-    if (troop_out_of_range) {
-        sprintf(rt->battle.log_line, "Troop #%u not compiled (fallback 1)", (unsigned)req_troop);
     }
     draw_battle_ui_frame(rt->resources.ui_vram_tile);
     rt->battle.ui_dirty = 1;
@@ -1076,6 +1039,7 @@ void battle_scene_enter(RuntimeState *rt) {
 }
 
 u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
+    rt->resources.md09_vblank_tick++;
     battle_step_frame(&rt->battle, joy, rt->prev_joy);
     u16 animation_id;
     u8 has_animation = battle_scene_requested_animation(&rt->battle, &animation_id);

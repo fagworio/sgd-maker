@@ -24,7 +24,19 @@ typedef struct {
     u8 height_tiles;
     u8 palette_index;
     u8 flip_flags;
+    u8 priority;
+    u8 transparency;
 } Md09SpriteTile;
+
+/* Resolves an authored LDB troop ID into its compiled index; returns 0 (fail-closed) when missing. */
+u8 battle_scene_resolve_troop_index(
+    u16 req_troop_ldb_id,
+    const Md05TroopSpec *troops,
+    u8 troop_count,
+    u8 *out_index
+);
+/* Physical 60Hz VBlank proportional visibility for RM2K3 cell transparency (0..100). */
+u8 battle_scene_md09_transparency_visible(u8 transparency, u8 vblank_tick, u8 cell_idx);
 
 /* Pure battle pose selector (host-testable). */
 u8 battle_scene_select_hero_pose(const BattleContext *battle, u8 party_slot);

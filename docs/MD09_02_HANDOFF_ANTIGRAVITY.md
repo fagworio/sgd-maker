@@ -99,6 +99,16 @@ No fixture LCF was mutated during this continuation. The existing transaction to
 - **Etapa 4 (Deterministic 60Hz transparency policy):** `transparency >= 100` skipped, `50..99` deterministic temporal translucency, `<50` solid; `zoom`/`tone` remain fail-closed (`MD09_ERR_TRANSFORM`).
 - **Verified builds & gates:** deterministic prod ROM `78afbc69f9236aa25393bc1c63fcfa7ae51449758c1ec053b8c6b698f3f331fa`, QA clean ROM `0298abcbfa958a7fea6b7bab052796e488db007108dfcb045b04f5e63df797da`; all Rust (`md-ir`, `md-battle`, `md-assets`, workspace), C (`make test`), coherence and contract gates PASS.
 
+## Antigravity `sgd-maker28.md` (`MD09.02-FINAL` slice 3, 2026-12-30)
+
+- **Locks acquired (lexical) & released (reverse):** `md09-animation-compiler` (PID `1873171`), `shared-architecture` (PID `1873180`), session `agy-s28-20261230`.
+- **Fail-closed troop & actor identity:** added `battle_scene_resolve_troop_index` (eliminates silent fallback to wrong troop 0) and explicit `bs->asset_index = 0xFF` invalidation before `spec_index` lookup.
+- **Single canonical VDP composition list:** removed duplicated loops and silent truncation in `render_battle_sprites`; `vdp_list` is validated against SAT 80 / 20 sprites/scanline / 320px/scanline (with clean rollback to `base_count`) and emitted directly to `VDP_setSpriteFull`.
+- **Physical 60Hz proportional transparency:** moved to SAT emitter using `md09_vblank_tick` (4-VBlank window: 100%/75%/50%/25%/0%), unit-tested over 12 VBlanks (`12, 9, 6, 3, 0`).
+- **Dynamic `BattleCommands` in FSM & UI:** `actor_cmd_count` (1..6) and `actor_cmd_kinds[6]` shared by `battle_fsm.c` and `battle_scene.c` (with 4-row scrolling), tested with a reordered 5-command list.
+- **Hardened `verify_matrix_coherence.py`:** rejects `None`/missing required fields and cross-checks all MD09 matrices, gate reports and `ROADMAP_CONSOLIDADO.md`.
+- **Verified builds & gates:** deterministic prod ROM `c26743d7cfc43a0995108bbf664634c7ee6828414584628deefe436928f02982`, QA clean ROM `b884c693313c7b36123829c0da4ea3e4c7c6861beb1cadb93ce9dcdff45fb3a1`; all Rust/C/Python/coherence gates PASS.
+
 ## Handoff artifacts
 
 - `docs/DEVLOG.md` and `docs/ROADMAP_CONSOLIDADO.md` carry the project history and current status.

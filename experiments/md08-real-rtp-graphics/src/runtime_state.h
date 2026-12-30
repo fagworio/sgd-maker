@@ -235,6 +235,7 @@ typedef struct {
     s16 md09_screen_shake_position;
     u8 md09_frame_rendered;
     u8 md09_animation_finished;
+    u8 md09_vblank_tick;
     u8 last_hero_frame;
     u8 last_battle_pose[MD05_MAX_PARTY];
     ResourceTelemetry telemetry;

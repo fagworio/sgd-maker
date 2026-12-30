@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated coherence gate across RM2K3 menu/animation matrices and MD09 reports."""
+"""Automated coherence gate across RM2K3 menu/animation matrices, roadmap and MD09 reports."""
 
 import json
 import re
@@ -18,30 +18,59 @@ def main() -> int:
     battle_diff = json.loads((DOCS / "MD09_BATTLE_UI_DIFFERENTIAL.json").read_text())
     reconcil = json.loads((DOCS / "MD09_02_RECONCILIATION.json").read_text())
     lab_res = json.loads((DOCS / "MD09_LAB_RESULTS.json").read_text())
+    anim_matrix = json.loads((DOCS / "MD09_ANIMATION_COMPATIBILITY_MATRIX.json").read_text())
+    gate_report = json.loads((DOCS / "MD09_TEST_GATE_REPORT.json").read_text())
+    roadmap = (DOCS / "ROADMAP_CONSOLIDADO.md").read_text()
 
-    # 1. MENU.09 must agree across JSON, Markdown, and MD09_BATTLE_UI_DIFFERENTIAL.json
-    json_menu09 = next((m["status"] for m in menu_json["entries"] if m["id"] == "MENU.09"), None)
+    # 1. MENU.09 must be non-null and agree across JSON, Markdown, and MD09_BATTLE_UI_DIFFERENTIAL.json
+    json_menu09 = next((m.get("status") for m in menu_json.get("entries", []) if m.get("id") == "MENU.09"), None)
     m = re.search(r"\|\s*`MENU\.09`\s*\|[^|]+\|[^|]+\|[^|]+\|[^|]+\|[^|]+\|\s*`([^`]+)`\s*\|", menu_md)
     md_menu09 = m.group(1) if m else None
     diff_menu09 = battle_diff.get("menu_09_status")
 
-    if not (json_menu09 == md_menu09 == diff_menu09):
+    if not json_menu09 or not md_menu09 or not diff_menu09:
+        errors.append(
+            f"MENU.09 missing required field: JSON={json_menu09!r}, MD={md_menu09!r}, DIFF={diff_menu09!r}"
+        )
+    elif not (json_menu09 == md_menu09 == diff_menu09):
         errors.append(
             f"MENU.09 mismatch: JSON={json_menu09!r}, MD={md_menu09!r}, DIFF={diff_menu09!r}"
         )
 
-    # 2. LAB-L must agree between MD09_02_RECONCILIATION.json and MD09_LAB_RESULTS.json
-    rec_lab_l = next((g["status"] for g in reconcil["gaps"] if g["id"] == "LAB-L"), None)
+    # 2. LAB-L must be non-null and agree across MD09_02_RECONCILIATION.json, MD09_LAB_RESULTS.json and MD09_TEST_GATE_REPORT.json
+    rec_lab_l = next((g.get("status") for g in reconcil.get("gaps", []) if g.get("id") == "LAB-L"), None)
     res_lab_l = lab_res.get("labs", {}).get("LAB-L", {}).get("status")
-    if rec_lab_l != res_lab_l:
-        errors.append(f"LAB-L mismatch: RECONCILIATION={rec_lab_l!r}, LAB_RESULTS={res_lab_l!r}")
+    gate_lab_l = gate_report.get("gates", {}).get("lab_l_second_fixture", {}).get("status")
+    if not rec_lab_l or not res_lab_l or not gate_lab_l:
+        errors.append(
+            f"LAB-L missing required field: REC={rec_lab_l!r}, LAB={res_lab_l!r}, GATE={gate_lab_l!r}"
+        )
+    elif not (rec_lab_l == res_lab_l == gate_lab_l):
+        errors.append(
+            f"LAB-L mismatch: RECONCILIATION={rec_lab_l!r}, LAB_RESULTS={res_lab_l!r}, GATE={gate_lab_l!r}"
+        )
+
+    # 3. Animation compatibility matrix must have non-empty items and valid fields
+    items = anim_matrix.get("items", [])
+    if not items:
+        errors.append("MD09_ANIMATION_COMPATIBILITY_MATRIX.json has no items")
+    for it in items:
+        for req in ("id", "feature", "parser", "ir", "compiler", "runtime"):
+            if not it.get(req):
+                errors.append(f"MD09_ANIMATION_COMPATIBILITY_MATRIX item {it.get('id')} missing {req}")
+
+    # 4. Roadmap must record MD09.02 status explicitly
+    if "MD09.02" not in roadmap:
+        errors.append("ROADMAP_CONSOLIDADO.md missing MD09.02 entry")
 
     if errors:
         for e in errors:
             print(f"COHERENCE FAIL: {e}", file=sys.stderr)
         return 1
 
-    print(f"matrix coherence: PASS (MENU.09={json_menu09}, LAB-L={res_lab_l})")
+    print(
+        f"matrix coherence: PASS (MENU.09={json_menu09}, LAB-L={res_lab_l}, anim_items={len(items)})"
+    )
     return 0
 
 

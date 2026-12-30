@@ -609,8 +609,8 @@ static void test_battle_md09_anchor(void) {
 static void test_battle_md09_sprite_composition(void) {
     Md09SpriteTile placements[MD09_SPRITE_TILE_LIMIT];
     u8 count = 0;
-    Md09SpriteTile first = { 13, 27, 42, 2, 2, 1, 0 };
-    Md09SpriteTile overlapping = { 13, 27, 43, 1, 1, 2, 3 };
+    Md09SpriteTile first = { 13, 27, 42, 2, 2, 1, 0, 0, 0 };
+    Md09SpriteTile overlapping = { 13, 27, 43, 1, 1, 2, 3, 0, 0 };
     assert(battle_scene_md09_queue_sprite_tile(
         placements, &count, MD09_SPRITE_TILE_LIMIT, &first));
     assert(battle_scene_md09_queue_sprite_tile(
@@ -621,7 +621,7 @@ static void test_battle_md09_sprite_composition(void) {
     assert(placements[0].palette_index == 1 && placements[1].palette_index == 2);
     assert(placements[1].flip_flags == 3);
 
-    Md09SpriteTile invalid = { 0, 0, 1, 1, 1, 4, 0 };
+    Md09SpriteTile invalid = { 0, 0, 1, 1, 1, 4, 0, 0, 0 };
     assert(!battle_scene_md09_queue_sprite_tile(
         placements, &count, MD09_SPRITE_TILE_LIMIT, &invalid));
     invalid.palette_index = 0;
@@ -631,7 +631,7 @@ static void test_battle_md09_sprite_composition(void) {
     assert(count == 2);
 
     while (count < MD09_SPRITE_TILE_LIMIT) {
-        Md09SpriteTile tile = { (s16)count, 40, (u16)(100u + count), 1, 1, 0, 0 };
+        Md09SpriteTile tile = { (s16)count, 40, (u16)(100u + count), 1, 1, 0, 0, 0, 0 };
         assert(battle_scene_md09_queue_sprite_tile(
             placements, &count, MD09_SPRITE_TILE_LIMIT, &tile));
     }
@@ -646,12 +646,12 @@ static void test_battle_md09_sprite_composition(void) {
 
     /* Column-major vertical coalescing (1x1..1x4) preserves palette, flip and VRAM order. */
     Md09SpriteTile strip[6] = {
-        { 40, 16, 200, 1, 1, 1, 0 },
-        { 40, 24, 201, 1, 1, 1, 0 },
-        { 40, 32, 202, 1, 1, 1, 0 },
-        { 40, 40, 203, 1, 1, 1, 0 },
-        { 40, 48, 204, 1, 1, 1, 0 }, /* starts a new strip (max height 4) */
-        { 40, 56, 205, 1, 1, 1, 2 }  /* vflip != 0 must not merge */
+        { 40, 16, 200, 1, 1, 1, 0, 0, 0 },
+        { 40, 24, 201, 1, 1, 1, 0, 0, 0 },
+        { 40, 32, 202, 1, 1, 1, 0, 0, 0 },
+        { 40, 40, 203, 1, 1, 1, 0, 0, 0 },
+        { 40, 48, 204, 1, 1, 1, 0, 0, 0 }, /* starts a new strip (max height 4) */
+        { 40, 56, 205, 1, 1, 1, 2, 0, 0 }  /* vflip != 0 must not merge */
     };
     u8 merged = battle_scene_md09_coalesce_sprites(strip, 6);
     assert(merged == 3);
@@ -662,20 +662,41 @@ static void test_battle_md09_sprite_composition(void) {
     /* Hardware 20-sprite-per-scanline and 320px-per-scanline global budget checks. */
     Md09SpriteTile line[21];
     for (u8 i = 0; i < 21; i++) {
-        line[i] = (Md09SpriteTile){ (s16)(i * 8), 32, (u16)(300u + i), 1, 1, 0, 0 };
+        line[i] = (Md09SpriteTile){ (s16)(i * 8), 32, (u16)(300u + i), 1, 1, 0, 0, 0, 0 };
     }
     assert(battle_scene_md09_scanline_budget_fits(line, 20, MD09_SPRITES_PER_SCANLINE_LIMIT) == 1);
     assert(battle_scene_md09_scanline_budget_fits(line, 21, MD09_SPRITES_PER_SCANLINE_LIMIT) == 0);
 
     Md09SpriteTile wide[11];
     for (u8 i = 0; i < 10; i++) {
-        wide[i] = (Md09SpriteTile){ (s16)(i * 32), 40, (u16)(400u + i), 4, 2, 0, 0 };
+        wide[i] = (Md09SpriteTile){ (s16)(i * 32), 40, (u16)(400u + i), 4, 2, 0, 0, 0, 0 };
     }
-    wide[10] = (Md09SpriteTile){ 0, 40, 410, 1, 1, 0, 0 };
+    wide[10] = (Md09SpriteTile){ 0, 40, 410, 1, 1, 0, 0, 0, 0 };
     assert(battle_scene_md09_global_scanline_budget_fits(
         wide, 10, MD09_SPRITES_PER_SCANLINE_LIMIT, MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT) == 1);
     assert(battle_scene_md09_global_scanline_budget_fits(
         wide, 11, MD09_SPRITES_PER_SCANLINE_LIMIT, MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT) == 0);
+
+    /* Fail-closed troop LDB ID lookup (non-sequential IDs, zero silent fallback). */
+    const Md05TroopSpec troops[2] = {
+        { 1, "Primary", 1, { { 0, 72, 64 } } },
+        { 12, "BossTroop", 1, { { 0, 72, 64 } } }
+    };
+    u8 resolved = 99;
+    assert(battle_scene_resolve_troop_index(12, troops, 2, &resolved) == 1 && resolved == 1);
+    assert(battle_scene_resolve_troop_index(0, troops, 2, &resolved) == 1 && resolved == 0);
+    assert(battle_scene_resolve_troop_index(25, troops, 2, &resolved) == 0);
+
+    /* Physical 60Hz VBlank proportional transparency over 12 VBlanks. */
+    u8 vis0 = 0, vis25 = 0, vis50 = 0, vis75 = 0, vis100 = 0;
+    for (u8 vb = 0; vb < 12; vb++) {
+        vis0 += battle_scene_md09_transparency_visible(0, vb, 0);
+        vis25 += battle_scene_md09_transparency_visible(25, vb, 0);
+        vis50 += battle_scene_md09_transparency_visible(50, vb, 0);
+        vis75 += battle_scene_md09_transparency_visible(75, vb, 0);
+        vis100 += battle_scene_md09_transparency_visible(100, vb, 0);
+    }
+    assert(vis0 == 12 && vis25 == 9 && vis50 == 6 && vis75 == 3 && vis100 == 0);
 }
 
 int main(void) {

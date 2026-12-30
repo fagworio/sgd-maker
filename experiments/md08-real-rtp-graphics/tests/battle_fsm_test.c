@@ -254,6 +254,21 @@ static void test_global_menu_fight_auto_escape(void) {
     assert(battle_fsm_action_targets_party(&bc) == 1);
     bc.chosen_action = ACT_ATTACK;
     assert(battle_fsm_action_targets_party(&bc) == 0);
+
+    /* Dynamic LDB BattleCommand list (5 commands, reordered: Attack, Skill, Skill, Defend, Item). */
+    start_test_battle(&bc, inventory);
+    bc.actor_cmd_count = 5;
+    bc.actor_cmd_kinds[0] = ACT_ATTACK;
+    bc.actor_cmd_kinds[1] = ACT_SKILL;
+    bc.actor_cmd_kinds[2] = ACT_SKILL;
+    bc.actor_cmd_kinds[3] = ACT_DEFEND;
+    bc.actor_cmd_kinds[4] = ACT_ITEM;
+    press(&bc, BUTTON_DOWN); /* 1 */
+    press(&bc, BUTTON_DOWN); /* 2 */
+    press(&bc, BUTTON_DOWN); /* 3 = Defend */
+    assert(bc.menu_cursor == 3);
+    press(&bc, BUTTON_A);
+    assert(bc.state == BATTLE_EXECUTE_ACTION && bc.chosen_action == ACT_DEFEND);
 }
 
 int main(void) {

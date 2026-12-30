@@ -104,6 +104,11 @@ void battle_start_with_party(
     bc->auto_battle = 0;
     bc->escaped = 0;
     bc->global_cursor = 0;
+    bc->actor_cmd_count = 4;
+    bc->actor_cmd_kinds[0] = ACT_ATTACK;
+    bc->actor_cmd_kinds[1] = ACT_SKILL;
+    bc->actor_cmd_kinds[2] = ACT_ITEM;
+    bc->actor_cmd_kinds[3] = ACT_DEFEND;
     bc->timer_frames = 30;
     bc->ui_dirty = 1;
     bc->wait_mode = 1;
@@ -359,13 +364,15 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                     bc->ui_dirty = 1;
                 }
             }
-            /* 1D vertical navigation matching the vertical left-hand command window. */
+            /* 1D vertical navigation driven by actor_cmd_count and actor_cmd_kinds[]. */
+            u8 cmd_n = (bc->actor_cmd_count > 0 && bc->actor_cmd_count <= 6u) ? bc->actor_cmd_count : 4u;
+            if (bc->menu_cursor >= cmd_n) bc->menu_cursor = 0;
             if (up || left) {
-                bc->menu_cursor = (bc->menu_cursor == 0) ? 3u : (u8)(bc->menu_cursor - 1u);
+                bc->menu_cursor = (bc->menu_cursor == 0) ? (u8)(cmd_n - 1u) : (u8)(bc->menu_cursor - 1u);
                 bc->pending_sfx = BSFX_CURSOR;
                 bc->ui_dirty = 1;
             } else if (down || right) {
-                bc->menu_cursor = (u8)((bc->menu_cursor + 1u) % 4u);
+                bc->menu_cursor = (u8)((bc->menu_cursor + 1u) % cmd_n);
                 bc->pending_sfx = BSFX_CURSOR;
                 bc->ui_dirty = 1;
             } else if (cancel) {
@@ -375,13 +382,14 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                 bc->pending_sfx = BSFX_CANCEL;
                 bc->ui_dirty = 1;
             } else if (confirm) {
-                if (bc->menu_cursor == 0) {
+                u8 cmd_kind = bc->actor_cmd_kinds[bc->menu_cursor];
+                if (cmd_kind == ACT_ATTACK) {
                     bc->chosen_action = ACT_ATTACK;
                     bc->target_cursor = first_living_enemy(bc);
                     bc->state = BATTLE_TARGET_SELECT;
                     sprintf(bc->log_line, "Choose enemy target");
                     bc->pending_sfx = BSFX_CONFIRM;
-                } else if (bc->menu_cursor == 1) {
+                } else if (cmd_kind == ACT_SKILL) {
                     const Md05ActorSpec *a = &md05_actors[bc->party[bc->active_slot].spec_index];
                     if (a->skill_count > 0) {
                         bc->skill_cursor = 0;
@@ -392,7 +400,7 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                         sprintf(bc->log_line, "No skills known!");
                         bc->pending_sfx = BSFX_ERROR;
                     }
-                } else if (bc->menu_cursor == 2) {
+                } else if (cmd_kind == ACT_ITEM) {
                     bc->item_cursor = first_available_battle_item(bc, 0, 1);
                     if (bc->item_cursor != 0xFF) {
                         bc->state = BATTLE_ITEM_SELECT;

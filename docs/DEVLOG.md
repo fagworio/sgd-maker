@@ -1,3 +1,23 @@
+## 2026-12-30 — sgd-maker28.md (`MD09.02-FINAL` parte 3): Fail-Closed de Tropa/Ator, Lista Canônica Única VDP, Transparência Proporcional Física 60Hz, `BattleCommands` Dinâmicos na FSM/UI e `verify_matrix_coherence.py` Fortalecido — IN_PROGRESS
+
+- **Baseline de entrada:** `main@e984b50` (`feat/md09-animation-compiler`), worktree `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`, locks adquiridos em ordem lexical: `md09-animation-compiler` (PID `1873171`), `shared-architecture` (PID `1873180`), sessão `agy-s28-20261230`.
+- **Fail-closed de tropa e invalidação de identidade gráfica (`battle_scene.h/.c`, `runtime_modules_test.c`):**
+  - Criado `battle_scene_resolve_troop_index` (lookup exato por `ldb_id`, retornando `0` fail-closed para tropa ausente — eliminado o fallback silencioso que iniciava a tropa 0 incorreta).
+  - Em `battle_scene_enter`, `bs->asset_index` é explicitamente invalidado para `0xFF` antes do lookup por `spec_index`.
+- **Lista canônica única VDP (`battle_scene.c`):**
+  - Removidos os laços duplicados e os helpers obsoletos (`append_battle_monster/hero/target_cursor`) e eliminados truncamentos silenciosos. `render_battle_sprites` agora constrói uma única lista canônica `vdp_list[MD09_SPRITE_TILE_LIMIT]` (monstros + heróis + cursor + efeitos), valida SAT 80 / 20 sprites/scanline / 320px/scanline (com rollback limpo para `base_count` em overflow) e emite para `VDP_setSpriteFull` a partir dessa mesma lista.
+- **Transparência proporcional física 60Hz (`battle_scene.h/.c`, `runtime_state.h`, `runtime_modules_test.c`):**
+  - Substituída a checagem por `frame_offset` lógico pelo contador físico `md09_vblank_tick` (incrementado 1× por VBlank em `battle_scene_step_frame`) via `battle_scene_md09_transparency_visible` em janela de 4 VBlanks (100% / 75% / 50% / 25% / 0%), testado em host C sobre 12 VBlanks (`12, 9, 6, 3, 0`).
+- **`BattleCommands` dinâmicos na FSM e UI (`battle_fsm.h/.c`, `battle_scene.c`, `battle_fsm_test.c`):**
+  - Adicionados `actor_cmd_count` (`1..6`) e `actor_cmd_kinds[6]` em `BattleContext`, consumidos pela navegação 1D da FSM e pelo menu esquerdo com scroll em `battle_scene.c` (testado com lista reordenada de 5 comandos `[Attack, Skill, Skill, Defend, Item]`).
+- **`verify_matrix_coherence.py` fortalecido:**
+  - Agora rejeita campos obrigatórios `None`/ausentes e valida `RM2K3_MENU_COMPATIBILITY_MATRIX.json/.md`, `MD09_BATTLE_UI_DIFFERENTIAL.json`, `MD09_02_RECONCILIATION.json`, `MD09_LAB_RESULTS.json`, `MD09_ANIMATION_COMPATIBILITY_MATRIX.json`, `MD09_TEST_GATE_REPORT.json` e `ROADMAP_CONSOLIDADO.md`.
+- **Gates e determinismo (100% PASS):**
+  - `verify_matrix_coherence.py` (`MENU.09=PARTIAL, LAB-L=PASS, anim_items=7`), `verify_architecture_contracts.py`, workspace Rust (`fmt`, `clippy -D warnings`, `test`), `make test` e `git diff --check`: **PASS**.
+  - 2 builds limpas determinísticas de produção (`QA_AUTODEMO=0`): `c26743d7cfc43a0995108bbf664634c7ee6828414584628deefe436928f02982`.
+  - Build QA limpa (`QA_AUTODEMO=1`): `b884c693313c7b36123829c0da4ea3e4c7c6861beb1cadb93ce9dcdff45fb3a1`.
+- **Pendências abertas (`MD09.02` permanece `IN_PROGRESS`):** streaming de inimigos multi-tropa sob demanda no compilador, retratos `FaceSet` em batalha, pré-compilação de `zoom`/`tone`, e `LAB-A..K` em sessão com host `sgd-maker-r03-qa` ativo.
+
 ## 2026-12-30 — sgd-maker27.md (`MD09.02-FINAL` parte 2): `Md05TroopSpec.ldb_id` + Retenção Multi-Tropa, `IrClass.battle_commands`, Layout Contextual de Batalha e Política de Transparência 60Hz — IN_PROGRESS
 
 - **Baseline de entrada:** `main@ce3c108` (`feat/md09-animation-compiler`), locks `md09-animation-compiler` e `shared-architecture` (`agy-s27-final-20261230`).
