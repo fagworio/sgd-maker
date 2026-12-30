@@ -2290,7 +2290,26 @@ O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (P
 - Runner: BlastEm host com display Xvfb privado (`-displayfd`), HOME/config próprios e `vsync off`; ffmpeg/x11grab capturou frame 2 e estado parado. O runner anterior capturava um diálogo de VSync, não o jogo; esse diagnóstico foi corrigido antes das capturas válidas.
 - Resultado funcional atual: `AN24 F2 R0 E4 M2 N3`; `E4=MD09_ERR_SAT_BUDGET`. Uma célula 96×96 (12×12 tiles) é aplicada a três alvos. A montagem da lista de sprites atinge o teto de 80 e falha fechada; no tick seguinte o efeito está parado (`AN:NONE`) e E4 persiste. PNGs e hashes estão em `MD09_TRANSFORM_BUDGET_EVIDENCE.json` e foram enviados ao Drive.
 - Bug para resolver: a representação 1 sprite por tile da animação multi-alvo esgota o SAT antes de compor a célula completa. Não relaxar o limite; reduzir a lista apenas com agrupamento cuja ordem VRAM, transparência, paleta, flip e layout sejam demonstrados. Depois validar SAT e scanlines da composição total (atores + monstros + cursor + efeito) e repetir Poison Breath/Pollen.
+
+## 2026-12-30 — interrupção solicitada: Poison Breath falha no orçamento global de scanline
+
+- Capturas BlastEm válidas corrigem o registro anterior de tela preta. Pollen/Animation 26 no packer anterior: ROM `b82e144e…e40b5cfb`, overlay `AN26 F6 R1 E0 M6 N7`, `VDP B31 E8 T39`; este caso passou no snapshot observado.
+- Poison Breath/Animation 24, frame 2, três alvos, com o packer 4×4 antes do recorte de retângulo: ROM `1e9c9caa…e115dfd3`, overlay `AN24 F2 R0 E5 M2 N3 P3 S13/344`, `VDP B31 E9 T31`. O efeito usa 9 sprites, mas a lista composta ainda falha: 13 sprites/344 pixels na linha diagnosticada. Confirmar no código qual partição de lista alimenta `S13/344`; não presumir contribuição de cada camada.
+- A revisão local subsequente recorta retângulos opacos (laterais 1×2, centro 4×4 para a célula observada). `make -C experiments/md08-real-rtp-graphics test TEST_OUT_DIR=/tmp/md09-vdp-trim-tests` e `git diff --check` passaram conforme resultado desta sessão anterior, mas não houve build/captura BlastEm desta revisão. As alterações seguem sem commit na worktree `feat/md09-vdp-resume`; o harness `main.c` está em slot 8 e precisa ser restaurado para 10 antes de fechar esse diff.
+- QA de escrita continua bloqueado por host ausente (`process_count=0`, `HOST_APPROVAL_UNVERIFIED`). LABs sem apply/readback permanecem `NOT_RUN`; MD09.02 permanece `IN_PROGRESS`. Handoff e bugs detalhados em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`.
 - A2 segue `IN_PROGRESS`; comparação RPG_RT/Test Play e Battle2 real ainda faltam. QA de escrita e LABs continuam sob o gate do host dedicado. `python3 scripts/verify_matrix_coherence.py --verify-local-artifacts` deve ser executado na worktree com os artefatos locais ignorados, não na cópia principal sem esses arquivos.
+
+## 2026-12-30 — interrupção para handoff Antigravity: regressão de captura preta
+
+- A continuação em `feat/md09-vdp-resume` foi interrompida a pedido do proprietário. Três ROMs novas (duas com recorte e baseline `b9c6440`) renderizaram captura preta no mesmo runner Xvfb/BlastEm, embora a ROM histórica `rom_qa_verified.bin` tenha renderizado a batalha. PNGs das três saídas compartilham SHA-256 `93a214c2222c4e8b37c4095f3a3e4a7e631c7ef99ca7a3da1c6b6f3a07f23b40`. Não há diagnóstico da causa; investigar build/manifest/runtime e inicialização antes de tratar o recorte como culpado.
+- O diff experimental permanece sem commit na worktree `sgd-maker-md09-vdp-resume`; teste C passou antes da última edição de capacidade, e a validação visual mais recente falhou. Foi registrada a possível insuficiência do limite de metadados para o pior caso de blocos 1×1. Detalhes e hashes em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`.
+- `main` está em `0ad16ceb` e três commits ahead do remoto observado; push tentou autenticar via HTTPS sem usuário e falhou. `md08-Map0002.emu` permanece não rastreado e preservado. Nenhum LAB foi homologado; MD09.02 continua `IN_PROGRESS`.
+
+## 2026-12-30 — handoff solicitado: regressão localizada em `resource_mgr.c`
+
+- A comparação com manifesto idêntico f66 confirmou `a2cbf3d` renderizando Pollen e `b9c6440` em tela preta. O cruzamento `battle_scene.c` de a2 + `resource_mgr.c` de b9 também ficou preto (ROM `acf6b4d14e00a54b75a12fea571ac3746de010793a25366ec4b902f68051d49d`), então o caminho do gerenciador é suficiente para reproduzir a regressão. A causa interna ainda não foi isolada; a tentativa de retorno antecipado foi compilada, mas sua captura não foi confirmada.
+- A WIP continua sem commit em `feat/md09-vdp-resume`, com cinco arquivos C/Makefile modificados. `make -C experiments/md08-real-rtp-graphics test TEST_OUT_DIR=/tmp/md09-continuation-tests` passou; a ROM WIP `c6a38f2b8d18135998298433d920ec0044e94ef4ee40d53950a65531ee9e7d60` capturou preto. Detalhes, hashes e plano incremental estão em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`.
+- `main` parte de `14bf16d`, quatro commits ahead do remoto observado. Push HTTPS foi bloqueado por ausência de usuário/credencial disponível. `md08-Map0002.emu` não foi incluído. LABs e MD09.02 continuam sem homologação/`IN_PROGRESS`.
 
 ## 2026-12-30 — experimento BG_A rejeitado e auditoria HUD/menu registrada
 
