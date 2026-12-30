@@ -106,48 +106,43 @@ pub fn encode_battle_sprite(
                 continue;
             }
 
-            // Start with an opaque horizontal run. Extend that exact width down
-            // across rows that contain the run, allowing one empty row inside
-            // the rectangle. The inserted tile is transparent, so this can
-            // merge vertically separated runs without changing source pixels
-            // or increasing the sprite's horizontal scanline cost.
-            let mut chunk_width = 0usize;
-            while x_tile + chunk_width < tile_columns && chunk_width < 4 {
-                let index = y_tile * tile_columns + x_tile + chunk_width;
-                if !occupied[index] || packed[index] {
-                    break;
-                }
-                chunk_width += 1;
-            }
+            // Pick the <=4x4 rectangle that captures the most still-unpacked
+            // opaque tiles. Including transparent tiles can join adjacent
+            // runs into one hardware sprite; ties prefer fewer uploaded tiles.
+            // This keeps every source pixel while reducing SAT entries for
+            // shapes such as a 3x4 run with a one-tile neighbor at its edge.
+            let mut chunk_width = 1usize;
             let mut chunk_height = 1usize;
-            let mut blank_rows = 0usize;
-            while y_tile + chunk_height < tile_rows && chunk_height < 4 {
-                let next_row = y_tile + chunk_height;
-                let run_is_unpacked =
-                    (0..chunk_width).all(|dx| !packed[next_row * tile_columns + x_tile + dx]);
-                if !run_is_unpacked {
-                    break;
-                }
-                let run_has_opaque_tile =
-                    (0..chunk_width).any(|dx| occupied[next_row * tile_columns + x_tile + dx]);
-                if run_has_opaque_tile {
-                    chunk_height += 1;
-                } else {
-                    blank_rows += 1;
-                    if blank_rows > 1 {
-                        break;
+            let mut best_opaque_tiles = 1usize;
+            let mut best_area = 1usize;
+            for candidate_height in 1..=tile_rows.saturating_sub(y_tile).min(4) {
+                for candidate_width in 1..=tile_columns.saturating_sub(x_tile).min(4) {
+                    let mut opaque_tiles = 0usize;
+                    let mut has_packed_opaque_tile = false;
+                    for dy in 0..candidate_height {
+                        for dx in 0..candidate_width {
+                            let index = (y_tile + dy) * tile_columns + x_tile + dx;
+                            if occupied[index] {
+                                if packed[index] {
+                                    has_packed_opaque_tile = true;
+                                } else {
+                                    opaque_tiles += 1;
+                                }
+                            }
+                        }
                     }
-                    let has_following_opaque_run =
-                        (next_row + 1..tile_rows.min(y_tile + 4)).any(|row| {
-                            (0..chunk_width).any(|dx| {
-                                let index = row * tile_columns + x_tile + dx;
-                                occupied[index] && !packed[index]
-                            })
-                        });
-                    if !has_following_opaque_run {
-                        break;
+                    if has_packed_opaque_tile {
+                        continue;
                     }
-                    chunk_height += 1;
+                    let area = candidate_width * candidate_height;
+                    if opaque_tiles > best_opaque_tiles
+                        || (opaque_tiles == best_opaque_tiles && area < best_area)
+                    {
+                        chunk_width = candidate_width;
+                        chunk_height = candidate_height;
+                        best_opaque_tiles = opaque_tiles;
+                        best_area = area;
+                    }
                 }
             }
 
@@ -533,7 +528,7 @@ mod tests {
     }
 
     #[test]
-    fn battle_sprite_packing_trims_transparent_tile_margins_without_losing_tiles() {
+    fn battle_sprite_packing_joins_adjacent_runs_without_losing_source_tiles() {
         let mut indices = vec![0u8; 32 * 32];
         for (tile_x, tile_y) in [
             (1usize, 0usize),
@@ -567,8 +562,8 @@ mod tests {
 
         assert_eq!(encoded.width, 32);
         assert_eq!(encoded.height, 32);
-        assert_eq!(encoded.tile_count, 7);
-        assert_eq!(encoded.chunks.len(), 2);
+        assert_eq!(encoded.tile_count, 9);
+        assert_eq!(encoded.chunks.len(), 1);
         assert_eq!(
             (
                 encoded.chunks[0].x_px,
@@ -577,21 +572,14 @@ mod tests {
                 encoded.chunks[0].height_tiles,
                 encoded.chunks[0].tile_offset
             ),
-            (8, 0, 2, 3, 0)
+            (8, 0, 3, 3, 0)
         );
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(tiles.len(), 9);
         assert_eq!(
-            (
-                encoded.chunks[1].x_px,
-                encoded.chunks[1].y_px,
-                encoded.chunks[1].width_tiles,
-                encoded.chunks[1].height_tiles,
-                encoded.chunks[1].tile_offset
-            ),
-            (24, 8, 1, 1, 6)
+            tiles,
+            encode_sprite_rect_column_major(&indices, 32, 8, 0, 3, 3)
         );
-        assert_eq!(chunks.len(), 2);
-        assert_eq!(tiles.len(), 7);
-        assert!(tiles.iter().all(|tile| tile.iter().any(|byte| *byte != 0)));
     }
 
     #[test]

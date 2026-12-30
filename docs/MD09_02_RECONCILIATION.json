@@ -39,7 +39,7 @@
       "id": "A1",
       "component": "vdp_global_composition_budget",
       "status": "IN_PROGRESS",
-      "next_action": "Wire battle_scene_md09_global_scanline_budget_fits across composed heroes+monsters+cursor+effects in render_battle_sprites and emit MD09_COMPOSITION_BUDGET_REPORT.json"
+      "next_action": "Implement a pixel-equivalent horizontal compositor for overlapping same-palette enemy chunks; remeasure every composed scanline and emit MD09_COMPOSITION_BUDGET_REPORT.json"
     },
     {
       "id": "A2",
@@ -107,6 +107,31 @@
           "black_capture_sha256": "0f47b29ab7f7c28215d5a62f989e3e259ef7c55964e37802a2005c24a963d8c9",
           "baseline_rom_sha256": "9215e72ac7896f455323b240da691dd69697dae5f7f0e414783035498589bbc1",
           "disposition": "QA-only source edits reverted; cause not isolated between BSS footprint and Window-plane writes"
+        },
+        "enemy_sprite_packer_candidate": {
+          "status": "PARTIAL_IMPROVEMENT_SCANLINE_PIXEL_LIMIT_STILL_FAILS",
+          "source": "integrations/md-assets/src/sgdk_emitter.rs",
+          "rule": "Select <=4x4 rectangles capturing the most still-unpacked opaque tiles; allow transparent source tiles inside the selected rectangle; ties minimize uploaded area",
+          "sprite_asset_test": "battle_sprite_packing_joins_adjacent_runs_without_losing_source_tiles",
+          "poison_y80_before_after": {
+            "base_sprites": [18, 12],
+            "base_pixels": [272, 272],
+            "effect_sprites": 3,
+            "effect_pixels": 64,
+            "after_total_sprites": 15,
+            "after_total_pixels": 336,
+            "limits": {"sprites": 20, "pixels": 320}
+          },
+          "enemy_chunks_before_after": [259, 196],
+          "enemy_tiles_before_after": [1465, 1546],
+          "qa_pollen_rom_sha256": "6dcb848e07417fbab8ad77d0fb239b2cd4d8000536f9b347838af431d77a5b71",
+          "qa_pollen_capture": "experiments/md08-real-rtp-graphics/out/captures/md09-packer-pollen.png",
+          "qa_pollen_capture_sha256": "9caff8329564f57011c3af86fb58ffb70a74c66291895aed2ee61405f94bf067",
+          "qa_poison_rom_sha256": "7b5eafbf0d3d14a3da220a8477fc4b5f9fd6397d48e3074c14de3a3385d9b74e",
+          "qa_poison_capture": "experiments/md08-real-rtp-graphics/out/captures/md09-packer-poison.png",
+          "qa_poison_capture_sha256": "72940acff2dfd3c1ea3a362a8cfe6bd8a93f0abc3164fa68ed13e01f194defbe",
+          "disposition": "Keep as a packing candidate only; SAT count is now within budget in the captured frame, but y=80 still exceeds the physical pixel limit by 16 px. Do not mark A1/A2 PASS.",
+          "next_action": "Compose overlapping PAL2 enemy pixel spans in runtime draw order, compare output pixels and tile patterns, then verify VRAM budget and full Pollen/Poison timelines"
         },
         "production_rom_sha256": "137450a4805b7a2592c4365004372e5c36b046d1795c3a507ae1048bab38d5db",
         "production_rom_bytes": 3407872

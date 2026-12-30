@@ -694,3 +694,9 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - O diagrama 144→9 sprites por célula é um limite teórico de tesselação cheia; este frame Poison usa três blocos por célula e nove entries para três alvos. Não tomar 27 como medida real nem como prova de correção.
 - Estado continua `IN_PROGRESS`; HUD e menu aguardam comparação pareada RPG Maker 2003 × BlastEm, e LABs aguardam host QA e readback reais.
 - A verificação read-only atual do host (`doctor mcp-qa`) encontrou `process_count=0` e aprovação efetiva não verificada; homologação transacional segue bloqueada até o MCP QA dedicado voltar e ser confirmado pelo host.
+
+### MD09.02 — packer reduz entries SAT, pixel budget ainda excede (2026-12-30)
+
+- A heurística de retângulos do emitter reduz os chunks inimigos 259→196 (+81 tiles: 1.465→1.546). No quadro Poison em y=80, base passa de 18/272 px para 12/272; mais 3 efeitos/64 px resulta em 15 sprites/336 px. SAT cabe no limite 20, scanline ainda excede 320 px em 16. Status A1/A2 continua `IN_PROGRESS`.
+- Próxima tarefa do compositor: medir a composição PAL2 dos spans inimigos sobrepostos por pixels e em ordem de desenho, provar preservação de alpha/paleta/flip/bordas e calcular custo de tiles/VRAM e todos os orçamentos. Manter o packer apenas como candidato parcial até replay Pollen/Poison e validação global.
+- LAB-A/B/C/D/H/I seguem sem homologação transacional; `doctor mcp-qa` encontrou processo ausente e política efetiva não verificada. HUD (animação sobre a interface e barras pretas/backdrop) continua pedido de comparação RPG Maker 2003 × BlastEm; menu segue `MENU.09=PARTIAL`. Nenhum desses pontos está confirmado como bug.
