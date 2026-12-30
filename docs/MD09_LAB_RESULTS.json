@@ -35,8 +35,12 @@
     "LAB-D": {
       "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Alterar a sequencia de frames de uma magia)",
-      "reason": "Adapter tipado para sequência de frames de magia ainda não implementado. A revalidação atual de doctor mcp-qa retornou process_count=0 e HOST_APPROVAL_UNVERIFIED; nenhum apply/readback/undo foi executado nesta retomada.",
-      "adapter_status": "NOT_IMPLEMENTED"
+      "reason": "Adapter tipado foi implementado e testado em LCF lossless, Project Core, Transaction Store e MCP, com permutação CAS dos objetos completos de frame e preservação de chunks desconhecidos. Continua sem homologação no RPG Maker 2003/BlastEm e sem apply/readback/undo transacional. doctor mcp-qa em 2026-12-30 retornou process_count=0 e HOST_APPROVAL_UNVERIFIED.",
+      "adapter_status": "IMPLEMENTED_STATIC_NOT_HOMOLOGATED",
+      "operation": "database.animation.frame.sequence.replace",
+      "qa_automatic_allowed": false,
+      "evidence": "cargo test --workspace: Project Core frame sequence, Transaction Store recomputation and MCP schema/staging policy tests passed; cargo clippy --workspace --all-targets -- -D warnings passed. Static evidence only; no editor/runtime transaction.",
+      "next_gate": "Dedicated QA host with effective policy, then apply/readback/undo on marked disposable fixture and verify RPG_RT/BlastEm sequence behavior"
     },
     "LAB-E": {
       "status": "PASS",

@@ -762,6 +762,7 @@ static void test_battle_md09_sprite_composition(void) {
 static void test_resource_md09_sprite_block_packing(void) {
     Md09SpriteBlockTileRef row_major[16];
     Md09SpriteBlockTileRef column_major[16];
+    u8 offset_x = 0u, offset_y = 0u, width_tiles = 0u, height_tiles = 0u;
     u8 palette = 0xFFu;
     for (u8 y = 0; y < 4u; y++) {
         for (u8 x = 0; x < 4u; x++) {
@@ -772,8 +773,10 @@ static void test_resource_md09_sprite_block_packing(void) {
     }
     /* Transparent positions do not constrain the block palette/flip and upload as blank tiles. */
     row_major[2u * 4u + 1u] = (Md09SpriteBlockTileRef){ 900, 3, 3, 0 };
-    assert(resource_md09_pack_sprite_block(row_major, column_major, &palette) == 1);
-    assert(palette == 2u);
+    assert(resource_md09_pack_sprite_block(row_major, column_major, &offset_x, &offset_y,
+        &width_tiles, &height_tiles, &palette) == 1);
+    assert(palette == 2u && offset_x == 0u && offset_y == 0u
+        && width_tiles == 4u && height_tiles == 4u);
     for (u8 x = 0; x < 4u; x++) {
         for (u8 y = 0; y < 4u; y++) {
             Md09SpriteBlockTileRef *actual = &column_major[(u16)x * 4u + y];
@@ -791,30 +794,45 @@ static void test_resource_md09_sprite_block_packing(void) {
     invalid[0].palette_index = 1;
     memset(column_major, 0xA5, sizeof(column_major));
     palette = 0xFFu;
-    assert(resource_md09_pack_sprite_block(invalid, column_major, &palette) == 0);
+    assert(resource_md09_pack_sprite_block(invalid, column_major, &offset_x, &offset_y,
+        &width_tiles, &height_tiles, &palette) == 0);
     assert(((const u8 *)column_major)[0] == 0xA5u && palette == 0xFFu);
     memcpy(invalid, row_major, sizeof(invalid));
     invalid[0].flip_flags = 1;
-    assert(resource_md09_pack_sprite_block(invalid, column_major, &palette) == 0);
+    assert(resource_md09_pack_sprite_block(invalid, column_major, &offset_x, &offset_y,
+        &width_tiles, &height_tiles, &palette) == 0);
     for (u8 i = 0; i < 16u; i++) invalid[i].opaque = 0;
-    assert(resource_md09_pack_sprite_block(invalid, column_major, &palette) == 0);
+    assert(resource_md09_pack_sprite_block(invalid, column_major, &offset_x, &offset_y,
+        &width_tiles, &height_tiles, &palette) == 0);
 
     u16 tile_indices[20];
-    u8 blank_tiles[20];
     for (u8 i = 0; i < 20u; i++) {
         tile_indices[i] = 0xAAAAu;
-        blank_tiles[i] = 0xAAu;
     }
     u16 tile_count = 5;
-    assert(resource_md09_append_sprite_block(column_major, tile_indices, blank_tiles, &tile_count, 20) == 0);
-    assert(tile_count == 5u && tile_indices[5] == 0xAAAAu && blank_tiles[5] == 0xAAu);
+    assert(resource_md09_append_sprite_block(column_major, 4u, 4u, tile_indices, &tile_count, 20) == 0);
+    assert(tile_count == 5u && tile_indices[5] == 0xAAAAu);
     tile_count = 0;
     palette = 0xFFu;
-    assert(resource_md09_pack_sprite_block(row_major, column_major, &palette) == 1);
-    assert(resource_md09_append_sprite_block(column_major, tile_indices, blank_tiles, &tile_count, 16) == 1);
-    assert(tile_count == 16u && blank_tiles[6] == 1u && tile_indices[6] == 0u);
+    assert(resource_md09_pack_sprite_block(row_major, column_major, &offset_x, &offset_y,
+        &width_tiles, &height_tiles, &palette) == 1);
+    assert(resource_md09_append_sprite_block(column_major, width_tiles, height_tiles,
+        tile_indices, &tile_count, 16) == 1);
+    assert(tile_count == 16u && tile_indices[6] == 0xFFFFu);
     assert(tile_indices[0] == row_major[0].tile_key);
     assert(tile_indices[4] == row_major[1].tile_key);
+
+    memset(row_major, 0, sizeof(row_major));
+    row_major[1u * 4u + 3u] = (Md09SpriteBlockTileRef){ 501, 1, 0, 1 };
+    row_major[2u * 4u + 3u] = (Md09SpriteBlockTileRef){ 502, 1, 0, 1 };
+    assert(resource_md09_pack_sprite_block(row_major, column_major, &offset_x, &offset_y,
+        &width_tiles, &height_tiles, &palette) == 1);
+    assert(offset_x == 3u && offset_y == 1u && width_tiles == 1u && height_tiles == 2u);
+    assert(column_major[0].tile_key == 501u && column_major[1].tile_key == 502u);
+    tile_count = 0u;
+    assert(resource_md09_append_sprite_block(column_major, width_tiles, height_tiles,
+        tile_indices, &tile_count, 2u) == 1);
+    assert(tile_count == 2u && tile_indices[0] == 501u && tile_indices[1] == 502u);
 }
 
 int main(void) {

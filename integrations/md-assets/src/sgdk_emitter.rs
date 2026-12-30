@@ -88,10 +88,77 @@ pub fn encode_battle_sprite(
     let first_chunk = all_chunks.len();
     let first_tile = tiles.len();
     let mut chunks = Vec::new();
-    for y_tile in (0..height / 8).step_by(4) {
-        for x_tile in (0..width / 8).step_by(4) {
-            let chunk_width = (width / 8 - x_tile).min(4);
-            let chunk_height = (height / 8 - y_tile).min(4);
+    let tile_columns = width / 8;
+    let tile_rows = height / 8;
+    let mut occupied = vec![false; tile_columns * tile_rows];
+    for y_tile in 0..tile_rows {
+        for x_tile in 0..tile_columns {
+            occupied[y_tile * tile_columns + x_tile] = (0..8).any(|py| {
+                (0..8).any(|px| padded[(y_tile * 8 + py) * width + x_tile * 8 + px] != 0)
+            });
+        }
+    }
+    let mut packed = vec![false; occupied.len()];
+    for y_tile in 0..tile_rows {
+        for x_tile in 0..tile_columns {
+            let first = y_tile * tile_columns + x_tile;
+            if !occupied[first] || packed[first] {
+                continue;
+            }
+
+            // Start with an opaque horizontal run. Extend that exact width down
+            // across rows that contain the run, allowing one empty row inside
+            // the rectangle. The inserted tile is transparent, so this can
+            // merge vertically separated runs without changing source pixels
+            // or increasing the sprite's horizontal scanline cost.
+            let mut chunk_width = 0usize;
+            while x_tile + chunk_width < tile_columns && chunk_width < 4 {
+                let index = y_tile * tile_columns + x_tile + chunk_width;
+                if !occupied[index] || packed[index] {
+                    break;
+                }
+                chunk_width += 1;
+            }
+            let mut chunk_height = 1usize;
+            let mut blank_rows = 0usize;
+            while y_tile + chunk_height < tile_rows && chunk_height < 4 {
+                let next_row = y_tile + chunk_height;
+                let run_is_unpacked =
+                    (0..chunk_width).all(|dx| !packed[next_row * tile_columns + x_tile + dx]);
+                if !run_is_unpacked {
+                    break;
+                }
+                let run_has_opaque_tile =
+                    (0..chunk_width).any(|dx| occupied[next_row * tile_columns + x_tile + dx]);
+                if run_has_opaque_tile {
+                    chunk_height += 1;
+                } else {
+                    blank_rows += 1;
+                    if blank_rows > 1 {
+                        break;
+                    }
+                    let has_following_opaque_run =
+                        (next_row + 1..tile_rows.min(y_tile + 4)).any(|row| {
+                            (0..chunk_width).any(|dx| {
+                                let index = row * tile_columns + x_tile + dx;
+                                occupied[index] && !packed[index]
+                            })
+                        });
+                    if !has_following_opaque_run {
+                        break;
+                    }
+                    chunk_height += 1;
+                }
+            }
+
+            for dy in 0..chunk_height {
+                for dx in 0..chunk_width {
+                    let index = (y_tile + dy) * tile_columns + x_tile + dx;
+                    if occupied[index] {
+                        packed[index] = true;
+                    }
+                }
+            }
             let tile_offset = tiles.len();
             tiles.extend(encode_sprite_rect_column_major(
                 &padded,
@@ -111,6 +178,20 @@ pub fn encode_battle_sprite(
             chunks.push(chunk.clone());
             all_chunks.push(chunk);
         }
+    }
+    if chunks.len() > u8::MAX as usize {
+        return Err(format!(
+            "battle sprite '{}' requires {} hardware chunks; the runtime field supports at most {}",
+            image.name,
+            chunks.len(),
+            u8::MAX
+        ));
+    }
+    if occupied != packed {
+        return Err(format!(
+            "battle sprite '{}' chunk packing did not cover every opaque tile exactly once",
+            image.name
+        ));
     }
     let tile_count = tiles.len() - first_tile;
     let sprite_tiles = &tiles[first_tile..];
@@ -421,6 +502,7 @@ pub fn write_battle_sprite_tables_c(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::resolver::{AssetCategory, AssetOrigin};
 
     #[test]
     fn sgdk_emitter_outputs_deterministic_c_palette_and_tiles() {
@@ -448,5 +530,98 @@ mod tests {
         let err = write_event_tile_graphic_tiles_c(&mut out, &[vec![[1u8; 32]; 4]], &[])
             .expect_err("palette count mismatch must fail closed");
         assert!(err.contains("disagrees with palette count"));
+    }
+
+    #[test]
+    fn battle_sprite_packing_trims_transparent_tile_margins_without_losing_tiles() {
+        let mut indices = vec![0u8; 32 * 32];
+        for (tile_x, tile_y) in [
+            (1usize, 0usize),
+            (2, 0),
+            (1, 1),
+            (2, 1),
+            (3, 1),
+            (1, 2),
+            (2, 2),
+        ] {
+            for y in 0..8 {
+                for x in 0..8 {
+                    indices[(tile_y * 8 + y) * 32 + tile_x * 8 + x] = ((x + y) % 4 + 1) as u8;
+                }
+            }
+        }
+        let image = DecodedAssetImage {
+            category: AssetCategory::Monster,
+            name: "chunk-packing-probe".to_owned(),
+            width: 32,
+            height: 32,
+            palette_rgb: vec![[0, 0, 0]; 16],
+            indices: indices.clone(),
+            origin: AssetOrigin::RtpRoot(0),
+            source_path: std::path::PathBuf::from("probe.png"),
+            source_sha256: "probe".to_owned(),
+        };
+        let mut tiles = Vec::new();
+        let mut chunks = Vec::new();
+        let encoded = encode_battle_sprite(&image, &indices, &mut tiles, &mut chunks).unwrap();
+
+        assert_eq!(encoded.width, 32);
+        assert_eq!(encoded.height, 32);
+        assert_eq!(encoded.tile_count, 7);
+        assert_eq!(encoded.chunks.len(), 2);
+        assert_eq!(
+            (
+                encoded.chunks[0].x_px,
+                encoded.chunks[0].y_px,
+                encoded.chunks[0].width_tiles,
+                encoded.chunks[0].height_tiles,
+                encoded.chunks[0].tile_offset
+            ),
+            (8, 0, 2, 3, 0)
+        );
+        assert_eq!(
+            (
+                encoded.chunks[1].x_px,
+                encoded.chunks[1].y_px,
+                encoded.chunks[1].width_tiles,
+                encoded.chunks[1].height_tiles,
+                encoded.chunks[1].tile_offset
+            ),
+            (24, 8, 1, 1, 6)
+        );
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(tiles.len(), 7);
+        assert!(tiles.iter().all(|tile| tile.iter().any(|byte| *byte != 0)));
+    }
+
+    #[test]
+    fn battle_sprite_packing_bridges_one_empty_vertical_tile_row() {
+        let mut indices = vec![0u8; 8 * 24];
+        for y in (0..8).chain(16..24) {
+            for x in 0..8 {
+                indices[y * 8 + x] = ((x + y) % 4 + 1) as u8;
+            }
+        }
+        let image = DecodedAssetImage {
+            category: AssetCategory::Monster,
+            name: "vertical-gap-probe".to_owned(),
+            width: 8,
+            height: 24,
+            palette_rgb: vec![[0, 0, 0]; 16],
+            indices: indices.clone(),
+            origin: AssetOrigin::RtpRoot(0),
+            source_path: std::path::PathBuf::from("probe.png"),
+            source_sha256: "probe".to_owned(),
+        };
+        let mut tiles = Vec::new();
+        let mut chunks = Vec::new();
+        let encoded = encode_battle_sprite(&image, &indices, &mut tiles, &mut chunks).unwrap();
+
+        assert_eq!(encoded.chunks.len(), 1);
+        assert_eq!(encoded.chunks[0].height_tiles, 3);
+        assert_eq!(encoded.tile_count, 3);
+        assert!(tiles[0].iter().any(|byte| *byte != 0));
+        assert!(tiles[1].iter().all(|byte| *byte == 0));
+        assert!(tiles[2].iter().any(|byte| *byte != 0));
     }
 }

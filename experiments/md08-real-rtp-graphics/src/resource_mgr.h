@@ -148,17 +148,22 @@ u8 resource_md09_add_frame_tile_seen(
     u8 *seen,
     u16 seen_capacity
 );
-/* Validates uniform palette/no flips and reorders row-major inputs to VDP column-major patterns. */
+/* Trims transparent block edges, validates uniform palette/no flips, and packs VDP column-major patterns. */
 u8 resource_md09_pack_sprite_block(
     const Md09SpriteBlockTileRef row_major[16],
     Md09SpriteBlockTileRef column_major[16],
+    u8 *offset_x,
+    u8 *offset_y,
+    u8 *width_tiles,
+    u8 *height_tiles,
     u8 *palette_index
 );
-/* Appends one already-validated 4x4 block atomically; transparent slots become blank upload tiles. */
+/* Appends one validated trimmed block atomically; 0xFFFF marks transparent upload slots. */
 u8 resource_md09_append_sprite_block(
     const Md09SpriteBlockTileRef column_major[16],
+    u8 width_tiles,
+    u8 height_tiles,
     u16 *tile_indices,
-    u8 *blank_tiles,
     u16 *tile_count,
     u16 capacity
 );
@@ -199,6 +204,7 @@ u8 resource_md09_debug_layout_fits(void);
 void resource_md09_debug_record_frame(u16 frame_offset);
 u16 resource_md09_debug_max_frame(void);
 u16 resource_md09_debug_rendered_frames(void);
+u8 resource_md09_debug_packed_block_count(void);
 #endif
 /* Returns 1 for a resident opaque tile, 2 for a transparent tile, 0 if unavailable. */
 u8 resource_md09_uploaded_source_tile(
@@ -225,6 +231,10 @@ u8 resource_md09_uploaded_sprite_block(
     u8 block_x,
     u8 block_y,
     u16 vram_base,
+    u8 *offset_x,
+    u8 *offset_y,
+    u8 *width_tiles,
+    u8 *height_tiles,
     u16 *vram_tile,
     u8 *palette_index
 );

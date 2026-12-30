@@ -324,6 +324,7 @@ pub(crate) fn operation_supported_for_staging(operation: &Value) -> bool {
         Some(
             "database.animation.cell.scalar.replace"
                 | "database.animation.timing.scalar.replace"
+                | "database.animation.frame.sequence.replace"
                 | "database.enemy.battler_hue.replace"
                 | "database.battler_animation.speed.replace"
                 | "database.actor.battler_graphic.replace"
@@ -351,6 +352,7 @@ pub(crate) fn operation_requires_disposable_write_root(operation: &Value) -> boo
         Some(
             "database.animation.cell.scalar.replace"
                 | "database.animation.timing.scalar.replace"
+                | "database.animation.frame.sequence.replace"
                 | "database.enemy.battler_hue.replace"
                 | "database.battler_animation.speed.replace"
                 | "database.actor.battler_graphic.replace"

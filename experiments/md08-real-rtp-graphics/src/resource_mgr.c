@@ -1,5 +1,6 @@
 #include "resource_mgr.h"
 #include <string.h>
+#define MD09_BLANK_TILE_KEY 0xFFFFu
 #if !defined(MD08_RUNTIME_HOST_TEST)
 #include "../build/md09_runtime_assets.h"
 #define MD09_NO_ATLAS 0xFFFFu
@@ -7,19 +8,31 @@
 #define MD09_SPRITE_BLOCK_SIDE 4u
 #define MD09_SPRITE_BLOCK_TILES (MD09_SPRITE_BLOCK_SIDE * MD09_SPRITE_BLOCK_SIDE)
 #define MD09_FRAME_UPLOAD_CAPACITY (MD09_MAX_FRAME_UNIQUE_TILES ? MD09_MAX_FRAME_UNIQUE_TILES : 1u)
-#define MD09_FRAME_UPLOAD_BLOCK_CAPACITY ((MD09_MAX_FRAME_UNIQUE_TILES / MD09_SPRITE_BLOCK_TILES) + 1u)
+#define MD09_FRAME_UPLOAD_SCRATCH_BYTES (MD09_MAX_ATLAS_TILE_BYTES / MD_VRAM_TILE_BYTES)
 
 typedef struct {
     u16 cell_index;
-    u16 tile_offset;
+    u8 tile_offset;
     u8 block_x;
     u8 block_y;
+    u8 offset_x;
+    u8 offset_y;
+    u8 width_tiles;
+    u8 height_tiles;
     u8 palette_index;
 } Md09UploadedSpriteBlock;
 
+#define MD09_FRAME_UPLOAD_BLOCK_CAPACITY \
+    (MD09_FRAME_UPLOAD_SCRATCH_BYTES / sizeof(Md09UploadedSpriteBlock))
+
+typedef union {
+    u8 tile_seen[MD09_FRAME_UPLOAD_SCRATCH_BYTES];
+    Md09UploadedSpriteBlock sprite_blocks[MD09_FRAME_UPLOAD_BLOCK_CAPACITY];
+} Md09FrameUploadScratch;
+
 static u8 md09_cached_tiles[MD09_MAX_ATLAS_TILE_BYTES];
 static u8 md09_cached_refs[MD09_MAX_ATLAS_REF_BYTES];
-static u8 md09_frame_tile_seen[MD09_MAX_ATLAS_TILE_BYTES / MD_VRAM_TILE_BYTES];
+static Md09FrameUploadScratch md09_frame_upload_scratch;
 static u32 md09_frame_upload_staging[MD09_FRAME_UPLOAD_TILES_PER_CALL][8];
 static u16 md09_cached_atlas_index = MD09_NO_ATLAS;
 #ifdef QA_AUTODEMO
@@ -68,11 +81,14 @@ static struct {
     u16 tile_count;
     u16 upload_cursor;
     u16 tile_indices[MD09_FRAME_UPLOAD_CAPACITY];
-    u8 blank_tiles[MD09_FRAME_UPLOAD_CAPACITY];
-    Md09UploadedSpriteBlock sprite_blocks[MD09_FRAME_UPLOAD_BLOCK_CAPACITY];
     u8 sprite_block_count;
     u8 valid;
 } md09_frame_upload;
+#ifdef QA_AUTODEMO
+u8 resource_md09_debug_packed_block_count(void) {
+    return md09_frame_upload.sprite_block_count;
+}
+#endif
 #endif
 
 u8 resource_plan_explore_vram(
@@ -255,51 +271,72 @@ u8 resource_md09_add_frame_tile_seen(
 u8 resource_md09_pack_sprite_block(
     const Md09SpriteBlockTileRef row_major[16],
     Md09SpriteBlockTileRef column_major[16],
+    u8 *offset_x,
+    u8 *offset_y,
+    u8 *width_tiles,
+    u8 *height_tiles,
     u8 *palette_index
 ) {
-    if (!row_major || !column_major || !palette_index) return 0;
+    if (!row_major || !column_major || !offset_x || !offset_y || !width_tiles
+        || !height_tiles || !palette_index) return 0;
     Md09SpriteBlockTileRef packed[16];
     u8 palette = 0xFFu;
-    u8 opaque_count = 0;
-    for (u8 x = 0; x < 4u; x++) {
-        for (u8 y = 0; y < 4u; y++) {
+    u8 min_x = 4u, min_y = 4u, max_x = 0u, max_y = 0u;
+    u8 opaque_count = 0u;
+    for (u8 y = 0; y < 4u; y++) {
+        for (u8 x = 0; x < 4u; x++) {
             const Md09SpriteBlockTileRef *src = &row_major[(u16)y * 4u + x];
-            Md09SpriteBlockTileRef *dst = &packed[(u16)x * 4u + y];
-            if (src->opaque) {
-                if (src->palette_index >= 4u || src->flip_flags != 0u) return 0;
-                if (palette == 0xFFu) palette = src->palette_index;
-                else if (palette != src->palette_index) return 0;
-                *dst = *src;
-                opaque_count++;
-            } else {
-                *dst = (Md09SpriteBlockTileRef){ 0, 0, 0, 0 };
-            }
+            if (!src->opaque) continue;
+            if (src->opaque > 1u || src->palette_index >= 4u || src->flip_flags != 0u) return 0;
+            if (palette == 0xFFu) palette = src->palette_index;
+            else if (palette != src->palette_index) return 0;
+            if (x < min_x) min_x = x;
+            if (x > max_x) max_x = x;
+            if (y < min_y) min_y = y;
+            if (y > max_y) max_y = y;
+            opaque_count++;
         }
     }
     if (!opaque_count) return 0;
-    memcpy(column_major, packed, sizeof(packed));
+    u8 width = (u8)(max_x - min_x + 1u);
+    u8 height = (u8)(max_y - min_y + 1u);
+    memset(packed, 0, sizeof(packed));
+    for (u8 x = min_x; x <= max_x; x++) {
+        for (u8 y = min_y; y <= max_y; y++) {
+            const Md09SpriteBlockTileRef *src = &row_major[(u16)y * 4u + x];
+            packed[(u16)(x - min_x) * height + (y - min_y)] = src->opaque
+                ? *src : (Md09SpriteBlockTileRef){ 0, 0, 0, 0 };
+        }
+    }
+    memcpy(column_major, packed, (size_t)width * height * sizeof(packed[0]));
+    *offset_x = min_x;
+    *offset_y = min_y;
+    *width_tiles = width;
+    *height_tiles = height;
     *palette_index = palette;
     return 1;
 }
 
 u8 resource_md09_append_sprite_block(
     const Md09SpriteBlockTileRef column_major[16],
+    u8 width_tiles,
+    u8 height_tiles,
     u16 *tile_indices,
-    u8 *blank_tiles,
     u16 *tile_count,
     u16 capacity
 ) {
-    if (!column_major || !tile_indices || !blank_tiles || !tile_count || *tile_count > capacity
-        || (u32)*tile_count + 16u > capacity) return 0;
-    for (u8 i = 0; i < 16u; i++) {
+    if (!column_major || !tile_indices || !tile_count || width_tiles == 0u || width_tiles > 4u
+        || height_tiles == 0u || height_tiles > 4u || *tile_count > capacity
+        || (u32)*tile_count + (u32)width_tiles * height_tiles > capacity) return 0;
+    u8 tile_total = (u8)(width_tiles * height_tiles);
+    for (u8 i = 0; i < tile_total; i++) {
         if (column_major[i].opaque > 1u) return 0;
     }
     u16 start = *tile_count;
-    for (u8 i = 0; i < 16u; i++) {
-        tile_indices[start + i] = column_major[i].opaque ? column_major[i].tile_key : 0u;
-        blank_tiles[start + i] = (u8)!column_major[i].opaque;
+    for (u8 i = 0; i < tile_total; i++) {
+        tile_indices[start + i] = column_major[i].opaque ? column_major[i].tile_key : MD09_BLANK_TILE_KEY;
     }
-    *tile_count = (u16)(start + 16u);
+    *tile_count = (u16)(start + tile_total);
     return 1;
 }
 
@@ -637,35 +674,39 @@ static u8 resource_md09_pack_frame_sprite_blocks(
             for (u16 bx = 0; bx + MD09_SPRITE_BLOCK_SIDE <= cols; bx += MD09_SPRITE_BLOCK_SIDE) {
                 Md09SpriteBlockTileRef row_major[MD09_SPRITE_BLOCK_TILES];
                 Md09SpriteBlockTileRef column_major[MD09_SPRITE_BLOCK_TILES];
+                u8 offset_x = 0u, offset_y = 0u, width_tiles = 0u, height_tiles = 0u;
                 u8 palette_index = 0;
                 if (!resource_md09_read_sprite_block_tiles(&cell, (u8)bx, (u8)by, row_major)) return 0;
-                if (!resource_md09_pack_sprite_block(row_major, column_major, &palette_index)) continue;
+                if (!resource_md09_pack_sprite_block(
+                        row_major, column_major, &offset_x, &offset_y,
+                        &width_tiles, &height_tiles, &palette_index)) continue;
                 if (md09_frame_upload.sprite_block_count >= MD09_FRAME_UPLOAD_BLOCK_CAPACITY) {
                     md09_frame_upload.tile_count = base_tile_count;
                     md09_frame_upload.sprite_block_count = 0;
-                    memset(&md09_frame_upload.blank_tiles[base_tile_count], 0,
-                        (size_t)(capacity - base_tile_count) * sizeof(md09_frame_upload.blank_tiles[0]));
                     return 1;
                 }
                 u16 tile_offset = md09_frame_upload.tile_count;
                 if (!resource_md09_append_sprite_block(
                         column_major,
+                        width_tiles,
+                        height_tiles,
                         md09_frame_upload.tile_indices,
-                        md09_frame_upload.blank_tiles,
                         &md09_frame_upload.tile_count,
                         capacity)) {
                     md09_frame_upload.tile_count = base_tile_count;
                     md09_frame_upload.sprite_block_count = 0;
-                    memset(&md09_frame_upload.blank_tiles[base_tile_count], 0,
-                        (size_t)(capacity - base_tile_count) * sizeof(md09_frame_upload.blank_tiles[0]));
                     return 1;
                 }
-                Md09UploadedSpriteBlock *block =
-                    &md09_frame_upload.sprite_blocks[md09_frame_upload.sprite_block_count++];
+                Md09UploadedSpriteBlock *block = &md09_frame_upload_scratch.sprite_blocks[
+                    md09_frame_upload.sprite_block_count++];
                 block->cell_index = cell_index;
-                block->tile_offset = tile_offset;
+                block->tile_offset = (u8)tile_offset;
                 block->block_x = (u8)bx;
                 block->block_y = (u8)by;
+                block->offset_x = offset_x;
+                block->offset_y = offset_y;
+                block->width_tiles = width_tiles;
+                block->height_tiles = height_tiles;
                 block->palette_index = palette_index;
             }
         }
@@ -714,8 +755,7 @@ u8 resource_load_md09_frame_tiles(
         md09_frame_upload.tile_count = 0;
         md09_frame_upload.upload_cursor = 0;
         md09_frame_upload.sprite_block_count = 0;
-        memset(md09_frame_upload.blank_tiles, 0, sizeof(md09_frame_upload.blank_tiles));
-        memset(md09_frame_tile_seen, 0, sizeof(md09_frame_tile_seen));
+        memset(md09_frame_upload_scratch.tile_seen, 0, sizeof(md09_frame_upload_scratch.tile_seen));
         for (u16 i = 0; i < frame.cell_count; i++) {
             Md09CellInfo cell;
             if (!resource_md09_cell_info((u16)(frame.first_cell + i), &cell)) {
@@ -802,8 +842,8 @@ u8 resource_load_md09_frame_tiles(
                             md09_frame_upload.tile_indices,
                             &md09_frame_upload.tile_count,
                             capacity,
-                            md09_frame_tile_seen,
-                            (u16)sizeof(md09_frame_tile_seen)
+                            md09_frame_upload_scratch.tile_seen,
+                            (u16)sizeof(md09_frame_upload_scratch.tile_seen)
                         )) {
                         res->telemetry.md09_atlas_load_failed = 1;
 #ifdef QA_AUTODEMO
@@ -827,7 +867,7 @@ u8 resource_load_md09_frame_tiles(
         if (count > MD09_FRAME_UPLOAD_TILES_PER_CALL) count = MD09_FRAME_UPLOAD_TILES_PER_CALL;
         for (u16 i = 0; i < count; i++) {
             u16 upload_index = (u16)(md09_frame_upload.upload_cursor + i);
-            if (md09_frame_upload.blank_tiles[upload_index]) {
+            if (md09_frame_upload.tile_indices[upload_index] == MD09_BLANK_TILE_KEY) {
                 memset(md09_frame_upload_staging[i], 0, MD_VRAM_TILE_BYTES);
                 continue;
             }
@@ -935,17 +975,26 @@ u8 resource_md09_uploaded_sprite_block(
     u8 block_x,
     u8 block_y,
     u16 vram_base,
+    u8 *offset_x,
+    u8 *offset_y,
+    u8 *width_tiles,
+    u8 *height_tiles,
     u16 *vram_tile,
     u8 *palette_index
 ) {
 #if !defined(MD08_RUNTIME_HOST_TEST)
-    if (!vram_tile || !palette_index || !md09_frame_upload.valid
+    if (!offset_x || !offset_y || !width_tiles || !height_tiles || !vram_tile || !palette_index
+        || !md09_frame_upload.valid
         || md09_frame_upload.upload_cursor != md09_frame_upload.tile_count) return 0;
     for (u8 i = 0; i < md09_frame_upload.sprite_block_count; i++) {
-        const Md09UploadedSpriteBlock *block = &md09_frame_upload.sprite_blocks[i];
+        const Md09UploadedSpriteBlock *block = &md09_frame_upload_scratch.sprite_blocks[i];
         if (block->cell_index != cell_index || block->block_x != block_x || block->block_y != block_y) continue;
         u32 destination = (u32)vram_base + block->tile_offset;
         if (destination > 0xFFFFu) return 0;
+        *offset_x = block->offset_x;
+        *offset_y = block->offset_y;
+        *width_tiles = block->width_tiles;
+        *height_tiles = block->height_tiles;
         *vram_tile = (u16)destination;
         *palette_index = block->palette_index;
         return 1;
@@ -953,6 +1002,7 @@ u8 resource_md09_uploaded_sprite_block(
     return 0;
 #else
     (void)cell_index; (void)block_x; (void)block_y; (void)vram_base;
+    (void)offset_x; (void)offset_y; (void)width_tiles; (void)height_tiles;
     (void)vram_tile; (void)palette_index;
     return 0;
 #endif

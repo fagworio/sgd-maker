@@ -78,6 +78,20 @@ pub(super) fn bind_proposal_to_change_set(
                 && payload.get("replacement_value").and_then(Value::as_i64)
                     == Some(i64::from(*replacement_value))
         }
+        ExecutableOperation::ReplaceAnimationFrameSequence {
+            animation_id,
+            expected_frame_ids,
+            replacement_frame_ids,
+        } => {
+            proposal.get("kind").and_then(Value::as_str) == Some("animation_frame_sequence")
+                && payload.get("action").and_then(Value::as_str) == Some("replace_sequence")
+                && payload.get("animation_id").and_then(Value::as_u64)
+                    == Some(u64::from(*animation_id))
+                && payload.get("expected_frame_ids")
+                    == serde_json::to_value(expected_frame_ids).ok().as_ref()
+                && payload.get("replacement_frame_ids")
+                    == serde_json::to_value(replacement_frame_ids).ok().as_ref()
+        }
         ExecutableOperation::ReplaceActorName {
             actor_id,
             expected_name,

@@ -5649,6 +5649,17 @@ mod tests {
 
     #[test]
     fn staging_allowlist_includes_qa_actor_creation_and_rejects_other_operations() {
+        let frame_sequence = json!({
+            "operation": "database.animation.frame.sequence.replace",
+            "animation_id": 1,
+            "expected_frame_ids": [1, 2],
+            "replacement_frame_ids": [2, 1],
+            "preservation_verified": true,
+            "readback_verified": true
+        });
+        assert!(operation_supported_for_staging(&frame_sequence));
+        assert!(operation_requires_disposable_write_root(&frame_sequence));
+        assert!(!operation_allows_qa_automatic_approval(&frame_sequence));
         assert!(operation_supported_for_staging(&json!({
             "operation": "database.animation.cell.scalar.replace"
         })));
@@ -5770,6 +5781,77 @@ mod tests {
         assert!(
             change_set_validator()
                 .iter_errors(&invalid)
+                .next()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn animation_frame_sequence_changeset_schema_is_bounded_and_not_qa_automatic() {
+        let valid = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.animation.frame.sequence.replace",
+                "animation_id": 1,
+                "expected_frame_ids": [1, 2, 3],
+                "replacement_frame_ids": [2, 3, 1]
+            }]
+        });
+        assert!(change_set_validator().iter_errors(&valid).next().is_none());
+        assert!(operation_supported_for_staging(&valid["operations"][0]));
+        assert!(operation_requires_disposable_write_root(
+            &valid["operations"][0]
+        ));
+        assert!(!operation_allows_qa_automatic_approval(
+            &valid["operations"][0]
+        ));
+
+        let mut duplicate = valid.clone();
+        duplicate["operations"][0]["replacement_frame_ids"] = json!([2, 2, 1]);
+        assert!(
+            change_set_validator()
+                .iter_errors(&duplicate)
+                .next()
+                .is_some()
+        );
+        let mut too_many = valid;
+        too_many["operations"][0]["expected_frame_ids"] = json!((1..=1001).collect::<Vec<_>>());
+        assert!(
+            change_set_validator()
+                .iter_errors(&too_many)
+                .next()
+                .is_some()
+        );
+
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "animation_frame_sequence",
+            "title": "Reordenar frames da magia",
+            "summary": "Reordenar conteúdo de frames mantendo os IDs de slot existentes.",
+            "evidence": [],
+            "proposal": {
+                "action": "replace_sequence",
+                "animation_id": 1,
+                "expected_frame_ids": [1, 2],
+                "replacement_frame_ids": [2, 1]
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        let mut duplicate_proposal = proposal;
+        duplicate_proposal["proposal"]["replacement_frame_ids"] = json!([2, 2]);
+        assert!(
+            proposal_validator()
+                .iter_errors(&duplicate_proposal)
                 .next()
                 .is_some()
         );

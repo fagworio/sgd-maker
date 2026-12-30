@@ -10,7 +10,7 @@ pub mod troop;
 
 pub use animation::{
     AnimationCellScalar, AnimationTimingScalar, replace_animation_cell_scalar,
-    replace_animation_timing_scalar,
+    replace_animation_frame_sequence, replace_animation_timing_scalar,
 };
 pub use attribute::{
     ATTRIBUTE_DEFAULT_PROFILE, MAX_ATTRIBUTE_COUNT, MAX_ATTRIBUTE_NAME_BYTES, MAX_ATTRIBUTE_RATE,

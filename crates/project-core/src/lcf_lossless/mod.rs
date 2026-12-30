@@ -33,9 +33,9 @@ pub use database::{
     append_database_troop, database_attribute_record_count, database_class_record_count,
     database_enemy_record_count, database_item_record_count, database_skill_record_count,
     database_state_record_count, database_troop_record_count, replace_actor_battler_animation,
-    replace_animation_cell_scalar, replace_animation_timing_scalar,
-    replace_battler_animation_speed, replace_enemy_battler_hue, replace_item_weapon_animation_id,
-    validate_class_parameter_curves,
+    replace_animation_cell_scalar, replace_animation_frame_sequence,
+    replace_animation_timing_scalar, replace_battler_animation_speed, replace_enemy_battler_hue,
+    replace_item_weapon_animation_id, validate_class_parameter_curves,
 };
 pub use ldb::{
     ActorInitialEquipment, ActorParameterCurves, ActorSkillLearning, DatabaseActorGraphic,
@@ -234,9 +234,15 @@ pub(crate) mod tests {
             chunk(0x01, &cells),
             chunk(0x7d, b"frame-extension-preserve-me"),
         ]);
-        let mut frames = encode_varint(1);
+        let frame2 = object(&[
+            chunk(0x02, b"second-frame-payload"),
+            chunk(0x7d, b"second-frame-extension-preserve-me"),
+        ]);
+        let mut frames = encode_varint(2);
         frames.extend(encode_varint(1));
         frames.extend(frame);
+        frames.extend(encode_varint(2));
+        frames.extend(frame2);
         let sound = object(&[
             chunk(0x01, b"QA SE"),
             chunk(0x03, &encode_varint(80)),
@@ -474,6 +480,49 @@ pub(crate) mod tests {
             replace_animation_cell_scalar(&original, 1, 2, 1, AnimationCellScalar::X, 10, 12)
                 .unwrap_err();
         assert_eq!(missing.code, "target_record_not_found");
+    }
+
+    #[test]
+    fn animation_frame_sequence_reorders_opaque_records_and_preserves_unknown_chunks() {
+        let original = ldb_animation_fixture();
+        let before = lcf_audit::audit_bytes(&original);
+        let first_frame_path = "Database.animations[id=1].Animation.frames[id=1].AnimationFrame";
+        let second_frame_path = "Database.animations[id=1].Animation.frames[id=2].AnimationFrame";
+        let first = unique_chunk(&before, &format!("{first_frame_path}.cells")).unwrap();
+        let second = unique_chunk(&before, &format!("{second_frame_path}.unknown_0x2")).unwrap();
+        let first_payload = &original[first.payload_offset..first.payload_offset + first.size];
+        let second_payload = &original[second.payload_offset..second.payload_offset + second.size];
+
+        let rewritten = replace_animation_frame_sequence(&original, 1, &[1, 2], &[2, 1]).unwrap();
+        let after = lcf_audit::audit_bytes(&rewritten);
+        assert_eq!(after.status, "ok");
+        let moved_second = unique_chunk(
+            &after,
+            "Database.animations[id=1].Animation.frames[id=1].AnimationFrame.unknown_0x2",
+        )
+        .unwrap();
+        let moved_first = unique_chunk(
+            &after,
+            "Database.animations[id=1].Animation.frames[id=2].AnimationFrame.cells",
+        )
+        .unwrap();
+        assert_eq!(
+            &rewritten
+                [moved_second.payload_offset..moved_second.payload_offset + moved_second.size],
+            second_payload
+        );
+        assert_eq!(
+            &rewritten[moved_first.payload_offset..moved_first.payload_offset + moved_first.size],
+            first_payload
+        );
+
+        assert_eq!(
+            replace_animation_frame_sequence(&rewritten, 1, &[1, 2], &[1, 2]).unwrap(),
+            rewritten
+        );
+        assert!(replace_animation_frame_sequence(&original, 1, &[2, 1], &[1, 2]).is_err());
+        assert!(replace_animation_frame_sequence(&original, 1, &[1, 2], &[1, 1]).is_err());
+        assert!(replace_animation_frame_sequence(&original, 1, &[1, 2], &[1, 3]).is_err());
     }
 
     #[test]

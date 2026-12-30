@@ -1705,9 +1705,12 @@ mod tests {
         cells.extend(animation_lcf_varint(1));
         cells.extend(cell);
         let frame = animation_lcf_object(&[animation_lcf_chunk(0x01, &cells)]);
-        let mut frames = animation_lcf_varint(1);
+        let frame2 = animation_lcf_object(&[animation_lcf_chunk(0x7d, b"second-frame-extension")]);
+        let mut frames = animation_lcf_varint(2);
         frames.extend(animation_lcf_varint(1));
         frames.extend(frame);
+        frames.extend(animation_lcf_varint(2));
+        frames.extend(frame2);
         let sound = animation_lcf_object(&[
             animation_lcf_chunk(0x01, b"QA SE"),
             animation_lcf_chunk(0x03, &animation_lcf_varint(80)),
@@ -1975,6 +1978,51 @@ mod tests {
                 .unwrap_err()
                 .code,
             "source_operation_mismatch"
+        );
+    }
+
+    #[test]
+    fn animation_frame_sequence_transaction_recomputes_exact_planned_ldb() {
+        let before = animation_lcf_fixture();
+        let after = sgd_maker_project_core::lcf_lossless::replace_animation_frame_sequence(
+            &before,
+            1,
+            &[1, 2],
+            &[2, 1],
+        )
+        .unwrap();
+        let operation = serde_json::json!({
+            "operation": "database.animation.frame.sequence.replace",
+            "animation_id": 1,
+            "expected_frame_ids": [1, 2],
+            "replacement_frame_ids": [2, 1],
+            "preservation_verified": true,
+            "readback_verified": true
+        });
+        assert!(ensure_supported_operation(&operation).is_ok());
+        assert!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &after).is_ok()
+        );
+
+        let mut tampered = operation.clone();
+        tampered["replacement_frame_ids"] = serde_json::json!([1, 1]);
+        assert_eq!(
+            ensure_supported_operation(&tampered).unwrap_err().code,
+            "operation_invalid"
+        );
+        assert_eq!(
+            validate_planned_operation_bytes("Map0001.lmu", &operation, &before, &after)
+                .unwrap_err()
+                .code,
+            "source_operation_mismatch"
+        );
+        let mut modified_after = after.clone();
+        *modified_after.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &modified_after)
+                .unwrap_err()
+                .code,
+            "planned_operation_mismatch"
         );
     }
 

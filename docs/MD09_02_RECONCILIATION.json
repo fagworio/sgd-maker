@@ -1,10 +1,10 @@
 {
   "schema_version": "sgd.md09_02_reconciliation.v1",
   "date": "2026-12-30",
-  "baseline_commit": "008b3a2d2b90dc273f748022e405077bad3090e6",
-  "branch": "feat/md09-animation-compiler",
-  "worktree": "/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler",
-  "qa_host_write_capability": "HOST_APPROVAL_UNVERIFIED (doctor mcp-qa confirms sgd-maker-r03-qa declared in ~/.codex/config.toml with project/staging OK, but 0 active sgd-maker-r03-qa processes and Antigravity host only mounts read-only migrated-settings_sgd-maker)",
+  "baseline_commit": "b9c6440852e33fea5fe1e44d73e02720b341c867",
+  "branch": "feat/md09-vdp-resume",
+  "worktree": "/home/joaofagner/workfolder/sgd-maker-md09-vdp-resume",
+  "qa_host_write_capability": "HOST_APPROVAL_UNVERIFIED (doctor mcp-qa: process_count=0; active catalog, host config, transport, and effective host policy remain UNVERIFIED)",
   "tools_verified": {
     "wine": "/usr/bin/wine",
     "xdotool": "/usr/bin/xdotool",
@@ -45,7 +45,7 @@
       "id": "A2",
       "component": "transforms_timings_and_battle2",
       "status": "IN_PROGRESS",
-      "next_action": "Fix the reproduced Poison Breath E4 SAT budget failure without relaxing hardware limits; validate total composition, then validate a real Battle2 asset/runtime case and compare RPG_RT with BlastEm",
+      "next_action": "Move enough Poison pixels off the sprite plane with proven visual equivalence, resolve scanline count/pixel failures without relaxing limits, replay full Poison/Pollen timelines, then validate a real Battle2 asset/runtime case against RPG_RT",
       "current_evidence": {
         "manifest_sha256": "e85ee2c13b6fe662bf9fe038fc1822b815c52619404eb873135130901682ece5",
         "unique_transform_tiles": 13859,
@@ -59,7 +59,41 @@
           "error": "MD09_ERR_SAT_BUDGET",
           "qa_overlay_rom_sha256": "665efcbc122e8d75d15d76ddad2fa1f63cdbf38f9a4e116cacaf2a4267d53291"
         },
-        "production_rom_sha256": "408e068cbf5116171f7127ae786403747a0ea151645e9222b5795fea91323d46",
+        "row_rect_packing_attempt": {
+          "status": "REPRODUCED_FAIL",
+          "capture": "/tmp/md09-row-run-poison-t5.png",
+          "capture_sha256": "975c42893e12cd29b6bf0da37895430e48b40285c02d84714bcad0f9b911c3cc",
+          "first_failure": "y=80; 18 base + 3 effect sprites = 21 (limit 20); 272+64 = 336 px (limit 320)",
+          "enemy_tiles_before_after": [2077, 1401],
+          "enemy_chunks_before_after": [172, 277]
+        },
+        "bg_a_sparse_plane_attempt": {
+          "status": "REJECTED_VISUAL_FAIL",
+          "probe": "Pollen/Animation 26, skill index 10",
+          "candidate_rom_sha256": "572e93479cfa224fa29adbe66c7ff025825765e3a3b5c36243c7669d1a677dfc",
+          "black_capture": "experiments/md08-real-rtp-graphics/out/captures/md09-bgplane-pollen-debug.png",
+          "black_capture_sha256": "0f47b29ab7f7c28215d5a62f989e3e259ef7c55964e37802a2005c24a963d8c9",
+          "disposition": "candidate reverted; do not use BG_A without isolating transparent blank-entry and VDP ordering behavior",
+          "sprite_path_rebuild_rom_sha256": "730070808e4207f84e2b987fa5e0f237f782fdf7ab39c9cab30f4c526c98c29b",
+          "sprite_path_capture": "experiments/md08-real-rtp-graphics/out/captures/md09-no-plane-rebuild.png",
+          "sprite_path_capture_sha256": "4c08b0b49f4d2e1f3fc8eb1c520a23bb4696193a3d4e24f61ad901445dc2f5db",
+          "sprite_path_overlay": "Pollen/Animation 26, F5, R1, E0; VDP B47 E8 T55"
+        },
+        "vertical_gap_sprite_packing": {
+          "status": "PARTIAL_IMPROVEMENT_POISON_STILL_FAILS",
+          "rule": "allow one transparent tile row inside a vertical sprite rectangle; keep horizontal width fixed",
+          "enemy_tiles_before_after": [1401, 1465],
+          "enemy_chunks_before_after": [277, 259],
+          "pollen_rom_sha256": "61b3fd5742911894624caad49185b36dd18bd200db172c4ee800ce39e237c1f0",
+          "pollen_capture": "experiments/md08-real-rtp-graphics/out/captures/md09-vertical-gap-pollen.png",
+          "pollen_capture_sha256": "0427f275b6154e79d25cefa7743c720fd0b35f9a23bbadf01ea936e0b85388f8",
+          "pollen_overlay": "Animation 26 F4 R1 E0; VDP B45 E8 T53",
+          "poison_rom_sha256": "9215e72ac7896f455323b240da691dd69697dae5f7f0e414783035498589bbc1",
+          "poison_failing_capture": "experiments/md08-real-rtp-graphics/out/captures/md09-poison-vertical-gap-t1.png",
+          "poison_failing_capture_sha256": "24068047d4857de61dc4a52ad553eacdfc175b21415d38dcffcccdaa7fe112bb",
+          "poison_overlay": "Animation 24 F4 R0 E5; scanline y=80, 18 base + 3 effects = 21 sprites, 272 + 64 = 336 px; limits 20/320"
+        },
+        "production_rom_sha256": "137450a4805b7a2592c4365004372e5c36b046d1795c3a507ae1048bab38d5db",
         "production_rom_bytes": 3407872
       }
     },
@@ -67,7 +101,16 @@
       "id": "LAB-A..K",
       "component": "editor_lossless_roundtrip",
       "status": "PARTIAL",
-      "next_action": "E/F/G/J have PASS receipts and K has compiler-negative evidence; A/B/C/H/I have typed adapters but still need dedicated live apply/readback/undo, while D needs an adapter. The dedicated QA MCP host is currently unavailable."
+      "next_action": "E/F/G/J retain historical PASS receipts and K has compiler-negative evidence; A/B/C/D/H/I adapters are implemented but still need authorized live apply/readback/undo. LAB-D sequence adapter has static test evidence only. The dedicated QA MCP host is currently unavailable."
+    },
+    {
+      "id": "LAB-D",
+      "component": "animation_frame_sequence_adapter",
+      "status": "ADAPTER_IMPLEMENTED_NOT_HOMOLOGATED",
+      "operation": "database.animation.frame.sequence.replace",
+      "qa_automatic_allowed": false,
+      "evidence": "Lossless CAS permutation, exact proposal binding, schema validation, transaction recomputation, unknown chunk preservation; cargo workspace tests and clippy passed.",
+      "next_action": "Use a verified dedicated QA host on a marked disposable fixture; apply/readback/undo, then confirm RPG_RT/BlastEm sequence behavior"
     },
     {
       "id": "LAB-L",

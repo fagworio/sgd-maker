@@ -1,9 +1,19 @@
 # MD09.02 — Reconciliação de Baseline e Lacunas (`sgd-maker26.md` R0)
 
+## Estado corrente — 2026-12-30
+
+- Worktree atual: `feat/md09-vdp-resume@b9c6440852e33fea5fe1e44d73e02720b341c867`; veja o addendum do handoff para as mudanças WIP e os comandos executados.
+- LAB-D tem adapter tipado estático `database.animation.frame.sequence.replace`, com CAS, preservação opaca dos frames, proposal binding, schema MCP e recomputação independente. Continua `NOT_RUN`/`ADAPTER_IMPLEMENTED_STATIC_NOT_HOMOLOGATED`; sem transação de editor/runtime.
+- Poison Breath agora falha no orçamento global de scanline em y=80 com 21 sprites/336 px (limites 20/320). O packing retangular reduziu tiles de 2.077 para 1.401 mas não corrigiu o orçamento. Não promover A2.
+- Novo empacotamento vertical com uma linha vazia transparente reduziu os chunks 277→259 (+64 tiles); Pollen registra `B45 E8 T53`/`E0`, enquanto Poison continua `E5`, 21 sprites/336 px. Duas builds de produção ficaram idênticas (`137450a4805b7a2592c4365004372e5c36b046d1795c3a507ae1048bab38d5db`).
+- Uma tentativa de compositor esparso em BG_A para Pollen/Animation 26 produziu quadro totalmente preto no BlastEm; foi removida. A ROM reconstruída pelo caminho de sprites voltou a mostrar a batalha (`VDP B47 E8 T55`, `F5 R1 E0`). Evidência e hashes estão em `MD09_02_RECONCILIATION.json`; esse teste não resolve Poison nem valida paridade RM2K3.
+- `cargo fmt --all -- --check`, `cargo test --workspace` e `cargo clippy --workspace --all-targets -- -D warnings` passaram nesta revisão. Host QA repetido: `process_count=0`, `HOST_APPROVAL_UNVERIFIED`; sem apply/readback/undo.
+- Pontos anotados pelo usuário continuam como verificações pendentes: confirmar se a animação de magia invade a HUD, se as faixas pretas da HUD deveriam revelar o backdrop como no RPG Maker 2003 e terminar o menu de batalha. Não há comparação pareada que confirme ou descarte essas diferenças. `MENU.09=PARTIAL` permanece.
+
 ## Interrupção e estado do experimento VDP (2026-12-30)
 
 - Worktree `feat/md09-vdp-resume` contém experimento não homologado de empacotamento de tiles 4×4 e testes unitários. O build passou, mas a captura BlastEm/Xvfb ficou preta ou não utilizável; não há evidência de correção em runtime. A seleção de skill QA foi restaurada para Pollen.
-- Poison Breath continua com bug SAT aberto; validar contagem da lista de efeito separada do orçamento de composição global. LAB-D segue sem adapter; os outros estados são os do `MD09_LAB_RESULTS.json`. Host QA dedicado precisa estar efetivamente ativo para os gates transacionais.
+- O histórico abaixo registrava Poison como bug SAT e LAB-D sem adapter. O diagnóstico mais recente é scanline y=80 (21 sprites/336 px); LAB-D já tem adapter estático, mas segue sem homologação. Consulte o estado corrente acima e `MD09_LAB_RESULTS.json`.
 - Detalhes, resultados exatos e sequência de retomada: `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`, seção “Interrupção solicitada — experimento de agrupamento VDP”.
 
 ## Retomada atual — orçamento de variante e build (2026-12-30)
@@ -26,5 +36,5 @@
 | `MD09.02-UI1..UI4` | `IN_PROGRESS` | Implementar `BATTLE_GLOBAL_MENU` (`Fight/Auto/Escape` via `IrTerms`), propagação real de `troop_id`/party, inventário unificado e capturas limpas `RPG_RT` × `BlastEm` |
 | `MD09.02-A1` | `IN_PROGRESS` | Ligar/verificar o orçamento global no conjunto composto (heróis + monstros + cursor + efeitos) e emitir `MD09_COMPOSITION_BUDGET_REPORT.json` |
 | `MD09.02-A2` | `IN_PROGRESS` | Poison Breath/Animation 24 falha reproduzivelmente em F2 com E4=`MD09_ERR_SAT_BUDGET` para três alvos; corrigir agrupamento de tiles preservando semântica e validar composição global. Ainda validar Battle2 com asset real e executar comparação `RPG_RT` × BlastEm/Test Play. O high-index transform e os probes estão evidenciados em `MD09_TRANSFORM_BUDGET_EVIDENCE.json`. |
-| `MD09.02-LAB` | `PARTIAL` (`E/F/G/J PASS`, `K COMPILER_NEGATIVE_PASS`, `L PASS`, `A/B/C/D/H/I NOT_RUN`) | A/B/C/H/I têm adapters mas falta live apply/readback/undo; D ainda não tem adapter. Host QA de escrita está indisponível; não reclassificar recibos históricos. |
+| `MD09.02-LAB` | `PARTIAL` (`E/F/G/J PASS`, `K COMPILER_NEGATIVE_PASS`, `L PASS`, `A/B/C/D/H/I NOT_RUN`) | A/B/C/D/H/I têm adapters, mas falta live apply/readback/undo. D só tem evidência estática. Host QA de escrita está indisponível; não reclassificar recibos históricos. |
 | `MD09.02-GATE` | `IN_PROGRESS` | Rust/C/Python, builds determinísticos e Drive foram executados nesta retomada; ainda falta auditoria funcional completa, paridade RPG_RT, Poison Breath, host QA e os laboratórios pendentes. |

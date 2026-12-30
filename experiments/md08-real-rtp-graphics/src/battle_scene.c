@@ -4,6 +4,18 @@
 #include "resource_mgr.h"
 #include "ui_renderer.h"
 
+#ifdef QA_OVERLAY
+static u8 md09_qa_failure_scanline_sprites;
+static u16 md09_qa_failure_scanline_pixels;
+static u8 md09_qa_failure_scanline_y;
+static u8 md09_qa_failure_scanline_base;
+static u8 md09_qa_failure_scanline_effect;
+static u16 md09_qa_failure_scanline_base_pixels;
+static u16 md09_qa_failure_scanline_effect_pixels;
+static u8 md09_qa_base_sprite_count;
+static char md09_qa_failure_widths[32];
+#endif
+
 u8 battle_scene_resolve_troop_index(
     u16 req_troop_ldb_id,
     const Md05TroopSpec *troops,
@@ -220,7 +232,46 @@ u8 battle_scene_md09_global_scanline_budget_fits(
             if (oy0 <= y0 && oy1 > y0) {
                 overlap++;
                 pixels = (u16)(pixels + (u16)all_sprites[j].width_tiles * 8u);
-                if (overlap > max_per_scanline || pixels > max_pixels_per_scanline) return 0;
+                if (overlap > max_per_scanline || pixels > max_pixels_per_scanline) {
+#ifdef QA_OVERLAY
+                    md09_qa_failure_scanline_sprites = overlap;
+                    md09_qa_failure_scanline_pixels = pixels;
+                    md09_qa_failure_scanline_y = (u8)y0;
+                    md09_qa_failure_scanline_base = 0;
+                    md09_qa_failure_scanline_effect = 0;
+                    md09_qa_failure_scanline_base_pixels = 0;
+                    md09_qa_failure_scanline_effect_pixels = 0;
+                    u8 width_cursor = 0;
+                    md09_qa_failure_widths[width_cursor++] = 'B';
+                    for (u8 k = 0; k < count; k++) {
+                        s16 ky0 = all_sprites[k].y;
+                        s16 ky1 = (s16)(ky0 + (s16)all_sprites[k].height_tiles * 8);
+                        if (ky0 <= y0 && ky1 > y0) {
+                            if (k == md09_qa_base_sprite_count
+                                && width_cursor < (u8)(sizeof(md09_qa_failure_widths) - 1u)) {
+                                md09_qa_failure_widths[width_cursor++] = 'E';
+                            }
+                            if (width_cursor < (u8)(sizeof(md09_qa_failure_widths) - 1u)) {
+                                md09_qa_failure_widths[width_cursor++] = (char)(
+                                    '0' + all_sprites[k].width_tiles);
+                            }
+                            if (k < md09_qa_base_sprite_count) {
+                                md09_qa_failure_scanline_base++;
+                                md09_qa_failure_scanline_base_pixels = (u16)(
+                                    md09_qa_failure_scanline_base_pixels
+                                    + (u16)all_sprites[k].width_tiles * 8u);
+                            } else {
+                                md09_qa_failure_scanline_effect++;
+                                md09_qa_failure_scanline_effect_pixels = (u16)(
+                                    md09_qa_failure_scanline_effect_pixels
+                                    + (u16)all_sprites[k].width_tiles * 8u);
+                            }
+                        }
+                    }
+                    md09_qa_failure_widths[width_cursor] = '\0';
+#endif
+                    return 0;
+                }
             }
         }
     }
@@ -311,7 +362,6 @@ u16 battle_scene_md09_flash_color(
 static Md09SpriteTile md09_animation_sprite_tiles[MD09_SPRITE_TILE_LIMIT];
 static u8 md09_animation_sprite_count;
 #ifdef QA_OVERLAY
-static u8 md09_qa_base_sprite_count;
 static u8 md09_qa_effect_sprite_count;
 static u8 md09_qa_composed_sprite_count;
 #endif
@@ -478,6 +528,14 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
 
     md09_animation_sprite_count = 0;
 #ifdef QA_OVERLAY
+    md09_qa_failure_scanline_sprites = 0;
+    md09_qa_failure_scanline_pixels = 0;
+    md09_qa_failure_scanline_y = 0;
+    md09_qa_failure_scanline_base = 0;
+    md09_qa_failure_scanline_effect = 0;
+    md09_qa_failure_scanline_base_pixels = 0;
+    md09_qa_failure_scanline_effect_pixels = 0;
+    md09_qa_failure_widths[0] = '\0';
     md09_qa_effect_sprite_count = 0;
 #endif
     for (u8 instance = 0; instance < instance_count; instance++) {
@@ -507,21 +565,22 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
             for (u16 by = 0; by + 4u <= rows; by += 4u) {
                 for (u16 bx = 0; bx + 4u <= cols; bx += 4u) {
                     u16 vram_tile;
-                    u8 palette_index;
+                    u8 palette_index, packed_x, packed_y, width_tiles, height_tiles;
                     if (!resource_md09_uploaded_sprite_block(
                             cell_index, (u8)bx, (u8)by,
                             rt->resources.md09_animation_vram_tile,
+                            &packed_x, &packed_y, &width_tiles, &height_tiles,
                             &vram_tile, &palette_index)) continue;
-                    s16 px = (s16)(cell_x + (s16)bx * 8);
-                    s16 py = (s16)(cell_y + (s16)by * 8);
-                    if (px <= -32 || px >= MD_VIEW_W_PX
-                        || py <= -32 || py >= MD_BATTLE_FIELD_H_PX) continue;
+                    s16 px = (s16)(cell_x + (s16)(bx + packed_x) * 8);
+                    s16 py = (s16)(cell_y + (s16)(by + packed_y) * 8);
+                    if (px <= (s16)(-(s16)width_tiles * 8) || px >= MD_VIEW_W_PX
+                        || py <= (s16)(-(s16)height_tiles * 8) || py >= MD_BATTLE_FIELD_H_PX) continue;
                     Md09SpriteTile placement = {
                         .x = px,
                         .y = py,
                         .vram_tile = vram_tile,
-                        .width_tiles = 4,
-                        .height_tiles = 4,
+                        .width_tiles = width_tiles,
+                        .height_tiles = height_tiles,
                         .palette_index = palette_index,
                         .flip_flags = 0,
                         .priority = 1,
@@ -534,10 +593,11 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
             for (u8 y = 0; y < rows; y++) {
                 for (u8 x = 0; x < cols; x++) {
                     u16 grouped_vram_tile;
-                    u8 grouped_palette;
+                    u8 grouped_palette, packed_x, packed_y, width_tiles, height_tiles;
                     if (resource_md09_uploaded_sprite_block(
                             cell_index, (u8)(x & 0xFCu), (u8)(y & 0xFCu),
                             rt->resources.md09_animation_vram_tile,
+                            &packed_x, &packed_y, &width_tiles, &height_tiles,
                             &grouped_vram_tile, &grouped_palette)) continue;
                     s16 px = (s16)(cell_x + (s16)x * 8);
                     s16 py = (s16)(cell_y + (s16)y * 8);
@@ -810,7 +870,6 @@ static void render_battle_sprites(RuntimeState *rt) {
     u8 base_count = vdp_count;
 #ifdef QA_OVERLAY
     md09_qa_base_sprite_count = base_count;
-    md09_qa_effect_sprite_count = md09_animation_sprite_count;
     md09_qa_composed_sprite_count = base_count;
 #endif
     if (rt->resources.md09_frame_rendered && md09_animation_sprite_count > 0u) {
@@ -1352,29 +1411,36 @@ u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
     }
     render_battle_ui(rt);
 #ifdef QA_OVERLAY
-    char qa_frame[40];
-    char qa_budget[32];
+    char qa_frame[48];
+    char qa_budget[40];
     sprintf(qa_frame, "QA L%u/%u FIT%u C%u", resource_md09_debug_layout_end(),
         resource_md09_debug_layout_limit(), resource_md09_debug_layout_fits(),
         rt->resources.md09_animation_vram_capacity);
-    VDP_drawTextBG(WINDOW, qa_frame, 1, 21);
+    VDP_drawTextBG(WINDOW, md09_qa_failure_widths[0] ? md09_qa_failure_widths : qa_frame, 1, 21);
     sprintf(qa_budget, "VDP B%u E%u T%u", md09_qa_base_sprite_count,
         md09_qa_effect_sprite_count, md09_qa_composed_sprite_count);
     VDP_drawTextBG(WINDOW, qa_budget, 1, 22);
+    sprintf(qa_budget, "FAIL Y%u B%u/%u E%u/%u", md09_qa_failure_scanline_y,
+        md09_qa_failure_scanline_base, md09_qa_failure_scanline_base_pixels,
+        md09_qa_failure_scanline_effect, md09_qa_failure_scanline_effect_pixels);
+    VDP_drawTextBG(WINDOW, qa_budget, 1, 26);
     u8 qa_error = rt->resources.telemetry.md09_last_error;
     if (qa_error == MD09_ERR_NONE) {
         if (rt->resources.telemetry.md09_atlas_load_failed) qa_error = MD09_ERR_ATLAS_VRAM;
         else if (rt->resources.telemetry.md09_sprite_budget_exceeded) qa_error = MD09_ERR_SAT_BUDGET;
     }
     if (rt->resources.md09_playing_animation_id == 0xFFFFu) {
-        sprintf(qa_frame, "AN:NONE F:NONE R%u E%u M%u N%u",
+        sprintf(qa_frame, "AN:NONE F:NONE R%u E%u M%u N%u P%u S%u/%u",
             rt->resources.md09_frame_rendered, qa_error,
-            resource_md09_debug_max_frame(), resource_md09_debug_rendered_frames());
+            resource_md09_debug_max_frame(), resource_md09_debug_rendered_frames(),
+            resource_md09_debug_packed_block_count(), md09_qa_failure_scanline_sprites,
+            md09_qa_failure_scanline_pixels);
     } else {
-        sprintf(qa_frame, "AN%u F%u R%u E%u M%u N%u", rt->resources.md09_playing_animation_id,
+        sprintf(qa_frame, "AN%u F%u R%u E%u M%u N%u P%u S%u/%u", rt->resources.md09_playing_animation_id,
             rt->resources.md09_rendered_frame_offset, rt->resources.md09_frame_rendered,
             qa_error, resource_md09_debug_max_frame(),
-            resource_md09_debug_rendered_frames());
+            resource_md09_debug_rendered_frames(), resource_md09_debug_packed_block_count(),
+            md09_qa_failure_scanline_sprites, md09_qa_failure_scanline_pixels);
     }
     VDP_drawTextBG(WINDOW, qa_frame, 1, 27);
 #endif

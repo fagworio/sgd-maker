@@ -1097,6 +1097,7 @@ impl ProjectSession {
                 | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
                 | ExecutableOperation::ReplaceAnimationTimingScalar { .. }
                 | ExecutableOperation::ReplaceAnimationCellScalar { .. }
+                | ExecutableOperation::ReplaceAnimationFrameSequence { .. }
                 | ExecutableOperation::CreateActor { .. }
                 | ExecutableOperation::CreateSkill { .. }
                 | ExecutableOperation::CreateItem(_)

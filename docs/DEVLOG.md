@@ -1,3 +1,28 @@
+## 2026-12-30 — Observações do usuário: HUD e menu de batalha (verificação pendente)
+
+- Na imagem anexada da batalha BlastEm, o usuário observou que uma animação de magia parece sobrepor a HUD e que áreas pretas dos painéis escondem o background; pediu que a comparação/correção seja registrada para uma tarefa própria.
+- O histórico contém um registro de `skill_id=15` executado em combate pelo `RPG_RT.exe` (seção R10.12), mas não uma captura pareada da mesma animação e composição da HUD. Isso não confirma nem refuta a observação.
+- Comparar HUD, transparência, prioridade da animação e fundo em estados equivalentes no RPG Maker 2003 e BlastEm. `MENU.09` consta como `PARTIAL` no handoff; revisar os critérios restantes. Nenhum status foi promovido nesta nota.
+
+## 2026-12-30 — Retomada MD09.02: scratch e scanline Poison (IN_PROGRESS)
+
+- Em `feat/md09-vdp-resume`, compactada a memória temporária do compositor com união do bitmap de tiles vistos e a tabela de blocos (capacidade 80; máximo geométrico de manifesto 72). Pollen voltou a renderizar no BlastEm; a associação com a pegada de memória é reproduzível, mas o mecanismo exato ainda não foi provado.
+- Instrumentação QA de Poison Breath localizou `E5=MD09_ERR_SCANLINE`: y=104, 11 sprites-base + 3 do efeito, 328 pixels frente ao limite de 320. A captura está acima da HUD; não explica a observação do usuário sobre HUD.
+- ROM do diagnóstico SHA-256 `47db04e8f2db4086aa46503ce5a479b5cd1e5207829ea19454498077629fcbb2`; captura `/tmp/md09-resume-union-poison-diagnostic-v2.png`, SHA-256 `e1f15bf93d68c59507fb1f67d2814aa8c594f6c35cc06b4651f6291599d5c8ce`.
+- `make test TEST_OUT_DIR=/tmp/md09-continuation-tests` passou (4 binários C/runtime + 14 testes Python). Build QA overlay com `main.c` restaurado ao slot 10 gerou ROM `840a7b7e64c009fa9ab95c90720d1edfd1cdf05bc23f3ac7396658fb597dea29` (BSS 50.216); captura Pollen `/tmp/md09-resume-union-pollen-diagnostic-final.png`, SHA-256 `5e44c69ca9b0ffe3e1987f066bfc5395dacc0b8eab0967009d98f0e68df55112`, mostrou `AN26 F5 R1 E0`, sem falha de orçamento nesse snapshot. Não é timeline completa. Reduzir o custo sem relaxar orçamento e repetir Poison; depois executar gates completos.
+
+## 2026-12-30 — Packing retangular de sprites (tentativa reprovada)
+
+- `integrations/md-assets/src/sgdk_emitter.rs` agora tenta agrupar tiles ocupados em retângulos exatos até 4×4, preservando tiles e offsets. O teste Rust do crate/workspace md-assets passou: 89 testes de biblioteca, 4 CLI e 6 de integração; `cargo clippy --workspace --all-targets -- -D warnings` passou e `rustfmt --check` do arquivo alterado passou.
+- A geração de assets reduziu padrões de inimigo de 2.077 para 1.401 e alterou chunks de 172 para 277. O build SGDK/QA e os testes C/Python passaram. Porém a captura BlastEm Poison `/tmp/md09-row-run-poison-t5.png` (SHA-256 `975c42893e12cd29b6bf0da37895430e48b40285c02d84714bcad0f9b911c3cc`) falha em y=80: 18 sprites-base + 3 de efeito = 21 (limite 20) e 272+64=336 px (limite 320). A tentativa não é candidata a PASS; não relaxar limites.
+- O seletor QA foi restaurado para skill slot 10. Próximo passo técnico: uma composição híbrida que prove transparência/prioridade e reduza a carga global sem alteração visual, depois replay completo de Poison/Pollen e Battle2. A tentativa atual não encerra MD09.02.
+
+## 2026-12-30 — LAB-D: adapter estático para sequência de frames
+
+- Implementada `database.animation.frame.sequence.replace` em LCF lossless, ChangeSet/Project Core, contrato JSON Schema, MCP staging e Transaction Store. A operação recebe sequência esperada e permutação; conserva os IDs ordenados dos slots e move bytes completos de objetos `AnimationFrame`, incluindo chunks desconhecidos. A cadeia valida permutação exata, proposal binding, readback estrutural e recomputação independente.
+- Gates raiz passaram: `cargo fmt --all -- --check`; `cargo test --workspace` (inclui os novos testes de Project Core, Transaction Store e MCP); `cargo clippy --workspace --all-targets -- -D warnings`.
+- Mantida fora de `QA_AUTOMATIC`; doctor atual indica zero processos e `HOST_APPROVAL_UNVERIFIED`. LAB-D é `ADAPTER_IMPLEMENTED_STATIC_NOT_HOMOLOGATED`, não `PASS`. Aplicação/readback/undo e validação no RPG_RT/BlastEm seguem pendentes.
+
 ## 2026-12-30 — Interrupção QA e handoff do compositor VDP
 
 - Em worktree isolada `feat/md09-vdp-resume`, analisado o asset Poison Breath: célula 96×96, 20 tiles opacos distribuídos em três blocos 4×4 de paleta uniforme. Implementada hipótese experimental de sprite packing 4×4, com fallback e testes de helper.
@@ -2266,3 +2291,18 @@ O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (P
 - Resultado funcional atual: `AN24 F2 R0 E4 M2 N3`; `E4=MD09_ERR_SAT_BUDGET`. Uma célula 96×96 (12×12 tiles) é aplicada a três alvos. A montagem da lista de sprites atinge o teto de 80 e falha fechada; no tick seguinte o efeito está parado (`AN:NONE`) e E4 persiste. PNGs e hashes estão em `MD09_TRANSFORM_BUDGET_EVIDENCE.json` e foram enviados ao Drive.
 - Bug para resolver: a representação 1 sprite por tile da animação multi-alvo esgota o SAT antes de compor a célula completa. Não relaxar o limite; reduzir a lista apenas com agrupamento cuja ordem VRAM, transparência, paleta, flip e layout sejam demonstrados. Depois validar SAT e scanlines da composição total (atores + monstros + cursor + efeito) e repetir Poison Breath/Pollen.
 - A2 segue `IN_PROGRESS`; comparação RPG_RT/Test Play e Battle2 real ainda faltam. QA de escrita e LABs continuam sob o gate do host dedicado. `python3 scripts/verify_matrix_coherence.py --verify-local-artifacts` deve ser executado na worktree com os artefatos locais ignorados, não na cópia principal sem esses arquivos.
+
+## 2026-12-30 — experimento BG_A rejeitado e auditoria HUD/menu registrada
+
+- Um compositor esparso de efeitos em BG_A foi implementado temporariamente para Pollen/Animation 26, com tile vazio explícito e fallback para sprites em casos não alinhados, transparentes ou sobrepostos. A ROM QA `572e93479cfa224fa29adbe66c7ff025825765e3a3b5c36243c7669d1a677dfc` produziu uma tela preta no BlastEm (`md09-bgplane-pollen-debug.png`, SHA-256 `0f47b29ab7f7c28215d5a62f989e3e259ef7c55964e37802a2005c24a963d8c9`); a implementação foi revertida.
+- O rebuild pelo caminho atual de sprites (`730070808e4207f84e2b987fa5e0f237f782fdf7ab39c9cab30f4c526c98c29b`) renderizou Pollen/Animation 26 em F5 com `R1 E0`, `VDP B47 E8 T55`; captura `md09-no-plane-rebuild.png` (`4c08b0b49f4d2e1f3fc8eb1c520a23bb4696193a3d4e24f61ad901445dc2f5db`). Isso não prova Poison nem paridade com RPG Maker 2003.
+- `make test`, `cargo fmt --all -- --check` e `cargo test --workspace` passaram. Os testes host não cobrem o compositor BG_A; a captura preta fica registrada como experimento rejeitado, sem PASS.
+- Itens de auditoria solicitados: verificar se a animação de magia cruza a HUD no RPG Maker 2003; confirmar se as barras pretas da HUD deveriam revelar o fundo; concluir o menu de batalha (`MENU.09=PARTIAL`). Nenhum foi confirmado por comparação pareada; A2, LABs e MD09.02 continuam `IN_PROGRESS`.
+
+## 2026-12-30 — empacotamento vertical com lacuna (parcial)
+
+- O emitter de BattleSprite agora pode unir runs verticais através de uma única linha vazia, preenchida com tiles transparentes. A largura horizontal não se expande. Em assets reais da fixture, Monster chunk count caiu de 277 para 259 (-18), com tile count de 1.401 para 1.465 (+64); o relatório base permanece dentro de VRAM e DMA.
+- O BlastEm confirma Pollen/Animation 26 visível em F4, `R1 E0`, `VDP B45 E8 T53` (ROM QA `61b3fd5742911894624caad49185b36dd18bd200db172c4ee800ce39e237c1f0`). O teste sintético para a lacuna transparente passou.
+- A2 ainda falha: Poison/Animation 24 com três alvos continua `E5=MD09_ERR_SCANLINE` em y=80: 18 base + 3 efeitos = 21 sprites; 272 + 64 = 336 px (limites 20/320). ROM QA `9215e72ac7896f455323b240da691dd69697dae5f7f0e414783035498589bbc1`; captura/hash está em `MD09_02_RECONCILIATION.json`. Esta mudança não fecha a linha crítica.
+- `cargo test`/Clippy para `md-assets`, `make assets`, `make build QA_AUTODEMO=1 QA_OVERLAY=1` e runner BlastEm concluíram. O seletor QA foi restaurado a Pollen/slot 10. A comparação RPG_RT e os itens de HUD/menu permanecem em aberto.
+- Duas builds de produção `make build QA_AUTODEMO=0 QA_OVERLAY=0` deram ROM idêntica: 3.407.872 B, SHA-256 `137450a4805b7a2592c4365004372e5c36b046d1795c3a507ae1048bab38d5db`; strings `QA_AUTODEMO` e `QA_OVERLAY` ausentes. `make test` passou após a recompilação da fixture.

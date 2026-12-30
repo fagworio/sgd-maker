@@ -228,6 +228,69 @@ pub(super) fn ensure_supported_operation(
             }
             Ok(())
         }
+        Some("database.animation.frame.sequence.replace") => {
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "animation_id"
+                            | "expected_frame_ids"
+                            | "replacement_frame_ids"
+                            | "preservation_verified"
+                            | "readback_verified"
+                    )
+                })
+            });
+            let ids = |name: &str| {
+                operation
+                    .get(name)
+                    .and_then(serde_json::Value::as_array)
+                    .filter(|ids| !ids.is_empty() && ids.len() <= 1000)?
+                    .iter()
+                    .map(|id| {
+                        id.as_u64()
+                            .and_then(|value| u32::try_from(value).ok())
+                            .filter(|value| *value > 0)
+                    })
+                    .collect::<Option<Vec<_>>>()
+            };
+            let expected_ids = ids("expected_frame_ids");
+            let replacement_ids = ids("replacement_frame_ids");
+            let sequence_valid = expected_ids
+                .as_ref()
+                .zip(replacement_ids.as_ref())
+                .is_some_and(|(expected, replacement)| {
+                    expected.windows(2).all(|pair| pair[0] < pair[1]) && {
+                        let mut expected_sorted = expected.clone();
+                        let mut replacement_sorted = replacement.clone();
+                        expected_sorted.sort_unstable();
+                        replacement_sorted.sort_unstable();
+                        expected_sorted == replacement_sorted
+                    }
+                });
+            if !keys_valid
+                || !operation
+                    .get("animation_id")
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some_and(|id| id > 0 && id <= u64::from(u32::MAX))
+                || !sequence_valid
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || operation
+                    .get("readback_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The animation frame sequence operation is malformed or missing readback metadata.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.enemy.battler_hue.replace") => {
             let keys_valid = operation.as_object().is_some_and(|fields| {
                 fields.keys().all(|key| {
@@ -1038,6 +1101,7 @@ pub(super) fn validate_operation_source_binding(
         Some(
             "database.animation.cell.scalar.replace"
             | "database.animation.timing.scalar.replace"
+            | "database.animation.frame.sequence.replace"
             | "database.enemy.battler_hue.replace"
             | "database.battler_animation.speed.replace"
             | "database.actor.battler_graphic.replace"
@@ -1139,6 +1203,49 @@ pub(super) fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the typed animation scalar operation recomputed from the original bytes.",
+            ));
+        }
+    }
+    if operation_name == Some("database.animation.frame.sequence.replace") {
+        let animation_id = operation
+            .get("animation_id")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| *id > 0)
+            .ok_or_else(|| error("operation_invalid", "The animation ID is invalid."))?;
+        let frame_ids = |name: &str| {
+            operation
+                .get(name)
+                .and_then(serde_json::Value::as_array)
+                .ok_or_else(|| error("operation_invalid", "A frame sequence is invalid."))?
+                .iter()
+                .map(|value| {
+                    value
+                        .as_u64()
+                        .and_then(|id| u32::try_from(id).ok())
+                        .filter(|id| *id > 0)
+                        .ok_or_else(|| error("operation_invalid", "A frame ID is invalid."))
+                })
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let expected_frame_ids = frame_ids("expected_frame_ids")?;
+        let replacement_frame_ids = frame_ids("replacement_frame_ids")?;
+        let recomputed = sgd_maker_project_core::lcf_lossless::replace_animation_frame_sequence(
+            before_bytes,
+            animation_id,
+            &expected_frame_ids,
+            &replacement_frame_ids,
+        )
+        .map_err(|_| {
+            error(
+                "planned_operation_readback_failed",
+                "The staged animation sequence could not be independently recomputed from the original LDB.",
+            )
+        })?;
+        if recomputed != after_bytes {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the typed animation sequence operation recomputed from the original bytes.",
             ));
         }
     }

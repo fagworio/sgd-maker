@@ -6,6 +6,21 @@
 **Baseline da trilha AI Studio:** `main@644ca10`
 **Baseline da trilha Mega Drive:** `feat/md08-real-rtp-graphics@0a2b0e2` (worktree ativa, lock `megadrive` ocupado durante a auditoria).
 
+### MD09 — observações de HUD/menu para tarefa de paridade (2026-12-30)
+
+- **HUD/animação:** observação do usuário na captura BlastEm: magia parece desenhar/afetar a HUD. Comparação equivalente com RPG Maker 2003 ainda não foi feita; verificar alvo, frame, prioridade e recorte antes de classificar como bug.
+- **HUD/background:** áreas pretas parecem cobrir o cenário. Conferir composição e transparência da janela contra RPG Maker 2003 no mesmo estado de batalha; a captura isolada não prova divergência.
+- **Menu de batalha:** `MENU.09=PARTIAL` permanece como registrado no handoff; auditar requisitos pendentes e planejar fechamento em item próprio.
+- Manter os três pontos como gates/tarefa de paridade visual; não promover estados sem captura reproduzível. Detalhes em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`.
+
+### MD09.02 — retomada VDP e scanline (2026-12-30)
+
+- Scratch temporário foi reduzido por união entre bitmap de tiles vistos e tabela de blocos (80 entradas; máximo geométrico atual 72). A captura Pollen voltou a renderizar; a pegada de memória é a regressão reproduzida, sem mecanismo interno confirmado.
+- Poison Breath agora identifica o limite: y=104, 11 sprites-base + 3 do efeito, 328 px/320 permitidos (`E5=MD09_ERR_SCANLINE`). Captura da área acima da HUD; não serve de prova para a hipótese de sobreposição da HUD.
+- Correção visual/física do scanline, replay integral das animações e comparação pareada RPG_RT × BlastEm continuam gates. MD09.02 permanece `IN_PROGRESS`.
+- Packing retangular exato reduziu padrões de 2.077 para 1.401, mas o snapshot Poison ainda viola o orçamento em y=80 (21 sprites / 336 px). É tentativa reprovada, não avanço de status; manter próximo passo em compositor híbrido com prova de transparência/prioridade e replay integral.
+- LAB-D agora tem adapter tipado `database.animation.frame.sequence.replace`, com testes estáticos em LCF, Project Core, Transaction Store e MCP. Mantém `LAB-D=NOT_RUN` até apply/readback/undo autorizado e teste RPG_RT/BlastEm; o QA host continua `process_count=0`/`HOST_APPROVAL_UNVERIFIED`.
+
 ## Prioridades e estado verificável
 
 | Prioridade | Etapa | Estado auditado | Objetivo e gate de saída |
@@ -663,3 +678,12 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - Pipeline de assets da fixture QA recompilado em worktree isolada: manifest `e85ee2c13b6fe662bf9fe038fc1822b815c52619404eb873135130901682ece5`, 390 variantes e 13.859 tiles únicos. A animação 140 usa o tile 13.858; QA Overlay/BlastEm avançou F0, F4, F9, F15 e F19 com `E0`.
 - Build de produção SGDK passou e repetiu byte-idêntico: 3.407.872 B, SHA `408e068cbf5116171f7127ae786403747a0ea151645e9222b5795fea91323d46`; sem marcadores QA. Isso mede esta ROM, sem homologar um limite físico/mapper.
 - Poison Breath/Animation 24 foi reproduzido no hash atual: no frame 2, com três alvos, o overlay é `AN24 F2 R0 E4 M2 N3` (`E4=MD09_ERR_SAT_BUDGET`) e o renderer falha fechado. A evidência comprova violação do orçamento SAT, mas ainda não distingue contagem da lista do efeito da composição global com sprites base. Não afirmar qual lista ultrapassa 80 até instrumentar ambas. Ver `docs/MD09_TRANSFORM_BUDGET_EVIDENCE.json` e o handoff atual. A2 segue `IN_PROGRESS` até corrigir sem perda, validar SAT/scanlines globais, Battle2 real e RPG_RT×BlastEm/Test Play. LAB-A..I permanecem sem homologação QA atual.
+
+### MD09.02 — compositor e auditoria de interface (2026-12-30)
+
+- A tentativa de compositor esparso BG_A para Pollen/Animation 26 foi rejeitada: captura BlastEm preta. A ROM reconstruída pelo caminho de sprites voltou a renderizar (`F5 R1 E0`, `VDP B47 E8 T55`). Detalhes e hashes estão em `docs/MD09_02_RECONCILIATION.json` e no handoff Antigravity.
+- A2 continua sem correção para Poison Breath (21 sprites/336 px em y=80; limites 20/320). `MENU.09=PARTIAL`.
+- Registrar como verificações de paridade: animação de magia sobre a HUD; faixas pretas da HUD e visibilidade do backdrop; acabamento do menu de batalha. Exigem captura equivalente RPG Maker 2003 × BlastEm, sem status de bug confirmado nesta etapa.
+- MD09.02 continua `IN_PROGRESS`; LAB-A..K aguardam host QA dedicado efetivamente autorizado.
+- Empacotamento de inimigos com uma linha vertical transparente reduziu 18 chunks (277→259) usando mais 64 tiles (1.401→1.465). Pollen mantém `E0`, porém Poison ainda viola y=80: 21 sprites/336 px. A2 não avança para PASS.
+- Duas builds de produção sem flags QA foram idênticas (`137450a4805b7a2592c4365004372e5c36b046d1795c3a507ae1048bab38d5db`, 3.407.872 B); `make test` passou. Sem paridade RM2K3 e sem homologação dos LABs.

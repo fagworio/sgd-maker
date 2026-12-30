@@ -1,9 +1,10 @@
 SGDK_IMAGE := ghcr.io/stephane-d/sgdk@sha256:b0bb8a7171f8dcbf1625685b3a839d23c5c32000019a2023d0e039dd6eadcf31
 EMU_IMAGE  := md00-blastem-emu
 QA_AUTODEMO ?= 0
+QA_OVERLAY ?= 0
 QA_SHOW_EXPLORE_HUD ?= 0
 TEST_OUT_DIR ?= out
-EXTRA_CFLAGS := $(strip $(if $(filter 1,$(QA_AUTODEMO)),-DQA_AUTODEMO,) $(if $(filter 1,$(QA_SHOW_EXPLORE_HUD)),-DQA_SHOW_EXPLORE_HUD,))
+EXTRA_CFLAGS := $(strip $(if $(filter 1,$(QA_AUTODEMO)),-DQA_AUTODEMO,) $(if $(filter 1,$(QA_OVERLAY)),-DQA_OVERLAY,) $(if $(filter 1,$(QA_SHOW_EXPLORE_HUD)),-DQA_SHOW_EXPLORE_HUD,))
 MD08_SCENE_PALETTE_V2 ?= 1
 SCENE_PALETTE_FLAG := $(if $(filter 1,$(MD08_SCENE_PALETTE_V2)),--scene-palette-v2,)
 MD09_BATTLE_PALETTE_FLAG := $(if $(filter 1,$(MD08_SCENE_PALETTE_V2)),--battle-palette-report build/md06_budget_report.json,)
@@ -65,10 +66,11 @@ build:
 	mkdir -p out src/boot
 	@if [ ! -f out/.last_extra_flags ] || [ "$$(cat out/.last_extra_flags)" != "$(EXTRA_CFLAGS)" ]; then \
 		printf '%s\n' '$(EXTRA_CFLAGS)' > out/.last_extra_flags; \
-		find out -name '*.o' -delete; \
+		find out/src out/res -name '*.o' -delete; \
+		find out -maxdepth 1 -name '*.o' -delete; \
 	fi
-	docker run --rm --user $(shell id -u):$(shell id -g) -v "$(CURDIR)":/src -w /src $(SGDK_IMAGE) \
-		release "EXTRA_FLAGS=$(EXTRA_CFLAGS)"
+	docker run --rm --user $(shell id -u):$(shell id -g) -e "EXTRA_FLAGS=$(EXTRA_CFLAGS)" \
+		-v "$(CURDIR)":/src -w /src $(SGDK_IMAGE) release
 	sha256sum out/rom.bin
 
 test-layout:
