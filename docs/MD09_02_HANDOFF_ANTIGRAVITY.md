@@ -135,6 +135,14 @@ No fixture LCF was mutated during this continuation. The existing transaction to
 - **Refactored `verify_matrix_coherence.py` + `test_verify_matrix_coherence.py` (5/5 tests):** parses active roadmap status row, enforces individual `LAB-A..L` entries, blocks premature `DONE`, allows legitimate `DONE`, and separates structural CI from `--verify-local-artifacts` real SHA-256 disk checks.
 - **Verified builds & BlastEm capture:** deterministic prod ROM `efa9d3fe14329adff19852f8959e3d65e50ab26fe595645d449043cf3fb2dc23` (3,276,800 B, verified via `cmp`), QA clean ROM `aff53af3c8e815e31f0c7113936e6516ab9892320b27d81662a08b5da9d60bbc` (3,276,800 B), BlastEm capture `md09-blastem-s31-verified.png` (`0ceae529b6f230cc3e7ede13e233c1dd2b3f6d8c29bed08150470997ec0f426f`).
 
+## Antigravity post-`sgd-maker30.md` audit fixes (`agy-s32-20261230`, 2026-12-30)
+
+- **Locks acquired (lexical) & released (reverse):** `md09-animation-compiler` (PID `1941496`), `shared-architecture` (PID `1941507`).
+- **Battle FSM & runtime fixes (`battle_fsm.c`, `runtime_state.c`, `battle_fsm_test.c`, `runtime_modules_test.c`):** removed duplicate dead `else if (cancel)` branch in `BATTLE_TARGET_SELECT`, routed target cancel back to origin submenu (`SKILL_SELECT`/`ITEM_SELECT`/`PLAYER_MENU`) preserving cursors, fixed level-99 infinite loop in `runtime_party_commit_battle_rewards`, removed auto-heal on level-up and defeat (preserving KO before `SCENE_GAMEOVER`), and guarded escape from granting EXP/gold.
+- **Google Drive SHA-256 readback reconciled (4/4 exact matches):** s29 (`1VdW1XNckBbIgiAycBUMSpQmqwyaBvbHK`), s30 (`17whk9G3PcQDhhTm2sMD6n1lzGjDMG1NZ`), s31 (`1_N2MsS54T7sXZq31evDIQ_B_zzoErm7J`) and checkpoint (`1uJjSlRRDjdHC8OQ8I-QW5_23JaN3msO0`).
+- **Verified builds:** deterministic prod ROM `cc092ad11ea86732dc431b41b49df55dccb69e349e5d63ac72575154e62a6786` (`PROD_CLEAN_OK`, zero `QA_OVERLAY`/`QA_AUTODEMO` strings), QA clean ROM `cbf303b74d2f4178a8e242a1368af43df3121a370eddc83cbc4b0396347c7395`.
+- **Single remaining external blocker before `MD09.02 = DONE` / `MD09.03 = READY`:** `LAB-A..K` on a live approved `sgd-maker-r03-qa` (`--qa-automatic`) MCP host.
+
 ## Handoff artifacts
 
 - `docs/DEVLOG.md` and `docs/ROADMAP_CONSOLIDADO.md` carry the project history and current status.

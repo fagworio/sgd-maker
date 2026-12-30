@@ -1,3 +1,24 @@
+## 2026-12-30 — Auditoria pós-`sgd-maker30.md` (`agy-s32-20261230`): Correção de Cancelamento em Submenu de Alvo, Loop Infinito Nível 99, Cura Indevida em Derrota/Fuga e Readback SHA-256 4/4 no Drive — IN_PROGRESS
+
+- **Baseline de entrada:** `main@3f7a92d` (`feat/md09-animation-compiler`), locks `md09-animation-compiler` (PID `1941496`) e `shared-architecture` (PID `1941507`), sessão `agy-s32-20261230`.
+- **Auditoria do código gerado:** confirmado que `build/md06_assets.h` extraiu os 5 comandos reais do LDB para `Brian` (`"Attack"`, `"Holy Magic"`, `"Special"`, `"Defend"`, `"Items"`) e 12 tropas / 16 monstros (`2.077` tiles ROM). Confirmada ausência de `QA_OVERLAY`/`QA_AUTODEMO` na ROM de produção (`PROD_CLEAN_OK`).
+- **Correções em `battle_fsm.c` e `battle_fsm_test.c`:**
+  - Removido ramo duplicado morto `else if (cancel)` em `BATTLE_TARGET_SELECT`.
+  - Cancelar em `BATTLE_TARGET_SELECT` agora retorna ao submenu de origem (`ACT_SKILL → BATTLE_SKILL_SELECT`, `ACT_ITEM → BATTLE_ITEM_SELECT`, `ACT_ATTACK → BATTLE_PLAYER_MENU`), preservando `skill_cursor`, `item_cursor` e `menu_cursor`.
+- **Correções em `runtime_state.c` e `runtime_modules_test.c`:**
+  - Corrigido loop infinito no nível 99 em `runtime_party_commit_battle_rewards` (`while (need > 0u && m->exp >= need && m->level < 99u)`).
+  - Removida cura automática indevida no level-up e em caso de derrota (`!any_alive` agora preserva `hp = 0` e `MD08_MEMBER_STATUS_KO` antes de `SCENE_GAMEOVER`); fuga (`battle->escaped`) sincroniza HP/MP sem conceder ouro/EXP.
+- **Readback SHA-256 no Google Drive (4/4 confirmados byte a byte):**
+  - `md09-blastem-battle-multitroop.png` (`1VdW1XNckBbIgiAycBUMSpQmqwyaBvbHK`): `6ec5a4c15890948fe83b6b7136bc3c49dc1563463d85d52c1a299312ed8bf233` ✅
+  - `md09-blastem-battle-faces-variants.png` (`17whk9G3PcQDhhTm2sMD6n1lzGjDMG1NZ`): `de65884b6f9c01c887fad109f8cd3ae9b967b6eff057675e6a30fc659ab010f1` ✅
+  - `md09-blastem-s31-verified.png` (`1_N2MsS54T7sXZq31evDIQ_B_zzoErm7J`): `0ceae529b6f230cc3e7ede13e233c1dd2b3f6d8c29bed08150470997ec0f426f` ✅
+  - `latest-checkpoint-md09.md` (`1uJjSlRRDjdHC8OQ8I-QW5_23JaN3msO0`): `43f97e41bbbf6f130cfce70e0e01716ee5a3eb355ea833571f759f60715550ea` ✅
+- **Gates e ROMs verificadas (100% PASS):**
+  - `make test`, `verify_matrix_coherence.py --verify-local-artifacts`, `git diff --check`: **PASS**.
+  - Produção (`QA_AUTODEMO=0`, 2× limpas + `cmp`): `cc092ad11ea86732dc431b41b49df55dccb69e349e5d63ac72575154e62a6786` (3.276.800 B).
+  - QA (`QA_AUTODEMO=1`, limpa): `cbf303b74d2f4178a8e242a1368af43df3121a370eddc83cbc4b0396347c7395` (3.276.800 B).
+- **Pendência externa única para fechar `MD09.02` e liberar `MD09.03`:** `LAB-A..K` (host MCP `sgd-maker-r03-qa --qa-automatic` ativo e aprovado).
+
 ## 2026-12-30 — sgd-maker30.md (sessão pós-s30 `agy-s31-20261230`): Catálogo Real `BattleCommands` (LDB→IR→C), Remoção do Corte `MAX_CATALOG_TROOPS=4` (12 Tropas/16 Monstros), Fase de Transparência por Célula/Instância e `verify_matrix_coherence.py` Refatorado — IN_PROGRESS
 
 - **Baseline de entrada:** `main@abdcb42` (`feat/md09-animation-compiler`), worktree `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`, locks adquiridos em ordem lexical: `md09-animation-compiler` (PID `1914955`), `shared-architecture` (PID `1914970`), sessão `agy-s31-20261230`.

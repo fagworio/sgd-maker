@@ -12,14 +12,15 @@
     "verify_architecture_contracts": "PASS (6 root crates)",
     "verify_matrix_coherence": "PASS (structural_ci + local_artifacts + 5/5 unit tests)",
     "verify_ir_differential_with_qa_fixture": "PASS (765 values, 0 divergences)",
-    "make_test_host_c_and_python": "PASS (battle_layout, battle_fsm + real LDB BattleCommands/labels + Fight/Auto/Escape, event_vm, runtime_modules + SAT 79/80/81 + 19/20/21 + 312/320/328px + cell_phase, 7 linker, 4 sgdk, 3 sfx)",
+    "make_test_host_c_and_python": "PASS (battle_layout, battle_fsm + origin submenu cancel + LDB BattleCommands, event_vm, runtime_modules + lvl99/escape/defeat/SAT/scanline, 7 linker, 4 sgdk, 3 sfx)",
+    "prod_rom_clean_no_qa_overlay": "PASS (zero QA_OVERLAY/QA_AUTODEMO strings in production ROM)",
     "deterministic_prod_builds_x2": {
       "status": "PASS",
-      "sha256": "efa9d3fe14329adff19852f8959e3d65e50ab26fe595645d449043cf3fb2dc23"
+      "sha256": "cc092ad11ea86732dc431b41b49df55dccb69e349e5d63ac72575154e62a6786"
     },
     "qa_clean_build": {
       "status": "PASS",
-      "sha256": "aff53af3c8e815e31f0c7113936e6516ab9892320b27d81662a08b5da9d60bbc"
+      "sha256": "cbf303b74d2f4178a8e242a1368af43df3121a370eddc83cbc4b0396347c7395"
     },
     "lab_l_second_fixture": {
       "status": "PASS",
