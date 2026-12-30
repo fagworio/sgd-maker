@@ -48,7 +48,14 @@
       "cell_count": 1,
       "cell_dimensions_px": [96, 96],
       "cell_dimensions_tiles": [12, 12],
-      "behavior": "The frame renderer fails closed while building the animation sprite list at the 80-entry SAT budget, clears the effect, and the following capture reports AN:NONE while E4 remains latched."
+      "source_tile_analysis": {
+        "opaque_tile_positions": 20,
+        "palette_reference_counts": {"palette_0": 96, "palette_2": 48},
+        "flip_flags": "all_zero",
+        "active_uniform_palette_4x4_blocks_per_cell": 3,
+        "measurement_scope": "Source asset sidecar analysis only; not an implemented compositor result or measured SAT reduction."
+      },
+      "behavior": "The frame fails closed with MD09_ERR_SAT_BUDGET and clears the effect. Current instrumentation does not distinguish the animation-list count from the full base-plus-effect composition count; the following capture reports AN:NONE while E4 remains latched."
     },
     "captures": [
       {"capture": "md09-poison-breath-budget-e4-t2.png", "sha256": "0d4e38c05317b5b099c122e137f9e7005edad86e3ad393083adfc3761e2e43a3", "overlay": "AN24 F2 R0 E4 M2 N3"},

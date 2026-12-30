@@ -1,3 +1,10 @@
+## 2026-12-30 — Handoff solicitado: Poison Breath E4 e bloqueios MD09.02 — IN_PROGRESS
+
+- O usuário pediu para interromper a trilha, registrar os bugs para continuidade por Antigravity e publicar na `main`. Baseline `db43490b9063c03739ab8bb35211a6e8585f769d`; manter `md08-Map0002.emu` fora do commit.
+- **Bug reproduzido:** Poison Breath/Animation 24, frame 2, três alvos, ROM QA SHA-256 `665efcbc122e8d75d15d76ddad2fa1f63cdbf38f9a4e116cacaf2a4267d53291`, overlay `AN24 F2 R0 E4 M2 N3`, `E4=MD09_ERR_SAT_BUDGET`. O efeito é descartado; a captura seguinte mostra `AN:NONE` com E4 retido. A instrumentação ainda não distingue overflow na lista do efeito de overflow na composição global base + efeitos; investigar isso primeiro. Célula-fonte 96×96, 20 tiles opacos, três blocos 4×4 candidatos uniformes são dados de asset, não prova de otimização implementada.
+- **Bloqueios:** host QA dedicado sem processo (`process_count=0`, `HOST_APPROVAL_UNVERIFIED`); LAB-A/B/C/H/I permanecem `NOT_RUN`, LAB-D sem adapter tipado, LAB-L não comprova batalha jogável com quatro atores; transforms, flash, prioridade e paridade RPG_RT/BlastEm seguem sem homologação final. Ver status autoritativo em `docs/MD09_LAB_RESULTS.json`.
+- Sem alteração de runtime nesta interrupção. Manter MD09.02 `IN_PROGRESS`; veja `docs/MD09_02_HANDOFF_ANTIGRAVITY.md` para hashes, limites do diagnóstico e sequência de retomada. Não relaxar limites nem usar `r10-human-qa` para escrita.
+
 ## 2026-12-30 — Adapter tipado LAB-A BattleCharSet — IN_PROGRESS
 
 - **Baseline:** `feat/md09-animation-compiler@aacf5da2551ce024adff8711a3ee07aadee36cc7`; worktree isolada MD09. Locks `md09-animation-compiler` e `shared-architecture` adquiridos lexicalmente.
