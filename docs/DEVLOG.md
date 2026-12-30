@@ -2325,3 +2325,10 @@ O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (P
 - A2 ainda falha: Poison/Animation 24 com três alvos continua `E5=MD09_ERR_SCANLINE` em y=80: 18 base + 3 efeitos = 21 sprites; 272 + 64 = 336 px (limites 20/320). ROM QA `9215e72ac7896f455323b240da691dd69697dae5f7f0e414783035498589bbc1`; captura/hash está em `MD09_02_RECONCILIATION.json`. Esta mudança não fecha a linha crítica.
 - `cargo test`/Clippy para `md-assets`, `make assets`, `make build QA_AUTODEMO=1 QA_OVERLAY=1` e runner BlastEm concluíram. O seletor QA foi restaurado a Pollen/slot 10. A comparação RPG_RT e os itens de HUD/menu permanecem em aberto.
 - Duas builds de produção `make build QA_AUTODEMO=0 QA_OVERLAY=0` deram ROM idêntica: 3.407.872 B, SHA-256 `137450a4805b7a2592c4365004372e5c36b046d1795c3a507ae1048bab38d5db`; strings `QA_AUTODEMO` e `QA_OVERLAY` ausentes. `make test` passou após a recompilação da fixture.
+
+## 2026-12-30 — inspeção da ocupação de Poison no compositor VDP
+
+- Na worktree isolada `feat/md09-vdp-resume@a4eb6ea`, inspecionados o manifesto regenerado e os arquivos refs/tiles do atlas `2003 Breath`. Animation 24 frames 2–3 ocupa 20 tiles numa célula 12×12; os blocos renderizados são 1×2, 4×4 e 1×2 por alvo. Com três alvos são nove sprites de efeito.
+- A medição anterior permanece: na linha y=80, a composição tem 18 sprites base + 3 de efeito = 21 e largura 272 + 64 = 336 px, excedendo os limites 20/320. A divisão dos retângulos isoladamente pode reduzir largura em algumas linhas, mas aumenta sprite count; otimizar o conjunto sem exceder nenhum limite.
+- Não houve alteração de código nem nova captura. O resultado é diagnóstico estático, detalhado no handoff `MD09_02_HANDOFF_ANTIGRAVITY.md`; Poison permanece falhando fechado e MD09.02 `IN_PROGRESS`. LABs não foram homologados.
+- `cargo run -p sgd-maker -- doctor mcp-qa` terminou com status 1: projeto QA/snapshot `OK`, porém processo MCP ausente (`process_count=0`, `NO_MATCHING_PROCESS`), aprovação efetiva `HOST_APPROVAL_UNVERIFIED` e catálogo/configuração/transporte `UNVERIFIED`. Portanto, escrita/readback/undo dos LABs continua bloqueada.

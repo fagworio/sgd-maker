@@ -687,3 +687,9 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - MD09.02 continua `IN_PROGRESS`; LAB-A..K aguardam host QA dedicado efetivamente autorizado.
 - Empacotamento de inimigos com uma linha vertical transparente reduziu 18 chunks (277→259) usando mais 64 tiles (1.401→1.465). Pollen mantém `E0`, porém Poison ainda viola y=80: 21 sprites/336 px. A2 não avança para PASS.
 - Duas builds de produção sem flags QA foram idênticas (`137450a4805b7a2592c4365004372e5c36b046d1795c3a507ae1048bab38d5db`, 3.407.872 B); `make test` passou. Sem paridade RM2K3 e sem homologação dos LABs.
+
+### MD09.02 — diagnóstico geométrico de Poison (2026-12-30)
+
+- Animation 24 frame 2–3 tem 20 tiles opacos, empacotados como retângulos 1×2, 4×4 e 1×2 por alvo (nove sprites para três alvos). A cena observada excede y=80 em um sprite e 16 px (21/20; 336/320). Aumentar apenas o recorte ou a fragmentação não fecha os dois orçamentos; medir placements por origem e otimizar a composição global com preservação visual. Evidência e próximos passos em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`.
+- Estado continua `IN_PROGRESS`; HUD e menu aguardam comparação pareada RPG Maker 2003 × BlastEm, e LABs aguardam host QA e readback reais.
+- A verificação read-only atual do host (`doctor mcp-qa`) encontrou `process_count=0` e aprovação efetiva não verificada; homologação transacional segue bloqueada até o MCP QA dedicado voltar e ser confirmado pelo host.
