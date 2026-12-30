@@ -1,5 +1,12 @@
 # MD09.02 — Reconciliação de Baseline e Lacunas (`sgd-maker26.md` R0)
 
+## Retomada atual — orçamento de variante e build (2026-12-30)
+
+- A2 avançou: a fixture atual compila 13.859 tiles de transform; `Deep Freeze`/Animation 140 usa o tile 13.858. BlastEm QA com overlay mostrou os frames 0, 4, 9, 15 e 19 com `E0`. Manifest SHA `e85ee2c13b6fe662bf9fe038fc1822b815c52619404eb873135130901682ece5`.
+- Build limpo SGDK de produção repetido, byte-idêntico, ROM 3.407.872 B SHA `408e068cbf5116171f7127ae786403747a0ea151645e9222b5795fea91323d46`; não declara capacidade do mapper nem substitui validação física. C harness temporário foi restaurado antes do build limpo.
+- A2 ainda `IN_PROGRESS`: ROM QA do Poison Breath (slot de harness 8, animação 24) compilou com SHA `665efcbc122e8d75d15d76ddad2fa1f63cdbf38f9a4e116cacaf2a4267d53291`, mas a captura não iniciou: o runner isolado criou Xvfb sem iniciar o processo filho BlastEm e não gerou PNGs. Portanto, o bug anterior continua sem reprodução nem descarte. Ainda falta fixture Battle2 real e comparação `RPG_RT`×BlastEm/Test Play. LAB-A–I continuam bloqueados para apply/readback pelo host QA `process_count=0`, `HOST_APPROVAL_UNVERIFIED`; não tentar contornar a política.
+- Relatório reproduzível: `docs/MD09_TRANSFORM_BUDGET_EVIDENCE.json`; manifest/sidecars locais ignorados estão em `experiments/md08-real-rtp-graphics/build/md09-budget-current/` e as capturas em `experiments/md08-real-rtp-graphics/out/captures/md09-budget-timeline-t*.png`.
+
 - **Data:** 2026-12-30
 - **Baseline de entrada:** `008b3a2d2b90dc273f748022e405077bad3090e6` (`feat/md09-animation-compiler`)
 - **Worktree isolada:** `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`
@@ -11,6 +18,7 @@
 | --- | --- | --- |
 | `MD09.02-R0` | `DONE` | Baseline, inventário de ferramentas e reconciliação registrados |
 | `MD09.02-UI1..UI4` | `IN_PROGRESS` | Implementar `BATTLE_GLOBAL_MENU` (`Fight/Auto/Escape` via `IrTerms`), propagação real de `troop_id`/party, inventário unificado e capturas limpas `RPG_RT` × `BlastEm` |
-| `MD09.02-A1..A2` | `IN_PROGRESS` | Ligar `battle_scene_md09_global_scanline_budget_fits` sobre o conjunto composto completo (heróis + monstros + cursor + efeitos), testar `Battle2` e emitir `MD09_COMPOSITION_BUDGET_REPORT.json` |
-| `MD09.02-LAB` | `PARTIAL` (`A..K BLOCKED`, `L IN_PROGRESS`) | Validar `LAB-L` na segunda fixture sem editar C; registrar bloqueio exato do host QA para `A..K` |
-| `MD09.02-GATE` | `PENDING` | Bateria completa Rust/C/Python, 2 builds determinísticas, pranchas/vídeos, Drive com readback SHA-256 e push `main` |
+| `MD09.02-A1` | `IN_PROGRESS` | Ligar/verificar o orçamento global no conjunto composto (heróis + monstros + cursor + efeitos) e emitir `MD09_COMPOSITION_BUDGET_REPORT.json` |
+| `MD09.02-A2` | `IN_PROGRESS` | Reexecutar captura da ROM QA Poison Breath (build passou; runner Xvfb/BlastEm não iniciou, sem resultado funcional); validar Battle2 com asset real e executar comparação `RPG_RT` × BlastEm/Test Play. O high-index transform e o timeline Deep Freeze atual estão evidenciados em `MD09_TRANSFORM_BUDGET_EVIDENCE.json`. |
+| `MD09.02-LAB` | `PARTIAL` (`E/F/G/J PASS`, `K COMPILER_NEGATIVE_PASS`, `L PASS`, `A/B/C/D/H/I NOT_RUN`) | A/B/C/H/I têm adapters mas falta live apply/readback/undo; D ainda não tem adapter. Host QA de escrita está indisponível; não reclassificar recibos históricos. |
+| `MD09.02-GATE` | `IN_PROGRESS` | Rust/C/Python, builds determinísticos e Drive foram executados nesta retomada; ainda falta auditoria funcional completa, paridade RPG_RT, Poison Breath, host QA e os laboratórios pendentes. |

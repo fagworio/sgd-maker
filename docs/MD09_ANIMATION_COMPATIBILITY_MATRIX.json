@@ -24,7 +24,7 @@
       "parser": "VERIFIED",
       "ir": "VERIFIED",
       "compiler": "VERIFIED_MD09.02",
-      "runtime": "PLANNED_MD09.04"
+      "runtime": "PARTIAL_MD09.02_PRECOMPILED_TRANSFORMS_HIGH_INDEX_ANIM140_BLASTEM"
     },
     {
       "id": "ANIM.04",

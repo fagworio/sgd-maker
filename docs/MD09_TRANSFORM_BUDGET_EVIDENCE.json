@@ -1,0 +1,66 @@
+{
+  "schema_version": "sgd.md09_transform_budget_evidence.v1",
+  "date": "2026-12-30",
+  "source_project": "SGD Maker QA Fixture",
+  "source_ldb_sha256": "00eeb8fd368aef253dc955ccfe5efbb5b070ae6a1048ff2710812e0f3a5029c6",
+  "commit": "af3a4589eb7266bddb8ef1a194865a36c1c32b84",
+  "manifest": {
+    "sha256": "e85ee2c13b6fe662bf9fe038fc1822b815c52619404eb873135130901682ece5",
+    "bytes": 13104225,
+    "transform_variants": 390,
+    "unique_transform_tiles": 13859,
+    "raw_transform_tile_bytes": 443488,
+    "raw_transform_reference_bytes": 259020,
+    "raw_atlas_plus_transform_rom_payload_bytes": 1259276
+  },
+  "high_index_runtime_probe": {
+    "animation_id": 140,
+    "animation_name": "Deep Freeze",
+    "skill_name": "Crystal Droplets",
+    "temporary_qa_harness_skill_slot": 73,
+    "max_transform_tile_index_referenced": 13858,
+    "previous_silent_fallback_budget": 12288,
+    "qa_overlay_rom_sha256": "bc97202e9ac44aa20aa083233973f90c3fe36f44d1b62d76cf0788ea83c68b5c",
+    "qa_overlay_rom_bytes": 3407872,
+    "frames": [
+      {"capture": "md09-budget-timeline-t0.png", "sha256": "8ae6e85756bedde980e103494a6e99a9dabc3763e2d1199836eccac52b22e295", "overlay": "AN140 F0 R1 E0 M0 N1"},
+      {"capture": "md09-budget-timeline-t1.png", "sha256": "4ae468d0a5df1e098f701b6ced559c581e456fd90ac31d9ca8f85698492321f7", "overlay": "AN140 F4 R1 E0 M4 N5"},
+      {"capture": "md09-budget-timeline-t2.png", "sha256": "985a92902198d6392c0ac04e32d97b0880df3e5c6e11ac4176084d6413fddb9a", "overlay": "AN140 F9 R1 E0 M9 N10"},
+      {"capture": "md09-budget-timeline-t3.png", "sha256": "344f51f0f657c9857fbab183aecafd0304984ebecf0d2c8fc6e7a08300b78f31", "overlay": "AN140 F15 R1 E0 M15 N16"},
+      {"capture": "md09-budget-timeline-t4.png", "sha256": "3dbf9120a9754c68930042d650de9b523997ddc97dc439bd8bb0540ae6dd09ec", "overlay": "AN140 F19 R1 E0 M19 N20"}
+    ],
+    "harness_scope": "The skill slot was changed only in an isolated temporary QA worktree to trigger this animation; main.c was restored before the clean production build and is unchanged in the product branch."
+  },
+  "poison_breath_follow_up": {
+    "status": "CAPTURE_BLOCKED_NOT_REPRODUCED",
+    "animation_id": 24,
+    "animation_name": "Poison Breath",
+    "temporary_qa_harness_skill_slot": 8,
+    "qa_overlay_rom_sha256": "665efcbc122e8d75d15d76ddad2fa1f63cdbf38f9a4e116cacaf2a4267d53291",
+    "build": "PASS (make build EXTRA_CFLAGS='@out/qa_flags.rsp'; QA_AUTODEMO and QA_OVERLAY)",
+    "blastem_capture": "NOT_RUN: isolated md00-blastem-emu container started Xvfb but did not start its child bash/BlastEm process or create captures; this is a harness/container launch failure, not a product result.",
+    "next_action": "Retry the same ROM with a verified isolated Xvfb/BlastEm runner and record overlay error code and timeline before classifying the earlier Poison Breath failure."
+  },
+  "clean_production_build": {
+    "command": "make -C experiments/md08-real-rtp-graphics build EXTRA_CFLAGS=''",
+    "repeat_builds_identical": true,
+    "rom_sha256": "408e068cbf5116171f7127ae786403747a0ea151645e9222b5795fea91323d46",
+    "rom_bytes": 3407872,
+    "qa_overlay_or_autodemo_strings": 0,
+    "sgdk_sizebnd": "PASS"
+  },
+  "palette_preview": {
+    "capture": "md09-budget-shared-palette-preview.png",
+    "sha256": "73f10b02c7937f4c296e9a2df4ab2bc587b3554a0e71065ae3cb04bdcbd9dca9",
+    "atlases": 26
+  },
+  "runtime_scope": "BlastEm QA overlay evidence only. This does not establish RPG_RT parity, Test Play acceptance, or physical console validation.",
+  "drive_files": {
+    "palette_preview": "https://drive.google.com/file/d/1s1SXrlMh_T7K78_BOquQ4rkmHxKJvC27/view",
+    "timeline_t0": "https://drive.google.com/file/d/17YKlHf_4gHKtAEGj3xC2Ezv985b_xCkR/view",
+    "timeline_t1": "https://drive.google.com/file/d/1ys1b6D3b5YURlujEum4iBwJedQdMkebx/view",
+    "timeline_t2": "https://drive.google.com/file/d/1RxMucosSeoZl8DI-2EWDWZalhVIG8b0B/view",
+    "timeline_t3": "https://drive.google.com/file/d/1JPAAbQv1uAjjfnF1rIaxCkXI3RdszSzj/view",
+    "timeline_t4": "https://drive.google.com/file/d/1V3dvANsDt_ewcYYmdfStvS2BEUmjwXca/view"
+  }
+}

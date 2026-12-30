@@ -45,13 +45,22 @@
       "id": "A2",
       "component": "transforms_timings_and_battle2",
       "status": "IN_PROGRESS",
-      "next_action": "Add explicit Battle2 compiler test and transform classification coverage; reproduce Poison Breath and Pollen diagnostics"
+      "next_action": "Reproduce Poison Breath on the current manifest, validate a real Battle2 asset/runtime case, and compare RPG_RT with BlastEm; current high-index transform and Pollen timelines are recorded in MD09_TRANSFORM_BUDGET_EVIDENCE.json",
+      "current_evidence": {
+        "manifest_sha256": "e85ee2c13b6fe662bf9fe038fc1822b815c52619404eb873135130901682ece5",
+        "unique_transform_tiles": 13859,
+        "animation_140_max_transform_tile_index": 13858,
+        "blastem_animation_140_frames": [0, 4, 9, 15, 19],
+        "blastem_error_code": 0,
+        "production_rom_sha256": "408e068cbf5116171f7127ae786403747a0ea151645e9222b5795fea91323d46",
+        "production_rom_bytes": 3407872
+      }
     },
     {
       "id": "LAB-A..K",
       "component": "editor_lossless_roundtrip",
-      "status": "BLOCKED",
-      "next_action": "Requires dedicated --qa-automatic MCP host connection (currently unavailable)"
+      "status": "PARTIAL",
+      "next_action": "E/F/G/J have PASS receipts and K has compiler-negative evidence; A/B/C/H/I have typed adapters but still need dedicated live apply/readback/undo, while D needs an adapter. The dedicated QA MCP host is currently unavailable."
     },
     {
       "id": "LAB-L",
