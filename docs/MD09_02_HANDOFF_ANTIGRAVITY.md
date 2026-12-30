@@ -91,6 +91,14 @@ No fixture LCF was mutated during this continuation. The existing transaction to
 - **Verified builds & gates:** deterministic prod ROM `cc1a8fea39646df5ce1b8885c95137597c6b895fa5535b3ffcee93670949f29b`, QA clean ROM `3a43fc348e672d192fdc9a5acb04f10a43e1156399d2bc222105bb0c5a386a1d`; all Rust/C/Python/coherence gates PASS.
 - **Remaining `MD09.02-FINAL` items:** multi-troop compiler catalog (`project_battle.rs`), per-class/actor `BattleCommands` (`FINAL.04`), battle `FaceSet` portraits (`FINAL.05`), non-neutral cell transforms (`FINAL.06`), and `LAB-A..K` on live `sgd-maker-r03-qa` (`FINAL.07`).
 
+## Antigravity `sgd-maker27.md` (`MD09.02-FINAL` slice 2, 2026-12-30)
+
+- **Etapa 1 (Multi-troop ID lookup):** added `u16 ldb_id` to `Md05TroopSpec`, retained compatible project troops in `project_battle.rs`, and switched `battle_scene_enter` to exact `md05_troops[t].ldb_id == req_troop` matching.
+- **Etapa 2 (`IrClass.battle_commands`):** propagated `battle_commands: Vec<u32>` from `project-core` into `md-ir` (`IrClass`).
+- **Etapa 3 (Contextual battle UI):** left command window (`x=0..11, y=22..27`) now clears when inactive (`BATTLE_ATB_TICK`/`BATTLE_EXECUTE_ACTION`); verified in BlastEm (`md09-blastem-battle-contextual.png`, SHA-256 `4873d3ea…`).
+- **Etapa 4 (Deterministic 60Hz transparency policy):** `transparency >= 100` skipped, `50..99` deterministic temporal translucency, `<50` solid; `zoom`/`tone` remain fail-closed (`MD09_ERR_TRANSFORM`).
+- **Verified builds & gates:** deterministic prod ROM `78afbc69f9236aa25393bc1c63fcfa7ae51449758c1ec053b8c6b698f3f331fa`, QA clean ROM `0298abcbfa958a7fea6b7bab052796e488db007108dfcb045b04f5e63df797da`; all Rust (`md-ir`, `md-battle`, `md-assets`, workspace), C (`make test`), coherence and contract gates PASS.
+
 ## Handoff artifacts
 
 - `docs/DEVLOG.md` and `docs/ROADMAP_CONSOLIDADO.md` carry the project history and current status.

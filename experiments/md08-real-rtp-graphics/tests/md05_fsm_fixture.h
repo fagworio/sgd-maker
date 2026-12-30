@@ -73,6 +73,7 @@ typedef struct {
 } Md05TroopMemberSpec;
 
 typedef struct {
+    u16 ldb_id;
     const char *name;
     u8 member_count;
     Md05TroopMemberSpec members[MD05_MAX_ENEMIES];
@@ -103,7 +104,7 @@ static const Md05EnemySpec md05_enemies[MD05_ENEMY_COUNT] = {
 };
 
 static const Md05TroopSpec md05_troops[MD05_TROOP_COUNT] = {
-    { "TestTroop", 1, { { 0, 72, 64 } } }
+    { 1, "TestTroop", 1, { { 0, 72, 64 } } }
 };
 
 #endif

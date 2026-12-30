@@ -763,6 +763,18 @@ fn parse_classes(arr: Option<&Vec<Value>>) -> Vec<IrClass> {
                 exp_correction: as_i32(entry.get("exp_correction")),
                 parameters: parse_stat_curves(entry.get("parameters")),
                 battler_animation_id: as_u32(entry.get("battler_animation_id")),
+                battle_commands: entry
+                    .get("battle_commands")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_i64)
+                            .filter(|&v| v > 0)
+                            .map(|v| v as u32)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
                 skill_count: entry
                     .get("skill_count")
                     .and_then(Value::as_u64)

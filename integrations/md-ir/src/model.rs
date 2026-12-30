@@ -747,6 +747,8 @@ pub struct IrClass {
     pub parameters: Option<IrStatCurves>,
     #[serde(default)]
     pub battler_animation_id: Option<u32>,
+    #[serde(default)]
+    pub battle_commands: Vec<u32>,
     pub skill_count: usize,
 }
 

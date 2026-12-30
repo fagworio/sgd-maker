@@ -363,8 +363,11 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
             Md09CellInfo cell;
             if (!resource_md09_cell_info((u16)(frame.first_cell + i), &cell)) return 0;
             if (!cell.valid) continue;
+            /* RM2K3 transparency policy: >=100 invisible; 50..99 deterministic 60Hz temporal translucency; <50 solid. */
+            if (cell.transparency >= 100) continue;
+            if (cell.transparency >= 50 && ((frame_offset + i) & 1u) == 0u) continue;
             if (cell.zoom != 100 || cell.tone_red != 100 || cell.tone_green != 100
-                || cell.tone_blue != 100 || cell.tone_gray != 100 || cell.transparency != 0) {
+                || cell.tone_blue != 100 || cell.tone_gray != 100) {
                 rt->resources.telemetry.md09_last_error = MD09_ERR_TRANSFORM;
                 return 0;
             }
@@ -377,6 +380,9 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
             Md09CellInfo cell;
             if (!resource_md09_cell_info((u16)(frame.first_cell + i), &cell)) return 0;
             if (!cell.valid) continue;
+            /* RM2K3 transparency policy: >=100 invisible; 50..99 deterministic 60Hz temporal translucency; <50 solid. */
+            if (cell.transparency >= 100) continue;
+            if (cell.transparency >= 50 && ((frame_offset + i) & 1u) == 0u) continue;
             s16 cell_x = (s16)(anchor_x[instance] + cell.x);
             s16 cell_y = (s16)(anchor_y[instance] + cell.y);
             for (u8 y = 0; y < cell.rows; y++) {
@@ -858,8 +864,9 @@ static void render_battle_ui(RuntimeState *rt) {
         VDP_drawTextBG(WINDOW, ui_battle_state_code(actor), 37, y);
     }
 
-    /* Left panel (x=0..11, y=22..26): Global / Actor commands (from LDB Terms) / Skills / Items / Target / Results. */
+    /* Left panel (x=0..11, y=22..27): contextual — only drawn when a command/submenu/result is active. */
     if (battle->state == BATTLE_GLOBAL_MENU) {
+        ui_draw_box(ui_tile, 0, 22, 12, 6);
         VDP_drawTextBG(WINDOW, "BATTLE   ", 1, 22);
         for (u8 c = 0; c < 3; c++) {
             u8 y = (u8)(23 + c);
@@ -870,6 +877,7 @@ static void render_battle_ui(RuntimeState *rt) {
         }
         VDP_drawTextBG(WINDOW, "          ", 1, 26);
     } else if (battle->state == BATTLE_PLAYER_MENU) {
+        ui_draw_box(ui_tile, 0, 22, 12, 6);
         VDP_drawTextBG(WINDOW, "COMMAND  ", 1, 22);
         for (u8 c = 0; c < 4; c++) {
             u8 y = (u8)(23 + c);
@@ -879,6 +887,7 @@ static void render_battle_ui(RuntimeState *rt) {
             if (battle->menu_cursor == c) ui_draw_cursor(ui_tile, 1, y);
         }
     } else if (battle->state == BATTLE_SKILL_SELECT) {
+        ui_draw_box(ui_tile, 0, 22, 12, 6);
         const Md05ActorSpec *actor = &md05_actors[battle->party[battle->active_slot].spec_index];
         VDP_drawTextBG(WINDOW, "SKILLS   ", 1, 22);
         u8 first = (battle->skill_cursor >= 4) ? (u8)(battle->skill_cursor - 3) : 0;
@@ -896,6 +905,7 @@ static void render_battle_ui(RuntimeState *rt) {
             }
         }
     } else if (battle->state == BATTLE_ITEM_SELECT) {
+        ui_draw_box(ui_tile, 0, 22, 12, 6);
         u8 items[MD07_ITEM_COUNT];
         u8 item_count = 0;
         for (u8 i = 0; i < MD07_ITEM_COUNT; i++) {
@@ -918,6 +928,7 @@ static void render_battle_ui(RuntimeState *rt) {
             }
         }
     } else if (battle->state == BATTLE_TARGET_SELECT) {
+        ui_draw_box(ui_tile, 0, 22, 12, 6);
         u8 party_target = battle_fsm_action_targets_party(battle);
         const BattlerSlot *target = party_target
             ? &battle->party[battle->target_cursor]
@@ -929,6 +940,7 @@ static void render_battle_ui(RuntimeState *rt) {
         VDP_drawTextBG(WINDOW, "A: Confirm", 1, 25);
         VDP_drawTextBG(WINDOW, "B: Cancel ", 1, 26);
     } else if (battle->state == BATTLE_VICTORY) {
+        ui_draw_box(ui_tile, 0, 22, 12, 6);
         VDP_drawTextBG(WINDOW, "VICTORY  ", 1, 22);
         sprintf(line, "+%-6luEXP", (unsigned long)battle->total_exp);
         VDP_drawTextBG(WINDOW, line, 1, 23);
@@ -937,13 +949,17 @@ static void render_battle_ui(RuntimeState *rt) {
         VDP_drawTextBG(WINDOW, "          ", 1, 25);
         VDP_drawTextBG(WINDOW, "          ", 1, 26);
     } else if (battle->state == BATTLE_DEFEAT) {
+        ui_draw_box(ui_tile, 0, 22, 12, 6);
         VDP_drawTextBG(WINDOW, "DEFEAT   ", 1, 22);
         VDP_drawTextBG(WINDOW, "Press A   ", 1, 23);
         VDP_drawTextBG(WINDOW, "Return    ", 1, 24);
         VDP_drawTextBG(WINDOW, "          ", 1, 25);
         VDP_drawTextBG(WINDOW, "          ", 1, 26);
     } else {
-        ui_draw_box(ui_tile, 0, 22, 12, 6);
+        /* Clear left command area when no menu is active (contextual RM2K3 behavior). */
+        for (u8 ty = 22; ty < 28; ty++) {
+            VDP_fillTileMapRect(WINDOW, 0, 0, ty, 12, 1);
+        }
     }
 }
 
@@ -995,9 +1011,15 @@ void battle_scene_enter(RuntimeState *rt) {
     u16 req_troop = rt->vm.pending_battle_troop_id;
     u8 troop_out_of_range = 0;
     if (req_troop > 0) {
-        if ((u16)(req_troop - 1u) < MD05_TROOP_COUNT) {
-            troop_idx = (u8)(req_troop - 1u);
-        } else {
+        u8 found = 0;
+        for (u8 t = 0; t < MD05_TROOP_COUNT; t++) {
+            if (md05_troops[t].ldb_id == req_troop) {
+                troop_idx = t;
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
             troop_out_of_range = 1;
         }
     }

@@ -243,7 +243,7 @@ fn md05_03_compiles_deterministic_battle_tables_and_equipment_stats() {
     assert!(hdr.contains("{ \"PoisonStrike\", 0, 4, 18, 100, 0, 3, 4, 2, 2, 4, 1 },"));
     assert!(hdr.contains("Goblin"));
     assert!(hdr.contains("u8 auto_alignment;"));
-    assert!(hdr.contains("{ \"GoblinDuo\", 0, 2,"));
+    assert!(hdr.contains("{ 1, \"GoblinDuo\", 0, 2,"));
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn preserves_troop_auto_alignment_in_compiled_runtime_spec() {
     assert!(compiled.troops[0].auto_alignment);
 
     let header = emit_sgdk_battle_header(&compiled);
-    assert!(header.contains("{ \"GoblinDuo\", 1, 2,"));
+    assert!(header.contains("{ 1, \"GoblinDuo\", 1, 2,"));
 }
 
 #[test]

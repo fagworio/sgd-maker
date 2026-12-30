@@ -1,3 +1,21 @@
+## 2026-12-30 — sgd-maker27.md (`MD09.02-FINAL` parte 2): `Md05TroopSpec.ldb_id` + Retenção Multi-Tropa, `IrClass.battle_commands`, Layout Contextual de Batalha e Política de Transparência 60Hz — IN_PROGRESS
+
+- **Baseline de entrada:** `main@ce3c108` (`feat/md09-animation-compiler`), locks `md09-animation-compiler` e `shared-architecture` (`agy-s27-final-20261230`).
+- **Etapa 1 — Catálogo multi-tropa (`md-battle/codegen.rs`, `project_battle.rs`, `battle_scene.c`):**
+  - Adicionado `u16 ldb_id` em `Md05TroopSpec` (atualizado stub `tests/md05_fsm_fixture.h` e testes `md05_battle_compiler.rs`).
+  - `project_battle.rs` agora retém a tropa primária na posição 0 mais todas as tropas válidas que compartilham os inimigos compilados; `battle_scene_enter` faz lookup exato por `md05_troops[t].ldb_id == req_troop`.
+- **Etapa 2 — `BattleCommands` na IR (`md-ir/model.rs`, `reader.rs`):**
+  - Adicionado `#[serde(default)] pub battle_commands: Vec<u32>` em `IrClass`, preenchido a partir de `ClassInfo.battle_commands` do `project-core`.
+- **Etapa 3 — Layout contextual de batalha (`battle_scene.c`):**
+  - A janela esquerda de comandos (`x=0..11, y=22..27`) agora só é desenhada quando um menu/resultado está ativo e é limpa durante `BATTLE_ATB_TICK` / `BATTLE_EXECUTE_ACTION` (validado visualmente em `md09-blastem-battle-contextual.png`, SHA-256 `4873d3ea…`).
+- **Etapa 4 — Política determinística de transparência em animações (`battle_scene.c`):**
+  - `cell.transparency >= 100` pula célula (invisível); `50..99` aplica translucidez temporal determinística 60Hz (`((frame_offset + i) & 1)`); `<50` renderiza sólido; `zoom != 100` e `tone != 100` permanecem fail-closed (`MD09_ERR_TRANSFORM`).
+- **Etapa 5 — Gates e determinismo (100% PASS):**
+  - `verify_matrix_coherence.py`, `verify_architecture_contracts.py`, workspace raiz (`fmt`, `clippy -D warnings`, `test`), `md-ir` (`18+4`), `md-battle` (`8+3`), `md-assets` (`82+6`), `make assets`, `make test` e `git diff --check`: **PASS**.
+  - 2 builds limpas determinísticas de produção (`QA_AUTODEMO=0`): `78afbc69f9236aa25393bc1c63fcfa7ae51449758c1ec053b8c6b698f3f331fa`.
+  - Build QA limpa (`QA_AUTODEMO=1`): `0298abcbfa958a7fea6b7bab052796e488db007108dfcb045b04f5e63df797da`.
+- **Pendências remanescentes (`MD09.02 = IN_PROGRESS`):** streaming de inimigos multi-tropa sob demanda no compilador, consumo em C de `IrClass.battle_commands`, retratos `FaceSet` em batalha, `zoom`/`tone` pré-compilados e `LAB-A..K` na conexão `sgd-maker-r03-qa` ativa.
+
 ## 2026-12-30 — sgd-maker27.md (`MD09.02-FINAL.01/.02/.03/.06/.08`): Fluxo Inicial `Fight/Auto/Escape`, Navegação Vertical 1D, Seleção Unificada por Escopo, Identidade Gráfica por Ator, Gate VDP Unificado e `verify_matrix_coherence.py` — IN_PROGRESS
 
 - **Baseline de entrada:** `main@ae260d8` (`feat/md09-animation-compiler`), locks `md09-animation-compiler` e `shared-architecture` (`agy-s27-20261230`).

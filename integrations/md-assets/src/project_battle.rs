@@ -170,9 +170,21 @@ pub fn select_project_battle_data(
         .map(|member| member.enemy_id)
         .collect::<std::collections::BTreeSet<_>>();
     let mut document = source.clone();
-    document
-        .troops
-        .retain(|troop| troop.id == selected_troop_id);
+    /* Keep the selected troop first plus any other valid project troops sharing the compiled enemy set. */
+    document.troops.retain(|troop| {
+        troop.id == selected_troop_id
+            || (validate_troop(troop).is_ok()
+                && troop
+                    .members
+                    .iter()
+                    .all(|m| selected_enemy_ids.contains(&m.enemy_id)))
+    });
+    if let Some(pos) = document.troops.iter().position(|t| t.id == selected_troop_id)
+        && pos > 0
+    {
+        let primary = document.troops.remove(pos);
+        document.troops.insert(0, primary);
+    }
     document
         .enemies
         .retain(|enemy| selected_enemy_ids.contains(&enemy.id));
