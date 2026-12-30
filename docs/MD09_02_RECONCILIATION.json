@@ -45,7 +45,7 @@
       "id": "A2",
       "component": "transforms_timings_and_battle2",
       "status": "IN_PROGRESS",
-      "next_action": "Move enough Poison pixels off the sprite plane with proven visual equivalence, resolve scanline count/pixel failures without relaxing limits, replay full Poison/Pollen timelines, then validate a real Battle2 asset/runtime case against RPG_RT",
+      "next_action": "Use the existing QA overlay width sequence to map active y=80 placements back to enemy chunks, actor and cursor parts. Find a combined packing that removes at least one sprite and 16 px from that line while preserving pixels; replay full Poison/Pollen timelines and validate a real Battle2 asset/runtime case against RPG_RT.",
       "current_evidence": {
         "manifest_sha256": "e85ee2c13b6fe662bf9fe038fc1822b815c52619404eb873135130901682ece5",
         "unique_transform_tiles": 13859,
@@ -92,6 +92,21 @@
           "poison_failing_capture": "experiments/md08-real-rtp-graphics/out/captures/md09-poison-vertical-gap-t1.png",
           "poison_failing_capture_sha256": "24068047d4857de61dc4a52ad553eacdfc175b21415d38dcffcccdaa7fe112bb",
           "poison_overlay": "Animation 24 F4 R0 E5; scanline y=80, 18 base + 3 effects = 21 sprites, 272 + 64 = 336 px; limits 20/320"
+        },
+        "poison_width_trace_capture": {
+          "status": "REPRODUCED_FAIL",
+          "rom_sha256": "9215e72ac7896f455323b240da691dd69697dae5f7f0e414783035498589bbc1",
+          "capture": "experiments/md08-real-rtp-graphics/out/captures/md09-poison-width-trace-20261230.png",
+          "capture_sha256": "6768ba5372f69a114dda142f6fec0897ff408a384cb2cd948f6d429158162643",
+          "overlay": "FAIL Y80 B18/272 E3/64; existing QA overlay prints the per-placement width sequence"
+        },
+        "qa_placement_trace_attempt": {
+          "status": "REJECTED_BLACK_CAPTURE",
+          "candidate_rom_sha256": "cd8fb79e3e7cc02f5046b506307731ad22de4480c0c2826457f03f2002b1211a",
+          "black_capture": "experiments/md08-real-rtp-graphics/out/captures/md09-poison-placement-trace-20261230.png",
+          "black_capture_sha256": "0f47b29ab7f7c28215d5a62f989e3e259ef7c55964e37802a2005c24a963d8c9",
+          "baseline_rom_sha256": "9215e72ac7896f455323b240da691dd69697dae5f7f0e414783035498589bbc1",
+          "disposition": "QA-only source edits reverted; cause not isolated between BSS footprint and Window-plane writes"
         },
         "production_rom_sha256": "137450a4805b7a2592c4365004372e5c36b046d1795c3a507ae1048bab38d5db",
         "production_rom_bytes": 3407872

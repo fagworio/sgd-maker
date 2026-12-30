@@ -690,6 +690,7 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 
 ### MD09.02 — diagnóstico geométrico de Poison (2026-12-30)
 
-- Animation 24 frame 2–3 tem 20 tiles opacos, empacotados como retângulos 1×2, 4×4 e 1×2 por alvo (nove sprites para três alvos). A cena observada excede y=80 em um sprite e 16 px (21/20; 336/320). Aumentar apenas o recorte ou a fragmentação não fecha os dois orçamentos; medir placements por origem e otimizar a composição global com preservação visual. Evidência e próximos passos em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`.
+- Animation 24 frame 2–3 tem 20 tiles opacos, empacotados como retângulos 1×2, 4×4 e 1×2 por alvo (nove sprites para três alvos). Build QA/BlastEm confirma y=80: base 18 sprites/272 px, efeito 3/64 px. Use o trace de larguras que já existe para mapear chunks e reduzir pelo menos 16 px e uma entry na composição global, preservando a imagem. Evidência em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`.
+- O diagrama 144→9 sprites por célula é um limite teórico de tesselação cheia; este frame Poison usa três blocos por célula e nove entries para três alvos. Não tomar 27 como medida real nem como prova de correção.
 - Estado continua `IN_PROGRESS`; HUD e menu aguardam comparação pareada RPG Maker 2003 × BlastEm, e LABs aguardam host QA e readback reais.
 - A verificação read-only atual do host (`doctor mcp-qa`) encontrou `process_count=0` e aprovação efetiva não verificada; homologação transacional segue bloqueada até o MCP QA dedicado voltar e ser confirmado pelo host.
