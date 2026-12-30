@@ -20,6 +20,7 @@ use crate::lcf_lossless::{
     replace_actor_battler_graphic, replace_actor_name_windows_1252, replace_animation_cell_scalar,
     replace_animation_timing_scalar, replace_battler_animation_pose_graphic,
     replace_battler_animation_speed, replace_enemy_battler_hue, replace_event_message_line,
+    replace_item_weapon_animation_id,
 };
 use crate::npc_authoring::{NpcCandidatePlan, NpcGraphicReference, NpcLayer};
 use crate::passability::{Position, RuntimeState};
@@ -133,6 +134,12 @@ pub enum ExecutableOperation {
         actor_id: u32,
         expected_battler_animation_id: u32,
         replacement_battler_animation_id: u32,
+    },
+    #[serde(rename = "database.item.weapon_animation.replace")]
+    ReplaceItemWeaponAnimationId {
+        item_id: u32,
+        expected_weapon_animation_id: i32,
+        replacement_weapon_animation_id: i32,
     },
     #[serde(rename = "database.battler_animation.pose.graphic.replace")]
     ReplaceBattlerAnimationPoseGraphic {
@@ -421,6 +428,7 @@ pub fn plan_change_set(
         ExecutableOperation::ReplaceActorName { .. }
         | ExecutableOperation::ReplaceActorBattlerGraphic { .. }
         | ExecutableOperation::ReplaceActorBattlerAnimation { .. }
+        | ExecutableOperation::ReplaceItemWeaponAnimationId { .. }
         | ExecutableOperation::ReplaceBattlerAnimationPoseGraphic { .. }
         | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
         | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
@@ -445,6 +453,7 @@ pub fn plan_change_set(
         ExecutableOperation::ReplaceActorName { .. }
         | ExecutableOperation::ReplaceActorBattlerGraphic { .. }
         | ExecutableOperation::ReplaceActorBattlerAnimation { .. }
+        | ExecutableOperation::ReplaceItemWeaponAnimationId { .. }
         | ExecutableOperation::ReplaceBattlerAnimationPoseGraphic { .. }
         | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
         | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
@@ -683,6 +692,35 @@ pub fn plan_change_set(
                     "actor_id": actor_id,
                     "expected_battler_animation_id": expected_battler_animation_id,
                     "replacement_battler_animation_id": replacement_battler_animation_id,
+                    "preservation_verified": true,
+                    "readback_verified": true,
+                }),
+            )
+        }
+        ExecutableOperation::ReplaceItemWeaponAnimationId {
+            item_id,
+            expected_weapon_animation_id,
+            replacement_weapon_animation_id,
+        } => {
+            validate_item_weapon_animation_linkage(
+                context.proposal,
+                item_id,
+                expected_weapon_animation_id,
+                replacement_weapon_animation_id,
+            )?;
+            let planned = replace_item_weapon_animation_id(
+                context.source_lmu,
+                item_id,
+                expected_weapon_animation_id,
+                replacement_weapon_animation_id,
+            )?;
+            (
+                planned,
+                json!({
+                    "operation": "database.item.weapon_animation.replace",
+                    "item_id": item_id,
+                    "expected_weapon_animation_id": expected_weapon_animation_id,
+                    "replacement_weapon_animation_id": replacement_weapon_animation_id,
                     "preservation_verified": true,
                     "readback_verified": true,
                 }),
@@ -1717,6 +1755,7 @@ pub fn target_map_id(change_set_json: &[u8]) -> Result<u32, ChangeSetError> {
             ExecutableOperation::ReplaceActorName { .. }
             | ExecutableOperation::ReplaceActorBattlerGraphic { .. }
             | ExecutableOperation::ReplaceActorBattlerAnimation { .. }
+            | ExecutableOperation::ReplaceItemWeaponAnimationId { .. }
             | ExecutableOperation::ReplaceBattlerAnimationPoseGraphic { .. }
             | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
             | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
@@ -1862,6 +1901,39 @@ fn validate_actor_battler_animation_linkage(
         return Err(error(
             "actor_battler_animation_proposal_mismatch",
             "The actor and battler-animation IDs must match the reviewed proposal exactly.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_item_weapon_animation_linkage(
+    proposal: &Value,
+    item_id: u32,
+    expected_weapon_animation_id: i32,
+    replacement_weapon_animation_id: i32,
+) -> Result<(), ChangeSetError> {
+    let payload = proposal.get("proposal");
+    let matches = proposal.get("kind").and_then(Value::as_str) == Some("item_weapon_animation")
+        && payload
+            .and_then(|value| value.get("action"))
+            .and_then(Value::as_str)
+            == Some("replace_weapon_animation")
+        && payload
+            .and_then(|value| value.get("target_item_id"))
+            .and_then(Value::as_u64)
+            == Some(u64::from(item_id))
+        && payload
+            .and_then(|value| value.get("expected_weapon_animation_id"))
+            .and_then(Value::as_i64)
+            == Some(i64::from(expected_weapon_animation_id))
+        && payload
+            .and_then(|value| value.get("replacement_weapon_animation_id"))
+            .and_then(Value::as_i64)
+            == Some(i64::from(replacement_weapon_animation_id));
+    if !matches {
+        return Err(error(
+            "item_weapon_animation_proposal_mismatch",
+            "The weapon item and selected animation IDs must match the reviewed proposal exactly.",
         ));
     }
     Ok(())
@@ -2844,6 +2916,92 @@ mod tests {
             .unwrap_err()
             .code,
             "actor_battler_animation_proposal_mismatch"
+        );
+    }
+
+    #[test]
+    fn item_weapon_animation_changeset_is_proposal_bound_and_plans_in_memory() {
+        let project_id = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let project_revision =
+            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "kind": "item_weapon_animation",
+            "proposal": {
+                "action": "replace_weapon_animation",
+                "target_item_id": 2,
+                "expected_weapon_animation_id": 13,
+                "replacement_weapon_animation_id": 14
+            }
+        });
+        let change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "proposal_sha256": proposal_sha256(&proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.item.weapon_animation.replace",
+                "item_id": 2,
+                "expected_weapon_animation_id": 13,
+                "replacement_weapon_animation_id": 14
+            }]
+        }))
+        .unwrap();
+        let source = crate::lcf_lossless::tests::ldb_weapon_item_animation_fixture(2, 13);
+        let context = ChangeSetContext {
+            project_id,
+            project_revision,
+            proposal: &proposal,
+            map_id: 0,
+            source_file: "RPG_RT.ldb",
+            effective_encoding: None,
+            effective_encoding_source: "unverified",
+            encoding_evidence_sha256: None,
+            source_lmu: &source,
+            npc_candidate: None,
+            available_switch_ids: None,
+            available_variable_ids: None,
+        };
+        let preview = plan_change_set(&change_set, &context).unwrap();
+        assert_eq!(
+            preview.operation["operation"],
+            "database.item.weapon_animation.replace"
+        );
+        assert_eq!(preview.operation["readback_verified"], true);
+        assert_ne!(preview.before_sha256, preview.after_sha256);
+        let restored = replace_item_weapon_animation_id(&preview.planned_bytes, 2, 14, 13).unwrap();
+        assert_eq!(restored, source);
+
+        let mut mismatched_proposal = proposal.clone();
+        mismatched_proposal["proposal"]["replacement_weapon_animation_id"] = json!(15);
+        let mismatched_change_set = serde_json::to_vec(&json!({
+            "contract_version": "1.0",
+            "project_id": project_id,
+            "project_revision": project_revision,
+            "proposal_sha256": proposal_sha256(&mismatched_proposal).unwrap(),
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.item.weapon_animation.replace",
+                "item_id": 2,
+                "expected_weapon_animation_id": 13,
+                "replacement_weapon_animation_id": 14
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            plan_change_set(
+                &mismatched_change_set,
+                &ChangeSetContext {
+                    proposal: &mismatched_proposal,
+                    ..context
+                }
+            )
+            .unwrap_err()
+            .code,
+            "item_weapon_animation_proposal_mismatch"
         );
     }
 

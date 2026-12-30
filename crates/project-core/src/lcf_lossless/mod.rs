@@ -20,20 +20,21 @@ pub use database::{
     MAX_ENEMY_COUNT, MAX_ENEMY_HP, MAX_ENEMY_NAME_BYTES, MAX_ENEMY_REWARD, MAX_ENEMY_SP,
     MAX_ENEMY_STAT, MAX_EQUIPMENT_STAT, MAX_ITEM_COUNT, MAX_ITEM_DESCRIPTION_BYTES,
     MAX_ITEM_NAME_BYTES, MAX_ITEM_PRICE, MAX_ITEM_RECOVER_HP, MAX_ITEM_RECOVER_HP_RATE,
-    MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES, MAX_PERCENT_RATE,
-    MAX_RANGED_TARGET, MAX_RANGED_TRAJECTORY, MAX_STATE_COUNT, MAX_STATE_MESSAGE_BYTES,
-    MAX_STATE_NAME_BYTES, MAX_TROOP_COUNT, MAX_TROOP_MEMBERS, MAX_TROOP_MESSAGE_LINE_BYTES,
-    MAX_TROOP_NAME_BYTES, MAX_TROOP_PAGES, MAX_TROOP_X, MAX_TROOP_Y, MAX_WEAPON_SP_COST,
-    MIN_EQUIPMENT_STAT, NewDatabaseAttribute, NewDatabaseClass, NewDatabaseEnemy,
-    NewDatabaseEnemyAction, NewDatabaseItem, NewDatabaseItemKind, NewDatabaseSkill,
-    NewDatabaseState, NewDatabaseTroop, NewDatabaseTroopCommand, NewDatabaseTroopMember,
-    NewDatabaseTroopPage, NewDatabaseTroopPageCondition, ProtectiveSlot, STATE_DEFAULT_PROFILE,
-    TROOP_DEFAULT_PROFILE, append_database_attribute, append_database_class, append_database_enemy,
-    append_database_item, append_database_skill, append_database_state, append_database_troop,
-    database_attribute_record_count, database_class_record_count, database_enemy_record_count,
-    database_item_record_count, database_skill_record_count, database_state_record_count,
-    database_troop_record_count, replace_actor_battler_animation, replace_animation_cell_scalar,
-    replace_animation_timing_scalar, replace_battler_animation_speed, replace_enemy_battler_hue,
+    MAX_ITEM_RECOVER_SP, MAX_ITEM_RECOVER_SP_RATE, MAX_ITEM_USES, MAX_ITEM_WEAPON_ANIMATION_ID,
+    MAX_PERCENT_RATE, MAX_RANGED_TARGET, MAX_RANGED_TRAJECTORY, MAX_STATE_COUNT,
+    MAX_STATE_MESSAGE_BYTES, MAX_STATE_NAME_BYTES, MAX_TROOP_COUNT, MAX_TROOP_MEMBERS,
+    MAX_TROOP_MESSAGE_LINE_BYTES, MAX_TROOP_NAME_BYTES, MAX_TROOP_PAGES, MAX_TROOP_X, MAX_TROOP_Y,
+    MAX_WEAPON_SP_COST, MIN_EQUIPMENT_STAT, NewDatabaseAttribute, NewDatabaseClass,
+    NewDatabaseEnemy, NewDatabaseEnemyAction, NewDatabaseItem, NewDatabaseItemKind,
+    NewDatabaseSkill, NewDatabaseState, NewDatabaseTroop, NewDatabaseTroopCommand,
+    NewDatabaseTroopMember, NewDatabaseTroopPage, NewDatabaseTroopPageCondition, ProtectiveSlot,
+    STATE_DEFAULT_PROFILE, TROOP_DEFAULT_PROFILE, append_database_attribute, append_database_class,
+    append_database_enemy, append_database_item, append_database_skill, append_database_state,
+    append_database_troop, database_attribute_record_count, database_class_record_count,
+    database_enemy_record_count, database_item_record_count, database_skill_record_count,
+    database_state_record_count, database_troop_record_count, replace_actor_battler_animation,
+    replace_animation_cell_scalar, replace_animation_timing_scalar,
+    replace_battler_animation_speed, replace_enemy_battler_hue, replace_item_weapon_animation_id,
     validate_class_parameter_curves,
 };
 pub use ldb::{
@@ -154,6 +155,29 @@ pub(crate) mod tests {
         actors.extend(actor);
         let database = object(&[
             chunk(0x0b, &actors),
+            chunk(0x7f, b"database-extension-preserve-me"),
+        ]);
+        let mut bytes = encode_varint(b"LcfDataBase".len() as u32);
+        bytes.extend_from_slice(b"LcfDataBase");
+        bytes.extend(database);
+        bytes
+    }
+
+    pub(crate) fn ldb_weapon_item_animation_fixture(
+        item_id: u32,
+        weapon_animation_id: i32,
+    ) -> Vec<u8> {
+        let item = object(&[
+            chunk(0x01, b"QA weapon"),
+            chunk(0x03, &encode_varint(1)),
+            chunk(0x45, &encode_varint(weapon_animation_id as u32)),
+            chunk(0x7e, b"weapon-item-extension-preserve-me"),
+        ]);
+        let mut items = encode_varint(1);
+        items.extend(encode_varint(item_id));
+        items.extend(item);
+        let database = object(&[
+            chunk(0x0d, &items),
             chunk(0x7f, b"database-extension-preserve-me"),
         ]);
         let mut bytes = encode_varint(b"LcfDataBase".len() as u32);

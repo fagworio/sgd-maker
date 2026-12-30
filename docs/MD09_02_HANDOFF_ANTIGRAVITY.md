@@ -2,9 +2,15 @@
 
 ## Ponto de parada desta sessão
 
-- O operador pediu explicitamente para parar implementação, listar o bug e deixar a continuidade para Antigravity. O objetivo MD09.02 continua ativo e incompleto; esta pausa não fecha a checklist 01–17 nem LAB-A–L.
-- Baseline antes destas alterações: `4eda966a39820c8e47187bc6a202dc3158f136ce` (`main` = `origin/main`). As alterações estão na worktree `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`, branch `feat/md09-animation-compiler`. A worktree principal tem `?? md08-Map0002.emu`, preexistente e fora do escopo; preservar.
-- O trabalho desta retomada implementou e testou adapters tipados para LAB-A e LAB-B, mas não executou apply/readback/undo no editor. LAB-A e LAB-B permanecem `NOT_RUN`; MD09.02 permanece `IN_PROGRESS`.
+- O pedido é handoff para Antigravity com bug(s) explícitos e publicação na `main`. O objetivo MD09.02 continua ativo e incompleto; esta entrega não fecha a checklist 01–17 nem LAB-A–L.
+- Baseline da retomada: `583a548b1de533fd39c286199f2dd60514417294` (`main` = `origin/main` antes das mudanças desta sessão). Alterações desta sessão na worktree `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`, branch `feat/md09-animation-compiler`; o hash final desta entrega deve ser consultado no `git log` da `main`. Na worktree principal existe `?? md08-Map0002.emu`, preservar e não incluir.
+- LAB-A/B e H/I têm adapters tipados em código, mas status `NOT_RUN`. LAB-C agora também tem adapter tipado e permanece `NOT_RUN`. Nenhum adapter teve apply/readback/undo no editor nesta retomada. MD09.02 permanece `IN_PROGRESS`.
+
+### Bug/gate LAB-C identificado
+
+- O rótulo “animação associada à arma” é ambíguo no modelo RM2K3: `Item.weapon_animation` é uma referência escalar de animação de arma; `Item.animation_id` é outro campo de animação; `Item.animation_data` contém dados de animação por ator. O novo adapter altera exclusivamente `Item.weapon_animation` (chunk LCF 0x45), exige item `Weapon` (type 1), CAS lossless e IDs 1..32.
+- O adapter não prova que essa interpretação cobre todo o comportamento visível do editor/runtime. Antigravity deve confirmar a semântica contra a checklist/fixture e executar Test Play antes de homologar. Não expandir o adapter para os outros campos sem requisito e evidência próprios.
+- A operação `database.item.weapon_animation.replace` é staging tipado, mas deliberadamente não foi incluída em `operation_allows_qa_automatic_approval`. O host QA atualmente não está conectado/aprovado (`process_count=0`, `HOST_APPROVAL_UNVERIFIED`); portanto não houve escrita nem recibo QA. Não alterar allowlist para contornar o gate.
 
 ## Bug confirmado e correção em curso
 
@@ -15,10 +21,10 @@
 
 ## Estado do código e continuidade
 
-- Há 17 arquivos modificados, todos em crates/schema/documentação MD09; nenhum arquivo foi adicionado ao índice até este checkpoint. O último `git diff --check` passou.
-- Nesta revisão passaram `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace` (MCP 94, Project Core 216 pass/5 ignored, Transaction Store 76; demais crates também passaram). Também passaram anteriormente nesta retomada os gates de `integrations/md-assets`, 68 testes Python e `python3 scripts/verify_matrix_coherence.py`; `git diff --check` e parse dos JSON/schema passaram após a revisão do handoff.
+- Foram alterados crates/schema e documentação MD09; revisar o `git status` e `git diff` da branch para o número final de arquivos. O commit precisa conter apenas os arquivos MD09 relacionados; preservar `md08-Map0002.emu`.
+- Nesta revisão passaram `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace`, incluindo as regressões novas de LAB-C em Project Core, Transaction Store e MCP. Também passaram anteriormente os gates de `integrations/md-assets`, testes Python e `python3 scripts/verify_matrix_coherence.py`; `git diff --check` e parse dos JSON/schema passaram após a revisão do handoff.
 - Próximo passo de Antigravity: verificar branch/status/locks; terminar os gates definidos em `AGENTS.md`; revisar o diff; confirmar que os campos `actor_battler_animation` e `battler_pose_graphic` não entraram em `operation_allows_qa_automatic_approval`; registrar bug/resultado e commit no histórico abaixo. Em seguida, retomar apenas quando houver host QA dedicado efetivamente aprovado; LAB-A/B ficam `NOT_RUN` até transação em cópia descartável com readback e undo.
-- LAB-C/D continuam sem adapter: validar a semântica do campo de arma e da sequência de frames com schema/IR antes de implementar. Depois seguir LAB-C..L e itens 01–17 pela checklist original indicada no histórico abaixo. Nenhum PASS deve ser inferido de testes sintéticos para gates de editor/runtime.
+- LAB-C tem adapter tipado com testes sintéticos; LAB-D continua sem adapter. Confirmar o escopo `Item.weapon_animation` no editor/Test Play, aguardar host QA autorizado para apply/readback/undo e prosseguir LAB-D..L e itens 01–17. Não inferir PASS de editor/runtime a partir de testes sintéticos.
 
 ---
 

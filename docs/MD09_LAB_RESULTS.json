@@ -28,8 +28,9 @@
     "LAB-C": {
       "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Trocar a animacao associada a arma)",
-      "reason": "Adapter tipado para animação associada à arma ainda não implementado. A revalidação atual de doctor mcp-qa retornou process_count=0 e HOST_APPROVAL_UNVERIFIED; nenhum apply/readback/undo foi executado nesta retomada.",
-      "adapter_status": "NOT_IMPLEMENTED"
+      "reason": "Typed database.item.weapon_animation.replace now updates only the scalar Item.weapon_animation field for a validated Weapon item (type 1), with lossless CAS, proposal binding, snapshot item/type/value checks, strict transaction recomputation and focused Project Core/Transaction Store/MCP tests. It does not change Item.animation_id (enemy-facing animation) or per-actor Item.animation_data. The operation remains outside QA_AUTOMATIC; no live apply/readback/undo was run. Current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED.",
+      "adapter_status": "IMPLEMENTED",
+      "scope": "Item.weapon_animation (LCF chunk 0x45); ids 1..32; no Item.animation_id or Item.animation_data edits"
     },
     "LAB-D": {
       "status": "NOT_RUN",

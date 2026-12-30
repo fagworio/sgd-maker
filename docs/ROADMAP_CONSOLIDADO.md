@@ -645,3 +645,10 @@ Sequência oficial após o fechamento da `P2.27`. `MD09` passa para `READY` (pr�
 ### P3 — Validação multiplataforma (`PLANNED`)
 
 Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio), `BlastEm`, `RetroArch / Genesis Plus GX`, `MiSTer` e hardware físico real, registrando versão, vídeo/telemetria, input, áudio e persistência sem equiparar emulação a hardware físico.
+
+
+### MD09.02 — adapter LAB-C e handoff (2026-12-30)
+
+- Adapter tipado `database.item.weapon_animation.replace` implementado para CAS lossless do campo LCF `Item.weapon_animation` em item Weapon, com proposal binding, validação de snapshot, recomputação transacional e schemas/MCP. Testes automatizados focados passaram; `LAB-C` permanece `NOT_RUN`/`adapter_status=IMPLEMENTED`.
+- **Bug/gate semântico:** o checklist “animação associada à arma” precisa confirmar que significa `Item.weapon_animation`; `Item.animation_id` e `Item.animation_data` são campos distintos e não foram alterados. Confirmar no RPG Maker/Test Play.
+- Nenhum apply/readback/undo foi executado e o adapter não está no allowlist QA_AUTOMATIC. `doctor mcp-qa` reporta `process_count=0`/`HOST_APPROVAL_UNVERIFIED`. LAB-D..L e o restante da checklist 01–17 continuam pendentes; handoff e evidências estão em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md` e `docs/MD09_LAB_RESULTS.json`.

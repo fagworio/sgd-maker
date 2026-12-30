@@ -413,6 +413,49 @@ pub(super) fn ensure_supported_operation(
             }
             Ok(())
         }
+        Some("database.item.weapon_animation.replace") => {
+            let keys_valid = operation.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(
+                        key.as_str(),
+                        "operation"
+                            | "item_id"
+                            | "expected_weapon_animation_id"
+                            | "replacement_weapon_animation_id"
+                            | "preservation_verified"
+                            | "readback_verified"
+                    )
+                })
+            });
+            let animation_id_valid = |name: &str| {
+                operation
+                    .get(name)
+                    .and_then(serde_json::Value::as_i64)
+                    .is_some_and(|id| (1..=32).contains(&id))
+            };
+            if !keys_valid
+                || !operation
+                    .get("item_id")
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some_and(|id| (1..=5000).contains(&id))
+                || !animation_id_valid("expected_weapon_animation_id")
+                || !animation_id_valid("replacement_weapon_animation_id")
+                || operation
+                    .get("preservation_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+                || operation
+                    .get("readback_verified")
+                    .and_then(serde_json::Value::as_bool)
+                    != Some(true)
+            {
+                return Err(error(
+                    "operation_invalid",
+                    "The item weapon-animation operation is malformed or missing readback metadata.",
+                ));
+            }
+            Ok(())
+        }
         Some("database.battler_animation.pose.graphic.replace") => {
             let keys_valid = operation.as_object().is_some_and(|fields| {
                 fields.keys().all(|key| {
@@ -999,6 +1042,7 @@ pub(super) fn validate_operation_source_binding(
             | "database.battler_animation.speed.replace"
             | "database.actor.battler_graphic.replace"
             | "database.actor.battler_animation.replace"
+            | "database.item.weapon_animation.replace"
             | "database.battler_animation.pose.graphic.replace"
             | "database.actor_name.replace"
             | "database.actor.create"
@@ -1265,6 +1309,41 @@ pub(super) fn validate_planned_operation_bytes(
             return Err(error(
                 "planned_operation_mismatch",
                 "The staged LDB differs from the typed actor battler-animation operation recomputed from the original bytes.",
+            ));
+        }
+    }
+    if operation_name == Some("database.item.weapon_animation.replace") {
+        let item_id = operation["item_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| (1..=5000).contains(id))
+            .ok_or_else(|| error("operation_invalid", "The weapon item ID is invalid."))?;
+        let animation_id = |name: &str| {
+            operation[name]
+                .as_i64()
+                .and_then(|value| i32::try_from(value).ok())
+                .filter(|value| (1..=32).contains(value))
+                .ok_or_else(|| error("operation_invalid", "A weapon animation ID is invalid."))
+        };
+        let expected_weapon_animation_id = animation_id("expected_weapon_animation_id")?;
+        let replacement_weapon_animation_id = animation_id("replacement_weapon_animation_id")?;
+        let recomputed =
+            sgd_maker_project_core::lcf_lossless::replace_item_weapon_animation_id(
+                before_bytes,
+                item_id,
+                expected_weapon_animation_id,
+                replacement_weapon_animation_id,
+            )
+            .map_err(|_| {
+                error(
+                    "planned_operation_readback_failed",
+                    "The staged weapon item animation could not be independently recomputed from the original LDB.",
+                )
+            })?;
+        if recomputed != after_bytes {
+            return Err(error(
+                "planned_operation_mismatch",
+                "The staged LDB differs from the typed weapon item animation operation recomputed from the original bytes.",
             ));
         }
     }

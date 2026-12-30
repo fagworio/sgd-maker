@@ -2227,3 +2227,10 @@ O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (P
 - Auditoria do LCF mostrou que `Actor.character_name/index` são o gráfico de mapa. O adapter anterior `database.actor.battler_graphic.replace` alterava esse campo, portanto não comprovava a troca de BattleCharSet pedida no LAB-A.
 - Adicionado `database.actor.battler_animation.replace`, que faz CAS lossless em `Database.actors[id].Actor.battler_animation`, valida que o perfil substituto existe no snapshot autorizado e liga ChangeSet/proposal/bytes recomputados. O adapter anterior permanece disponível, mas agora é documentado corretamente como gráfico de mapa.
 - Testes focados Project Core (2), Transaction Store (1) e MCP (1) passaram. Ambos os adapters de perfil/pose ficam fora do allowlist `QA_AUTOMATIC`; nenhum apply/readback/undo ocorreu. A revalidação `doctor mcp-qa` registra `process_count=0` e `HOST_APPROVAL_UNVERIFIED`.
+
+
+## 2026-12-30 — MD09.02 adapter tipado LAB-C (não homologado)
+
+- Adicionado `database.item.weapon_animation.replace`, limitado ao campo `Item.weapon_animation` da arma (type 1), com IDs 1..32, compare-and-swap lossless, vínculo de proposal, validação do item/tipo/valor no snapshot, recomputação independente no Transaction Store e schemas/MCP tipados. A alteração não toca `Item.animation_id` nem `Item.animation_data`.
+- Testes sintéticos de Project Core, Transaction Store e MCP passaram. A operação requer raiz descartável para staging, mas permanece fora do allowlist `QA_AUTOMATIC`; não houve apply/readback/undo nem Test Play. LAB-C segue `NOT_RUN`, `adapter_status=IMPLEMENTED`.
+- Bug/gate: o texto “animação associada à arma” não esclarece se o checklist espera `Item.weapon_animation`, `Item.animation_id` ou registros de `Item.animation_data`. A implementação cobre apenas o primeiro campo; confirmar no editor e em Test Play antes de homologar. `doctor mcp-qa` segue bloqueado por `process_count=0` e `HOST_APPROVAL_UNVERIFIED`. MD09.02 segue `IN_PROGRESS`.

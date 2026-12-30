@@ -128,6 +128,24 @@ pub(super) fn bind_proposal_to_change_set(
                     .and_then(Value::as_u64)
                     == Some(u64::from(*replacement_battler_animation_id))
         }
+        ExecutableOperation::ReplaceItemWeaponAnimationId {
+            item_id,
+            expected_weapon_animation_id,
+            replacement_weapon_animation_id,
+        } => {
+            proposal.get("kind").and_then(Value::as_str) == Some("item_weapon_animation")
+                && payload.get("action").and_then(Value::as_str) == Some("replace_weapon_animation")
+                && payload.get("target_item_id").and_then(Value::as_u64)
+                    == Some(u64::from(*item_id))
+                && payload
+                    .get("expected_weapon_animation_id")
+                    .and_then(Value::as_i64)
+                    == Some(i64::from(*expected_weapon_animation_id))
+                && payload
+                    .get("replacement_weapon_animation_id")
+                    .and_then(Value::as_i64)
+                    == Some(i64::from(*replacement_weapon_animation_id))
+        }
         ExecutableOperation::ReplaceBattlerAnimationPoseGraphic {
             battler_animation_id,
             pose_id,

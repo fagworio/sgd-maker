@@ -1853,6 +1853,27 @@ mod tests {
         bytes
     }
 
+    fn item_weapon_animation_lcf_fixture() -> Vec<u8> {
+        let item = animation_lcf_object(&[
+            animation_lcf_chunk(0x01, b"QA weapon"),
+            animation_lcf_chunk(0x03, &animation_lcf_varint(1)),
+            animation_lcf_chunk(0x45, &animation_lcf_varint(13)),
+            animation_lcf_chunk(0x7e, b"weapon-item-extension-preserve-me"),
+        ]);
+        let mut items = animation_lcf_varint(1);
+        items.extend(animation_lcf_varint(2));
+        items.extend(item);
+        let database = animation_lcf_object(&[
+            animation_lcf_chunk(0x0d, &items),
+            animation_lcf_chunk(0x7f, b"database-extension-preserve-me"),
+        ]);
+        let header = b"LcfDataBase";
+        let mut bytes = animation_lcf_varint(header.len() as u32);
+        bytes.extend_from_slice(header);
+        bytes.extend(database);
+        bytes
+    }
+
     #[test]
     fn animation_cell_scalar_operation_requires_exact_typed_fields_and_readback() {
         let valid = serde_json::json!({
@@ -2185,6 +2206,68 @@ mod tests {
             {
                 let mut value = operation.clone();
                 value["replacement_battler_animation_id"] = serde_json::json!(5001);
+                value
+            },
+            {
+                let mut value = operation.clone();
+                value["extra"] = serde_json::json!(true);
+                value
+            },
+            {
+                let mut value = operation.clone();
+                value["readback_verified"] = serde_json::json!(false);
+                value
+            },
+        ] {
+            assert_eq!(
+                ensure_supported_operation(&invalid).unwrap_err().code,
+                "operation_invalid"
+            );
+        }
+    }
+
+    #[test]
+    fn item_weapon_animation_transaction_recomputes_exact_planned_ldb() {
+        let before = item_weapon_animation_lcf_fixture();
+        let after = sgd_maker_project_core::lcf_lossless::replace_item_weapon_animation_id(
+            &before, 2, 13, 14,
+        )
+        .unwrap();
+        let operation = serde_json::json!({
+            "operation": "database.item.weapon_animation.replace",
+            "item_id": 2,
+            "expected_weapon_animation_id": 13,
+            "replacement_weapon_animation_id": 14,
+            "preservation_verified": true,
+            "readback_verified": true
+        });
+        assert!(ensure_supported_operation(&operation).is_ok());
+        assert!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &after).is_ok()
+        );
+        assert_eq!(
+            validate_planned_operation_bytes("Map0001.lmu", &operation, &before, &after)
+                .unwrap_err()
+                .code,
+            "source_operation_mismatch"
+        );
+        let mut tampered = after.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            validate_planned_operation_bytes("RPG_RT.ldb", &operation, &before, &tampered)
+                .unwrap_err()
+                .code,
+            "planned_operation_mismatch"
+        );
+        for invalid in [
+            {
+                let mut value = operation.clone();
+                value["item_id"] = serde_json::json!(0);
+                value
+            },
+            {
+                let mut value = operation.clone();
+                value["replacement_weapon_animation_id"] = serde_json::json!(33);
                 value
             },
             {

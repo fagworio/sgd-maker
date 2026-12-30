@@ -2,7 +2,9 @@ use super::super::codec::{
     LosslessEditError, append_database_record, database_collection_record_count, error, push_chunk,
     unique_chunk,
 };
-use crate::lcf_binary::encode_varint;
+use super::animation::{ScalarPathErrors, replace_i32_scalar_path};
+use crate::lcf_audit;
+use crate::lcf_binary::{encode_varint, read_varint};
 
 pub const MAX_ITEM_COUNT: u32 = 5_000;
 pub const MAX_ITEM_NAME_BYTES: usize = 20;
@@ -20,6 +22,83 @@ pub const MAX_PERCENT_RATE: u8 = 100;
 pub const DEFAULT_WEAPON_HIT: u8 = 90;
 pub const MAX_RANGED_TRAJECTORY: u8 = 1;
 pub const MAX_RANGED_TARGET: u8 = 3;
+pub const MAX_ITEM_WEAPON_ANIMATION_ID: i32 = 32;
+
+/// Changes the selected CBA weapon animation for an existing weapon item.
+///
+/// This targets the scalar `Item.weapon_animation` field (LCF chunk `0x45`),
+/// not `Item.animation_id` (the enemy-facing battle animation) or the per-actor
+/// `Item.animation_data` records. The selected ID is limited to the 32 weapon
+/// animation slots documented by RPG Maker 2003. The field must already exist
+/// and match the expected value; this function never inserts a missing field.
+pub fn replace_item_weapon_animation_id(
+    input: &[u8],
+    item_id: u32,
+    expected_weapon_animation_id: i32,
+    replacement_weapon_animation_id: i32,
+) -> Result<Vec<u8>, LosslessEditError> {
+    if !(1..=MAX_ITEM_COUNT).contains(&item_id) {
+        return Err(error(
+            "item_weapon_animation_item_id_invalid",
+            "Item ID must be within 1..=5000.",
+        ));
+    }
+    if !(1..=MAX_ITEM_WEAPON_ANIMATION_ID).contains(&expected_weapon_animation_id)
+        || !(1..=MAX_ITEM_WEAPON_ANIMATION_ID).contains(&replacement_weapon_animation_id)
+    {
+        return Err(error(
+            "item_weapon_animation_id_invalid",
+            "A selected weapon animation ID must be within 1..=32.",
+        ));
+    }
+
+    let report = lcf_audit::audit_bytes(input);
+    if report.status != "ok" || report.format.as_deref() != Some("ldb") {
+        return Err(error(
+            "lcf_structure_unverified",
+            "The input is not a structurally valid LDB supported by the current schema.",
+        ));
+    }
+    let type_path = format!("Database.items[id={item_id}].Item.type");
+    let type_chunk = unique_chunk(&report, &type_path)?;
+    let type_end = type_chunk
+        .payload_offset
+        .checked_add(type_chunk.size)
+        .filter(|end| *end <= input.len())
+        .ok_or_else(|| {
+            error(
+                "item_weapon_animation_type_malformed",
+                "Item type field is truncated.",
+            )
+        })?;
+    let mut type_cursor = type_chunk.payload_offset;
+    let item_type = read_varint(input, &mut type_cursor, type_end).map_err(|_| {
+        error(
+            "item_weapon_animation_type_malformed",
+            "Item type field is malformed.",
+        )
+    })? as i32;
+    if type_cursor != type_end || item_type != 1 {
+        return Err(error(
+            "item_weapon_animation_target_not_weapon",
+            "Item.weapon_animation can only be changed for an existing Weapon (type 1).",
+        ));
+    }
+
+    let field_path = format!("Database.items[id={item_id}].Item.weapon_animation");
+    replace_i32_scalar_path(
+        input,
+        &field_path,
+        expected_weapon_animation_id,
+        replacement_weapon_animation_id,
+        ScalarPathErrors {
+            malformed_code: "item_weapon_animation_malformed",
+            mismatch_code: "item_weapon_animation_expected_value_mismatch",
+            mismatch_message: "The weapon item animation no longer matches the expected value.",
+            malformed_message: "The weapon item animation field is malformed.",
+        },
+    )
+}
 
 /// Shared attribute modifiers (`-500..=500`) across all 5 RM2K3 equipment types.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -968,6 +1047,93 @@ mod tests {
         ldb.extend(chunk(0x0d, &items_array));
         ldb.push(0x00);
         ldb
+    }
+
+    fn weapon_item_fixture(weapon_animation: Option<u32>) -> Vec<u8> {
+        append_database_item(
+            &minimal_ldb_with_one_item(),
+            &NewDatabaseItem {
+                id: 2,
+                name: b"Test Weapon",
+                description: b"",
+                price: 1,
+                kind: NewDatabaseItemKind::Weapon {
+                    stats: EquipmentStats::default(),
+                    two_handed: false,
+                    sp_cost: 0,
+                    hit: DEFAULT_WEAPON_HIT,
+                    critical_hit: 0,
+                    animation_id: 1,
+                    preemptive: false,
+                    dual_attack: false,
+                    attack_all: false,
+                    ignore_evasion: false,
+                    cursed: false,
+                    use_skill: false,
+                    skill_id: 1,
+                    state_chance: 0,
+                    state_ids: &[],
+                    attribute_ids: &[],
+                    usable_actor_ids: &[],
+                    usable_class_ids: &[],
+                    weapon_animation,
+                    ranged_trajectory: 0,
+                    ranged_target: 0,
+                },
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn weapon_animation_replacement_is_type_bound_lossless_and_compare_and_swap() {
+        let original = weapon_item_fixture(Some(13));
+        let replaced = replace_item_weapon_animation_id(&original, 2, 13, 14).unwrap();
+        let report = lcf_audit::audit_bytes(&replaced);
+        assert_eq!(report.status, "ok");
+        let selected = report
+            .chunks
+            .iter()
+            .find(|chunk| chunk.logical_path == "Database.items[id=2].Item.weapon_animation")
+            .unwrap();
+        let mut cursor = selected.payload_offset;
+        assert_eq!(
+            read_varint(
+                &replaced,
+                &mut cursor,
+                selected.payload_offset + selected.size
+            )
+            .unwrap(),
+            14
+        );
+        assert_eq!(
+            replace_item_weapon_animation_id(&replaced, 2, 14, 13).unwrap(),
+            original
+        );
+        assert_eq!(
+            replace_item_weapon_animation_id(&original, 2, 12, 14)
+                .unwrap_err()
+                .code,
+            "item_weapon_animation_expected_value_mismatch"
+        );
+        assert_eq!(
+            replace_item_weapon_animation_id(&original, 1, 1, 2)
+                .unwrap_err()
+                .code,
+            "item_weapon_animation_target_not_weapon"
+        );
+        assert_eq!(
+            replace_item_weapon_animation_id(&original, 2, 13, 33)
+                .unwrap_err()
+                .code,
+            "item_weapon_animation_id_invalid"
+        );
+        assert_eq!(
+            replace_item_weapon_animation_id(&weapon_item_fixture(None), 2, 13, 14)
+                .unwrap_err()
+                .code,
+            "target_record_not_found"
+        );
     }
 
     #[test]

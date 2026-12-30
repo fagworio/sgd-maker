@@ -1091,6 +1091,7 @@ impl ProjectSession {
             [ExecutableOperation::ReplaceActorName { .. }
                 | ExecutableOperation::ReplaceActorBattlerGraphic { .. }
                 | ExecutableOperation::ReplaceActorBattlerAnimation { .. }
+                | ExecutableOperation::ReplaceItemWeaponAnimationId { .. }
                 | ExecutableOperation::ReplaceBattlerAnimationPoseGraphic { .. }
                 | ExecutableOperation::ReplaceEnemyBattlerHue { .. }
                 | ExecutableOperation::ReplaceBattlerAnimationSpeed { .. }
@@ -1176,6 +1177,44 @@ impl ProjectSession {
                     return Err(CoreError::new(
                         "actor_battler_animation_not_found",
                         "The replacement battler-animation profile must exist in the authorized project snapshot.",
+                    ));
+                }
+            }
+            if let [
+                ExecutableOperation::ReplaceItemWeaponAnimationId {
+                    item_id,
+                    expected_weapon_animation_id,
+                    ..
+                },
+            ] = change_set.operations.as_slice()
+            {
+                let report = self.inspection_report()?;
+                let item = report
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .and_then(|items| {
+                        items.iter().find(|item| {
+                            item.get("id").and_then(Value::as_u64) == Some(u64::from(*item_id))
+                        })
+                    })
+                    .ok_or_else(|| {
+                        CoreError::new(
+                            "item_weapon_animation_item_not_found",
+                            "The target weapon item is absent from the authorized project snapshot.",
+                        )
+                    })?;
+                if item.get("item_type").and_then(Value::as_i64) != Some(1) {
+                    return Err(CoreError::new(
+                        "item_weapon_animation_target_not_weapon",
+                        "The target item must be a Weapon (type 1) in the authorized project snapshot.",
+                    ));
+                }
+                if item.get("weapon_animation").and_then(Value::as_i64)
+                    != Some(i64::from(*expected_weapon_animation_id))
+                {
+                    return Err(CoreError::new(
+                        "item_weapon_animation_expected_value_mismatch",
+                        "The target weapon animation no longer matches the reviewed project snapshot.",
                     ));
                 }
             }

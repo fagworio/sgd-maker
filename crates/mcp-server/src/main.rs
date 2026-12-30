@@ -6006,6 +6006,73 @@ mod tests {
     }
 
     #[test]
+    fn item_weapon_animation_changeset_is_typed_but_not_qa_auto_approved() {
+        let changeset = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proposal_sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "human_approval_required": true,
+            "operations": [{
+                "operation": "database.item.weapon_animation.replace",
+                "item_id": 2,
+                "expected_weapon_animation_id": 13,
+                "replacement_weapon_animation_id": 14
+            }]
+        });
+        assert!(
+            change_set_validator()
+                .iter_errors(&changeset)
+                .next()
+                .is_none()
+        );
+        let proposal = json!({
+            "contract_version": "1.0",
+            "project_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "project_revision": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "kind": "item_weapon_animation",
+            "title": "Change a weapon item's battler animation",
+            "summary": "Replace the selected weapon animation ID for one existing weapon item.",
+            "evidence": [],
+            "proposal": {
+                "action": "replace_weapon_animation",
+                "target_item_id": 2,
+                "expected_weapon_animation_id": 13,
+                "replacement_weapon_animation_id": 14
+            },
+            "assumptions": [],
+            "open_questions": [],
+            "status": "draft",
+            "human_review_required": true
+        });
+        assert!(proposal_validator().iter_errors(&proposal).next().is_none());
+        assert!(operation_supported_for_staging(&changeset["operations"][0]));
+        assert!(operation_requires_disposable_write_root(
+            &changeset["operations"][0]
+        ));
+        assert!(!operation_allows_qa_automatic_approval(
+            &changeset["operations"][0]
+        ));
+
+        let mut invalid_changeset = changeset;
+        invalid_changeset["operations"][0]["replacement_weapon_animation_id"] = json!(33);
+        assert!(
+            change_set_validator()
+                .iter_errors(&invalid_changeset)
+                .next()
+                .is_some()
+        );
+        let mut invalid_proposal = proposal;
+        invalid_proposal["proposal"]["target_item_id"] = json!(0);
+        assert!(
+            proposal_validator()
+                .iter_errors(&invalid_proposal)
+                .next()
+                .is_some()
+        );
+    }
+
+    #[test]
     fn battler_pose_graphic_changeset_is_typed_but_not_qa_auto_approved() {
         let changeset = json!({
             "contract_version": "1.0",
