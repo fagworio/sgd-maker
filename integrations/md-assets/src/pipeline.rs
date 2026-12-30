@@ -2657,6 +2657,92 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
     }
     out.push_str("};\n\n");
 
+    /* Battle 48x48 FaceSet portraits remapped to battle PAL1 (zero CRAM conflict with PAL2 monsters). */
+    let mut battle_face_has = Vec::with_capacity(project_battle.actor_assets.len());
+    let mut battle_face_tiles = Vec::with_capacity(project_battle.actor_assets.len());
+    for actor in &project_battle.actor_assets {
+        let mut tiles36 = vec![[0u8; 32]; 36];
+        let mut has_face = 0u8;
+        if let Some(ir_actor) = ir_document.actors.iter().find(|a| a.id == actor.actor_id)
+            && let Some(face_name) = ir_actor.face.as_deref().filter(|s| !s.trim().is_empty())
+            && let Ok(face_img) = resolver.load_indexed_image(AssetCategory::FaceSet, face_name)
+        {
+            let face_idx = ir_actor.face_index.unwrap_or(0) as usize;
+            let fx0 = (face_idx % 4) * 48;
+            let fy0 = (face_idx / 4) * 48;
+            if fx0 + 48 <= face_img.width && fy0 + 48 <= face_img.height {
+                let mut remapped48 = [1u8; 48 * 48];
+                for dy in 0..48 {
+                    for dx in 0..48 {
+                        let px = face_img.indices[(fy0 + dy) * face_img.width + (fx0 + dx)] as usize;
+                        let [r, g, b] = face_img.palette_rgb.get(px).copied().unwrap_or([0, 0, 0]);
+                        let src_bgr9 = rgb_to_md_bgr9(r, g, b);
+                        let (best_i, _) = bat_pal1
+                            .colors
+                            .iter()
+                            .enumerate()
+                            .skip(1)
+                            .map(|(i, &c)| {
+                                let d = (sgd_maker_md_gfx::oklab_distance_sq(src_bgr9, c)
+                                    * 1_000_000.0)
+                                    .round() as u64;
+                                (i as u8, d)
+                            })
+                            .min_by_key(|&(i, d)| (d, i))
+                            .unwrap_or((1, 0));
+                        remapped48[dy * 48 + dx] = best_i;
+                    }
+                }
+                for ty in 0..6 {
+                    for tx in 0..6 {
+                        let mut tile = [0u8; 32];
+                        for py in 0..8 {
+                            for px_pair in 0..4 {
+                                let hi = remapped48[(ty * 8 + py) * 48 + (tx * 8 + px_pair * 2)];
+                                let lo = remapped48[(ty * 8 + py) * 48 + (tx * 8 + px_pair * 2 + 1)];
+                                tile[py * 4 + px_pair] = (hi << 4) | (lo & 0x0F);
+                            }
+                        }
+                        tiles36[ty * 6 + tx] = tile;
+                    }
+                }
+                has_face = 1u8;
+            }
+        }
+        battle_face_has.push(has_face);
+        battle_face_tiles.push(tiles36);
+    }
+    let any_battle_face = battle_face_has.iter().any(|&h| h != 0);
+    out.push_str(&format!(
+        "#define MD08_HAS_BATTLE_FACES {}\n",
+        u8::from(any_battle_face)
+    ));
+    out.push_str("static const u8 md08_battle_actor_has_face[MD08_BATTLE_ACTOR_COUNT] = { ");
+    for (i, &h) in battle_face_has.iter().enumerate() {
+        if i != 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&h.to_string());
+    }
+    out.push_str(" };\n");
+    out.push_str("static const u32 md08_battle_face_tiles[MD08_BATTLE_ACTOR_COUNT][36][8] = {\n");
+    for actor_face in &battle_face_tiles {
+        out.push_str("    {\n");
+        for t in actor_face {
+            out.push_str("        {");
+            for w in 0..8 {
+                let v = u32::from_be_bytes([t[w * 4], t[w * 4 + 1], t[w * 4 + 2], t[w * 4 + 3]]);
+                out.push_str(&format!("0x{v:08X}"));
+                if w + 1 < 8 {
+                    out.push(',');
+                }
+            }
+            out.push_str("},\n");
+        }
+        out.push_str("    },\n");
+    }
+    out.push_str("};\n\n");
+
     out.push_str(&format!(
         "#define MD08_ENEMY_TILE_COUNT {}\n",
         enemy_sprite_tiles.len()

@@ -134,7 +134,7 @@ class EmitMd09SgdkAssetsTests(unittest.TestCase):
         self.assertIn("MD09_MAX_FRAME_UNIQUE_TILES 2u", runtime)
         self.assertIn("MD09_MAX_FRAME_UNIQUE_TILE_BYTES 64u", runtime)
         self.assertIn("{7, 0, 0, 1, 1, 2, 1, 0, 1}", runtime)
-        self.assertIn("{0, -12, 8, 120, 100, 90, 80, 5, 25, 1, 1, 1, 2, 1}", runtime)
+        self.assertIn("{0, -12, 8, 120, 100, 90, 80, 5, 25, 1, 1, 1, 2, 1, 65535u}", runtime)
         self.assertIn("{0, 1023, 0, 90, 120, -20, 1, 10, 20, 30, 40, 2}", runtime)
         self.assertIn("83, 108, 97, 115, 104, 0", runtime)
         first_outputs = (

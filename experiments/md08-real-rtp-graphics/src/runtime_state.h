@@ -218,6 +218,8 @@ typedef struct {
     u16 battle_hero_vram_tile[MD05_MAX_PARTY];
     u16 battle_enemy_vram_tile;
     u16 battle_enemy_asset_vram_tile[32];
+    u16 battle_face_vram_tile;
+    u8 loaded_battle_face_actor;
     u16 md09_animation_vram_tile;
     u16 md09_animation_vram_capacity;
     u16 md09_rendered_animation_id;

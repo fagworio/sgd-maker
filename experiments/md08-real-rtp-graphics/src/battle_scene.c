@@ -414,11 +414,17 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
             Md09CellInfo cell;
             if (!resource_md09_cell_info((u16)(frame.first_cell + i), &cell)) return 0;
             if (!cell.valid) continue;
-            if (cell.transparency >= 100) continue;
-            if (cell.zoom != 100 || cell.tone_red != 100 || cell.tone_green != 100
-                || cell.tone_blue != 100 || cell.tone_gray != 100) {
-                rt->resources.telemetry.md09_last_error = MD09_ERR_TRANSFORM;
-                return 0;
+            if (cell.zoom <= 0 || cell.transparency >= 100) continue;
+            if (cell.variant_index == 0xFFFFu) {
+                /* Neutral bucket check: cells outside neutral bucket without a precompiled variant fail closed. */
+                if (cell.zoom < 88 || cell.zoom > 112
+                    || cell.tone_red < 76 || cell.tone_red > 124
+                    || cell.tone_green < 76 || cell.tone_green > 124
+                    || cell.tone_blue < 76 || cell.tone_blue > 124
+                    || cell.tone_gray < 76 || cell.tone_gray > 124) {
+                    rt->resources.telemetry.md09_last_error = MD09_ERR_TRANSFORM;
+                    return 0;
+                }
             }
         }
     }
@@ -429,21 +435,46 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
             Md09CellInfo cell;
             if (!resource_md09_cell_info((u16)(frame.first_cell + i), &cell)) return 0;
             if (!cell.valid) continue;
-            if (cell.transparency >= 100) continue;
+            if (cell.zoom <= 0 || cell.transparency >= 100) continue;
+            u8 rows = cell.rows;
+            u8 cols = cell.tile_columns;
+            u32 var_first_ref = 0;
+            u8 use_variant = 0;
             s16 cell_x = (s16)(anchor_x[instance] + cell.x);
             s16 cell_y = (s16)(anchor_y[instance] + cell.y);
-            for (u8 y = 0; y < cell.rows; y++) {
-                for (u8 x = 0; x < cell.tile_columns; x++) {
+            if (cell.variant_index != 0xFFFFu) {
+                if (!resource_md09_variant_info(cell.variant_index, &cols, &rows, &var_first_ref)) {
+                    rt->resources.telemetry.md09_last_error = MD09_ERR_TRANSFORM;
+                    md09_animation_sprite_count = 0;
+                    return 0;
+                }
+                /* Keep scaled cell centered on the original authored cell midpoint. */
+                cell_x = (s16)(cell_x + ((s16)cell.tile_columns - (s16)cols) * 4);
+                cell_y = (s16)(cell_y + ((s16)cell.rows - (s16)rows) * 4);
+                use_variant = 1;
+            }
+            for (u8 y = 0; y < rows; y++) {
+                for (u8 x = 0; x < cols; x++) {
                     s16 px = (s16)(cell_x + (s16)x * 8);
                     s16 py = (s16)(cell_y + (s16)y * 8);
                     if (px <= -8 || px >= MD_VIEW_W_PX
                         || py <= -8 || py >= MD_BATTLE_FIELD_H_PX) continue;
-                    u16 source_tile;
                     u16 vram_tile;
                     Md09TileRefInfo tile_ref;
-                    if (!resource_md09_cell_source_tile(&cell, x, y, &source_tile)) return 0;
-                    u8 resident = resource_md09_uploaded_source_tile(
-                        source_tile, rt->resources.md09_animation_vram_tile, &vram_tile, &tile_ref);
+                    u8 resident;
+                    if (use_variant) {
+                        resident = resource_md09_uploaded_variant_tile(
+                            var_first_ref + (u32)y * cols + x,
+                            rt->resources.md09_animation_vram_tile,
+                            &vram_tile,
+                            &tile_ref
+                        );
+                    } else {
+                        u16 source_tile;
+                        if (!resource_md09_cell_source_tile(&cell, x, y, &source_tile)) return 0;
+                        resident = resource_md09_uploaded_source_tile(
+                            source_tile, rt->resources.md09_animation_vram_tile, &vram_tile, &tile_ref);
+                    }
                     if (resident == 2u) continue;
                     if (resident != 1u) {
                         rt->resources.telemetry.md09_atlas_load_failed = 1;
@@ -953,10 +984,39 @@ static void render_battle_ui(RuntimeState *rt) {
         VDP_drawTextBG(WINDOW, "          ", 1, 25);
         VDP_drawTextBG(WINDOW, "          ", 1, 26);
     } else {
-        /* Clear left command area when no menu is active (contextual RM2K3 behavior). */
+        /* Clear left command area when no menu is active and show active actor's 48x48 FaceSet portrait. */
         for (u8 ty = 22; ty < 28; ty++) {
             VDP_fillTileMapRect(WINDOW, 0, 0, ty, 12, 1);
         }
+#if MD08_HAS_BATTLE_FACES
+        u8 face_actor_slot = 0xFFu;
+        if (battle->active_slot < MD05_MAX_PARTY && battle->party[battle->active_slot].active) {
+            face_actor_slot = battle->party[battle->active_slot].asset_index;
+        } else {
+            for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+                if (battle->party[i].active && !battle->party[i].dead
+                    && battle->party[i].asset_index < MD08_BATTLE_ACTOR_COUNT) {
+                    face_actor_slot = battle->party[i].asset_index;
+                    break;
+                }
+            }
+        }
+        if (face_actor_slot < MD08_BATTLE_ACTOR_COUNT
+            && resource_ensure_battle_face_vram(&rt->resources, face_actor_slot)) {
+            u16 fbase = rt->resources.battle_face_vram_tile;
+            for (u8 dy = 0; dy < 6u; dy++) {
+                for (u8 dx = 0; dx < 6u; dx++) {
+                    u16 tile = (u16)(fbase + (u16)dy * 6u + dx);
+                    VDP_setTileMapXY(
+                        WINDOW,
+                        TILE_ATTR_FULL(PAL1, TRUE, FALSE, FALSE, tile),
+                        (u8)(3u + dx),
+                        (u8)(22u + dy)
+                    );
+                }
+            }
+        }
+#endif
     }
 }
 

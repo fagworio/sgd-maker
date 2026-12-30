@@ -1,3 +1,21 @@
+## 2026-12-30 — Fechamento de Pendências Técnicas (`MD09.02-FINAL` parte 5): Retratos `FaceSet` 48×48 na Interface de Batalha e Pré-Compilação ROM de Variantes `zoom`/`tone` (Zero Work RAM Extra) — IN_PROGRESS
+
+- **Baseline de entrada:** `main@e37f8c5` (`feat/md09-animation-compiler`), worktree `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`, locks adquiridos em ordem lexical: `md09-animation-compiler` (PID `1898685`), `shared-architecture` (PID `1898692`), sessão `agy-s30-20261230`.
+- **Retratos `FaceSet` 48×48 em batalha (`md-assets/src/pipeline.rs`, `runtime_state.h`, `resource_mgr.h/.c`, `battle_scene.c`):**
+  - O compilador `md-assets` agora extrai os retratos 48×48 (`IrActor.face`, `face_index`) de cada ator do grupo de batalha e os remapeia via OKLab para `bat_pal1` (`PAL1`, zero conflito de CRAM com monstros em `PAL2` ou janelas System em `PAL3`), emitindo `MD08_HAS_BATTLE_FACES`, `md08_battle_actor_has_face[]` e `md08_battle_face_tiles[MD08_BATTLE_ACTOR_COUNT][36][8]`.
+  - `resource_load_battle_vram` reserva 1 slot sob demanda de 36 tiles (`battle_face_vram_tile`, fail-closed se exceder `vram_limit`) e `resource_ensure_battle_face_vram` carrega via DMA o retrato do ator ativo apenas quando muda.
+  - Em `render_battle_ui`, quando nenhum menu esquerdo está aberto (`BATTLE_INIT`/`BATTLE_ATB_TICK`/`BATTLE_EXECUTE_ACTION`), o retrato 48×48 do ator ativo/líder é desenhado no `WINDOW` plane (`x=3..8, y=22..27`). Validado visualmente no BlastEm (`out/captures/md09-blastem-battle-faces-variants.png`, SHA-256 `de65884b…`).
+- **Pré-compilação ROM de variantes `zoom`/`tone` (`md-assets/src/animation_compiler.rs`, `md09_compile_animations.rs`, `scripts/emit_md09_sgdk_assets.py`, `resource_mgr.h/.c`, `battle_scene.c`):**
+  - Adicionadas funções canônicas puras em `animation_compiler.rs`: `canonical_zoom_bucket` (`0, 50, 75, 100, 125, 150`), `canonical_tone_channel` (passos de 50 em `0..=200`), `apply_rm2k3_tone_rgb`, `scale_indexed_cell_nearest_centered` e `compile_transform_variants` (deduplicação global de tiles 8×8 contra as 4 paletas compartilhadas da batalha, com teto seguro de 12.288 tiles em ROM).
+  - Na `SGD Maker QA Fixture`, foram pré-compiladas **343 variantes** (`12.288` tiles únicos, `57.636` refs) gravadas com `BIN ... NONE TRUE` em `res/md09_generated.res` para **DMA direto da ROM para VRAM** (**0 bytes extras de Work RAM**, preservando `MD09_MAX_ATLAS_TILE_BYTES=25888`, `MD09_MAX_ATLAS_REF_BYTES=14400`).
+  - No runtime C, células com `zoom <= 0` são puladas; células com `variant_index != 0xFFFFu` são centralizadas e carregadas da ROM sob demanda via working set do frame (bit `0x8000u`), sem CPU de escala no 68000; células não neutras sem variante pré-compilada continuam fail-closed (`MD09_ERR_TRANSFORM`).
+- **Gates e determinismo (100% PASS):**
+  - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `md-assets` (`clippy -D warnings` + `84+4+6`), `make test`, `make assets`, `verify_architecture_contracts.py`, `verify_matrix_coherence.py`, `git diff --check`: **PASS**.
+  - 2 builds limpas determinísticas de produção (`QA_AUTODEMO=0`): `5ea28213e4b7e54f9db69fad10fb1fcf5b1b5f9911bbff5941b345a05173a556` (3.276.800 B).
+  - Build QA limpa (`QA_AUTODEMO=1`): `6a8296bcb0cedc9e246a49f3e22f1157d819831ca8071907c10d0384814756c3` (3.276.800 B).
+  - Captura BlastEm vinculada à ROM QA atual: `out/captures/md09-blastem-battle-faces-variants.png` (`de65884b6f9c01c887fad109f8cd3ae9b967b6eff057675e6a30fc659ab010f1`).
+- **Única pendência aberta de `MD09.02` (`IN_PROGRESS`):** `LAB-A..K` (mutação/readback LCF no editor), que seguem `BLOCKED` até sessão com host MCP `sgd-maker-r03-qa` (`--qa-automatic`) ativo.
+
 ## 2026-12-30 — sgd-maker29.md (`MD09.02-FINAL` parte 4): Integração Ponta a Ponta de `BattleCommands` (`md-battle`), Catálogo Multi-Tropa com Carregamento Sob Demanda na VRAM (`md-assets` + `resource_mgr.c`) e Segurança Pré-Entrada/SAT no Runtime — IN_PROGRESS
 
 - **Baseline de entrada:** `main@890384b` (`feat/md09-animation-compiler`), worktree `/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler`, locks adquiridos em ordem lexical: `md09-animation-compiler` (PID `1883773`), `shared-architecture` (PID `1883776`), sessão `agy-s29-20261230`.

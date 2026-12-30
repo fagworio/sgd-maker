@@ -64,6 +64,7 @@ typedef struct {
     u8 tile_columns;
     u8 row_stride;
     u8 rows;
+    u16 variant_index;
 } Md09CellInfo;
 
 typedef struct {
@@ -184,6 +185,18 @@ u8 resource_md09_uploaded_source_tile(
     u16 *vram_tile,
     Md09TileRefInfo *tile_ref
 );
+u8 resource_md09_variant_info(
+    u16 variant_index,
+    u8 *tile_columns,
+    u8 *rows,
+    u32 *first_ref
+);
+u8 resource_md09_uploaded_variant_tile(
+    u32 ref_idx,
+    u16 vram_base,
+    u16 *vram_tile,
+    Md09TileRefInfo *tile_ref
+);
 /* Pure frame working-set lookup (host-testable). */
 u8 resource_md09_find_frame_tile(
     u16 source_atlas_tile,
@@ -207,6 +220,7 @@ void resource_load_tiles_staggered(
 void resource_load_map_c_animation_frame(VdpResourceState *res);
 u8 resource_load_explore_vram(VdpResourceState *res);
 u8 resource_load_battle_vram(VdpResourceState *res, u8 troop_index);
+u8 resource_ensure_battle_face_vram(VdpResourceState *res, u8 actor_asset_idx);
 u8 resource_load_title_vram(VdpResourceState *res);
 u8 resource_ensure_face_vram_slot(VdpResourceState *res, u8 vram_slot, u8 rom_face_slot);
 u16 resource_ensure_picture_vram(VdpResourceState *res, u8 pic_slot, u16 asset_idx, u16 first_tile, u16 tile_count);

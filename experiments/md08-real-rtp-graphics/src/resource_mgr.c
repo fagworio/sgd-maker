@@ -378,6 +378,7 @@ u8 resource_md09_cell_info(u16 cell_index, Md09CellInfo *out) {
     out->tile_columns = cell->tile_columns;
     out->row_stride = cell->row_stride;
     out->rows = cell->rows;
+    out->variant_index = cell->variant_index;
     return 1;
 #else
     (void)cell_index;
@@ -438,6 +439,15 @@ u8 resource_md09_source_tile(u16 source_tile_index, Md09TileRefInfo *out) {
 
 const u8 *resource_md09_tile_data(u16 tile_index) {
 #if !defined(MD08_RUNTIME_HOST_TEST)
+    if ((tile_index & 0x8000u) != 0u) {
+#if MD09_VARIANT_COUNT > 0
+        u16 vidx = (u16)(tile_index & 0x7FFFu);
+        if (vidx >= MD09_VARIANT_TILE_COUNT) return NULL;
+        return &md09_variant_tiles[(u32)vidx * MD_VRAM_TILE_BYTES];
+#else
+        return NULL;
+#endif
+    }
     if (md09_cached_atlas_index >= MD09_ATLAS_COUNT) return NULL;
     if (tile_index >= md09_atlases[md09_cached_atlas_index].unique_tile_count) return NULL;
     return &md09_cached_tiles[(u32)tile_index * MD_VRAM_TILE_BYTES];
@@ -446,6 +456,44 @@ const u8 *resource_md09_tile_data(u16 tile_index) {
     return NULL;
 #endif
 }
+
+u8 resource_md09_variant_info(
+    u16 variant_index,
+    u8 *tile_columns,
+    u8 *rows,
+    u32 *first_ref
+) {
+#if !defined(MD08_RUNTIME_HOST_TEST) && (MD09_VARIANT_COUNT > 0)
+    if (!tile_columns || !rows || !first_ref || variant_index >= MD09_VARIANT_COUNT) return 0;
+    const Md09VariantSpec *v = &md09_variants[variant_index];
+    *tile_columns = v->tile_columns;
+    *rows = v->rows;
+    *first_ref = v->first_ref;
+    return 1;
+#else
+    (void)variant_index; (void)tile_columns; (void)rows; (void)first_ref;
+    return 0;
+#endif
+}
+
+#if !defined(MD08_RUNTIME_HOST_TEST)
+static u8 resource_md09_variant_tile_ref(u32 ref_idx, Md09TileRefInfo *out) {
+#if MD09_VARIANT_COUNT > 0
+    if (!out || ref_idx >= MD09_VARIANT_REF_COUNT) return 0;
+    const u8 *raw = &md09_variant_refs[ref_idx * 4u];
+    u16 tid = (u16)(raw[0] | ((u16)raw[1] << 8));
+    if (tid == 0xFFFFu) return 2; /* transparent */
+    if (tid >= MD09_VARIANT_TILE_COUNT || raw[2] >= 4u) return 0;
+    out->tile_index = tid;
+    out->palette_index = raw[2];
+    out->flip_flags = raw[3];
+    return 1;
+#else
+    (void)ref_idx; (void)out;
+    return 0;
+#endif
+}
+#endif
 
 u8 resource_load_md09_frame_tiles(
     VdpResourceState *res,
@@ -496,6 +544,39 @@ u8 resource_load_md09_frame_tiles(
                 return 0;
             }
             if (!cell.valid) continue;
+            if (cell.zoom <= 0 || cell.transparency >= 100) continue;
+            u16 capacity = res->md09_animation_vram_capacity;
+            if (capacity > MD09_MAX_FRAME_UNIQUE_TILES) capacity = MD09_MAX_FRAME_UNIQUE_TILES;
+            if (cell.variant_index != 0xFFFFu) {
+                u8 vcols = 0, vrows = 0;
+                u32 vfirst = 0;
+                if (!resource_md09_variant_info(cell.variant_index, &vcols, &vrows, &vfirst)) {
+                    res->telemetry.md09_atlas_load_failed = 1;
+                    return 0;
+                }
+                for (u16 vy = 0; vy < vrows; vy++) {
+                    for (u16 vx = 0; vx < vcols; vx++) {
+                        Md09TileRefInfo tref;
+                        u8 vr = resource_md09_variant_tile_ref(vfirst + (u32)vy * vcols + vx, &tref);
+                        if (vr == 2u) continue;
+                        if (vr != 1u) {
+                            res->telemetry.md09_atlas_load_failed = 1;
+                            return 0;
+                        }
+                        if (!resource_md09_add_frame_tile(
+                                (u16)(0x8000u | tref.tile_index),
+                                1,
+                                md09_frame_upload.tile_indices,
+                                &md09_frame_upload.tile_count,
+                                capacity
+                            )) {
+                            res->telemetry.md09_atlas_load_failed = 1;
+                            return 0;
+                        }
+                    }
+                }
+                continue;
+            }
             if (cell.tile_columns == 0 || cell.row_stride < cell.tile_columns || cell.rows == 0) {
                 res->telemetry.md09_atlas_load_failed = 1;
 #ifdef QA_AUTODEMO
@@ -630,6 +711,34 @@ u8 resource_md09_uploaded_source_tile(
 #endif
 }
 
+u8 resource_md09_uploaded_variant_tile(
+    u32 ref_idx,
+    u16 vram_base,
+    u16 *vram_tile,
+    Md09TileRefInfo *tile_ref
+) {
+#if !defined(MD08_RUNTIME_HOST_TEST) && (MD09_VARIANT_COUNT > 0)
+    if (!vram_tile || !tile_ref || !md09_frame_upload.valid
+        || md09_frame_upload.upload_cursor != md09_frame_upload.tile_count) return 0;
+    u8 vr = resource_md09_variant_tile_ref(ref_idx, tile_ref);
+    if (vr == 2u) {
+        *vram_tile = 0;
+        return 2;
+    }
+    if (vr != 1u) return 0;
+    return resource_md09_find_frame_tile(
+        (u16)(0x8000u | tile_ref->tile_index),
+        md09_frame_upload.tile_indices,
+        md09_frame_upload.tile_count,
+        vram_base,
+        vram_tile
+    );
+#else
+    (void)ref_idx; (void)vram_base; (void)vram_tile; (void)tile_ref;
+    return 0;
+#endif
+}
+
 #if !defined(MD08_RUNTIME_HOST_TEST)
 void resource_load_tiles_staggered(
     VdpResourceState *res,
@@ -684,6 +793,18 @@ u8 resource_load_explore_vram(VdpResourceState *res) {
     res->event_tile_vram_tile = layout.event_tile_vram_tile;
     res->ui_vram_tile = layout.ui_vram_tile;
     res->system2_vram_tile = layout.system2_vram_tile;
+    res->loaded_battle_face_actor = 0xFFu;
+    res->battle_face_vram_tile = 0u;
+#if MD08_HAS_BATTLE_FACES
+    if ((u32)layout.end_vram_tile + 36u <= (u32)vram_limit) {
+        res->battle_face_vram_tile = layout.end_vram_tile;
+        resource_telemetry_set_vram_usage(
+            &res->telemetry,
+            (u16)(layout.end_vram_tile + 36u),
+            vram_limit
+        );
+    }
+#endif
 
     res->map_c_anim_frame = 0;
     res->map_c_anim_tick = 0;
@@ -925,6 +1046,18 @@ u8 resource_load_battle_vram(VdpResourceState *res, u8 troop_index) {
     res->md09_animation_finished = 0;
     res->ui_vram_tile = layout.ui_vram_tile;
     res->system2_vram_tile = layout.system2_vram_tile;
+    res->loaded_battle_face_actor = 0xFFu;
+    res->battle_face_vram_tile = 0u;
+#if MD08_HAS_BATTLE_FACES
+    if ((u32)layout.end_vram_tile + 36u <= (u32)vram_limit) {
+        res->battle_face_vram_tile = layout.end_vram_tile;
+        resource_telemetry_set_vram_usage(
+            &res->telemetry,
+            (u16)(layout.end_vram_tile + 36u),
+            vram_limit
+        );
+    }
+#endif
 
     resource_telemetry_load_begin(&res->telemetry);
     PAL_setPalette(PAL0, md08_battle_pal0, DMA);
@@ -950,5 +1083,28 @@ u8 resource_load_battle_vram(VdpResourceState *res, u8 troop_index) {
     resource_load_tiles_staggered(res, md08_ui_tiles, res->ui_vram_tile, MD08_UI_TILE_COUNT);
     resource_load_tiles_staggered(res, md08_system2_tiles, res->system2_vram_tile, MD08_SYSTEM2_TILE_COUNT);
     return 1;
+}
+
+u8 resource_ensure_battle_face_vram(VdpResourceState *res, u8 actor_asset_idx) {
+#if MD08_HAS_BATTLE_FACES
+    if (!res || res->battle_face_vram_tile == 0u || actor_asset_idx >= MD08_BATTLE_ACTOR_COUNT) {
+        return 0;
+    }
+    if (!md08_battle_actor_has_face[actor_asset_idx]) return 0;
+    if (res->loaded_battle_face_actor == actor_asset_idx) return 1;
+    VDP_loadTileData(
+        (const u32 *)md08_battle_face_tiles[actor_asset_idx],
+        res->battle_face_vram_tile,
+        36u,
+        DMA
+    );
+    resource_telemetry_record_dma(&res->telemetry, (u16)(36u * MD_VRAM_TILE_BYTES));
+    res->loaded_battle_face_actor = actor_asset_idx;
+    return 1;
+#else
+    (void)res;
+    (void)actor_asset_idx;
+    return 0;
+#endif
 }
 #endif

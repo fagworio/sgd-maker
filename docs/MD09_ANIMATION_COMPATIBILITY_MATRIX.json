@@ -24,7 +24,7 @@
       "parser": "VERIFIED",
       "ir": "VERIFIED",
       "compiler": "VERIFIED_MD09.02",
-      "runtime": "PLANNED_MD09.04"
+      "runtime": "PARTIAL_MD09.02_PRECOMPILED_ZOOM_TONE_TRANSPARENCY"
     },
     {
       "id": "ANIM.04",
@@ -32,7 +32,7 @@
       "parser": "VERIFIED",
       "ir": "VERIFIED",
       "compiler": "VERIFIED_MD09.02",
-      "runtime": "PLANNED_MD09.05"
+      "runtime": "PARTIAL_MD09.02_TIMING_SE_FLASH_SHAKE"
     },
     {
       "id": "ANIM.05",

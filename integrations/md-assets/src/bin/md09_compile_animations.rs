@@ -3,9 +3,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sgd_maker_md_assets::ResourceResolver;
 use sgd_maker_md_assets::animation_compiler::{
-    compile_animation_atlas_pal02, compile_animations,
-    extract_battle_weapons, extract_battlecharset_poses, plan_animation_memory,
-    resolve_animation_graphics, resolve_monster_graphics,
+    CompiledTransformVariantSpec, compile_animation_atlas_pal02, compile_animations,
+    compile_transform_variants, extract_battle_weapons, extract_battlecharset_poses,
+    plan_animation_memory, resolve_animation_graphics, resolve_monster_graphics,
 };
 use sgd_maker_md_assets::resolver::AssetCategory;
 use sgd_maker_md_assets::{
@@ -48,12 +48,21 @@ struct CompactAtlas {
 }
 
 #[derive(Serialize)]
+struct CompactTransformVariants {
+    variants: Vec<CompiledTransformVariantSpec>,
+    unique_tile_count: usize,
+    tile_blob: BlobDescriptor,
+    refs_blob: BlobDescriptor,
+}
+
+#[derive(Serialize)]
 struct Manifest {
     schema_version: &'static str,
     project_id: String,
     project_revision: String,
     compiled: sgd_maker_md_assets::animation_compiler::CompiledAnimationSet,
     atlases: Vec<CompactAtlas>,
+    transform_variants: CompactTransformVariants,
     battle_char_poses: Vec<sgd_maker_md_assets::animation_compiler::ExtractedBattleCharPose>,
     battle_weapons: Vec<sgd_maker_md_assets::animation_compiler::ExtractedBattleWeapon>,
     monsters: Vec<sgd_maker_md_assets::animation_compiler::CompiledMonsterGraphic>,
@@ -282,7 +291,7 @@ fn main() -> Result<(), String> {
         &fs::read(&ir_path).map_err(|e| format!("read {}: {e}", ir_path.display()))?,
     )?;
     let resolver = ResourceResolver::new(project, rtp);
-    let compiled = compile_animations(&document)?;
+    let mut compiled = compile_animations(&document)?;
     let mut images = resolve_animation_graphics(&document, &resolver)?;
     let poses = extract_battlecharset_poses(&document, &resolver)?;
     let weapons = extract_battle_weapons(&document, &resolver)?;
@@ -402,6 +411,8 @@ fn main() -> Result<(), String> {
             compile_animation_atlas_pal02(applied, &banks, &palette_banks)
         })
         .collect::<Result<Vec<_>, String>>()?;
+    let transform_bank =
+        compile_transform_variants(&mut compiled, &scene_images, &pal02_plan.palettes, 12_288)?;
     let memory = plan_animation_memory(&atlases, &compiled)?;
     validate_sat_budget(
         enforce_sat_budget,
@@ -436,6 +447,27 @@ fn main() -> Result<(), String> {
             refs_blob,
         });
     }
+    let var_tile_raw = transform_bank
+        .tiles_4bpp
+        .iter()
+        .flat_map(|tile| tile.iter().copied())
+        .collect::<Vec<_>>();
+    let mut var_refs_raw = Vec::with_capacity(transform_bank.tile_refs.len() * 4);
+    for tile_ref in &transform_bank.tile_refs {
+        var_refs_raw.extend_from_slice(&tile_ref.tile_index.to_le_bytes());
+        var_refs_raw.push(tile_ref.palette_index);
+        var_refs_raw.push(u8::from(tile_ref.h_flip) | (u8::from(tile_ref.v_flip) << 1));
+    }
+    let var_tile_blob =
+        write_gzip_blob(output_parent.join(format!("{stem}-variants.tiles.gz")), &var_tile_raw)?;
+    let var_refs_blob =
+        write_gzip_blob(output_parent.join(format!("{stem}-variants.refs.gz")), &var_refs_raw)?;
+    let transform_variants = CompactTransformVariants {
+        variants: transform_bank.variants,
+        unique_tile_count: transform_bank.tiles_4bpp.len(),
+        tile_blob: var_tile_blob,
+        refs_blob: var_refs_blob,
+    };
     let pal02_raw = serde_json::to_vec(&(&pal02_request, &pal02_plan)).map_err(|e| e.to_string())?;
     let pal02_blob = write_gzip_blob(output_parent.join(format!("{stem}-pal02.json.gz")), &pal02_raw)?;
     let manifest = Manifest {
@@ -444,6 +476,7 @@ fn main() -> Result<(), String> {
         project_revision: document.source.project_revision.clone(),
         compiled,
         atlases: compact_atlases,
+        transform_variants,
         battle_char_poses: poses,
         battle_weapons: weapons,
         monsters,

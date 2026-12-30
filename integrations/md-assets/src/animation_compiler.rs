@@ -236,6 +236,8 @@ pub struct CompiledAnimationFrame {
 pub struct CompiledAnimationCell {
     pub source: IrAnimationCellData,
     pub graphics: Option<AnimationGraphicCellRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant_index: Option<u16>,
 }
 
 /// Geometry linking an RM2K3 cell ID to the sheet and row-major 8x8 tile atlas.
@@ -927,7 +929,11 @@ pub fn compile_animations(document: &IrDocument) -> Result<CompiledAnimationSet,
                 } else {
                     None
                 };
-                cells.push(CompiledAnimationCell { source: cell.clone(), graphics });
+                cells.push(CompiledAnimationCell {
+                    source: cell.clone(),
+                    graphics,
+                    variant_index: None,
+                });
             }
             frames.push(CompiledAnimationFrame {
                 source_frame_id: frame.id,
@@ -1680,4 +1686,301 @@ mod tests {
         assert_eq!(atlas.rom_bytes, 32);
         assert_eq!(atlas.vram_bytes, 32);
     }
+
+    #[test]
+    fn precompiles_zoom_and_tone_transform_variants_deterministically() {
+        assert_eq!(super::canonical_zoom_bucket(0), 0);
+        assert_eq!(super::canonical_zoom_bucket(45), 50);
+        assert_eq!(super::canonical_zoom_bucket(100), 100);
+        assert_eq!(super::canonical_zoom_bucket(145), 150);
+
+        let gray = super::apply_rm2k3_tone_rgb([200, 40, 20], 100, 100, 100, 0);
+        assert_eq!(gray[0], gray[1]);
+        assert_eq!(gray[1], gray[2]);
+
+        let (scaled, sw, sh) = super::scale_indexed_cell_nearest_centered(&vec![1u8; 96 * 96], 96, 96, 50);
+        assert_eq!((sw, sh), (48, 48));
+        assert_eq!(scaled.len(), 48 * 48);
+        assert!(scaled.iter().all(|&p| p == 1));
+    }
+}
+
+/// Canonical precompiled zoom buckets (0 = invisible, 50/75/100/125/150%).
+pub fn canonical_zoom_bucket(zoom: i32) -> u16 {
+    if zoom <= 0 {
+        return 0;
+    }
+    const BUCKETS: [u16; 5] = [50, 75, 100, 125, 150];
+    *BUCKETS
+        .iter()
+        .min_by_key(|&&b| (i32::from(b) - zoom).abs())
+        .unwrap_or(&100)
+}
+
+/// Quantizes an RM2K3 tone channel (0..=200) into canonical 50-step buckets.
+pub fn canonical_tone_channel(v: i32) -> u8 {
+    (((v.clamp(0, 200) + 25) / 50) * 50) as u8
+}
+
+/// Applies RM2K3 cell tone (red/green/blue/gray in 0..=200) to an RGB triplet.
+pub fn apply_rm2k3_tone_rgb(
+    rgb: [u8; 3],
+    tone_r: i32,
+    tone_g: i32,
+    tone_b: i32,
+    tone_gray: i32,
+) -> [u8; 3] {
+    let r = i32::from(rgb[0]);
+    let g = i32::from(rgb[1]);
+    let b = i32::from(rgb[2]);
+    let gray = (77 * r + 150 * g + 29 * b) >> 8;
+    let sat = tone_gray.clamp(0, 200);
+    let adjust = |c: i32, gain: i32| -> u8 {
+        let mixed = gray + ((c - gray) * sat) / 100;
+        ((mixed * gain.clamp(0, 200)) / 100).clamp(0, 255) as u8
+    };
+    [adjust(r, tone_r), adjust(g, tone_g), adjust(b, tone_b)]
+}
+
+/// Nearest-neighbor centered scaling of an indexed cell crop to 8px-aligned dimensions.
+pub fn scale_indexed_cell_nearest_centered(
+    src: &[u8],
+    src_w: usize,
+    src_h: usize,
+    zoom_bucket: u16,
+) -> (Vec<u8>, usize, usize) {
+    let z = usize::from(zoom_bucket.clamp(25, 150));
+    let dst_w = ((src_w * z / 100).clamp(8, 144)).div_ceil(8) * 8;
+    let dst_h = ((src_h * z / 100).clamp(8, 144)).div_ceil(8) * 8;
+    let mut dst = vec![0u8; dst_w * dst_h];
+    for dy in 0..dst_h {
+        let sy_rel = ((dy as isize - (dst_h as isize) / 2) * 100) / (z as isize) + (src_h as isize) / 2;
+        if sy_rel < 0 || sy_rel >= src_h as isize {
+            continue;
+        }
+        let sy = sy_rel as usize;
+        for dx in 0..dst_w {
+            let sx_rel =
+                ((dx as isize - (dst_w as isize) / 2) * 100) / (z as isize) + (src_w as isize) / 2;
+            if sx_rel < 0 || sx_rel >= src_w as isize {
+                continue;
+            }
+            dst[dy * dst_w + dx] = src[sy * src_w + sx_rel as usize];
+        }
+    }
+    (dst, dst_w, dst_h)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledTransformVariantSpec {
+    pub first_ref: u32,
+    pub tile_columns: u8,
+    pub rows: u8,
+    pub zoom_bucket: u8,
+    pub tone: [u8; 4],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledTransformVariantBank {
+    pub variants: Vec<CompiledTransformVariantSpec>,
+    pub tiles_4bpp: Vec<[u8; 32]>,
+    pub tile_refs: Vec<TileRef>,
+}
+
+/// Precompiles non-neutral RM2K3 zoom and tone cell variants into a ROM-resident deduplicated tile bank
+/// (zero extra Mega Drive Work RAM; VDP DMAs directly from ROM).
+pub fn compile_transform_variants(
+    compiled: &mut CompiledAnimationSet,
+    scene_images: &[DecodedAssetImage],
+    battle_palettes: &[sgd_maker_md_gfx::MdPalette],
+    max_variant_tiles: usize,
+) -> Result<CompiledTransformVariantBank, String> {
+    use std::collections::BTreeMap;
+    if battle_palettes.len() != 4 {
+        return Err("transform variant compiler requires exactly 4 battle palettes".to_owned());
+    }
+    let img_by_key: BTreeMap<(AssetCategory, &str), &DecodedAssetImage> = scene_images
+        .iter()
+        .map(|img| ((img.category, img.name.as_str()), img))
+        .collect();
+
+    let mut variants = Vec::new();
+    let mut tiles_4bpp: Vec<[u8; 32]> = Vec::new();
+    let mut tile_refs: Vec<TileRef> = Vec::new();
+    let mut tile_dedup: BTreeMap<[u8; 32], u16> = BTreeMap::new();
+    let mut variant_lookup: BTreeMap<(AssetCategory, String, u8, u16, [u8; 4]), u16> =
+        BTreeMap::new();
+
+    for anim in &mut compiled.animations {
+        let (Some(family), Some(asset_name)) = (anim.asset_family, anim.asset_name.clone()) else {
+            continue;
+        };
+        let Some(&img) = img_by_key.get(&(family, asset_name.as_str())) else {
+            continue;
+        };
+        for frame in &mut anim.frames {
+            for cell in &mut frame.cells {
+                if cell.source.valid != Some(1) {
+                    continue;
+                }
+                let Some(gfx) = &cell.graphics else {
+                    continue;
+                };
+                let zoom = cell.source.zoom.unwrap_or(100);
+                if zoom <= 0 {
+                    continue;
+                }
+                let zb = canonical_zoom_bucket(zoom);
+                let tb = [
+                    canonical_tone_channel(cell.source.tone_red.unwrap_or(100)),
+                    canonical_tone_channel(cell.source.tone_green.unwrap_or(100)),
+                    canonical_tone_channel(cell.source.tone_blue.unwrap_or(100)),
+                    canonical_tone_channel(cell.source.tone_gray.unwrap_or(100)),
+                ];
+                if zb == 100 && tb == [100, 100, 100, 100] {
+                    continue;
+                }
+                let key = (family, asset_name.clone(), gfx.cell_id, zb, tb);
+                if let Some(&existing_idx) = variant_lookup.get(&key) {
+                    cell.variant_index = Some(existing_idx);
+                    continue;
+                }
+                if variants.len() >= u16::MAX as usize || tiles_4bpp.len() >= max_variant_tiles {
+                    continue;
+                }
+                let sx0 = usize::from(gfx.source_x);
+                let sy0 = usize::from(gfx.source_y);
+                let sw = usize::from(gfx.width);
+                let sh = usize::from(gfx.height);
+                if sx0 + sw > img.width || sy0 + sh > img.height {
+                    continue;
+                }
+                let mut crop = vec![0u8; sw * sh];
+                for y in 0..sh {
+                    let row = (sy0 + y) * img.width + sx0;
+                    crop[y * sw..(y + 1) * sw].copy_from_slice(&img.indices[row..row + sw]);
+                }
+                let (scaled, dw, dh) = scale_indexed_cell_nearest_centered(&crop, sw, sh, zb);
+                let tcols = dw / 8;
+                let trows = dh / 8;
+                let first_ref = tile_refs.len() as u32;
+                let mut local_refs = Vec::with_capacity(tcols * trows);
+                let mut budget_ok = true;
+
+                for ty in 0..trows {
+                    for tx in 0..tcols {
+                        let mut non_zero = false;
+                        let mut bgr9_px = [0u16; 64];
+                        for py in 0..8 {
+                            for px in 0..8 {
+                                let idx = scaled[(ty * 8 + py) * dw + (tx * 8 + px)] as usize;
+                                if idx == 0 {
+                                    continue;
+                                }
+                                non_zero = true;
+                                let rgb = img.palette_rgb.get(idx).copied().unwrap_or([0, 0, 0]);
+                                let toned = apply_rm2k3_tone_rgb(
+                                    rgb,
+                                    i32::from(tb[0]),
+                                    i32::from(tb[1]),
+                                    i32::from(tb[2]),
+                                    i32::from(tb[3]),
+                                );
+                                bgr9_px[py * 8 + px] =
+                                    sgd_maker_md_gfx::rgb_to_md_bgr9(toned[0], toned[1], toned[2]);
+                            }
+                        }
+                        if !non_zero {
+                            local_refs.push(TileRef {
+                                tile_index: u16::MAX,
+                                palette_index: 0,
+                                h_flip: false,
+                                v_flip: false,
+                            });
+                            continue;
+                        }
+                        let mut best_bank = 0u8;
+                        let mut best_err = u64::MAX;
+                        let mut best_tile = [0u8; 32];
+                        for (bank, pal) in battle_palettes.iter().enumerate() {
+                            let mut err = 0u64;
+                            let mut tile = [0u8; 32];
+                            for py in 0..8 {
+                                for pair in 0..4 {
+                                    let mut nibs = [0u8; 2];
+                                    for side in 0..2 {
+                                        let c = bgr9_px[py * 8 + pair * 2 + side];
+                                        if c == 0 {
+                                            nibs[side] = 0;
+                                            continue;
+                                        }
+                                        let (bi, bd) = pal
+                                            .colors
+                                            .iter()
+                                            .enumerate()
+                                            .skip(1)
+                                            .take(pal.used_colors.saturating_sub(1))
+                                            .map(|(i, &pc)| {
+                                                (i as u8, sgd_maker_md_gfx::bgr9_weighted_distance_sq(c, pc))
+                                            })
+                                            .min_by_key(|&(i, d)| (d, i))
+                                            .unwrap_or((1, 0));
+                                        err = err.saturating_add(bd);
+                                        nibs[side] = bi;
+                                    }
+                                    tile[py * 4 + pair] = (nibs[0] << 4) | (nibs[1] & 0x0F);
+                                }
+                            }
+                            if err < best_err {
+                                best_err = err;
+                                best_bank = bank as u8;
+                                best_tile = tile;
+                            }
+                        }
+                        let tile_index = if let Some(&existing) = tile_dedup.get(&best_tile) {
+                            existing
+                        } else if tiles_4bpp.len() < max_variant_tiles && tiles_4bpp.len() < 0x7FFFusize
+                        {
+                            let idx = tiles_4bpp.len() as u16;
+                            tiles_4bpp.push(best_tile);
+                            tile_dedup.insert(best_tile, idx);
+                            idx
+                        } else {
+                            budget_ok = false;
+                            break;
+                        };
+                        local_refs.push(TileRef {
+                            tile_index,
+                            palette_index: best_bank,
+                            h_flip: false,
+                            v_flip: false,
+                        });
+                    }
+                    if !budget_ok {
+                        break;
+                    }
+                }
+                if !budget_ok {
+                    continue;
+                }
+                let variant_idx = variants.len() as u16;
+                tile_refs.extend(local_refs);
+                variants.push(CompiledTransformVariantSpec {
+                    first_ref,
+                    tile_columns: tcols as u8,
+                    rows: trows as u8,
+                    zoom_bucket: zb as u8,
+                    tone: tb,
+                });
+                variant_lookup.insert(key, variant_idx);
+                cell.variant_index = Some(variant_idx);
+            }
+        }
+    }
+
+    Ok(CompiledTransformVariantBank {
+        variants,
+        tiles_4bpp,
+        tile_refs,
+    })
 }

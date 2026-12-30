@@ -117,6 +117,14 @@ No fixture LCF was mutated during this continuation. The existing transaction to
 - **Multi-troop ROM catalog + on-demand VRAM loading (`md-assets` + `resource_mgr.c`):** expanded `select_project_battle_data` (`MAX_CATALOG_TROOPS = 4`, compiling Troops `#2, #3, #4, #5` with 8 distinct enemies / 887 ROM tiles), added `first_tile`/`tile_count` to `Md08EnemyAssetSpec`, switched compiler VRAM budget to per-active-troop peak, and updated `resource_load_battle_vram(res, troop_index)` to load only the active troop's monsters into VRAM.
 - **Coherence & verified builds/capture:** strengthened `verify_matrix_coherence.py` (explicit `MD09.02 IN_PROGRESS` + 64-hex ROM hashes), updated `MD09_TEST_GATE_REPORT.json`, deterministic prod ROM `b1348fd1377f444f2e9aebbe25965a1b76e91fc1c505ff819b56c8d3ef172f52`, QA clean ROM `53deecc3a103313406856035ea78cbef1a2f160456124d40a35533c2427cd5eb`, BlastEm capture `md09-blastem-battle-multitroop.png` (`6ec5a4c15890948fe83b6b7136bc3c49dc1563463d85d52c1a299312ed8bf233`).
 
+## Antigravity `MD09.02-FINAL` slice 5 (2026-12-30 — Battle FaceSets + Precompiled Zoom/Tone Variants)
+
+- **Locks acquired (lexical) & released (reverse):** `md09-animation-compiler` (PID `1898685`), `shared-architecture` (PID `1898692`), session `agy-s30-20261230`.
+- **Battle 48x48 FaceSet portraits (`pipeline.rs`, `resource_mgr.c`, `battle_scene.c`):** compiled actor portraits remapped via OKLab to battle `PAL1` (`MD08_HAS_BATTLE_FACES=1`, zero CRAM conflict with `PAL2` monsters), allocated an on-demand 36-tile VRAM slot (`resource_ensure_battle_face_vram`), and rendered the active actor's portrait in the contextual battle HUD (`WINDOW` `x=3..8, y=22..27`).
+- **ROM-resident precompiled `zoom`/`tone` variants (`animation_compiler.rs`, `md09_compile_animations.rs`, `emit_md09_sgdk_assets.py`, `resource_mgr.c`, `battle_scene.c`):** precompiled **343 variants** (`12,288` unique 4bpp tiles, `57,636` refs) across canonical zoom buckets (`50/75/100/125/150%`) and RM2K3 tone steps into uncompressed ROM blobs (`BIN ... NONE TRUE`) for direct ROM-to-VRAM DMA with **0 extra Work RAM bytes**; centered and rendered in `battle_scene_render_md09_frame` with zero 68000 runtime scaling cost, keeping fail-closed `MD09_ERR_TRANSFORM` for uncompiled non-neutral cells.
+- **Verified builds & BlastEm capture:** deterministic prod ROM `5ea28213e4b7e54f9db69fad10fb1fcf5b1b5f9911bbff5941b345a05173a556` (3,276,800 B), QA clean ROM `6a8296bcb0cedc9e246a49f3e22f1157d819831ca8071907c10d0384814756c3` (3,276,800 B), BlastEm capture `md09-blastem-battle-faces-variants.png` (`de65884b6f9c01c887fad109f8cd3ae9b967b6eff057675e6a30fc659ab010f1`).
+- **Only remaining blocker for `MD09.02` (`IN_PROGRESS`):** `LAB-A..K` editor mutation/readback awaiting a live `sgd-maker-r03-qa` (`--qa-automatic`) MCP host connection.
+
 ## Handoff artifacts
 
 - `docs/DEVLOG.md` and `docs/ROADMAP_CONSOLIDADO.md` carry the project history and current status.
