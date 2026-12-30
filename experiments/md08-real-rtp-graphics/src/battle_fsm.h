@@ -120,6 +120,8 @@ void battle_start_with_party(
     u8 *inv_qty
 );
 void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy);
+/* Single source of truth for whether the current battle action targets the party (by RM2K3 scope, not is_heal). */
+u8 battle_fsm_action_targets_party(const BattleContext *bc);
 u16 battle_calc_attack_damage(const BattlerSlot *atk, const BattlerSlot *def, u32 *rng, u8 *out_crit);
 u16 battle_calc_skill_amount(const BattlerSlot *caster, const BattlerSlot *target, const Md05SkillSpec *sk, u32 *rng);
 

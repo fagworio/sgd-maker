@@ -203,6 +203,15 @@ static u8 battle_skill_scope_targets_party(u8 scope) {
         || scope == SKILL_SCOPE_ALL_ALLIES);
 }
 
+u8 battle_fsm_action_targets_party(const BattleContext *bc) {
+    if (!bc) return 0;
+    if (bc->chosen_action == ACT_ITEM) return 1;
+    if (bc->chosen_action == ACT_SKILL && bc->chosen_skill_idx < MD05_SKILL_COUNT) {
+        return battle_skill_scope_targets_party(md05_skills[bc->chosen_skill_idx].scope);
+    }
+    return 0;
+}
+
 static u8 battle_skill_scope_uses_all_targets(u8 scope) {
     return (u8)(scope == SKILL_SCOPE_ALL_ENEMIES || scope == SKILL_SCOPE_ALL_ALLIES);
 }
@@ -274,7 +283,9 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
             if (bc->timer_frames > 0) {
                 bc->timer_frames--;
             } else {
-                bc->state = BATTLE_ATB_TICK;
+                bc->global_cursor = 0;
+                bc->state = BATTLE_GLOBAL_MENU;
+                sprintf(bc->log_line, "Fight / Auto / Escape");
                 bc->ui_dirty = 1;
             }
             break;
@@ -348,20 +359,13 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                     bc->ui_dirty = 1;
                 }
             }
-            if (left && (bc->menu_cursor & 1)) {
-                bc->menu_cursor--;
+            /* 1D vertical navigation matching the vertical left-hand command window. */
+            if (up || left) {
+                bc->menu_cursor = (bc->menu_cursor == 0) ? 3u : (u8)(bc->menu_cursor - 1u);
                 bc->pending_sfx = BSFX_CURSOR;
                 bc->ui_dirty = 1;
-            } else if (right && !(bc->menu_cursor & 1)) {
-                bc->menu_cursor++;
-                bc->pending_sfx = BSFX_CURSOR;
-                bc->ui_dirty = 1;
-            } else if (up && bc->menu_cursor >= 2) {
-                bc->menu_cursor -= 2;
-                bc->pending_sfx = BSFX_CURSOR;
-                bc->ui_dirty = 1;
-            } else if (down && bc->menu_cursor < 2) {
-                bc->menu_cursor += 2;
+            } else if (down || right) {
+                bc->menu_cursor = (u8)((bc->menu_cursor + 1u) % 4u);
                 bc->pending_sfx = BSFX_CURSOR;
                 bc->ui_dirty = 1;
             } else if (cancel) {
@@ -408,8 +412,12 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
             }
             break;
 
-        case BATTLE_GLOBAL_MENU:
-            if (cancel) {
+        case BATTLE_GLOBAL_MENU: {
+            u8 actor_ready = (u8)(bc->active_slot < MD05_MAX_PARTY
+                && bc->party[bc->active_slot].active
+                && !bc->party[bc->active_slot].dead
+                && bc->party[bc->active_slot].atb_gauge >= MD05_ATB_MAX);
+            if (cancel && actor_ready) {
                 bc->state = BATTLE_PLAYER_MENU;
                 sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
                 bc->pending_sfx = BSFX_CANCEL;
@@ -425,15 +433,24 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
             } else if (confirm) {
                 if (bc->global_cursor == 0) {
                     bc->auto_battle = 0;
-                    bc->state = BATTLE_PLAYER_MENU;
-                    sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
+                    if (actor_ready) {
+                        bc->state = BATTLE_PLAYER_MENU;
+                        sprintf(bc->log_line, "%s ready! Choose cmd", bc->party[bc->active_slot].name);
+                    } else {
+                        bc->state = BATTLE_ATB_TICK;
+                        sprintf(bc->log_line, "Battle start!");
+                    }
                     bc->pending_sfx = BSFX_CONFIRM;
                 } else if (bc->global_cursor == 1) {
                     bc->auto_battle = 1;
-                    bc->chosen_action = ACT_ATTACK;
-                    bc->target_cursor = first_living_enemy(bc);
-                    bc->state = BATTLE_EXECUTE_ACTION;
-                    bc->timer_frames = 0;
+                    if (actor_ready) {
+                        bc->chosen_action = ACT_ATTACK;
+                        bc->target_cursor = first_living_enemy(bc);
+                        bc->state = BATTLE_EXECUTE_ACTION;
+                        bc->timer_frames = 0;
+                    } else {
+                        bc->state = BATTLE_ATB_TICK;
+                    }
                     sprintf(bc->log_line, "Auto battle!");
                     bc->pending_sfx = BSFX_CONFIRM;
                 } else {
@@ -459,7 +476,7 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                             sprintf(bc->log_line, "Escaped safely!");
                             bc->pending_sfx = BSFX_CONFIRM;
                         } else {
-                            bc->party[bc->active_slot].atb_gauge = 0;
+                            if (actor_ready) bc->party[bc->active_slot].atb_gauge = 0;
                             bc->state = BATTLE_ATB_TICK;
                             sprintf(bc->log_line, "Escape failed!");
                             bc->pending_sfx = BSFX_ERROR;
@@ -469,6 +486,7 @@ void battle_step_frame(BattleContext *bc, u16 joy, u16 prev_joy) {
                 bc->ui_dirty = 1;
             }
             break;
+        }
 
         case BATTLE_SKILL_SELECT: {
             const Md05ActorSpec *a = &md05_actors[bc->party[bc->active_slot].spec_index];

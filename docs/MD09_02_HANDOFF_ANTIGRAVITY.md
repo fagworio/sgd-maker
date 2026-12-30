@@ -82,6 +82,15 @@ No fixture LCF was mutated during this continuation. The existing transaction to
 - **Reports generated:** `docs/MD09_02_RECONCILIATION.md/.json`, `docs/MD09_COMPOSITION_BUDGET_REPORT.json`, `docs/MD09_BATTLE_UI_DIFFERENTIAL.json`, `docs/MD09_LAB_RESULTS.json`, `docs/MD09_TEST_GATE_REPORT.json`.
 - **Remaining blocked/open gates:** `LAB-A..K` (`BLOCKED` by unavailable `--qa-automatic` MCP host), custom per-class RM2K3 BattleCommands, battle portraits, and non-neutral cell transforms (`zoom`/`tone`/`transparency`).
 
+## Antigravity `sgd-maker27.md` (`MD09.02-FINAL` slice 1, 2026-12-30)
+
+- **`FINAL.01` (`doctor mcp-qa`):** verified `sgd-maker-r03-qa` declared in `~/.codex/config.toml` (`project.status=OK`, `staging.authorized_write_root_matches_project=true`), `mcp_processes.process_count=0`, `overall_status=HOST_APPROVAL_UNVERIFIED` in Antigravity (only read-only `migrated-settings_sgd-maker` mounted).
+- **`FINAL.02/.03`:** `BATTLE_INIT` now enters `BATTLE_GLOBAL_MENU` (`Fight`/`Auto`/`Escape`) directly; `BATTLE_PLAYER_MENU` uses 1D vertical navigation; unified `battle_fsm_action_targets_party` (by RM2K3 `scope`, replacing `is_heal` in `battle_scene.c`); actor `asset_index` resolved by `spec_index` identity; out-of-range `troop_id` reports explicit diagnostic in log.
+- **`FINAL.06`:** unified composed VDP list in `render_battle_sprites` with post-lunge/post-shake coordinates + target cursor + effects before global 20-sprite/320px scanline check.
+- **`FINAL.08`:** synchronized `RM2K3_MENU_COMPATIBILITY_MATRIX.json` (`MENU.09=PARTIAL`), `MD09_02_RECONCILIATION.json` (`LAB-L=PASS`) and added `scripts/verify_matrix_coherence.py`.
+- **Verified builds & gates:** deterministic prod ROM `cc1a8fea39646df5ce1b8885c95137597c6b895fa5535b3ffcee93670949f29b`, QA clean ROM `3a43fc348e672d192fdc9a5acb04f10a43e1156399d2bc222105bb0c5a386a1d`; all Rust/C/Python/coherence gates PASS.
+- **Remaining `MD09.02-FINAL` items:** multi-troop compiler catalog (`project_battle.rs`), per-class/actor `BattleCommands` (`FINAL.04`), battle `FaceSet` portraits (`FINAL.05`), non-neutral cell transforms (`FINAL.06`), and `LAB-A..K` on live `sgd-maker-r03-qa` (`FINAL.07`).
+
 ## Handoff artifacts
 
 - `docs/DEVLOG.md` and `docs/ROADMAP_CONSOLIDADO.md` carry the project history and current status.

@@ -204,19 +204,30 @@ static void test_wait_mode_atb_behavior(void) {
 static void test_global_menu_fight_auto_escape(void) {
     BattleContext bc;
     u8 inventory[MD07_MAX_INV_SLOTS] = { 0 };
-    start_test_battle(&bc, inventory);
-    assert(bc.state == BATTLE_PLAYER_MENU);
+    static const u16 first_actor[] = { 0 };
 
-    /* B opens global menu (Fight / Auto / Escape). */
-    press(&bc, BUTTON_B);
+    /* RM2K3 flow: BATTLE_INIT transitions directly into BATTLE_GLOBAL_MENU (Fight/Auto/Escape). */
+    battle_start_with_party(&bc, 0, first_actor, 1, 12345, 40, 100, 20, 30, 0, 0, inventory);
+    bc.timer_frames = 0;
+    press(&bc, 0);
     assert(bc.state == BATTLE_GLOBAL_MENU && bc.global_cursor == 0);
 
-    /* Confirm Fight returns to actor command menu. */
+    /* Confirm Fight starts ATB ticks. */
     press(&bc, BUTTON_A);
-    assert(bc.state == BATTLE_PLAYER_MENU && bc.auto_battle == 0);
+    assert(bc.state == BATTLE_ATB_TICK && bc.auto_battle == 0);
 
-    /* Reopen global menu, block escape and test Escape refusal. */
+    /* Vertical 1D navigation in BATTLE_PLAYER_MENU (0->1->2->3->0, 0->3). */
+    start_test_battle(&bc, inventory);
+    assert(bc.state == BATTLE_PLAYER_MENU && bc.menu_cursor == 0);
+    press(&bc, BUTTON_DOWN); assert(bc.menu_cursor == 1);
+    press(&bc, BUTTON_DOWN); assert(bc.menu_cursor == 2);
+    press(&bc, BUTTON_DOWN); assert(bc.menu_cursor == 3);
+    press(&bc, BUTTON_DOWN); assert(bc.menu_cursor == 0);
+    press(&bc, BUTTON_UP);   assert(bc.menu_cursor == 3);
+
+    /* B reopens global menu; block escape and test refusal. */
     press(&bc, BUTTON_B);
+    assert(bc.state == BATTLE_GLOBAL_MENU && bc.global_cursor == 0);
     bc.can_escape = 0;
     press(&bc, BUTTON_DOWN); /* Auto */
     press(&bc, BUTTON_DOWN); /* Escape */
@@ -237,6 +248,12 @@ static void test_global_menu_fight_auto_escape(void) {
     assert(bc.global_cursor == 1);
     press(&bc, BUTTON_A);
     assert(bc.auto_battle == 1 && bc.state == BATTLE_EXECUTE_ACTION && bc.chosen_action == ACT_ATTACK);
+
+    /* Unified target-side helper uses RM2K3 scope (not is_heal). */
+    bc.chosen_action = ACT_ITEM;
+    assert(battle_fsm_action_targets_party(&bc) == 1);
+    bc.chosen_action = ACT_ATTACK;
+    assert(battle_fsm_action_targets_party(&bc) == 0);
 }
 
 int main(void) {

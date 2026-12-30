@@ -639,8 +639,7 @@ static void render_battle_sprites(RuntimeState *rt) {
         if (battle->state == BATTLE_EXECUTE_ACTION && battle->active_slot == i && battle->timer_frames > 30) {
             u8 attack_target = (u8)(battle->chosen_action == ACT_ATTACK);
             u8 damaging_skill = (u8)(battle->chosen_action == ACT_SKILL
-                && battle->chosen_skill_idx < MD05_SKILL_COUNT
-                && !md05_skills[battle->chosen_skill_idx].is_heal);
+                && !battle_fsm_action_targets_party(battle));
             if ((attack_target || damaging_skill) && battle->target_cursor < MD05_MAX_ENEMIES
                 && enemy_by_slot[battle->target_cursor].width) {
                 lunge = md08_battle_attack_lunge_x(
@@ -658,50 +657,82 @@ static void render_battle_sprites(RuntimeState *rt) {
         );
     }
 
+    u8 cursor_drawn = 0;
+    s16 cursor_x = 0;
+    s16 cursor_y = 0;
     if (battle->state == BATTLE_TARGET_SELECT) {
-        u8 party_target = (u8)(battle->chosen_action == ACT_ITEM
-            || (battle->chosen_action == ACT_SKILL && md05_skills[battle->chosen_skill_idx].is_heal));
+        u8 party_target = battle_fsm_action_targets_party(battle);
         Md08BattleRect *target = party_target
             ? &hero_by_slot[battle->target_cursor]
             : &enemy_by_slot[battle->target_cursor];
         if (target->width) {
-            s16 cx = (s16)(target->x + (target->width - 16) / 2);
-            s16 cy = (s16)(target->y - 18);
+            cursor_x = (s16)(target->x + (target->width - 16) / 2 + rt->resources.md09_screen_shake_position);
+            cursor_y = (s16)(target->y - 18);
+            if (cursor_y < 1) cursor_y = 1;
             spr_idx = append_battle_target_cursor(
                 rt->resources.system2_vram_tile,
                 spr_idx,
-                (s16)(cx + rt->resources.md09_screen_shake_position),
-                cy
+                cursor_x,
+                cursor_y
             );
+            cursor_drawn = 1;
         }
     }
+    /* Single unified VDP composition list (final post-lunge/post-shake coordinates + cursor + effects). */
+    Md09SpriteTile composed[MD09_SPRITE_TILE_LIMIT];
+    u8 composed_count = 0;
+    for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
+        const Md08BattleRect *r = &enemy_by_slot[i];
+        if (r->width == 0) continue;
+        s16 lunge = 0;
+        if (battle->state == BATTLE_EXECUTE_ACTION && battle->active_slot == MD05_MAX_PARTY + i
+            && battle->chosen_action == ACT_ATTACK && battle->timer_frames > 30
+            && battle->target_cursor < MD05_MAX_PARTY && hero_by_slot[battle->target_cursor].width) {
+            lunge = md08_battle_attack_lunge_x(r, &hero_by_slot[battle->target_cursor], 16);
+        }
+        const Md08EnemyAssetSpec *asset = &md08_enemy_assets[enemy_asset_by_slot[i]];
+        for (u8 c = 0; c < asset->chunk_count && composed_count < MD09_SPRITE_TILE_LIMIT; c++) {
+            const Md08SpriteChunkSpec *ch = &md08_enemy_sprite_chunks[asset->first_chunk + c];
+            composed[composed_count++] = (Md09SpriteTile){
+                (s16)(r->x + lunge + rt->resources.md09_screen_shake_position + ch->x_px),
+                (s16)(r->y + ch->y_px), 0,
+                ch->width_tiles, ch->height_tiles, PAL2, 0
+            };
+        }
+    }
+    for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
+        const Md08BattleRect *r = &hero_by_slot[i];
+        if (r->width == 0) continue;
+        s16 lunge = 0;
+        if (battle->state == BATTLE_EXECUTE_ACTION && battle->active_slot == i && battle->timer_frames > 30) {
+            u8 attack_target = (u8)(battle->chosen_action == ACT_ATTACK);
+            u8 damaging_skill = (u8)(battle->chosen_action == ACT_SKILL
+                && !battle_fsm_action_targets_party(battle));
+            if ((attack_target || damaging_skill) && battle->target_cursor < MD05_MAX_ENEMIES
+                && enemy_by_slot[battle->target_cursor].width) {
+                lunge = md08_battle_attack_lunge_x(
+                    r, &enemy_by_slot[battle->target_cursor], attack_target ? 16 : 8);
+            }
+        }
+        s16 hx = (s16)(r->x + lunge + rt->resources.md09_screen_shake_position);
+        if (composed_count + 4u <= MD09_SPRITE_TILE_LIMIT) {
+            composed[composed_count++] = (Md09SpriteTile){ hx, r->y, 0, 4, 4, PAL1, 0 };
+            composed[composed_count++] = (Md09SpriteTile){ (s16)(hx + 32), r->y, 0, 2, 4, PAL1, 0 };
+            composed[composed_count++] = (Md09SpriteTile){ hx, (s16)(r->y + 32), 0, 4, 2, PAL1, 0 };
+            composed[composed_count++] = (Md09SpriteTile){ (s16)(hx + 32), (s16)(r->y + 32), 0, 2, 2, PAL1, 0 };
+        }
+    }
+    if (cursor_drawn && composed_count + 4u <= MD09_SPRITE_TILE_LIMIT) {
+        composed[composed_count++] = (Md09SpriteTile){ cursor_x, cursor_y, 0, 1, 1, PAL3, 0 };
+        composed[composed_count++] = (Md09SpriteTile){ (s16)(cursor_x + 8), cursor_y, 0, 1, 1, PAL3, 0 };
+        composed[composed_count++] = (Md09SpriteTile){ cursor_x, (s16)(cursor_y + 8), 0, 1, 1, PAL3, 0 };
+        composed[composed_count++] = (Md09SpriteTile){ (s16)(cursor_x + 8), (s16)(cursor_y + 8), 0, 1, 1, PAL3, 0 };
+    }
     if (rt->resources.md09_frame_rendered && md09_animation_sprite_count > 0u) {
-        Md09SpriteTile composed[MD09_SPRITE_TILE_LIMIT];
-        u8 composed_count = 0;
-        for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
-            const Md08BattleRect *r = &enemy_by_slot[i];
-            if (r->width == 0) continue;
-            const Md08EnemyAssetSpec *asset = &md08_enemy_assets[enemy_asset_by_slot[i]];
-            for (u8 c = 0; c < asset->chunk_count && composed_count < MD09_SPRITE_TILE_LIMIT; c++) {
-                const Md08SpriteChunkSpec *ch = &md08_enemy_sprite_chunks[asset->first_chunk + c];
-                composed[composed_count++] = (Md09SpriteTile){
-                    (s16)(r->x + ch->x_px), (s16)(r->y + ch->y_px), 0,
-                    ch->width_tiles, ch->height_tiles, PAL2, 0
-                };
-            }
-        }
-        for (u8 i = 0; i < MD05_MAX_PARTY; i++) {
-            const Md08BattleRect *r = &hero_by_slot[i];
-            if (r->width == 0) continue;
-            if (composed_count + 4u <= MD09_SPRITE_TILE_LIMIT) {
-                composed[composed_count++] = (Md09SpriteTile){ r->x, r->y, 0, 4, 4, PAL1, 0 };
-                composed[composed_count++] = (Md09SpriteTile){ (s16)(r->x + 32), r->y, 0, 2, 4, PAL1, 0 };
-                composed[composed_count++] = (Md09SpriteTile){ r->x, (s16)(r->y + 32), 0, 4, 2, PAL1, 0 };
-                composed[composed_count++] = (Md09SpriteTile){ (s16)(r->x + 32), (s16)(r->y + 32), 0, 2, 2, PAL1, 0 };
-            }
-        }
         for (u8 i = 0; i < md09_animation_sprite_count && composed_count < MD09_SPRITE_TILE_LIMIT; i++) {
-            composed[composed_count++] = md09_animation_sprite_tiles[i];
+            Md09SpriteTile eff = md09_animation_sprite_tiles[i];
+            eff.x = (s16)(eff.x + rt->resources.md09_screen_shake_position);
+            composed[composed_count++] = eff;
         }
         if (!battle_scene_md09_sprite_budget_fits(spr_idx, md09_animation_sprite_count)) {
             rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
@@ -809,8 +840,7 @@ static void render_battle_ui(RuntimeState *rt) {
             continue;
         }
         u8 party_target = (u8)(battle->state == BATTLE_TARGET_SELECT
-            && (battle->chosen_action == ACT_ITEM
-                || (battle->chosen_action == ACT_SKILL && md05_skills[battle->chosen_skill_idx].is_heal))
+            && battle_fsm_action_targets_party(battle)
             && battle->target_cursor == i);
         u8 is_active_actor = (u8)((battle->state == BATTLE_PLAYER_MENU
             || battle->state == BATTLE_SKILL_SELECT
@@ -888,8 +918,7 @@ static void render_battle_ui(RuntimeState *rt) {
             }
         }
     } else if (battle->state == BATTLE_TARGET_SELECT) {
-        u8 party_target = (u8)(battle->chosen_action == ACT_ITEM
-            || (battle->chosen_action == ACT_SKILL && md05_skills[battle->chosen_skill_idx].is_heal));
+        u8 party_target = battle_fsm_action_targets_party(battle);
         const BattlerSlot *target = party_target
             ? &battle->party[battle->target_cursor]
             : &battle->enemies[battle->target_cursor];
@@ -963,8 +992,14 @@ void battle_scene_enter(RuntimeState *rt) {
     }
 
     u8 troop_idx = 0;
-    if (rt->vm.pending_battle_troop_id > 0 && (u16)(rt->vm.pending_battle_troop_id - 1u) < MD05_TROOP_COUNT) {
-        troop_idx = (u8)(rt->vm.pending_battle_troop_id - 1u);
+    u16 req_troop = rt->vm.pending_battle_troop_id;
+    u8 troop_out_of_range = 0;
+    if (req_troop > 0) {
+        if ((u16)(req_troop - 1u) < MD05_TROOP_COUNT) {
+            troop_idx = (u8)(req_troop - 1u);
+        } else {
+            troop_out_of_range = 1;
+        }
     }
     rt->vm.pending_battle_troop_id = 0;
     u16 live_party_specs[MD05_MAX_PARTY];
@@ -1000,6 +1035,16 @@ void battle_scene_enter(RuntimeState *rt) {
         bs->agi = (u16)(m->agi_base + runtime_member_agi_bonus(m));
         bs->dead = (u8)(m->hp <= 0 || (m->status_flags & MD08_MEMBER_STATUS_KO) != 0);
         if (m->status_flags & MD08_MEMBER_STATUS_POISON) bs->poison_turns = 3;
+        /* Resolve battle sprite asset_index by actor identity (spec_index), never by party slot order. */
+        for (u8 a = 0; a < MD08_BATTLE_ACTOR_COUNT; a++) {
+            if (md08_start_party_actor_spec_indices[a] == bs->spec_index) {
+                bs->asset_index = a;
+                break;
+            }
+        }
+    }
+    if (troop_out_of_range) {
+        sprintf(rt->battle.log_line, "Troop #%u not compiled (fallback 1)", (unsigned)req_troop);
     }
     draw_battle_ui_frame(rt->resources.ui_vram_tile);
     rt->battle.ui_dirty = 1;
@@ -1080,11 +1125,9 @@ u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
                             if (timing.flash_scope == 2) {
                                 rt->resources.md09_screen_flash_pal_mask = 0x0Fu;
                             } else {
-                                u8 heal = (u8)(rt->battle.chosen_action == ACT_SKILL
-                                    && rt->battle.chosen_skill_idx < MD05_SKILL_COUNT
-                                    && md05_skills[rt->battle.chosen_skill_idx].is_heal);
+                                u8 party_target = battle_fsm_action_targets_party(&rt->battle);
                                 rt->resources.md09_screen_flash_pal_mask =
-                                    heal ? (u8)(1u << PAL1) : (u8)(1u << PAL2);
+                                    party_target ? (u8)(1u << PAL1) : (u8)(1u << PAL2);
                             }
                             rt->resources.md09_screen_flash_red =
                                 timing.flash_red > 31 ? 31 : timing.flash_red;

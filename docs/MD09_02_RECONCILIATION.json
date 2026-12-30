@@ -4,7 +4,7 @@
   "baseline_commit": "008b3a2d2b90dc273f748022e405077bad3090e6",
   "branch": "feat/md09-animation-compiler",
   "worktree": "/home/joaofagner/workfolder/sgd-maker-md09-animation-compiler",
-  "qa_host_write_capability": "unavailable (running sgd-maker-mcp processes use sgd-maker-r10-human-qa without --qa-automatic)",
+  "qa_host_write_capability": "HOST_APPROVAL_UNVERIFIED (doctor mcp-qa confirms sgd-maker-r03-qa declared in ~/.codex/config.toml with project/staging OK, but 0 active sgd-maker-r03-qa processes and Antigravity host only mounts read-only migrated-settings_sgd-maker)",
   "tools_verified": {
     "wine": "/usr/bin/wine",
     "xdotool": "/usr/bin/xdotool",
@@ -56,8 +56,8 @@
     {
       "id": "LAB-L",
       "component": "second_fixture_readonly_compilation",
-      "status": "IN_PROGRESS",
-      "next_action": "Compile and verify SGD Maker QA Menu Laboratory P2.15 without C edits"
+      "status": "PASS",
+      "evidence": "SGD Maker QA Menu Laboratory P2.15 compiled cleanly (md06_assets 897a9084..., md09_manifest 27deac1d...)"
     }
   ]
 }

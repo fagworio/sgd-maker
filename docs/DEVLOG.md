@@ -1,3 +1,22 @@
+## 2026-12-30 — sgd-maker27.md (`MD09.02-FINAL.01/.02/.03/.06/.08`): Fluxo Inicial `Fight/Auto/Escape`, Navegação Vertical 1D, Seleção Unificada por Escopo, Identidade Gráfica por Ator, Gate VDP Unificado e `verify_matrix_coherence.py` — IN_PROGRESS
+
+- **Baseline de entrada:** `main@ae260d8` (`feat/md09-animation-compiler`), locks `md09-animation-compiler` e `shared-architecture` (`agy-s27-20261230`).
+- **`MD09.02-FINAL.01` (`doctor mcp-qa`):** executado `cargo run -p sgd-maker -- doctor mcp-qa`: `sgd-maker-r03-qa` está declarado em `~/.codex/config.toml` com `project.status=OK` e `staging.authorized_write_root_matches_project=true`, mas `mcp_processes.process_count=0` e o host Antigravity monta apenas o catálogo read-only `migrated-settings_sgd-maker` (`overall_status=HOST_APPROVAL_UNVERIFIED`).
+- **`MD09.02-FINAL.02/.03` (FSM, navegação, alvos e identidade de atores):**
+  - `battle_fsm.c`: `BATTLE_INIT` agora transita diretamente para `BATTLE_GLOBAL_MENU` (`Fight/Auto/Escape`, fluxo nativo RM2K3); navegação em `BATTLE_PLAYER_MENU` corrigida da antiga grade 2×2 (`-=2`/`+=2`) para lista vertical 1D (`up`/`down` com wrap).
+  - `battle_fsm.h/.c` + `battle_scene.c`: criado `battle_fsm_action_targets_party(const BattleContext *)` baseado no `scope` real da skill (`SKILL_SCOPE_SELF / ONE_ALLY / ALL_ALLIES`), substituindo todos os usos divergentes de `is_heal` no renderizador (cursor, highlight, painel `TARGET` e Target Flash).
+  - `battle_scene.c`: `asset_index` de cada membro agora é resolvido por identidade (`spec_index`) e não pela posição `i` no grupo; `troop_id` fora do catálogo compilado emite aviso explícito em `battle->log_line`.
+  - Novos testes em `tests/battle_fsm_test.c` validam `BATTLE_INIT -> BATTLE_GLOBAL_MENU`, navegação vertical 1D e `battle_fsm_action_targets_party`.
+- **`MD09.02-FINAL.06` (Gate global VDP unificado):**
+  - `render_battle_sprites` agora monta uma única lista composta com posições finais pós-`lunge`/pós-`shake` de monstros, heróis, cursor de alvo e efeitos antes de validar `battle_scene_md09_global_scanline_budget_fits` (20 sprites/scanline e 320px/scanline).
+- **`MD09.02-FINAL.08` (Coerência automatizada de matrizes):**
+  - Reconciliados `docs/RM2K3_MENU_COMPATIBILITY_MATRIX.json` (`MENU.09 = "PARTIAL"`), `docs/MD09_02_RECONCILIATION.json` (`LAB-L = "PASS"`) e criado `scripts/verify_matrix_coherence.py`.
+- **Gates e determinismo (100% PASS):**
+  - `verify_matrix_coherence.py`, `verify_architecture_contracts.py`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `make test` e `git diff --check`: **PASS**.
+  - 2 builds limpas determinísticas de produção (`QA_AUTODEMO=0`): `cc1a8fea39646df5ce1b8885c95137597c6b895fa5535b3ffcee93670949f29b`.
+  - Build QA limpa (`QA_AUTODEMO=1`): `3a43fc348e672d192fdc9a5acb04f10a43e1156399d2bc222105bb0c5a386a1d`.
+- **Pendências abertas (`MD09.02` permanece `IN_PROGRESS`):** catálogo multi-tropa no `project_battle.rs` (`FINAL.02` parte 2), `BattleCommands` customizados por classe/ator (`FINAL.04`), retratos `FaceSet` em batalha (`FINAL.05`), transformações não neutras (`FINAL.06` parte 2) e `LAB-A..K` via conexão `sgd-maker-r03-qa` ativa (`FINAL.07`).
+
 ## 2026-12-30 — sgd-maker26.md (Ciclo Completo Executável): Comandos Globais `Fight/Auto/Escape` via `IrTerms`, Propagação de Party Viva e `CallBattle`, Orçamento Global Composto VDP, `LAB-L`, Capturas/Vídeo 1024×896 e Relatórios JSON — IN_PROGRESS
 
 - **Baseline de entrada:** `main@008b3a2` (`feat/md09-animation-compiler`), locks `md09-animation-compiler` e `shared-architecture` (`agy-s26-full-20261229`).
