@@ -892,3 +892,10 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 
 - A seleção da tabela estática foi extraída para um helper puro, agora usado pelo renderer. Testes cobrem identidade e contagem exatas, compositor ausente, inimigos mortos/inativos e a fronteira de investida de inimigo em 30/31 ticks; ataque do jogador e skill continuam na rota estática porque não movem inimigos.
 - Suíte C/Python passou. SGDK QA com Poison/QA_PIXEL_PLANE compilou sem warnings (`e97aef75…`); build produção sem flags QA também compilou (`5a479927…`). O ROM ignorado da worktree foi restaurado ao hash conhecido. Nenhum BlastEm replay pós-alteração foi realizado, portanto A1/A2 continuam `IN_PROGRESS`.
+
+### MD09.02 — recorte de pixels antes da composição (2026-12-31)
+
+- Tile inteiro fora do viewport retorna sem rasterização; tiles parcialmente visíveis iteram apenas a área recortada. Teste C verifica `(319,143)` e as bordas fora de tela. `make ... test` e Build SGDK QA Pollen passaram.
+- Baseline ROM `dd651986…ddaa0a`; candidata `f80ce5d8…e812f9d4`; manifestação/entrada comum SHA `c25f42dd…29923a`. Captura BlastEm ativa baseline/candidata idêntica, PNG SHA `c7eacb64…a25e765`; captura de fim também igual, `fb2d9197…ce036`. Sem ciclos, VBlank ou DMA medidos; manter opt-in até perfil mais forte.
+- A cópia RPG_RT marcada foi aberta pelo caminho T: certo. No LDB, Pollen id 13/Animation 26 está com `occasion_battle=F` e não é aprendida por ator/classe; leitura de 24 bancos QA confirmou ausência de variante habilitada. Não dá para homologar essa mesma magia no Battle Test com a fixture atual. Detalhes no handoff MD09.02.
+- Perfil BlastEm 0.6.3.4 baseline/candidata, sete render frames de Pollen slot 10, flags e manifesto idênticos: `17,245,137; 17,019,338; 17,754,352; 17,769,661; 18,092,361; 18,114,110; 18,108,419` → `16,025,128; 15,812,951; 16,758,112; 16,773,484; 17,215,933; 17,236,828; 17,228,190` ciclos. Redução ponderada `5.683%` no frame integrado emulado. Isso não cobre VBlank/DMA, hardware ou outros workloads; manter `QA_PIXEL_PLANE` opt-in.

@@ -1023,6 +1023,34 @@ static void test_battle_md09_composite_plane_compaction(void) {
     assert(first_palette == 0u && alias_palette == 3u);
 }
 
+static void test_battle_md09_composite_plane_clipped_edges(void) {
+    Md09CompositePlane plane = { 0 };
+    u8 composite_pixels[4u * MD_VRAM_TILE_BYTES];
+    u8 source[MD_VRAM_TILE_BYTES];
+    memset(source, 0x11, sizeof(source));
+
+    assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4u));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 319, 143, source, 2u, 0u, 1u));
+    assert(plane.tile_count == 1u && plane.active_cell_count == 1u);
+    u16 bottom_right_cell = (u16)(17u * MD09_COMPOSITE_PLANE_W_TILES + 39u);
+    u16 ref = plane.cell_tiles[bottom_right_cell][0];
+    assert((ref & 0x1000u) != 0u);
+    u16 tile_index = (u16)((ref & 0x03FFu) - 1u);
+    const u8 *tile = &composite_pixels[(u32)tile_index * MD_VRAM_TILE_BYTES];
+    for (u8 y = 0u; y < 8u; y++) {
+        for (u8 x = 0u; x < 8u; x++) {
+            assert(test_md09_source_pixel(tile, x, y) == ((x == 7u && y == 7u) ? 1u : 0u));
+        }
+    }
+
+    assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4u));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 320, 143, source, 2u, 0u, 1u));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 319, 144, source, 2u, 0u, 1u));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, -8, 0, source, 2u, 0u, 1u));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, -8, source, 2u, 0u, 1u));
+    assert(plane.tile_count == 0u && plane.active_cell_count == 0u);
+}
+
 static void test_battle_md09_compactor_hash_generation_wrap(void) {
     Md09CompositePlane plane = { 0 };
     u8 composite_pixels[4u * MD_VRAM_TILE_BYTES];
@@ -1138,6 +1166,7 @@ int main(void) {
     test_battle_md09_pixel_compositor();
     test_battle_md09_composite_frame_parity();
     test_battle_md09_composite_plane_compaction();
+    test_battle_md09_composite_plane_clipped_edges();
     test_battle_md09_compactor_hash_generation_wrap();
     test_battle_md09_sparse_plane_reset();
     test_resource_md09_sprite_block_packing();

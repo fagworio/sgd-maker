@@ -240,15 +240,27 @@ u8 battle_scene_md09_composite_plane_add_tile(
         || plane->capacity == 0u || plane->capacity > MD09_COMPOSITE_PLANE_MAX_TILES) return 0;
     if (!visible) return 1;
 
-    for (u8 sy = 0; sy < 8u; sy++) {
-        for (u8 sx = 0; sx < 8u; sx++) {
+    const s16 view_width = (s16)MD_VIEW_W_PX;
+    const s16 field_height = (s16)MD_BATTLE_FIELD_H_PX;
+    if (x <= -8 || x >= view_width || y <= -8 || y >= field_height) return 1u;
+
+    u8 sx_begin = 0u;
+    u8 sx_end = 8u;
+    u8 sy_begin = 0u;
+    u8 sy_end = 8u;
+    if (x < 0) sx_begin = (u8)-x;
+    else if ((s16)(x + 8) > view_width) sx_end = (u8)(view_width - x);
+    if (y < 0) sy_begin = (u8)-y;
+    else if ((s16)(y + 8) > field_height) sy_end = (u8)(field_height - y);
+
+    for (u8 sy = sy_begin; sy < sy_end; sy++) {
+        u16 dst_y = (u16)(y + sy);
+        for (u8 sx = sx_begin; sx < sx_end; sx++) {
             u8 src_x = (flip_flags & 1u) ? (u8)(7u - sx) : sx;
             u8 src_y = (flip_flags & 2u) ? (u8)(7u - sy) : sy;
             u8 color = battle_scene_md09_tile_pixel(source_pixels, src_x, src_y);
             if (color == 0u) continue;
-            s32 dst_x = (s32)x + sx;
-            s32 dst_y = (s32)y + sy;
-            if (dst_x < 0 || dst_x >= MD_VIEW_W_PX || dst_y < 0 || dst_y >= MD_BATTLE_FIELD_H_PX) continue;
+            u16 dst_x = (u16)(x + sx);
 
             u16 cell = (u16)((dst_y >> 3) * MD09_COMPOSITE_PLANE_W_TILES + (dst_x >> 3));
             u8 owned = 0u;
