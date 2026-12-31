@@ -13,6 +13,7 @@
     "md09_transform_variant_high_index_blastem": "PASS (isolated QA harness, animation 140 Deep Freeze max referenced variant tile 13858; QA ROM SHA-256 bc97202e9ac44aa20aa083233973f90c3fe36f44d1b62d76cf0788ea83c68b5c; captures t0..t4 in docs/MD09_TRANSFORM_BUDGET_EVIDENCE.json)",
     "md09_poison_breath_current_manifest": "IN_PROGRESS (corrected QA candidate sampled through Animation 24 frame 27 and AN:NONE; overlay at t=26 s reports R0 E0 M29 N30 P2 and no scanline budget failure, with battlers/background visible. This does not establish pixel parity, every-frame scanline proof, VBlank/68000 cost, lunge/death, Pollen or Battle2.)",
     "md09_live_qa_host": "BLOCKED (latest read-only doctor rerun 2026-12-31: process_count=0 / NO_MATCHING_PROCESS, HOST_APPROVAL_UNVERIFIED; active catalog, host config and transport UNVERIFIED; fixture snapshot consistent, 7 staging transactions inventoried; no LCF writes attempted)",
+    "md09_app_server_status_probe": "NOT_VERIFIED (current session sent initialize, notifications/initialized and mcpServerStatus/list for sgd-maker-r03-qa via installed app-server proxy; proxy returned no response. No config/mcpServer/reload or approval changes were sent. Dedicated QA tools are absent from this thread inventory.)",
     "md_battle_clippy_and_tests": "PASS (10/10 + 3/3)",
     "md_ir_tests": "PASS (18/18 + 2/2 + 2/2)",
     "all_7_integration_crates_clippy_and_tests": "PASS (md-ir, md-gfx, md-map, md-event, md-battle, md-audio, md-assets)",

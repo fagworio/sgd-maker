@@ -23,8 +23,11 @@
       "change_set_undo": "approve"
     },
     "staging_incomplete_count": 0,
+    "thread_tool_inventory_contains_dedicated_server": false,
+    "app_server_status_probe": "NO_RESPONSE",
+    "app_server_reload_attempted": false,
     "mutations_attempted": false,
-    "evidence": "cargo run -p sgd-maker -- doctor mcp-qa on 2026-12-31; local config and fixture are valid, but this process cannot query the Desktop App Server policy."
+    "evidence": "cargo run -p sgd-maker -- doctor mcp-qa on 2026-12-31; local config and fixture are valid, but this process cannot query the Desktop App Server policy. A read-only initialize + mcpServerStatus/list request through the installed app-server proxy returned no response; no reload was sent."
   },
   "qa_minimal_transaction": {
     "status": "PASS",
