@@ -1,5 +1,36 @@
 #include "resource_mgr.h"
 #include <string.h>
+
+u8 resource_md09_transform_tile_4bpp(
+    const u8 source[MD_VRAM_TILE_BYTES],
+    u8 flip_flags,
+    u8 destination[MD_VRAM_TILE_BYTES]
+) {
+    if (!source || !destination || flip_flags > 3u) return 0;
+    if (flip_flags == 0u) {
+        memcpy(destination, source, MD_VRAM_TILE_BYTES);
+        return 1;
+    }
+    memset(destination, 0, MD_VRAM_TILE_BYTES);
+    for (u8 y = 0u; y < 8u; y++) {
+        u8 source_y = (flip_flags & 2u) ? (u8)(7u - y) : y;
+        for (u8 x = 0u; x < 8u; x++) {
+            u8 source_x = (flip_flags & 1u) ? (u8)(7u - x) : x;
+            u8 source_byte = source[(u16)source_y * 4u + source_x / 2u];
+            u8 color = (source_x & 1u) ? (u8)(source_byte & 0x0Fu) : (u8)(source_byte >> 4);
+            u16 destination_byte_index = (u16)y * 4u + x / 2u;
+            if (x & 1u) {
+                destination[destination_byte_index] = (u8)(
+                    (destination[destination_byte_index] & 0xF0u) | color);
+            } else {
+                destination[destination_byte_index] = (u8)(
+                    (destination[destination_byte_index] & 0x0Fu) | (u8)(color << 4));
+            }
+        }
+    }
+    return 1;
+}
+
 #define MD09_BLANK_TILE_KEY 0xFFFFu
 #if !defined(MD08_RUNTIME_HOST_TEST)
 #include "../build/md09_runtime_assets.h"
@@ -81,6 +112,7 @@ static struct {
     u16 tile_count;
     u16 upload_cursor;
     u16 tile_indices[MD09_FRAME_UPLOAD_CAPACITY];
+    u8 tile_flip_flags[MD09_FRAME_UPLOAD_CAPACITY];
     u8 sprite_block_count;
     u8 valid;
 } md09_frame_upload;
@@ -287,7 +319,7 @@ u8 resource_md09_pack_sprite_block(
         for (u8 x = 0; x < 4u; x++) {
             const Md09SpriteBlockTileRef *src = &row_major[(u16)y * 4u + x];
             if (!src->opaque) continue;
-            if (src->opaque > 1u || src->palette_index >= 4u || src->flip_flags != 0u) return 0;
+            if (src->opaque > 1u || src->palette_index >= 4u || src->flip_flags > 3u) return 0;
             if (palette == 0xFFu) palette = src->palette_index;
             else if (palette != src->palette_index) return 0;
             if (x < min_x) min_x = x;
@@ -322,19 +354,22 @@ u8 resource_md09_append_sprite_block(
     u8 width_tiles,
     u8 height_tiles,
     u16 *tile_indices,
+    u8 *tile_flip_flags,
     u16 *tile_count,
     u16 capacity
 ) {
-    if (!column_major || !tile_indices || !tile_count || width_tiles == 0u || width_tiles > 4u
+    if (!column_major || !tile_indices || !tile_flip_flags || !tile_count
+        || width_tiles == 0u || width_tiles > 4u
         || height_tiles == 0u || height_tiles > 4u || *tile_count > capacity
         || (u32)*tile_count + (u32)width_tiles * height_tiles > capacity) return 0;
     u8 tile_total = (u8)(width_tiles * height_tiles);
     for (u8 i = 0; i < tile_total; i++) {
-        if (column_major[i].opaque > 1u) return 0;
+        if (column_major[i].opaque > 1u || column_major[i].flip_flags > 3u) return 0;
     }
     u16 start = *tile_count;
     for (u8 i = 0; i < tile_total; i++) {
         tile_indices[start + i] = column_major[i].opaque ? column_major[i].tile_key : MD09_BLANK_TILE_KEY;
+        tile_flip_flags[start + i] = column_major[i].opaque ? column_major[i].flip_flags : 0u;
     }
     *tile_count = (u16)(start + tile_total);
     return 1;
@@ -691,6 +726,7 @@ static u8 resource_md09_pack_frame_sprite_blocks(
                         width_tiles,
                         height_tiles,
                         md09_frame_upload.tile_indices,
+                        md09_frame_upload.tile_flip_flags,
                         &md09_frame_upload.tile_count,
                         capacity)) {
                     md09_frame_upload.tile_count = base_tile_count;
@@ -755,6 +791,7 @@ u8 resource_load_md09_frame_tiles(
         md09_frame_upload.tile_count = 0;
         md09_frame_upload.upload_cursor = 0;
         md09_frame_upload.sprite_block_count = 0;
+        memset(md09_frame_upload.tile_flip_flags, 0, sizeof(md09_frame_upload.tile_flip_flags));
         memset(md09_frame_upload_scratch.tile_seen, 0, sizeof(md09_frame_upload_scratch.tile_seen));
         for (u16 i = 0; i < frame.cell_count; i++) {
             Md09CellInfo cell;
@@ -881,7 +918,14 @@ u8 resource_load_md09_frame_tiles(
 #endif
                 return 0;
             }
-            memcpy(md09_frame_upload_staging[i], tile, MD_VRAM_TILE_BYTES);
+            if (!resource_md09_transform_tile_4bpp(
+                    tile,
+                    md09_frame_upload.tile_flip_flags[upload_index],
+                    (u8 *)md09_frame_upload_staging[i])) {
+                md09_frame_upload.valid = 0;
+                res->telemetry.md09_atlas_load_failed = 1;
+                return 0;
+            }
         }
         VDP_loadTileData(
             md09_frame_upload_staging[0],

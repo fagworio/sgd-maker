@@ -1,0 +1,889 @@
+{
+  "schema_version": "sgd.md09_sprite_block_audit.v1",
+  "manifest_sha256": "5b4bcfe5f7ccb36fb4e5fbdb575e3cf4d295e1da4b3959fa55552b16d9305414",
+  "project_id": "sha256:80cff76736814cc706a5c437752a3c6525efeadc35eb0817b572e1d20b719089",
+  "project_revision": "sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5",
+  "packer_rules": {
+    "block_side_tiles": 4,
+    "opaque_tiles_require_same_palette": true,
+    "opaque_tiles_allow_flip_flags_0_to_3": true,
+    "runtime_materializes_flips_before_upload": true,
+    "transparent_tiles_do_not_constrain_block": true,
+    "tile_opacity_rule": "any nonzero byte in 32-byte 4bpp tile"
+  },
+  "scope_note": "Static manifest eligibility and normalized tile-slot projection; host pixel tests cover tile transforms, but runtime SAT, BlastEm replay, clipping, and RPG_RT parity remain unverified.",
+  "animations": [
+    {
+      "animation_id": 24,
+      "name": "Poison Breath",
+      "asset_name": "2003 Breath",
+      "frame_count": 30,
+      "max_packable_blocks_per_frame": 9,
+      "max_flip_normalizable_blocks_per_frame": 9,
+      "flip_normalizable_blocks_total": 130,
+      "flip_normalized_tile_slots_total": 720,
+      "frames": [
+        {
+          "frame_offset": 0,
+          "source_frame_id": 1,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 1,
+          "packed_tile_slots": 8,
+          "flip_normalizable_blocks": 1,
+          "flip_normalized_tile_slots": 8,
+          "rejected_blocks": {
+            "empty": 8,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 1,
+          "source_frame_id": 2,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 1,
+          "packed_tile_slots": 8,
+          "flip_normalizable_blocks": 1,
+          "flip_normalized_tile_slots": 8,
+          "rejected_blocks": {
+            "empty": 8,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 2,
+          "source_frame_id": 3,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 3,
+          "packed_tile_slots": 20,
+          "flip_normalizable_blocks": 3,
+          "flip_normalized_tile_slots": 20,
+          "rejected_blocks": {
+            "empty": 6,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 3,
+          "source_frame_id": 4,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 3,
+          "packed_tile_slots": 20,
+          "flip_normalizable_blocks": 3,
+          "flip_normalized_tile_slots": 20,
+          "rejected_blocks": {
+            "empty": 6,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 4,
+          "source_frame_id": 5,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 9,
+          "packed_tile_slots": 52,
+          "flip_normalizable_blocks": 9,
+          "flip_normalized_tile_slots": 52,
+          "rejected_blocks": {
+            "empty": 0,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 5,
+          "source_frame_id": 6,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 9,
+          "packed_tile_slots": 52,
+          "flip_normalizable_blocks": 9,
+          "flip_normalized_tile_slots": 52,
+          "rejected_blocks": {
+            "empty": 0,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 6,
+          "source_frame_id": 7,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 8,
+          "packed_tile_slots": 46,
+          "flip_normalizable_blocks": 9,
+          "flip_normalized_tile_slots": 54,
+          "rejected_blocks": {
+            "empty": 0,
+            "mixed_palette": 0,
+            "flip_flags": 1
+          }
+        },
+        {
+          "frame_offset": 7,
+          "source_frame_id": 8,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 8,
+          "packed_tile_slots": 46,
+          "flip_normalizable_blocks": 9,
+          "flip_normalized_tile_slots": 54,
+          "rejected_blocks": {
+            "empty": 0,
+            "mixed_palette": 0,
+            "flip_flags": 1
+          }
+        },
+        {
+          "frame_offset": 8,
+          "source_frame_id": 9,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 9,
+          "packed_tile_slots": 54,
+          "flip_normalizable_blocks": 9,
+          "flip_normalized_tile_slots": 54,
+          "rejected_blocks": {
+            "empty": 0,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 9,
+          "source_frame_id": 10,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 9,
+          "packed_tile_slots": 54,
+          "flip_normalizable_blocks": 9,
+          "flip_normalized_tile_slots": 54,
+          "rejected_blocks": {
+            "empty": 0,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 10,
+          "source_frame_id": 11,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 8,
+          "packed_tile_slots": 55,
+          "flip_normalizable_blocks": 8,
+          "flip_normalized_tile_slots": 55,
+          "rejected_blocks": {
+            "empty": 1,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 11,
+          "source_frame_id": 12,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 8,
+          "packed_tile_slots": 55,
+          "flip_normalizable_blocks": 8,
+          "flip_normalized_tile_slots": 55,
+          "rejected_blocks": {
+            "empty": 1,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 12,
+          "source_frame_id": 13,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 2,
+          "packed_tile_slots": 9,
+          "flip_normalizable_blocks": 2,
+          "flip_normalized_tile_slots": 9,
+          "rejected_blocks": {
+            "empty": 7,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 13,
+          "source_frame_id": 14,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 2,
+          "packed_tile_slots": 9,
+          "flip_normalizable_blocks": 2,
+          "flip_normalized_tile_slots": 9,
+          "rejected_blocks": {
+            "empty": 7,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 14,
+          "source_frame_id": 15,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 2,
+          "packed_tile_slots": 9,
+          "flip_normalizable_blocks": 2,
+          "flip_normalized_tile_slots": 9,
+          "rejected_blocks": {
+            "empty": 7,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 15,
+          "source_frame_id": 16,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 2,
+          "packed_tile_slots": 9,
+          "flip_normalizable_blocks": 2,
+          "flip_normalized_tile_slots": 9,
+          "rejected_blocks": {
+            "empty": 7,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 16,
+          "source_frame_id": 17,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 2,
+          "packed_tile_slots": 9,
+          "flip_normalizable_blocks": 2,
+          "flip_normalized_tile_slots": 9,
+          "rejected_blocks": {
+            "empty": 7,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 17,
+          "source_frame_id": 18,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 2,
+          "packed_tile_slots": 9,
+          "flip_normalizable_blocks": 2,
+          "flip_normalized_tile_slots": 9,
+          "rejected_blocks": {
+            "empty": 7,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 18,
+          "source_frame_id": 19,
+          "visible_cells": 2,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 18,
+          "packable_blocks": 4,
+          "packed_tile_slots": 18,
+          "flip_normalizable_blocks": 4,
+          "flip_normalized_tile_slots": 18,
+          "rejected_blocks": {
+            "empty": 14,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 19,
+          "source_frame_id": 20,
+          "visible_cells": 2,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 18,
+          "packable_blocks": 4,
+          "packed_tile_slots": 18,
+          "flip_normalizable_blocks": 4,
+          "flip_normalized_tile_slots": 18,
+          "rejected_blocks": {
+            "empty": 14,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 20,
+          "source_frame_id": 21,
+          "visible_cells": 2,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 18,
+          "packable_blocks": 4,
+          "packed_tile_slots": 18,
+          "flip_normalizable_blocks": 4,
+          "flip_normalized_tile_slots": 18,
+          "rejected_blocks": {
+            "empty": 14,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 21,
+          "source_frame_id": 22,
+          "visible_cells": 2,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 18,
+          "packable_blocks": 4,
+          "packed_tile_slots": 18,
+          "flip_normalizable_blocks": 4,
+          "flip_normalized_tile_slots": 18,
+          "rejected_blocks": {
+            "empty": 14,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 22,
+          "source_frame_id": 23,
+          "visible_cells": 2,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 18,
+          "packable_blocks": 4,
+          "packed_tile_slots": 18,
+          "flip_normalizable_blocks": 4,
+          "flip_normalized_tile_slots": 18,
+          "rejected_blocks": {
+            "empty": 14,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 23,
+          "source_frame_id": 24,
+          "visible_cells": 2,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 18,
+          "packable_blocks": 4,
+          "packed_tile_slots": 18,
+          "flip_normalizable_blocks": 4,
+          "flip_normalized_tile_slots": 18,
+          "rejected_blocks": {
+            "empty": 14,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 24,
+          "source_frame_id": 25,
+          "visible_cells": 2,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 18,
+          "packable_blocks": 4,
+          "packed_tile_slots": 18,
+          "flip_normalizable_blocks": 4,
+          "flip_normalized_tile_slots": 18,
+          "rejected_blocks": {
+            "empty": 14,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 25,
+          "source_frame_id": 26,
+          "visible_cells": 2,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 18,
+          "packable_blocks": 4,
+          "packed_tile_slots": 18,
+          "flip_normalizable_blocks": 4,
+          "flip_normalized_tile_slots": 18,
+          "rejected_blocks": {
+            "empty": 14,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 26,
+          "source_frame_id": 27,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 2,
+          "packed_tile_slots": 9,
+          "flip_normalizable_blocks": 2,
+          "flip_normalized_tile_slots": 9,
+          "rejected_blocks": {
+            "empty": 7,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 27,
+          "source_frame_id": 28,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 2,
+          "packed_tile_slots": 9,
+          "flip_normalizable_blocks": 2,
+          "flip_normalized_tile_slots": 9,
+          "rejected_blocks": {
+            "empty": 7,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 28,
+          "source_frame_id": 29,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 2,
+          "packed_tile_slots": 9,
+          "flip_normalizable_blocks": 2,
+          "flip_normalized_tile_slots": 9,
+          "rejected_blocks": {
+            "empty": 7,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        },
+        {
+          "frame_offset": 29,
+          "source_frame_id": 30,
+          "visible_cells": 1,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 9,
+          "packable_blocks": 2,
+          "packed_tile_slots": 9,
+          "flip_normalizable_blocks": 2,
+          "flip_normalized_tile_slots": 9,
+          "rejected_blocks": {
+            "empty": 7,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        }
+      ]
+    },
+    {
+      "animation_id": 26,
+      "name": "Pollen A",
+      "asset_name": "2003 Other1",
+      "frame_count": 23,
+      "max_packable_blocks_per_frame": 0,
+      "max_flip_normalizable_blocks_per_frame": 6,
+      "flip_normalizable_blocks_total": 132,
+      "flip_normalized_tile_slots_total": 528,
+      "frames": [
+        {
+          "frame_offset": 0,
+          "source_frame_id": 1,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 1,
+          "source_frame_id": 2,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 2,
+          "source_frame_id": 3,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 3,
+          "source_frame_id": 4,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 4,
+          "source_frame_id": 5,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 5,
+          "source_frame_id": 6,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 6,
+          "source_frame_id": 7,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 7,
+          "source_frame_id": 8,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 8,
+          "source_frame_id": 9,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 9,
+          "source_frame_id": 10,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 10,
+          "source_frame_id": 11,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 11,
+          "source_frame_id": 12,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 12,
+          "source_frame_id": 13,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 13,
+          "source_frame_id": 14,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 14,
+          "source_frame_id": 15,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 15,
+          "source_frame_id": 16,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 16,
+          "source_frame_id": 17,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 17,
+          "source_frame_id": 18,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 18,
+          "source_frame_id": 19,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 19,
+          "source_frame_id": 20,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 20,
+          "source_frame_id": 21,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 21,
+          "source_frame_id": 22,
+          "visible_cells": 6,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 54,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 6,
+          "flip_normalized_tile_slots": 24,
+          "rejected_blocks": {
+            "empty": 48,
+            "mixed_palette": 0,
+            "flip_flags": 6
+          }
+        },
+        {
+          "frame_offset": 22,
+          "source_frame_id": 23,
+          "visible_cells": 0,
+          "unsupported_transform_cells": 0,
+          "candidate_blocks": 0,
+          "packable_blocks": 0,
+          "packed_tile_slots": 0,
+          "flip_normalizable_blocks": 0,
+          "flip_normalized_tile_slots": 0,
+          "rejected_blocks": {
+            "empty": 0,
+            "mixed_palette": 0,
+            "flip_flags": 0
+          }
+        }
+      ]
+    }
+  ]
+}

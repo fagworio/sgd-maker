@@ -109,6 +109,7 @@ test-build-manifest:
 	python3 "$(REPO_ROOT)/scripts/test_link_build_manifest.py"
 	python3 "$(REPO_ROOT)/scripts/test_emit_md09_sgdk_assets.py"
 	python3 "$(REPO_ROOT)/scripts/test_emit_md09_sfx_resources.py"
+	python3 "$(REPO_ROOT)/scripts/test_audit_md09_sprite_block_packing.py"
 
 test: test-layout test-battle-fsm test-event-vm test-runtime-modules test-build-manifest
 

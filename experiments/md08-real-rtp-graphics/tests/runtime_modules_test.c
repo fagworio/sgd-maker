@@ -1226,26 +1226,35 @@ static void test_resource_md09_sprite_block_packing(void) {
     assert(((const u8 *)column_major)[0] == 0xA5u && palette == 0xFFu);
     memcpy(invalid, row_major, sizeof(invalid));
     invalid[0].flip_flags = 1;
+    invalid[1].flip_flags = 2;
+    invalid[2].flip_flags = 3;
     assert(resource_md09_pack_sprite_block(invalid, column_major, &offset_x, &offset_y,
-        &width_tiles, &height_tiles, &palette) == 0);
+        &width_tiles, &height_tiles, &palette) == 1);
+    assert(column_major[0].flip_flags == invalid[0].flip_flags
+        && column_major[4].flip_flags == invalid[1].flip_flags
+        && column_major[8].flip_flags == invalid[2].flip_flags);
     for (u8 i = 0; i < 16u; i++) invalid[i].opaque = 0;
     assert(resource_md09_pack_sprite_block(invalid, column_major, &offset_x, &offset_y,
         &width_tiles, &height_tiles, &palette) == 0);
 
     u16 tile_indices[20];
+    u8 tile_flip_flags[20];
     for (u8 i = 0; i < 20u; i++) {
         tile_indices[i] = 0xAAAAu;
+        tile_flip_flags[i] = 0xAAu;
     }
     u16 tile_count = 5;
-    assert(resource_md09_append_sprite_block(column_major, 4u, 4u, tile_indices, &tile_count, 20) == 0);
-    assert(tile_count == 5u && tile_indices[5] == 0xAAAAu);
+    assert(resource_md09_append_sprite_block(column_major, 4u, 4u,
+        tile_indices, tile_flip_flags, &tile_count, 20) == 0);
+    assert(tile_count == 5u && tile_indices[5] == 0xAAAAu && tile_flip_flags[5] == 0xAAu);
     tile_count = 0;
     palette = 0xFFu;
     assert(resource_md09_pack_sprite_block(row_major, column_major, &offset_x, &offset_y,
         &width_tiles, &height_tiles, &palette) == 1);
     assert(resource_md09_append_sprite_block(column_major, width_tiles, height_tiles,
-        tile_indices, &tile_count, 16) == 1);
+        tile_indices, tile_flip_flags, &tile_count, 16) == 1);
     assert(tile_count == 16u && tile_indices[6] == 0xFFFFu);
+    assert(tile_flip_flags[6] == 0u && tile_flip_flags[0] == row_major[0].flip_flags);
     assert(tile_indices[0] == row_major[0].tile_key);
     assert(tile_indices[4] == row_major[1].tile_key);
 
@@ -1258,7 +1267,7 @@ static void test_resource_md09_sprite_block_packing(void) {
     assert(column_major[0].tile_key == 501u && column_major[1].tile_key == 502u);
     tile_count = 0u;
     assert(resource_md09_append_sprite_block(column_major, width_tiles, height_tiles,
-        tile_indices, &tile_count, 2u) == 1);
+        tile_indices, tile_flip_flags, &tile_count, 2u) == 1);
     assert(tile_count == 2u && tile_indices[0] == 501u && tile_indices[1] == 502u);
 
     /* A fully opaque, single-palette 12x12 cell can be represented by nine 4x4 blocks.
@@ -1284,6 +1293,34 @@ static void test_resource_md09_sprite_block_packing(void) {
         }
     }
     assert(packed_cells == 9u && packed_tiles == 144u);
+
+    /* A 4bpp tile transformed for each source ref must match hardware H/V flips. */
+    u8 tile_source[MD_VRAM_TILE_BYTES];
+    u8 tile_transformed[MD_VRAM_TILE_BYTES];
+    memset(tile_source, 0, sizeof(tile_source));
+    for (u8 y = 0u; y < 8u; y++) {
+        for (u8 x = 0u; x < 8u; x++) {
+            u8 color = (u8)((y * 8u + x) & 0x0Fu);
+            u16 byte_index = (u16)y * 4u + x / 2u;
+            if (x & 1u) tile_source[byte_index] = (u8)((tile_source[byte_index] & 0xF0u) | color);
+            else tile_source[byte_index] = (u8)((tile_source[byte_index] & 0x0Fu) | (u8)(color << 4));
+        }
+    }
+    for (u8 flags = 0u; flags <= 3u; flags++) {
+        assert(resource_md09_transform_tile_4bpp(tile_source, flags, tile_transformed) == 1);
+        for (u8 y = 0u; y < 8u; y++) {
+            for (u8 x = 0u; x < 8u; x++) {
+                u8 source_x = (flags & 1u) ? (u8)(7u - x) : x;
+                u8 source_y = (flags & 2u) ? (u8)(7u - y) : y;
+                u8 source_byte = tile_source[(u16)source_y * 4u + source_x / 2u];
+                u8 expected = (source_x & 1u) ? (u8)(source_byte & 0x0Fu) : (u8)(source_byte >> 4);
+                u8 actual_byte = tile_transformed[(u16)y * 4u + x / 2u];
+                u8 actual = (x & 1u) ? (u8)(actual_byte & 0x0Fu) : (u8)(actual_byte >> 4);
+                assert(actual == expected);
+            }
+        }
+    }
+    assert(resource_md09_transform_tile_4bpp(tile_source, 4u, tile_transformed) == 0);
 }
 
 int main(void) {

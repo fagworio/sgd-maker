@@ -148,7 +148,7 @@ u8 resource_md09_add_frame_tile_seen(
     u8 *seen,
     u16 seen_capacity
 );
-/* Trims transparent block edges, validates uniform palette/no flips, and packs VDP column-major patterns. */
+/* Trims transparent edges, validates one palette, and preserves per-tile flip flags. */
 u8 resource_md09_pack_sprite_block(
     const Md09SpriteBlockTileRef row_major[16],
     Md09SpriteBlockTileRef column_major[16],
@@ -164,8 +164,15 @@ u8 resource_md09_append_sprite_block(
     u8 width_tiles,
     u8 height_tiles,
     u16 *tile_indices,
+    u8 *tile_flip_flags,
     u16 *tile_count,
     u16 capacity
+);
+/* Materializes source-tile flips into a 4bpp tile for a packed multi-tile sprite. */
+u8 resource_md09_transform_tile_4bpp(
+    const u8 source[MD_VRAM_TILE_BYTES],
+    u8 flip_flags,
+    u8 destination[MD_VRAM_TILE_BYTES]
 );
 /* Resolves one clipped cell tile through the source sheet row stride. */
 u8 resource_md09_cell_source_tile(
