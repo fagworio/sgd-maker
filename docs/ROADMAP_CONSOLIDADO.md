@@ -935,3 +935,4 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - Capturas t≈8/t≈26 do baseline e candidata dão os mesmos SHA `adddf33a…eb9762` e `6cecd8ca…f382508`, zero pixels diferentes em 800×600. Isso não comprova cada frame/estado nem parity com RPG_RT. `QA_PIXEL_PLANE` continua opt-in.
 - Experimento scanline dedupe foi descartado após resultado líquido de 0.020%, sem redução consistente.
 - `doctor mcp-qa` segue sem processo efetivo (`HOST_APPROVAL_UNVERIFIED`). A conexão `r10-human-qa` presente está vinculada a outra fixture/staging e não anuncia operações LAB MD09; A/B/C/D/H/I não foram homologados nem alterados.
+- Integração: código e evidências do fast path foram publicados na `main` pelo commit `ded3733a8fcc7e8b4c0e37cf26237d1c8a7012b4`, baseado em `c08ea60387ff9eaf9a12cb772af3d5fb1a51d7f0`; push e `origin/main` verificados. Não houve mudança em fixtures LCF nem em status de LAB.
