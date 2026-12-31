@@ -8,7 +8,7 @@
 
 ### MD09.02 — revalidação do checkout e do host QA (2026-12-31)
 
-- A revalidação foi feita em `feat/md09-vdp-resume@5e70418df4de65f7b5a743afb462fe15fb1e277f` e o checkpoint documental está na `main` local. O push falhou por falta de credenciais Git HTTPS (`could not read Username`), então `origin/main` permanece em `5e70418`. A CLI `gh` não está instalada.
+- A revalidação foi feita em `feat/md09-vdp-resume@5e70418df4de65f7b5a743afb462fe15fb1e277f`; o checkpoint documental foi publicado após trocar do HTTPS sem credencial para a sessão SSH já autenticada. `main` e `origin/main` apontam para `efcee38b44ae5418990d7d0b09560bbbd379b4ce`.
 - Testes C/Python da experimentação e `verify_matrix_coherence.py` passaram; isso mantém os gates estruturais, sem provar VDP físico, replay integral ou paridade RPG_RT.
 - Nova leitura `doctor mcp-qa`: zero processos, `HOST_APPROVAL_UNVERIFIED` e catálogo/configuração/transporte `UNVERIFIED`. A sessão não montou o servidor dedicado MD09.02 e não expõe ferramentas de transação para a fixture; nenhuma escrita LCF foi tentada. A1/A2, LAB-A/B/C/D/H/I e MENU.09 permanecem sem fechamento.
 

@@ -3,7 +3,7 @@
 ## Histórico de publicação e estado atual — 2026-12-31
 
 - O checkpoint `5c9c12ffbd43fd9ad85a21a1688ab111303aafd1` (`feat(md09): optimize sparse VDP composition`) foi seguido pelos commits de clipping, perfis de ciclo, paridade de borda e cópia alinhada, publicados até `5e70418df4de65f7b5a743afb462fe15fb1e277f`.
-- O checkpoint documental de revalidação está na `main` local. O push falhou: Git HTTPS não encontrou credenciais (`could not read Username`); `origin/main` continua em `5e70418`. `gh` CLI não está instalado. Não houve tentativa por outro método.
+- A tentativa de push por HTTPS não encontrou credenciais (`could not read Username`). A autenticação SSH já disponível foi validada sem shell e o push subsequente concluiu; `main` e `origin/main` agora apontam para `efcee38b44ae5418990d7d0b09560bbbd379b4ce`.
 - Na worktree principal permanecem preservados `md08-Map0002.emu` e `md09-poison-qa.edb`, ambos não rastreados.
 - O trabalho funcional continua parcial: homologação dos LABs e paridade RPG_RT/BlastEm não foram concluídas. Ver os gates e próximos passos abaixo.
 

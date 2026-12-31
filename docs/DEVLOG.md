@@ -3,7 +3,7 @@
 - A validação foi executada no baseline isolado `feat/md09-vdp-resume@5e70418df4de65f7b5a743afb462fe15fb1e277f`, antes do checkpoint documental desta continuação. `make test TEST_OUT_DIR=/tmp/md09-current-goal-turn-tests` passou (layout, FSM, event VM, runtime modules, 7 linker, 4 emitter MD09, 3 SFX), assim como `python3 scripts/verify_matrix_coherence.py`, parse dos JSONs e `git diff --check`.
 - `doctor mcp-qa` read-only repetido: exit 1, `process_count=0`, `NO_MATCHING_PROCESS`, host approval/catálogo/configuração/transporte não verificados. A lista de ferramentas atual só oferece MCP do projeto read-only; o servidor `r10-human-qa` tem outra raiz e staging. Não foi feita transação nem mutação LCF.
 - Adaptadores estáticos LAB-A/B/C/D/H/I e seus testes continuam distintos de homologação no editor. A1/A2, comparação HUD/backdrop com RPG_RT e `MENU.09` permanecem abertos; MD09.02 continua `IN_PROGRESS`.
-- O checkpoint está commitado localmente em `main`, mas o push falhou por ausência de credenciais Git HTTPS (`could not read Username`); `origin/main` permanece em `5e70418`. A CLI `gh` não está instalada.
+- A tentativa HTTPS falhou sem credenciais; usando a sessão SSH já autenticada, publiquei o checkpoint em `origin/main`. `main` e `origin/main` apontam para `efcee38b44ae5418990d7d0b09560bbbd379b4ce`.
 
 ## 2026-12-30 — Observações do usuário: HUD e menu de batalha (verificação pendente)
 
