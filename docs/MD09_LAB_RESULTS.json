@@ -1,7 +1,7 @@
 {
   "schema_version": "sgd.md09_lab_results.v1",
   "date": "2026-12-31",
-  "qa_host_status": "Dedicated QA config points to the marked md09-02-labs disposable fixture and its separate staging root. A local MCP stdio preflight initialized, listed 25 tools and confirmed the fixture snapshot. Latest 2026-12-31 doctor revalidation still finds process_count=0 and HOST_APPROVAL_UNVERIFIED; active catalog, host config and transport remain UNVERIFIED. Transaction tool modes are approve in config, but effective host approval is not proven. No proposal/stage/apply/readback/undo or LCF write was performed in this revalidation.",
+  "qa_host_status": "Dedicated QA config points to the marked md09-02-labs disposable fixture and its separate staging root. A local MCP stdio preflight initialized, listed 25 tools and confirmed the fixture snapshot. Latest 2026-12-31 doctor revalidation still finds process_count=0 and HOST_APPROVAL_UNVERIFIED; active catalog, host config and transport remain UNVERIFIED. Transaction tool modes are approve in config, but effective host approval is not proven. No proposal/stage/apply/readback/undo or LCF write was performed in this revalidation. Static policy check confirms LAB-A/B/C/D/H/I adapter operation types are all outside the current QA_AUTOMATIC allowlist; a live host alone cannot authorize automatic apply for these six cases.",
   "qa_host_revalidation": {
     "date": "2026-12-31",
     "connection": "sgd-maker-r03-qa",
@@ -59,20 +59,29 @@
       "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Trocar o BattleCharSet de um ator)",
       "reason": "The earlier database.actor.battler_graphic.replace operation changes Actor.character_name/index (map graphic), not BattleCharSet. A separate database.actor.battler_animation.replace adapter now changes the actual Actor.battler_animation profile reference with lossless CAS, proposal binding, project-snapshot profile validation, independent transaction recomputation and focused Core/Store/MCP tests. It remains outside QA_AUTOMATIC; no live apply/readback/undo was run. Current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED.",
-      "adapter_status": "IMPLEMENTED"
+      "adapter_status": "IMPLEMENTED",
+      "qa_automatic_allowed": false,
+      "operation": "database.actor.battler_animation.replace",
+      "authorization_gate": "Outside current permanent QA_AUTOMATIC allowlist; do not expand the allowlist. Live homol requires a supported host approval flow for this exact operation, then apply/readback/undo."
     },
     "LAB-B": {
       "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Alterar uma pose de combate)",
       "reason": "Typed database.battler_animation.pose.graphic.replace now has lossless CAS, exact proposal linkage, Project Core planning, strict transaction validation/recomputation, MCP schemas and focused tests across all three layers. It remains outside the QA_AUTOMATIC approval allowlist; no live apply/readback/undo was run. Current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED.",
-      "adapter_status": "IMPLEMENTED"
+      "adapter_status": "IMPLEMENTED",
+      "qa_automatic_allowed": false,
+      "operation": "database.battler_animation.pose.graphic.replace",
+      "authorization_gate": "Outside current permanent QA_AUTOMATIC allowlist; do not expand the allowlist. Live homol requires a supported host approval flow for this exact operation, then apply/readback/undo."
     },
     "LAB-C": {
       "status": "NOT_RUN",
       "source": "MD09.02 lab plan (Trocar a animacao associada a arma)",
       "reason": "Typed database.item.weapon_animation.replace now updates only the scalar Item.weapon_animation field for a validated Weapon item (type 1), with lossless CAS, proposal binding, snapshot item/type/value checks, strict transaction recomputation and focused Project Core/Transaction Store/MCP tests. It does not change Item.animation_id (enemy-facing animation) or per-actor Item.animation_data. The operation remains outside QA_AUTOMATIC; no live apply/readback/undo was run. Current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED.",
       "adapter_status": "IMPLEMENTED",
-      "scope": "Item.weapon_animation (LCF chunk 0x45); ids 1..32; no Item.animation_id or Item.animation_data edits"
+      "scope": "Item.weapon_animation (LCF chunk 0x45); ids 1..32; no Item.animation_id or Item.animation_data edits",
+      "qa_automatic_allowed": false,
+      "operation": "database.item.weapon_animation.replace",
+      "authorization_gate": "Outside current permanent QA_AUTOMATIC allowlist; do not expand the allowlist. Live homol requires a supported host approval flow for this exact operation, then apply/readback/undo."
     },
     "LAB-D": {
       "status": "NOT_RUN",
@@ -82,7 +91,8 @@
       "operation": "database.animation.frame.sequence.replace",
       "qa_automatic_allowed": false,
       "evidence": "cargo test --workspace: Project Core frame sequence, Transaction Store recomputation and MCP schema/staging policy tests passed; cargo clippy --workspace --all-targets -- -D warnings passed. Static evidence only; no editor/runtime transaction.",
-      "next_gate": "Dedicated QA host with effective policy, then apply/readback/undo on marked disposable fixture and verify RPG_RT/BlastEm sequence behavior"
+      "next_gate": "Dedicated QA host with effective policy, then apply/readback/undo on marked disposable fixture and verify RPG_RT/BlastEm sequence behavior",
+      "authorization_gate": "Outside current permanent QA_AUTOMATIC allowlist; do not expand the allowlist. Live homol requires a supported host approval flow for this exact operation, then apply/readback/undo."
     },
     "LAB-E": {
       "status": "PASS",
@@ -120,13 +130,19 @@
       "status": "NOT_RUN",
       "adapter_status": "IMPLEMENTED",
       "source": "MD09.02 lab plan (Alterar tonalidade de um monstro)",
-      "reason": "Typed database.enemy.battler_hue.replace implementation is committed and focused automated tests pass; no live QA transaction/apply/readback/undo was run because current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED"
+      "reason": "Typed database.enemy.battler_hue.replace implementation is committed and focused automated tests pass; no live QA transaction/apply/readback/undo was run because current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED",
+      "qa_automatic_allowed": false,
+      "operation": "database.enemy.battler_hue.replace",
+      "authorization_gate": "Outside current permanent QA_AUTOMATIC allowlist; do not expand the allowlist. Live homol requires a supported host approval flow for this exact operation, then apply/readback/undo."
     },
     "LAB-I": {
       "status": "NOT_RUN",
       "adapter_status": "IMPLEMENTED",
       "source": "MD09.02 lab plan (Alterar velocidade da animacao)",
-      "reason": "Typed database.battler_animation.speed.replace implementation and focused automated tests are present; no live QA transaction/apply/readback/undo was run because current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED"
+      "reason": "Typed database.battler_animation.speed.replace implementation and focused automated tests are present; no live QA transaction/apply/readback/undo was run because current doctor mcp-qa reports process_count=0 and HOST_APPROVAL_UNVERIFIED",
+      "qa_automatic_allowed": false,
+      "operation": "database.battler_animation.speed.replace",
+      "authorization_gate": "Outside current permanent QA_AUTOMATIC allowlist; do not expand the allowlist. Live homol requires a supported host approval flow for this exact operation, then apply/readback/undo."
     },
     "LAB-J": {
       "status": "PASS",
@@ -170,7 +186,30 @@
       "project_revision": "sha256:abc721f3bb66678c0aa2b372b5f418f1836e28f1b05a2e0f5700d66e0b3a031f",
       "snapshot_consistent": true,
       "write_gate": "READ_ONLY; distinct from dedicated md09-02-labs QA fixture",
-      "evidence": "Current thread exposed only the r10-human-qa project_inspect tool; its project identity differs from the configured r03-qa disposable fixture. This does not verify the dedicated QA host or its effective approval."
+      "evidence": "Current thread exposed only the r10-human-qa project_inspect tool; its project identity differs from the configured r03-qa disposable fixture. This does not verify the dedicated QA host or its effective approval. MCP map_list returned the picture tutorial root and three non-battle maps; this fixture cannot provide the RPG_RT battle HUD comparison.",
+      "maps": [
+        {
+          "id": 0,
+          "name": "Picture Tutorial",
+          "node_type": "root"
+        },
+        {
+          "id": 1,
+          "name": "Basement",
+          "node_type": "map"
+        },
+        {
+          "id": 2,
+          "name": "Brian's House",
+          "node_type": "map"
+        },
+        {
+          "id": 3,
+          "name": "World Map",
+          "node_type": "map"
+        }
+      ],
+      "battle_route_present": false
     }
   }
 }

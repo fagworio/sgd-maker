@@ -855,6 +855,16 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - Medição cobre render frame inteira no emulador, não hardware, VBlank ou DMA. Redução média 0,304% nesse workload; ampliar cenários e manter flag opt-in até os gates físicos.
 - A4 segue aberto: conferir magia sobre HUD, barras pretas/backdrop e terminar menu em comparação RPG_RT pareada. `MENU.09=PARTIAL`; LABs/MD09.02 não promovidos.
 
+### MD09.02 — medição A/B adicional Poison (2026-12-31)
+
+- Baseline `6182ee7` e candidato `cb867a5` usam manifesto byte-idêntico e mesma configuração QA Poison slot 8. Cinco chamadas BlastEm reduzem entre 0,02577% e 0,46208%; redução ponderada `0,19622%` do render frame. Ganho observado é pequeno e variável; ainda faltam workloads/extremos e medição física de VDP/VBlank/DMA.
+- O projeto MCP read-only conectado lista só o tutorial de imagens e três mapas sem batalha. Ele não habilita o Test Play pareado da HUD. Não classificar a barra preta como bug confirmado nem liberar o compositor para padrão de produção; manter gate aberto.
+
+### MD09.02 — adapters LAB-A/B/C/D/H/I fora do allowlist QA automático (2026-12-31)
+
+- A função atual de allowlist e testes MCP recusam todos os seis adapters de battler/animação. A autorização QA permanente não os inclui; eles podem continuar implementados e testados estaticamente, mas não recebem `qa_automatic` receipt nem apply automático. LAB-A/B/C/D/H/I permanecem sem homologação live.
+- Manter a fronteira do allowlist; fechamento exige fluxo host com aprovação apropriada por operação e apply/readback/undo. A indisponibilidade da conexão dedicada permanece um bloqueio adicional, distinto da autorização por tipo.
+
 
 ### MD09.02 — fixture QA dedicada e preflight MCP stdio (2026-12-31)
 
