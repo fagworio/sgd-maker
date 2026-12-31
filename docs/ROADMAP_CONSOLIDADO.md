@@ -892,6 +892,7 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 
 - A função atual de allowlist e testes MCP recusam todos os seis adapters de battler/animação. A autorização QA permanente não os inclui; eles podem continuar implementados e testados estaticamente, mas não recebem `qa_automatic` receipt nem apply automático. LAB-A/B/C/D/H/I permanecem sem homologação live.
 - Manter a fronteira do allowlist; fechamento exige fluxo host com aprovação apropriada por operação e apply/readback/undo. A indisponibilidade da conexão dedicada permanece um bloqueio adicional, distinto da autorização por tipo.
+- Revalidação em `54be85c`: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace` passaram. A suite MD runtime também passou após gerar os assets da fixture MD09; isso valida contratos estáticos, não substitui o gate host/editor.
 
 
 ### MD09.02 — fixture QA dedicada e preflight MCP stdio (2026-12-31)
