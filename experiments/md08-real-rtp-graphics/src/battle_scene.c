@@ -132,6 +132,7 @@ u8 battle_scene_md09_composite_plane_begin(
     plane->capacity = capacity;
     plane->tile_count = 0u;
     plane->active_cell_count = 0u;
+    memset(plane->palette_tile_counts, 0, sizeof(plane->palette_tile_counts));
     plane->tile_pixels = tile_pixels;
     memset(plane->cell_tiles, 0, sizeof(plane->cell_tiles));
     return 1;
@@ -146,6 +147,7 @@ u8 battle_scene_md09_composite_plane_begin_sparse(
     battle_scene_md09_reset_active_cells(plane);
     plane->capacity = capacity;
     plane->tile_count = 0u;
+    memset(plane->palette_tile_counts, 0, sizeof(plane->palette_tile_counts));
     plane->tile_pixels = tile_pixels;
     return 1;
 }
@@ -261,6 +263,7 @@ u8 battle_scene_md09_composite_plane_add_tile(
             u16 tile_index = plane->tile_count++;
             plane->active_cells[plane->active_cell_count++] = cell;
             plane->cell_tiles[cell][0] = battle_scene_md09_plane_ref(tile_index, palette_index);
+            plane->palette_tile_counts[palette_index]++;
             memcpy(
                 &plane->tile_pixels[(u32)tile_index * MD_VRAM_TILE_BYTES],
                 source_pixels,
@@ -338,6 +341,7 @@ u8 battle_scene_md09_composite_plane_add_tile(
                 }
                 tile_index = plane->tile_count++;
                 plane->cell_tiles[cell][slot] = battle_scene_md09_plane_ref(tile_index, palette_index);
+                plane->palette_tile_counts[palette_index]++;
                 memset(
                     &plane->tile_pixels[(u32)tile_index * MD_VRAM_TILE_BYTES],
                     0,
@@ -721,19 +725,11 @@ static u8 battle_scene_md09_emit_composite_plane(
     u16 tile_count
 ) {
     Md09CompositePlane *plane = &md09_animation_plane;
-    u16 palette_tiles[4] = {0u, 0u, 0u, 0u};
     u8 primary_palette = 0u;
-    for (u16 active = 0u; active < plane->active_cell_count; active++) {
-        u16 cell = plane->active_cells[active];
-        for (u8 slot = 0u; slot < 2u; slot++) {
-            u16 tile;
-            u8 palette;
-            if (battle_scene_md09_plane_ref_read(
-                    plane->cell_tiles[cell][slot], &tile, &palette)) palette_tiles[palette]++;
-        }
-    }
     for (u8 palette = 1u; palette < 4u; palette++) {
-        if (palette_tiles[palette] > palette_tiles[primary_palette]) primary_palette = palette;
+        if (plane->palette_tile_counts[palette] > plane->palette_tile_counts[primary_palette]) {
+            primary_palette = palette;
+        }
     }
 
     /* Every output palette owns disjoint opaque pixels, so layer order cannot change ownership. */

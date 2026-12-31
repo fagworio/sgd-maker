@@ -942,3 +942,9 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - Experimento scanline dedupe foi descartado após resultado líquido de 0.020%, sem redução consistente.
 - `doctor mcp-qa` segue sem processo efetivo (`HOST_APPROVAL_UNVERIFIED`). A conexão `r10-human-qa` presente está vinculada a outra fixture/staging e não anuncia operações LAB MD09; A/B/C/D/H/I não foram homologados nem alterados.
 - Integração: código e evidências do fast path foram publicados na `main` pelo commit `ded3733a8fcc7e8b4c0e37cf26237d1c8a7012b4`, baseado em `c08ea60387ff9eaf9a12cb772af3d5fb1a51d7f0`; push e `origin/main` verificados. Não houve mudança em fixtures LCF nem em status de LAB.
+
+### MD09 VDP — contagem incremental de referências PAL2 (2026-12-31)
+
+- A contagem de ocupação por paleta agora é mantida em cada alocação de slot e lida diretamente na escolha da paleta primária, evitando varrer células ativas no `emit_composite_plane`. Suíte C/Python passou e build QA Pollen/slot 10 com `QA_PIXEL_PLANE=1` passou; ROM candidata `23db2137fb03ca24d3976d0d21e86b484ccbbad4d5980632c0de9b7415a98b47` contra baseline `f1ec1c3079988db6e7fb98247e43b400341ca48865c6591ca0d2f3ce67814773`, manifesto comum `c25f42dde7fdc68c2fed350a569a419469934830dfc738001cedc35fbe29923a`.
+- Oito amostras integradas pareadas em BlastEm 1.0.0 reduziram contagens internas em todos os pares; total ponderado `0.4549%`. Capturas t8 e t26 são pixel a pixel iguais. Evidência restrita a esse workload e aos pontos visuais; não representa hardware, VBlank/DMA, todos os estados ou RPG_RT. `QA_PIXEL_PLANE` segue opt-in.
+- Continua aberto o pareamento de magia sobre HUD, backdrop/barras pretas e acabamento do menu. `MENU.09=PARTIAL`, adapters/LABs ainda sem homologação completa e MD09.02 permanece `IN_PROGRESS`.

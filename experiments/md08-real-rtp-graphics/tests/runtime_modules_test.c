@@ -835,6 +835,7 @@ static void test_battle_md09_pixel_compositor(void) {
     assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4));
     assert(battle_scene_md09_composite_plane_add_tile(&plane, 16, 8, first, 2, 0, 1));
     assert(plane.tile_count == 1u && plane.active_cell_count == 1u);
+    assert(plane.palette_tile_counts[2] == 1u);
     assert(plane.cell_tiles[42][0] != 0u && plane.cell_tiles[42][1] == 0u);
     assert(memcmp(composite_pixels, first, MD_VRAM_TILE_BYTES) == 0);
 
@@ -842,6 +843,7 @@ static void test_battle_md09_pixel_compositor(void) {
     assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4));
     assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, empty, 2, 0, 1));
     assert(plane.tile_count == 0u && plane.active_cell_count == 0u);
+    assert(plane.palette_tile_counts[2] == 0u);
 
     assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4));
     assert(battle_scene_md09_composite_plane_add_tile(&plane, 4, 5, first, 2, 0, 1));
@@ -859,6 +861,7 @@ static void test_battle_md09_pixel_compositor(void) {
     assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, first, 2, 0, 1));
     assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, second, 3, 0, 1));
     assert(plane.tile_count == 2);
+    assert(plane.palette_tile_counts[2] == 1u && plane.palette_tile_counts[3] == 1u);
     assert((plane.cell_tiles[0][0] & 0x03FFu) == 1u);
     assert(((plane.cell_tiles[0][0] >> 10) & 3u) == 2u);
     assert((plane.cell_tiles[0][1] & 0x03FFu) == 2u);
@@ -887,8 +890,10 @@ static void test_battle_md09_pixel_compositor(void) {
     assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, first, 2, 0, 1));
     assert(battle_scene_md09_composite_plane_add_tile(&plane, 8, 0, first, 2, 0, 1));
     assert(plane.tile_count == 2);
+    assert(plane.palette_tile_counts[2] == 2u);
     assert(battle_scene_md09_composite_plane_compact(&plane));
     assert(plane.tile_count == 1);
+    assert(plane.palette_tile_counts[2] == 2u); /* Count cell slots, not unique tile patterns. */
     assert(plane.cell_tiles[0][0] == plane.cell_tiles[1][0]);
 
     assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 1));
@@ -909,6 +914,7 @@ static void test_battle_md09_sparse_plane_reset(void) {
     assert(plane.active_cell_count == 2u);
     assert(battle_scene_md09_composite_plane_begin_sparse(&plane, composite_pixels, 4u));
     assert(plane.active_cell_count == 0u);
+    assert(plane.palette_tile_counts[2] == 0u && plane.palette_tile_counts[3] == 0u);
     assert(plane.cell_tiles[0][0] == 0u && plane.cell_tiles[1][0] == 0u);
 
     assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, source, 3u, 0u, 1u));

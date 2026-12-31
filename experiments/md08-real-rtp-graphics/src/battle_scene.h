@@ -38,6 +38,8 @@ typedef struct {
     u16 capacity;
     u16 tile_count;
     u16 active_cell_count;
+    /* Number of occupied cell slots per palette, maintained on slot allocation. */
+    u16 palette_tile_counts[4];
     u8 *tile_pixels;
     u16 active_cells[MD09_COMPOSITE_PLANE_CELLS];
     /* Two disjoint palette tiles per screen cell. Each packed ref stores tile+1, palette, valid. */
