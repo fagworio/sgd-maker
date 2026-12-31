@@ -652,5 +652,5 @@ Esta seção substitui os resultados de captura acima quando eles conflitam: o r
 ## Continuação — smoke BlastEm após reset PAL2 (2026-12-31)
 
 - A edição `7de00a5` remove uma limpeza completa duplicada de `cell_tiles`. Rebuild QA atuais: Poison slot 8 ROM `a76147cab3dea8134d16d474a61ea8c55ed2e49abb8a6a041532def14ce54f5e`; Pollen slot 10 ROM `c34229efdc64b11cfb2d034265d4fccbdc6cef8a0792ab130286cd8cfe3b40d4`.
-- Runner BlastEm isolado/Xvfb produziu captura ativa e final de cada animação. Os hashes e overlays estão em `docs/MD09_TEST_GATE_REPORT.json`; verificação local atual passou com 19 artefatos (2 ROMs + 17 capturas). `QA_PIXEL_PLANE` continua opt-in.
+- Runner BlastEm isolado/Xvfb produziu captura ativa e final de cada animação. Os hashes e overlays estão em `docs/MD09_TEST_GATE_REPORT.json`. A verificação inicial na worktree MD09 passou com 19 artefatos (2 ROMs + 17 capturas); após integrar os registros à `main`, restaurei e validei 61 artefatos locais (2 ROMs + 59 capturas). `QA_PIXEL_PLANE` continua opt-in.
 - Este smoke não mede ciclos nem verifica todos os ticks; não fecha A1/A2. Continuam pendentes lunge/morte e replay completo, comparação pareada RPG_RT, Battle2 com asset autorizado, orçamento físico e LAB-A/B/C/D/H/I. A4 de HUD/menu permanece sem referência RPG_RT e `MENU.09=PARTIAL`.
