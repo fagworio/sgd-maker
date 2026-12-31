@@ -27,7 +27,22 @@
     "app_server_status_probe": "NO_RESPONSE",
     "app_server_reload_attempted": false,
     "mutations_attempted": false,
-    "evidence": "cargo run -p sgd-maker -- doctor mcp-qa on 2026-12-31; local config and fixture are valid, but this process cannot query the Desktop App Server policy. A read-only initialize + mcpServerStatus/list request through the installed app-server proxy returned no response; no reload was sent."
+    "evidence": "cargo run -p sgd-maker -- doctor mcp-qa on 2026-12-31; local config and fixture are valid, but this process cannot query the Desktop App Server policy. A read-only initialize + mcpServerStatus/list request through the installed app-server proxy returned no response; no reload was sent.",
+    "current_staging_observation": {
+      "transaction_count": 7,
+      "journals_undone": 5,
+      "approved_without_applied_revision": {
+        "transaction_id": "tx-010e0ae9f6e42faf25118f20",
+        "operation": "database.animation.cell.scalar.replace",
+        "applied_revision": null,
+        "current_qa_automatic_allowed": false
+      },
+      "staged_without_journal_or_qa_receipt": {
+        "transaction_id": "tx-61597d122c8c0d837ebca827",
+        "operation": "database.animation.cell.scalar.replace"
+      },
+      "action": "Read-only inventory only; preserve both bundles for supported dedicated-host reconciliation; no apply, recovery, undo, or cleanup via shell."
+    }
   },
   "qa_minimal_transaction": {
     "status": "PASS",
@@ -146,6 +161,16 @@
     "snapshot_consistent": true,
     "write_gate": "PROMPT_REQUIRED_NOT_QA_AUTOMATIC",
     "md09_adapter_preview": "NOT_ANNOUNCED_BY_CONNECTED_PREVIEW_TOOL",
-    "evidence": "project_inspect returned status=ok for the disposable QA fixture; connected MCP tool metadata requires per-transaction approval_mode=prompt and its preview description does not list MD09 adapter operations. No preview, stage, apply, undo or LCF mutation was run."
+    "evidence": "project_inspect returned status=ok for the disposable QA fixture; connected MCP tool metadata requires per-transaction approval_mode=prompt and its preview description does not list MD09 adapter operations. No preview, stage, apply, undo or LCF mutation was run.",
+    "latest_thread_revalidation": {
+      "date": "2026-12-31",
+      "connection": "sgd-maker-r10-human-qa",
+      "status": "READ_ONLY_SNAPSHOT_OK",
+      "project_id": "sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab",
+      "project_revision": "sha256:abc721f3bb66678c0aa2b372b5f418f1836e28f1b05a2e0f5700d66e0b3a031f",
+      "snapshot_consistent": true,
+      "write_gate": "READ_ONLY; distinct from dedicated md09-02-labs QA fixture",
+      "evidence": "Current thread exposed only the r10-human-qa project_inspect tool; its project identity differs from the configured r03-qa disposable fixture. This does not verify the dedicated QA host or its effective approval."
+    }
   }
 }
