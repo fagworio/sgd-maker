@@ -855,6 +855,13 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - Retirados do allowlist automático quatro tipos LDB de animação/battler que não constam na autorização permanente atual; o caminho de apply também revalida o tipo para rejeitar recibos antigos fora da política. O teste MCP verifica as recusas.
 - Inventário read-only apontou `tx-010e0ae9f6e42faf25118f20` em `approved`, operação de célula de animação, sem revisão aplicada. Preservado sem alteração. Host permanece `HOST_APPROVAL_UNVERIFIED`; não aplicar, undo/recover ou limpar sem processo QA dedicado efetivamente carregado. LABs e MD09.02 seguem sem promoção.
 
+### MD09.02 — prioridade cross-paleta e otimização segmentada rejeitada (2026-12-31)
+
+- Acrescentei regressão em `runtime_modules_test.c`: depois de PAL2 e PAL3 ocuparem os dois slots de uma célula, um tile posterior de PAL2 não pode sobrescrever o pixel opaco que PAL3 já possui. `make -C experiments/md08-real-rtp-graphics test TEST_OUT_DIR=/tmp/md09-priority-final-tests` passou (C runtime/layout/FSM/event VM e Python 7+4+3).
+- A implementação experimental segmentava cada linha por célula de 8 px. A primeira versão falhava nessa prioridade; após proteger o owner do slot oposto, seis pares de render no BlastEm ficaram sem ganho consistente: três chamadas reduziram 17.367/21.161/20.965 ciclos e três aumentaram 13.818/13.699/13.944. Os ROMs QA no-overlay foram baseline `f80ce5d8713e068442976c197ba4b49bdb1682422eda8009e6a53248e812f9d4` e candidata `cf3addffd640c7ef7e720a2077571be0acef7e15359277d6f4b648b7687c52f0`, com Pollen slot 10 e mesmas flags. A primeira chamada da candidata não teve breakpoint de entrada; não foi incluída no cálculo. A candidata foi descartada e o código de produção permaneceu no baseline.
+- Tentativas anteriores de cache de owner, sentinel de slot e incremento de célula também pioraram o mesmo workload; não foram mantidas. Isso limita a conclusão a este perfil emulado, sem prova de hardware, VBlank ou DMA.
+- O teste foi commitado em `594256e`. A auditoria de magia sobre HUD, barras pretas/backdrop e acabamento de `MENU.09=PARTIAL` já está registrada acima e continua exigindo comparação pareada com RPG Maker 2003/Test Play. Não houve escrita LCF nem promoção de LAB; MD09.02 segue `IN_PROGRESS`.
+
 ### MD09.02 — medição inicial A/B de ciclos do compositor (2026-12-31)
 
 - BlastEm debugger `di cycle`, Pollen QA slot 10, baseline ROM `2e95b4d5977fe609993793c436ac042205e0b02784ff39ad1a4d2ee4aa0c56c3` e candidata `dd6519866b5468afcb77354b4c7cfd4c7ebeeb5ae218c2d3b86dec5bf8ddaa0a`. Três chamadas alinhadas de `battle_scene_render_md09_frame`: reduções de 51.331, 49.539 e 57.519 contagens de ciclo (0,2967%, 0,2902%, 0,3230%).
