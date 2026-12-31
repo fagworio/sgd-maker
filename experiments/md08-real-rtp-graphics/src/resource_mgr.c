@@ -306,8 +306,8 @@ u8 resource_md09_add_frame_tile_seen(
 }
 
 u8 resource_md09_pack_sprite_block(
-    const Md09SpriteBlockTileRef row_major[16],
-    Md09SpriteBlockTileRef column_major[16],
+    const Md09SpriteBlockTileRef row_major[restrict 16],
+    Md09SpriteBlockTileRef column_major[restrict 16],
     u8 *offset_x,
     u8 *offset_y,
     u8 *width_tiles,
@@ -316,7 +316,6 @@ u8 resource_md09_pack_sprite_block(
 ) {
     if (!row_major || !column_major || !offset_x || !offset_y || !width_tiles
         || !height_tiles || !palette_index) return 0;
-    Md09SpriteBlockTileRef packed[16];
     u8 palette = 0xFFu;
     u8 min_x = 4u, min_y = 4u, max_x = 0u, max_y = 0u;
     u8 opaque_count = 0u;
@@ -337,15 +336,13 @@ u8 resource_md09_pack_sprite_block(
     if (!opaque_count) return 0;
     u8 width = (u8)(max_x - min_x + 1u);
     u8 height = (u8)(max_y - min_y + 1u);
-    memset(packed, 0, sizeof(packed));
     for (u8 x = min_x; x <= max_x; x++) {
         for (u8 y = min_y; y <= max_y; y++) {
             const Md09SpriteBlockTileRef *src = &row_major[(u16)y * 4u + x];
-            packed[(u16)(x - min_x) * height + (y - min_y)] = src->opaque
+            column_major[(u16)(x - min_x) * height + (y - min_y)] = src->opaque
                 ? *src : (Md09SpriteBlockTileRef){ 0, 0, 0, 0 };
         }
     }
-    memcpy(column_major, packed, (size_t)width * height * sizeof(packed[0]));
     *offset_x = min_x;
     *offset_y = min_y;
     *width_tiles = width;

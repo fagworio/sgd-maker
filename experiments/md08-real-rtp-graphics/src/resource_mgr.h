@@ -148,10 +148,10 @@ u8 resource_md09_add_frame_tile_seen(
     u8 *seen,
     u16 seen_capacity
 );
-/* Trims transparent edges, validates one palette, and preserves per-tile flip flags. */
+/* Trims transparent edges, validates one palette, preserves flips; arrays must not overlap. */
 u8 resource_md09_pack_sprite_block(
-    const Md09SpriteBlockTileRef row_major[16],
-    Md09SpriteBlockTileRef column_major[16],
+    const Md09SpriteBlockTileRef row_major[restrict 16],
+    Md09SpriteBlockTileRef column_major[restrict 16],
     u8 *offset_x,
     u8 *offset_y,
     u8 *width_tiles,
