@@ -19,6 +19,11 @@
 - `make test TEST_OUT_DIR=/tmp/md09-resume-sparse-clear-tests` passou (C runtime/layout/FSM/event VM; Python 7+4+3). Build SGDK com Poison, overlay e `QA_PIXEL_PLANE=1` passou; ROM candidata SHA-256 `a76147cab3dea8134d16d474a61ea8c55ed2e49abb8a6a041532def14ce54f5e`. A ROM ignorada anterior foi restaurada a `504cdc36d06892d084828e189b5b1ddba15fc5d4e21e3194e7d802b3e10ce738`.
 - É redução de escrita na rotina, sem medição de ciclos 68000/VBlank e sem replay visual após esta linha. Não altera gate de A1/A2; manter `QA_PIXEL_PLANE` opt-in e MD09.02 `IN_PROGRESS`.
 
+### MD09.02 — replay smoke após o reset PAL2 esparso (2026-12-31)
+
+- Rebuilds da alteração geraram Poison (`a76147cab3dea8134d16d474a61ea8c55ed2e49abb8a6a041532def14ce54f5e`) e Pollen (`c34229efdc64b11cfb2d034265d4fccbdc6cef8a0792ab130286cd8cfe3b40d4`). No BlastEm/Xvfb, Poison mostrou `AN24 F16 R1 E0` em t≈8s e `AN:NONE R0 E0` em t≈26s; Pollen mostrou `AN26 F7 R1 E0` e depois `AN:NONE R0 E0`. Os quatro PNGs e hashes estão em `MD09_TEST_GATE_REPORT.json`.
+- O novo smoke cobre só pontos ativo/final. Não demonstra todos os ticks, lunge/morte, igualdade pixel a pixel nem ciclos 68000/VBlank; A1/A2 e MD09.02 continuam `IN_PROGRESS`.
+
 ### MD09.02 — retomada VDP e scanline (2026-12-30)
 
 - Scratch temporário foi reduzido por união entre bitmap de tiles vistos e tabela de blocos (80 entradas; máximo geométrico atual 72). A captura Pollen voltou a renderizar; a pegada de memória é a regressão reproduzida, sem mecanismo interno confirmado.

@@ -648,3 +648,9 @@ Esta seção substitui os resultados de captura acima quando eles conflitam: o r
 - Revalidação estrutural: `python3 scripts/verify_matrix_coherence.py` passou com `MD09.02=IN_PROGRESS`, `MENU.09=PARTIAL`, LAB-L PASS e 7 animações listadas.
 - `codex app-server daemon version` reporta daemon ativo 0.180.0. A configuração `sgd-maker-r03-qa --qa-automatic` existe, mas não aparece no catálogo MCP do thread atual. O schema local contém `mcpServerStatus/list` e `config/mcpServer/reload`; `app-server proxy` no socket de controle não respondeu com CLI 0.175.0 nem com o binário gerenciado 0.180.0. Não houve reload/restart, aprovação ou transação LCF.
 - **Próximo gate:** usar o cliente integrado ao App Server para consultar o status no thread e carregar a conexão QA dedicada sem alterar modos de aprovação. Só após status conectado/efetivo executar os ciclos dos LABs autorizados. Continuam faltando A1/A2/A3/A4 e LAB-A/B/C/D/H/I; E/F/G/J/L constam PASS e K como `COMPILER_NEGATIVE_PASS` na matriz local.
+
+## Continuação — smoke BlastEm após reset PAL2 (2026-12-31)
+
+- A edição `7de00a5` remove uma limpeza completa duplicada de `cell_tiles`. Rebuild QA atuais: Poison slot 8 ROM `a76147cab3dea8134d16d474a61ea8c55ed2e49abb8a6a041532def14ce54f5e`; Pollen slot 10 ROM `c34229efdc64b11cfb2d034265d4fccbdc6cef8a0792ab130286cd8cfe3b40d4`.
+- Runner BlastEm isolado/Xvfb produziu captura ativa e final de cada animação. Os hashes e overlays estão em `docs/MD09_TEST_GATE_REPORT.json`; verificação local atual passou com 19 artefatos (2 ROMs + 17 capturas). `QA_PIXEL_PLANE` continua opt-in.
+- Este smoke não mede ciclos nem verifica todos os ticks; não fecha A1/A2. Continuam pendentes lunge/morte e replay completo, comparação pareada RPG_RT, Battle2 com asset autorizado, orçamento físico e LAB-A/B/C/D/H/I. A4 de HUD/menu permanece sem referência RPG_RT e `MENU.09=PARTIAL`.

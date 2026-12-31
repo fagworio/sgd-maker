@@ -54,7 +54,8 @@
     "md09_static_composite_sgdk_qa_build": "PASS (QA_AUTODEMO=1 QA_OVERLAY=1 QA_AUTODEMO_SKILL_SLOT=8 QA_PIXEL_PLANE=1; no warnings; QA ROM SHA-256 e97aef75c03b7ef309591c6cd9a737e706da3608e073d7b2249ee1b657b08920)",
     "md09_static_composite_production_build": "PASS (QA flags off; no warnings; production ROM SHA-256 5a47992704108502e84951abc9c574d938ffe873383a85a1512733159f489c34)",
     "md09_static_composite_postchange_blastem_replay": "PASS (latest gate-extraction QA ROMs replayed in isolated BlastEm/Xvfb; Poison slot 8 ROM SHA-256 e97aef75c03b7ef309591c6cd9a737e706da3608e073d7b2249ee1b657b08920: t=8s AN24 F6 R1 E0, PNG 5bd3600c5649380f66dba4aaba87cf3bdea80be45c92fdf3a66d84e9edcace8d; t=26s AN:NONE R0 E0, PNG c0553805b909e3646f1e83c0d3191d87999bd47140b6e79b168bfd3392e2edbc. Pollen slot 10 ROM SHA-256 b875a1fbee4086a1371a95fd72ccf549dce4c7daf04d7350782484a482a6b565: t=8s AN26 F7 R1 E0, PNG 47bc63ef1e2b9ea2df77bb0b8a0ffa5fe9b1389237ad11468debf6b60b9d90d3; t=26s AN:NONE R0 E0, PNG 60ceabb40140ef4702f3ff890b32f3b74df3b0543c372b5ae78341f55e159a47. The four boundary screenshots are supplemented by 19 one-second samples per skill (t=8..26), stored as md09-static-gate-*-timeline-t08..t26.png. Every sampled overlay reports E0; both runs reach AN:NONE at t=26. `md09_last_error` and `md09_sprite_budget_exceeded` are cleared when a new animation starts (battle_scene.c:1842-1843) and budget failure paths set them (950-951, 1160-1161, 1443-1461). Their sticky state remained E0 through both runs, so the instrumented fail-closed budget path did not report an error during either replay. This does not prove per-pixel output at every tick, lunge/death behavior, RPG_RT parity, or physical cycle cost.",
-    "md09_local_artifact_archive_revalidation": "PASS (restored only hash-matching generated artifacts from two existing MD09 worktrees into the MD09 evidence output directory; two verified ROMs and 55 captures match their reported SHA-256 values. This includes 38 post-gate Poison/Pollen timeline samples at t=8..26. No generated ROM or screenshot was added to Git.)"
+    "md09_local_artifact_archive_revalidation": "PASS (restored only hash-matching generated artifacts from two existing MD09 worktrees into the MD09 evidence output directory; two verified ROMs and 55 captures match their reported SHA-256 values. This includes 38 post-gate Poison/Pollen timeline samples at t=8..26. No generated ROM or screenshot was added to Git.)",
+    "md09_sparse_clear_post_change_replay": "PASS (post-change BlastEm QA smoke: Poison ROM a76147cab3dea8134d16d474a61ea8c55ed2e49abb8a6a041532def14ce54f5e at t=8s AN24 F16 R1 E0 and t=26s AN:NONE R0 E0; Pollen ROM c34229efdc64b11cfb2d034265d4fccbdc6cef8a0792ab130286cd8cfe3b40d4 at t=8s AN26 F7 R1 E0 and t=26s AN:NONE R0 E0. Captures visually inspected. Does not prove every tick, pixel parity with RPG_RT, or physical 68000/VBlank cost.)"
   },
   "captures": {
     "md09-blastem-s33-timeline-board.png": "73843943146cb48a99d9c7cbeb0bf0db53defcfc119b5b65c06ca5d662d96579",
@@ -111,6 +112,10 @@
     "md09-static-gate-pollen-timeline-t23.png": "60ceabb40140ef4702f3ff890b32f3b74df3b0543c372b5ae78341f55e159a47",
     "md09-static-gate-pollen-timeline-t24.png": "827b2643c116979cefb6091cf78da5f7891ffc1efbb87986c129e143620c4f61",
     "md09-static-gate-pollen-timeline-t25.png": "827b2643c116979cefb6091cf78da5f7891ffc1efbb87986c129e143620c4f61",
-    "md09-static-gate-pollen-timeline-t26.png": "827b2643c116979cefb6091cf78da5f7891ffc1efbb87986c129e143620c4f61"
+    "md09-static-gate-pollen-timeline-t26.png": "827b2643c116979cefb6091cf78da5f7891ffc1efbb87986c129e143620c4f61",
+    "md09-sparse-clear-poison-t8.png": "8c28ce048e700a5a2a531711e0798fa7ca3fa464e1c534a7cd6ec8475d06ede4",
+    "md09-sparse-clear-poison-t26.png": "0a0b36fb6c51c831f8d35d8f5b052e49eef96ec62ca62242e6e536b800305b1c",
+    "md09-sparse-clear-pollen-t8.png": "8fe8c10c562e8fa13a1661bee94519bac4462c53f422ae8c2756758100423858",
+    "md09-sparse-clear-pollen-t26.png": "c75f8e04c5561c522c41c761c5640046b320632060468061de04ac82dbf09462"
   }
 }
