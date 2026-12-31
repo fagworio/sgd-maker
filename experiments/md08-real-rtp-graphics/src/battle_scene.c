@@ -151,13 +151,20 @@ u8 battle_scene_md09_composite_plane_begin_sparse(
 }
 
 u8 battle_scene_md09_composite_plane_compact(Md09CompositePlane *plane) {
+    /* Each slot packs a 6-bit generation and a 10-bit candidate+1 index. */
     static u16 hash_slots[1024];
     static u16 remap[MD09_COMPOSITE_PLANE_MAX_TILES];
+    static u8 hash_generation;
     if (!plane || !plane->tile_pixels || plane->capacity == 0u
         || plane->capacity > MD09_COMPOSITE_PLANE_MAX_TILES
         || plane->tile_count > plane->capacity) return 0u;
 
-    memset(hash_slots, 0, sizeof(hash_slots));
+    hash_generation = (u8)((hash_generation + 1u) & 0x3Fu);
+    if (hash_generation == 0u) {
+        /* Clear once per 63 compactions so stale generation tags cannot alias. */
+        memset(hash_slots, 0, sizeof(hash_slots));
+        hash_generation = 1u;
+    }
     u16 unique_count = 0u;
     for (u16 source = 0u; source < plane->tile_count; source++) {
         const u8 *source_pixels = &plane->tile_pixels[(u32)source * MD_VRAM_TILE_BYTES];
@@ -168,7 +175,9 @@ u8 battle_scene_md09_composite_plane_compact(Md09CompositePlane *plane) {
         u16 slot = (u16)(hash & 0x03FFu);
         u16 match = 0xFFFFu;
         for (u16 probes = 0u; probes < 1024u; probes++) {
-            u16 encoded_candidate = hash_slots[slot];
+            u16 encoded = hash_slots[slot];
+            if ((encoded >> 10) != hash_generation) break;
+            u16 encoded_candidate = (u16)(encoded & 0x03FFu);
             if (encoded_candidate == 0u) break;
             u16 candidate = (u16)(encoded_candidate - 1u);
             const u8 *candidate_pixels = &plane->tile_pixels[(u32)candidate * MD_VRAM_TILE_BYTES];
@@ -187,7 +196,8 @@ u8 battle_scene_md09_composite_plane_compact(Md09CompositePlane *plane) {
         }
         if (match == 0xFFFFu) {
             match = unique_count;
-            if (hash_slots[slot] != 0u) return 0u;
+            u16 encoded = hash_slots[slot];
+            if ((encoded >> 10) == hash_generation && (encoded & 0x03FFu) != 0u) return 0u;
             if (match != source) {
                 u8 *destination_pixels =
                     &plane->tile_pixels[(u32)match * MD_VRAM_TILE_BYTES];
@@ -195,7 +205,7 @@ u8 battle_scene_md09_composite_plane_compact(Md09CompositePlane *plane) {
                     destination_pixels[byte] = source_pixels[byte];
                 }
             }
-            hash_slots[slot] = (u16)(match + 1u);
+            hash_slots[slot] = (u16)(((u16)hash_generation << 10) | (match + 1u));
             unique_count++;
         }
         remap[source] = match;

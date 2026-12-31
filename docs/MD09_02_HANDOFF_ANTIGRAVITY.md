@@ -661,6 +661,12 @@ Esta seção substitui os resultados de captura acima quando eles conflitam: o r
 - Testes C/Python passaram em `/tmp/md09-resume-sparse-active-cell-tests`; build QA SGDK Poison slot 8 passou com ROM SHA-256 `83b66c78fcfba3747a44301b8c27ad98e3c2507466fee4fa0f058e4fa79954c1`. A contagem de escrita fica em 4 bytes/célula ativa (8 bytes no teste) versus 2.880 bytes da matriz cheia; não é medição de ciclos.
 - Ainda não houve replay BlastEm deste commit. Antes de promover, validar replay e custo em runtime. Permanecem os gates RPG_RT/Test Play pareado, lunge/morte, Battle2 licenciado, QA host e LABs; HUD/backdrop e `MENU.09=PARTIAL` continuam registrados para auditoria própria.
 
+## Continuação — geração no hash PAL2 (2026-12-31)
+
+- Commit candidato: tabela de 1.024 slots carrega generation6 + index10 no `u16`; o `memset` de 2.048 bytes passa de toda compactação para somente uma vez a cada 63 chamadas válidas, sem aumentar BSS. O teste host exercita 130 compactações e dois wraps, mantendo dedupe e aliases de paleta.
+- Build QA sem overlay, `QA_PIXEL_PLANE=1`: Poison slot 8 ROM `7ea6c1a3a55fb3090dcbc575f8e5f7ea7509752ecf65871e99c4b7e2f4e8d925`; Pollen slot 10 ROM `dd6519866b5468afcb77354b4c7cfd4c7ebeeb5ae218c2d3b86dec5bf8ddaa0a`. BlastEm reproduziu exatamente os hashes anteriores para Poison t=8/t=26 e Pollen t=8. Isso verifica apenas pixels amostrados; a checagem extra por probe ainda precisa ser comparada em ciclos no 68000.
+- Não retirar `QA_PIXEL_PLANE`, não marcar A1/A2/MD09.02 PASS. Faltam runtime completo, custo físico, Battle2 licenciado, par RPG_RT/HUD/menu e host QA/LABs transacionais.
+
 ## Continuação — replay Poison com a HUD desobstruída pelo overlay (2026-12-31)
 
 - Build QA sem `QA_OVERLAY`, com Poison slot 8 e `QA_PIXEL_PLANE=1`, ROM SHA-256 `ddae666dae39d649f5d10c9c68799cee415b18be8544235e82df184fc9e9bf53`. BlastEm 800×600: t≈8s animação ativa na arena, PNG `md09-sparse-active-no-overlay-poison-t8.png` SHA-256 `7a297baf965348a7960ccc0bc334d050a0f0decd7afc038efbc37256a55b79b8`; t≈26s menu de comandos restaurado, PNG `md09-sparse-active-no-overlay-poison-t26.png` SHA-256 `f042f88c9c3f117da40d98abb7289ed0559cdbb825c4a29efe1f87ae4dd5f6da`.

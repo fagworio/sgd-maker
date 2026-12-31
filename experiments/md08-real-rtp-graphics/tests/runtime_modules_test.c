@@ -1023,6 +1023,30 @@ static void test_battle_md09_composite_plane_compaction(void) {
     assert(first_palette == 0u && alias_palette == 3u);
 }
 
+static void test_battle_md09_compactor_hash_generation_wrap(void) {
+    Md09CompositePlane plane = { 0 };
+    u8 composite_pixels[4u * MD_VRAM_TILE_BYTES];
+    u8 first[MD_VRAM_TILE_BYTES] = { 0x12u };
+    u8 second[MD_VRAM_TILE_BYTES] = { 0x34u };
+
+    /* Reuse the static hash table through more than two 6-bit generation wraps. */
+    for (u16 cycle = 0u; cycle < 130u; cycle++) {
+        assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4u));
+        assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, first, 0u, 0u, 1u));
+        assert(battle_scene_md09_composite_plane_add_tile(&plane, 8, 0, second, 1u, 0u, 1u));
+        assert(battle_scene_md09_composite_plane_add_tile(&plane, 16, 0, first, 2u, 0u, 1u));
+        assert(plane.tile_count == 3u);
+        assert(battle_scene_md09_composite_plane_compact(&plane));
+        assert(plane.tile_count == 2u);
+
+        u16 first_ref = plane.cell_tiles[0][0];
+        u16 second_ref = plane.cell_tiles[1][0];
+        u16 alias_ref = plane.cell_tiles[2][0];
+        assert((first_ref & 0x03FFu) == (alias_ref & 0x03FFu));
+        assert((first_ref & 0x03FFu) != (second_ref & 0x03FFu));
+    }
+}
+
 static void test_resource_md09_sprite_block_packing(void) {
     Md09SpriteBlockTileRef row_major[16];
     Md09SpriteBlockTileRef column_major[16];
@@ -1114,6 +1138,7 @@ int main(void) {
     test_battle_md09_pixel_compositor();
     test_battle_md09_composite_frame_parity();
     test_battle_md09_composite_plane_compaction();
+    test_battle_md09_compactor_hash_generation_wrap();
     test_battle_md09_sparse_plane_reset();
     test_resource_md09_sprite_block_packing();
     printf("runtime modules: state, resource_mgr, audio_mgr, persistence_mgr, ui_renderer, explore_scene and battle_scene passed\n");

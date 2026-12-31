@@ -838,6 +838,11 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - Pollen slot 10 também foi amostrada sem overlay em t≈8s: flash/orbes aparecem na arena e o status inferior não mostra pixels do efeito. A área preta à esquerda permanece, enquanto a imagem do usuário contém um retrato. A discrepância é registrada para o pareamento RPG_RT, sem inferir bug. O verificador local confirmou 64 artefatos.
 - Revalidação dos adapters: `cargo fmt`, Clippy sem warnings e `cargo test --workspace` passaram; o doctor ainda retorna `process_count=0` / `HOST_APPROVAL_UNVERIFIED` e catálogo/configuração/transporte do host `UNVERIFIED`. A/B/C/H/I permanecem `NOT_RUN`; D é `NOT_RUN` e explicitamente fora do allowlist `QA_AUTOMATIC`. Não houve transação LCF; seguir apenas após prova efetiva do App Server e sem ampliar o allowlist.
 
+### MD09.02 — geração esparsa na tabela hash PAL2 (2026-12-31)
+
+- Os 1.024 slots da deduplicação agora usam geração de 6 bits embutida no `u16`; a limpeza completa de 2.048 bytes ocorre apenas a cada 63 compactações válidas, sem novo uso de BSS. Teste host percorreu 130 reutilizações e dois wraps. Builds Poison/Pollen QA passaram e três captures BlastEm mantiveram exatamente os hashes visuais anteriores.
+- Isso comprova comportamento idêntico nos pontos capturados e menos bytes zerados em chamadas comuns. O teste não prova melhora líquida de ciclos porque cada probe ganhou checagem de geração. Aferir 68000/VBlank e repetir os estados completos antes de promover; `QA_PIXEL_PLANE` mantém-se opt-in.
+
 
 ### MD09.02 — fixture QA dedicada e preflight MCP stdio (2026-12-31)
 

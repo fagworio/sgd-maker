@@ -2580,6 +2580,12 @@ O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (P
 - `make -C experiments/md08-real-rtp-graphics test TEST_OUT_DIR=/tmp/md09-resume-sparse-active-cell-tests` passou (C layout/FSM/event VM/runtime e Python 7+4+3). O build SGDK QA com Poison slot 8 e `QA_PIXEL_PLANE=1` passou; ROM SHA-256 `83b66c78fcfba3747a44301b8c27ad98e3c2507466fee4fa0f058e4fa79954c1`.
 - Não houve replay BlastEm nesta edição nem medida de ciclos 68000/VBlank/DMA. A otimização não promove A1/A2 ou MD09.02; RPG_RT pareado, lunge/morte, Battle2 licenciado, QA host/LABs e HUD/menu continuam pendentes.
 
+## 2026-12-31 — geração no hash do compositor PAL2
+
+- `battle_scene_md09_composite_plane_compact()` deixou de zerar 1.024 slots (2.048 bytes) em cada chamada. Cada `u16` armazena geração de 6 bits e índice codificado de 10 bits; só é necessário zerar a tabela na virada da geração, a cada 63 compactações válidas. O BSS não aumenta. A comparação de geração em cada probe adiciona trabalho de CPU, portanto a redução de escrita não prova ganho líquido de ciclos.
+- O teste host fez 130 compactações com dedupe e referências PAL diferentes, atravessando duas viradas da geração. `make -C experiments/md08-real-rtp-graphics test TEST_OUT_DIR=/tmp/md09-vdp-hash-generation-tests` passou. Build QA Poison slot 8 SHA-256 `7ea6c1a3a55fb3090dcbc575f8e5f7ea7509752ecf65871e99c4b7e2f4e8d925`; Pollen slot 10 SHA-256 `dd6519866b5468afcb77354b4c7cfd4c7ebeeb5ae218c2d3b86dec5bf8ddaa0a`.
+- BlastEm no-overlay: Poison t≈8/t≈26 e Pollen t≈8 produziram hashes de imagem idênticos aos quadros anteriores (`7a297baf…5b79b8`, `f042f88c…dd5f6da`, `adddf33a…5eb9762`). Isso sustenta estabilidade visual nos pontos amostrados, não custo menor no 68000, cada tick, lunge/morte ou RPG_RT parity. `QA_PIXEL_PLANE` continua opt-in.
+
 ## 2026-12-31 — replay Poison sem overlay após reset esparso
 
 - Build QA no-overlay com Poison slot 8 e `QA_PIXEL_PLANE=1`: ROM SHA-256 `ddae666dae39d649f5d10c9c68799cee415b18be8544235e82df184fc9e9bf53`. Em BlastEm 800×600, a captura t≈8s mostra a animação na arena; a captura t≈26s mostra o retorno ao menu de comandos. PNGs: `md09-sparse-active-no-overlay-poison-t8.png` SHA-256 `7a297baf965348a7960ccc0bc334d050a0f0decd7afc038efbc37256a55b79b8`; `md09-sparse-active-no-overlay-poison-t26.png` SHA-256 `f042f88c9c3f117da40d98abb7289ed0559cdbb825c4a29efe1f87ae4dd5f6da`.
