@@ -2,16 +2,16 @@
   "schema_version": "sgd.md09_composition_budget.v1",
   "date": "2026-12-30",
   "sources": {
-    "generated_md06_assets_header_sha256": "e7872c0480dcc73b7b55c9f0b9a9bbcd9b59a337734037ac544e887f3cb59b12",
-    "generated_md06_budget_report_sha256": "30924f8c16f2db01ec3b383b19fb42e6021901dc45de16d995c416639341b85c",
-    "generated_md09_animation_manifest_sha256": "8deff4f1c5aeb6abef2e3ba701bf38e05c8e31a171f5ec7e65fcf22c73350343",
-    "qa_project_revision": "abc721f3bb66678c0aa2b372b5f418f1836e28f1b05a2e0f5700d66e0b3a031f"
+    "generated_md06_assets_header_sha256": "2ff773999cf05c380fa2605e11dcafc48f1777dcd7010de58facc054de7796ec",
+    "generated_md06_budget_report_sha256": "b48738403d702c1848c2c50174181330660b03f8004772f45224c5df95884e7e",
+    "generated_md09_animation_manifest_sha256": "c25f42dde7fdc68c2fed350a569a419469934830dfc738001cedc35fbe29923a",
+    "qa_project_revision": "sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5"
   },
   "candidate": {
     "troop_id": 2,
     "troop_name": "Grassland 2",
     "layout_mode": "authored_member_anchors",
-    "status": "STATIC_LAYOUT_CANDIDATE_GENERATED",
+    "status": "RUNTIME_TABLES_GENERATED_NOT_BLASTEM_VALIDATED",
     "bands": [
       {
         "y_px": 40,
@@ -197,13 +197,18 @@
       }
     ],
     "composite_tile_occurrences": 163,
-    "distinct_composite_tile_patterns": 136,
-    "distinct_new_patterns_vs_active_troop_bank": 79,
-    "runtime_integrated": false,
+    "distinct_composite_tile_patterns": 126,
+    "distinct_new_patterns_vs_active_troop_bank": 69,
+    "runtime_integrated": true,
+    "runtime_band_count": 1,
+    "runtime_chunk_count": 32,
+    "runtime_tile_count": 161,
     "caveats": [
       "static initial troop layout only; excludes enemy lunge and death-state variants",
+      "composed rows reverse troop order so pixel stacking matches highest-first VDP SAT priority",
       "does not include party, target cursor, MD09 effects, or their global VDP interaction",
-      "report output is not emitted as runtime assets or uploaded to VRAM"
+      "runtime tables apply only to the selected troop with all members alive and no enemy lunge; other states fall back to original chunks",
+      "runtime table generation is not ROM, BlastEm, visual-parity, or full VRAM proof"
     ]
   },
   "poison_y80_comparison": {
@@ -235,7 +240,7 @@
       "sprites": 5,
       "pixels": 64
     },
-    "status": "STATIC_ESTIMATE_ONLY_RUNTIME_NOT_INTEGRATED"
+    "status": "SUPERSEDED_BY_RUNTIME_CAPTURE; NEW_FAIL_AT_Y104"
   },
   "band_safety": {
     "safe_to_substitute_entire_band_y_px": [
@@ -258,14 +263,40 @@
     "meaning": "Safe means the composite row has no more sprite entries and no more width than the minimum original enemy-only measure across all 8 scanlines. It does not prove global composition with actor/cursor/effects."
   },
   "vram_status": {
-    "distinct_new_patterns_vs_active_troop_bank": 79,
-    "verified_fit": false,
-    "reason": "These generated composite patterns are not uploaded by runtime. The existing md06 battle budget and Pollen L1352/1441 snapshot do not include a validated Poison composite working set."
+    "distinct_new_patterns_vs_active_troop_bank": 69,
+    "battle_budget_total_vram_bytes": 57856,
+    "battle_budget_vram_fits": true,
+    "qa_overlay_layout": "L1441/1441 FIT1",
+    "verified_fit": true,
+    "reason": "The selected troop composite loads in the captured QA ROM and the battle budget model reports a fit. This is a VRAM fit result for the selected initial troop state; it does not establish scanline or animation fit."
   },
   "limitations": [
-    "The table is generated for the selected authored troop layout only.",
-    "Enemy lunge and death-state variants are excluded.",
-    "Party, target cursor, MD09 cell placements, full-frame SAT and scanline interaction are excluded from the per-band safety flag.",
-    "No ROM was built with the composite table and no BlastEm/Test Play result is claimed."
-  ]
+    "The table is generated for selected troop 2 with authored member anchors only.",
+    "Enemy lunge and death-state variants use the original source chunks.",
+    "Poison Breath still fails closed at y=104: 19 sprites fit the 20-entry line count, but width is 336 px, 16 px above the 320-pixel limit.",
+    "Pollen has one visible QA capture with E0 and no line-budget failure; a complete animation timeline was not captured in this experiment.",
+    "No RPG_RT/Test Play differential was run, so these captures do not establish RM2K3 visual parity."
+  ],
+  "runtime_qa_evidence": {
+    "rom_poison_sha256": "7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b02050e96ee",
+    "rom_pollen_sha256": "cacc9ff57a3b2472a3c98aff47c51dad297335f0bf40508e8f5aaf0177479831",
+    "poison_capture": {
+      "path": "experiments/md08-real-rtp-graphics/out/captures/md09-2d-composite-poison-qa.png",
+      "sha256": "c31ff3d2436f1a547e069577090d97937bdf7ff8fbcfc556cbd2e30e1d774df5",
+      "overlay": "VDP B36 E27 T36; FAIL Y104 B10/176 E9/160; AN:NONE R0 E5 M4 N5 P9 S19/336",
+      "result": "FAIL_CLOSED_SCANLINE_16PX_OVER"
+    },
+    "pollen_capture": {
+      "path": "experiments/md08-real-rtp-graphics/out/captures/md09-2d-composite-pollen-qa.png",
+      "sha256": "8ec3a7af5d86c3708fc2087083b17b805e719e90d480f63eda408d9d79c045a2",
+      "overlay": "VDP B36 E8 T44; FAIL Y0; AN26 F5 R1 E0 M5 N6 P0 S0/0",
+      "result": "VISIBLE_SINGLE_CAPTURE_NO_RECORDED_BUDGET_ERROR"
+    },
+    "limits": {
+      "sat_entries": 80,
+      "sprites_per_scanline": 20,
+      "pixels_per_scanline": 320
+    },
+    "visual_parity": "NOT_VALIDATED_AGAINST_RPG_RT_OR_TEST_PLAY"
+  }
 }

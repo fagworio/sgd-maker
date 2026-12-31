@@ -791,27 +791,66 @@ static void render_battle_sprites(RuntimeState *rt) {
     u8 vdp_count = 0;
     u8 base_overflow = 0;
 
-    for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
-        Md08BattleRect *r = &enemy_by_slot[i];
-        if (r->width == 0) continue;
-        s16 lunge = 0;
-        if (battle->state == BATTLE_EXECUTE_ACTION && battle->active_slot == MD05_MAX_PARTY + i
-            && battle->chosen_action == ACT_ATTACK && battle->timer_frames > 30
-            && battle->target_cursor < MD05_MAX_PARTY && hero_by_slot[battle->target_cursor].width) {
-            lunge = md08_battle_attack_lunge_x(r, &hero_by_slot[battle->target_cursor], 16);
+    u8 use_static_composite = (u8)(MD08_BATTLE_COMPOSITE_BAND_COUNT > 0
+        && tr->ldb_id == MD08_BATTLE_COMPOSITE_TROOP_ID && enemy_count == tr->member_count);
+    for (u8 i = 0; use_static_composite && i < tr->member_count; i++) {
+        if (!battle->enemies[i].active || battle->enemies[i].dead) use_static_composite = 0;
+    }
+    if (use_static_composite && battle->state == BATTLE_EXECUTE_ACTION
+        && battle->active_slot >= MD05_MAX_PARTY && battle->chosen_action == ACT_ATTACK
+        && battle->timer_frames > 30) {
+        use_static_composite = 0;
+    }
+    if (use_static_composite) {
+        for (u8 b = 0; b < MD08_BATTLE_COMPOSITE_BAND_COUNT; b++) {
+            const Md08BattleCompositeBandSpec *band = &md08_battle_composite_bands[b];
+            for (u8 c = 0; c < band->chunk_count; c++) {
+                const Md08BattleCompositeChunkSpec *chunk =
+                    &md08_battle_composite_chunks[band->first_chunk + c];
+                u16 tile_base;
+                if (chunk->source_asset_index == 255u) {
+                    tile_base = rt->resources.battle_composite_vram_tile;
+                } else if (chunk->source_asset_index < MD08_ENEMY_ASSET_COUNT) {
+                    tile_base = rt->resources.battle_enemy_asset_vram_tile[chunk->source_asset_index];
+                } else {
+                    base_overflow = 1;
+                    continue;
+                }
+                Md09SpriteTile sp = {
+                    (s16)(chunk->x_px + rt->resources.md09_screen_shake_position),
+                    (s16)(band->y_px + chunk->y_px),
+                    (u16)(tile_base + chunk->tile_offset),
+                    chunk->width_tiles, chunk->height_tiles, PAL2, 0, 0, 0, 0
+                };
+                if (!battle_scene_md09_queue_sprite_tile(
+                        vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &sp)) {
+                    base_overflow = 1;
+                }
+            }
         }
-        s16 ex = (s16)(r->x + lunge + rt->resources.md09_screen_shake_position);
-        const Md08EnemyAssetSpec *asset = &md08_enemy_assets[enemy_asset_by_slot[i]];
-        u16 asset_vram_base = rt->resources.battle_enemy_asset_vram_tile[enemy_asset_by_slot[i]];
-        for (u8 c = 0; c < asset->chunk_count; c++) {
-            const Md08SpriteChunkSpec *ch = &md08_enemy_sprite_chunks[asset->first_chunk + c];
-            Md09SpriteTile sp = {
-                (s16)(ex + ch->x_px), (s16)(r->y + ch->y_px),
-                (u16)(asset_vram_base + (ch->tile_offset - asset->first_tile)),
-                ch->width_tiles, ch->height_tiles, PAL2, 0, 0, 0, 0
-            };
-            if (!battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &sp)) {
-                base_overflow = 1;
+    } else {
+        for (u8 i = 0; i < MD05_MAX_ENEMIES; i++) {
+            Md08BattleRect *r = &enemy_by_slot[i];
+            if (r->width == 0) continue;
+            s16 lunge = 0;
+            if (battle->state == BATTLE_EXECUTE_ACTION && battle->active_slot == MD05_MAX_PARTY + i
+                && battle->chosen_action == ACT_ATTACK && battle->timer_frames > 30
+                && battle->target_cursor < MD05_MAX_PARTY && hero_by_slot[battle->target_cursor].width) {
+                lunge = md08_battle_attack_lunge_x(r, &hero_by_slot[battle->target_cursor], 16);
+            }
+            s16 ex = (s16)(r->x + lunge + rt->resources.md09_screen_shake_position);
+            const Md08EnemyAssetSpec *asset = &md08_enemy_assets[enemy_asset_by_slot[i]];
+            u16 asset_vram_base = rt->resources.battle_enemy_asset_vram_tile[enemy_asset_by_slot[i]];
+            for (u8 c = 0; c < asset->chunk_count; c++) {
+                const Md08SpriteChunkSpec *ch = &md08_enemy_sprite_chunks[asset->first_chunk + c];
+                Md09SpriteTile sp = {
+                    (s16)(ex + ch->x_px), (s16)(r->y + ch->y_px),
+                    (u16)(asset_vram_base + (ch->tile_offset - asset->first_tile)),
+                    ch->width_tiles, ch->height_tiles, PAL2, 0, 0, 0, 0
+                };
+                if (!battle_scene_md09_queue_sprite_tile(vdp_list, &vdp_count, MD09_SPRITE_TILE_LIMIT, &sp)) {
+                    base_overflow = 1;
+                }
             }
         }
     }

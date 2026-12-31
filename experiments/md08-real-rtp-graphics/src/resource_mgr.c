@@ -1259,6 +1259,8 @@ u8 resource_load_battle_vram(VdpResourceState *res, u8 troop_index) {
     u8 active_asset_count = 0;
     u16 active_enemy_tiles = 0;
     const Md05TroopSpec *tr = &md05_troops[troop_index];
+    u8 composite_available = (u8)(MD08_BATTLE_COMPOSITE_BAND_COUNT > 0
+        && tr->ldb_id == MD08_BATTLE_COMPOSITE_TROOP_ID);
     for (u8 i = 0; i < tr->member_count && i < MD05_MAX_ENEMIES; i++) {
         u16 eidx = tr->members[i].enemy_index;
         if (eidx >= MD05_ENEMY_COUNT) return 0;
@@ -1272,6 +1274,10 @@ u8 resource_load_battle_vram(VdpResourceState *res, u8 troop_index) {
             active_assets[active_asset_count++] = aidx;
             active_enemy_tiles = (u16)(active_enemy_tiles + md08_enemy_assets[aidx].tile_count);
         }
+    }
+    if (composite_available) {
+        if (MD08_BATTLE_COMPOSITE_TILE_COUNT > (u16)(0xFFFFu - active_enemy_tiles)) return 0;
+        active_enemy_tiles = (u16)(active_enemy_tiles + MD08_BATTLE_COMPOSITE_TILE_COUNT);
     }
 
     u16 vram_limit = (u16)(TILE_USER_MAX_INDEX + 1u);
@@ -1304,6 +1310,7 @@ u8 resource_load_battle_vram(VdpResourceState *res, u8 troop_index) {
         res->last_battle_pose[i] = 255;
     }
     res->battle_enemy_vram_tile = layout.battle_enemy_vram_tile;
+    res->battle_composite_vram_tile = 0u;
     memset(res->battle_enemy_asset_vram_tile, 0, sizeof(res->battle_enemy_asset_vram_tile));
     res->md09_animation_vram_tile = layout.md09_vram_tile;
     res->md09_animation_vram_capacity = layout.md09_vram_capacity;
@@ -1348,6 +1355,16 @@ u8 resource_load_battle_vram(VdpResourceState *res, u8 troop_index) {
             asset->tile_count
         );
         enemy_vram_cursor = (u16)(enemy_vram_cursor + asset->tile_count);
+    }
+    if (composite_available) {
+        res->battle_composite_vram_tile = enemy_vram_cursor;
+        resource_load_tiles_staggered(
+            res,
+            md08_battle_composite_tiles,
+            enemy_vram_cursor,
+            MD08_BATTLE_COMPOSITE_TILE_COUNT
+        );
+        enemy_vram_cursor = (u16)(enemy_vram_cursor + MD08_BATTLE_COMPOSITE_TILE_COUNT);
     }
     resource_load_tiles_staggered(res, md08_ui_tiles, res->ui_vram_tile, MD08_UI_TILE_COUNT);
     resource_load_tiles_staggered(res, md08_system2_tiles, res->system2_vram_tile, MD08_SYSTEM2_TILE_COUNT);

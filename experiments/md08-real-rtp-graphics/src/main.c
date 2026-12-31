@@ -12,14 +12,17 @@
 static RuntimeState g_runtime;
 
 #ifdef QA_AUTODEMO
+#ifndef QA_AUTODEMO_SKILL_SLOT
+#define QA_AUTODEMO_SKILL_SLOT 10
+#endif
 static void start_qa_md09_battle_demo(RuntimeState *rt) {
-    /* QA-only render probe: Pollen (skill index 10, Animation 26) targets all enemies. */
+    /* QA-only render probe; defaults to Pollen (slot 10, Animation 26). */
     runtime_party_init_from_ldb(&rt->party);
     (void)battle_scene_enter(rt);
     rt->battle.state = BATTLE_EXECUTE_ACTION;
     rt->battle.active_slot = 0;
     rt->battle.chosen_action = ACT_SKILL;
-    rt->battle.chosen_skill_idx = 10;
+    rt->battle.chosen_skill_idx = QA_AUTODEMO_SKILL_SLOT;
     rt->battle.target_cursor = 0;
     rt->battle.party[0].hp = 9999;
     rt->battle.party[0].max_hp = 9999;

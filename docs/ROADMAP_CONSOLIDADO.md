@@ -706,3 +706,9 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - A heurística de retângulos do emitter reduz os chunks inimigos 259→196 (+81 tiles: 1.465→1.546). No quadro Poison em y=80, base passa de 18/272 px para 12/272; mais 3 efeitos/64 px resulta em 15 sprites/336 px. SAT cabe no limite 20, scanline ainda excede 320 px em 16. Status A1/A2 continua `IN_PROGRESS`.
 - Próxima tarefa do compositor: medir a composição PAL2 dos spans inimigos sobrepostos por pixels e em ordem de desenho, provar preservação de alpha/paleta/flip/bordas e calcular custo de tiles/VRAM e todos os orçamentos. Manter o packer apenas como candidato parcial até replay Pollen/Poison e validação global.
 - LAB-A/B/C/D/H/I seguem sem homologação transacional; `doctor mcp-qa` encontrou processo ausente e política efetiva não verificada. HUD (animação sobre a interface e barras pretas/backdrop) continua pedido de comparação RPG Maker 2003 × BlastEm; menu segue `MENU.09=PARTIAL`. Nenhum desses pontos está confirmado como bug.
+
+### MD09.02 — compositor 2D integrado, Poison ainda excede pixel budget (2026-12-30)
+
+- A1 avançou de estimate estático para runtime: composição PAL2 da tropa selecionada, 32 chunks/161 tiles, captura Pollen visível sem erro naquele quadro (`E0`). VRAM medida/modelada cabe (`57.856 B`, `FIT1`).
+- Poison falha em y=104 com 19 sprites/336 px (`B10/176 + E9/160`, `E5`): precisa reduzir 16 px preservando pixels e limite de 20 sprites. A1/A2 continuam `IN_PROGRESS`.
+- LAB-A..K aguardam host QA efetivo (`process_count=0`, `HOST_APPROVAL_UNVERIFIED`); não houve novo apply/readback/undo. Auditoria HUD × RPG Maker 2003 e menu `MENU.09=PARTIAL` seguem abertas. MD09.02 continua `IN_PROGRESS`.

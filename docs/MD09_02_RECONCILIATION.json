@@ -39,18 +39,32 @@
       "id": "A1",
       "component": "vdp_global_composition_budget",
       "status": "IN_PROGRESS",
-      "next_action": "Implement a pixel-equivalent horizontal compositor for overlapping same-palette enemy chunks; remeasure every composed scanline and emit MD09_COMPOSITION_BUDGET_REPORT.json"
+      "next_action": "Reduce the combined enemy/effect y=104 width by at least 16 px without exceeding 20 sprites, preserving pixels; replay full Poison and Pollen timelines and check attack/death fallbacks.",
+      "current_evidence": {
+        "runtime_table": "one selected-troop 2D composite table; 32 chunks, 161 tiles; sprite rectangles up to 4x4 tiles and no empty tile columns bridged",
+        "poison_rom_sha256": "7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b02050e96ee",
+        "poison_capture_sha256": "c31ff3d2436f1a547e069577090d97937bdf7ff8fbcfc556cbd2e30e1d774df5",
+        "pollen_rom_sha256": "cacc9ff57a3b2472a3c98aff47c51dad297335f0bf40508e8f5aaf0177479831",
+        "pollen_capture_sha256": "8ec3a7af5d86c3708fc2087083b17b805e719e90d480f63eda408d9d79c045a2",
+        "disposition": "Pollen single capture passes the current frame gate; Poison still fails closed at y=104 by 16 px. No final compositor PASS."
+      }
     },
     {
       "id": "A2",
       "component": "transforms_timings_and_battle2",
       "status": "IN_PROGRESS",
-      "next_action": "Use the existing QA overlay width sequence to map active y=80 placements back to enemy chunks, actor and cursor parts. Find a combined packing that removes at least one sprite and 16 px from that line while preserving pixels; replay full Poison/Pollen timelines and validate a real Battle2 asset/runtime case against RPG_RT.",
+      "next_action": "Investigate same-palette overlap between Poison effect cells and enemy rectangles at y=104; then replay full Poison/Pollen timelines, validate a real Battle2 runtime case, and compare with RPG_RT/Test Play.",
       "current_evidence": {
         "manifest_sha256": "e85ee2c13b6fe662bf9fe038fc1822b815c52619404eb873135130901682ece5",
         "unique_transform_tiles": 13859,
         "animation_140_max_transform_tile_index": 13858,
-        "blastem_animation_140_frames": [0, 4, 9, 15, 19],
+        "blastem_animation_140_frames": [
+          0,
+          4,
+          9,
+          15,
+          19
+        ],
         "blastem_error_code": 0,
         "poison_breath_current_manifest": {
           "status": "REPRODUCED_FAIL",
@@ -64,8 +78,14 @@
           "capture": "/tmp/md09-row-run-poison-t5.png",
           "capture_sha256": "975c42893e12cd29b6bf0da37895430e48b40285c02d84714bcad0f9b911c3cc",
           "first_failure": "y=80; 18 base + 3 effect sprites = 21 (limit 20); 272+64 = 336 px (limit 320)",
-          "enemy_tiles_before_after": [2077, 1401],
-          "enemy_chunks_before_after": [172, 277]
+          "enemy_tiles_before_after": [
+            2077,
+            1401
+          ],
+          "enemy_chunks_before_after": [
+            172,
+            277
+          ]
         },
         "bg_a_sparse_plane_attempt": {
           "status": "REJECTED_VISUAL_FAIL",
@@ -82,8 +102,14 @@
         "vertical_gap_sprite_packing": {
           "status": "PARTIAL_IMPROVEMENT_POISON_STILL_FAILS",
           "rule": "allow one transparent tile row inside a vertical sprite rectangle; keep horizontal width fixed",
-          "enemy_tiles_before_after": [1401, 1465],
-          "enemy_chunks_before_after": [277, 259],
+          "enemy_tiles_before_after": [
+            1401,
+            1465
+          ],
+          "enemy_chunks_before_after": [
+            277,
+            259
+          ],
           "pollen_rom_sha256": "61b3fd5742911894624caad49185b36dd18bd200db172c4ee800ce39e237c1f0",
           "pollen_capture": "experiments/md08-real-rtp-graphics/out/captures/md09-vertical-gap-pollen.png",
           "pollen_capture_sha256": "0427f275b6154e79d25cefa7743c720fd0b35f9a23bbadf01ea936e0b85388f8",
@@ -114,16 +140,31 @@
           "rule": "Select <=4x4 rectangles capturing the most still-unpacked opaque tiles; allow transparent source tiles inside the selected rectangle; ties minimize uploaded area",
           "sprite_asset_test": "battle_sprite_packing_joins_adjacent_runs_without_losing_source_tiles",
           "poison_y80_before_after": {
-            "base_sprites": [18, 12],
-            "base_pixels": [272, 272],
+            "base_sprites": [
+              18,
+              12
+            ],
+            "base_pixels": [
+              272,
+              272
+            ],
             "effect_sprites": 3,
             "effect_pixels": 64,
             "after_total_sprites": 15,
             "after_total_pixels": 336,
-            "limits": {"sprites": 20, "pixels": 320}
+            "limits": {
+              "sprites": 20,
+              "pixels": 320
+            }
           },
-          "enemy_chunks_before_after": [259, 196],
-          "enemy_tiles_before_after": [1465, 1546],
+          "enemy_chunks_before_after": [
+            259,
+            196
+          ],
+          "enemy_tiles_before_after": [
+            1465,
+            1546
+          ],
           "qa_pollen_rom_sha256": "6dcb848e07417fbab8ad77d0fb239b2cd4d8000536f9b347838af431d77a5b71",
           "qa_pollen_capture": "experiments/md08-real-rtp-graphics/out/captures/md09-packer-pollen.png",
           "qa_pollen_capture_sha256": "9caff8329564f57011c3af86fb58ffb70a74c66291895aed2ee61405f94bf067",
@@ -141,7 +182,11 @@
           "synthetic_evidence": {
             "input_layer_width_sum_px": 144,
             "composite_span_px": 88,
-            "output_chunk_width_tiles": [4, 4, 3],
+            "output_chunk_width_tiles": [
+              4,
+              4,
+              3
+            ],
             "pixel_raster_round_trip": "exact for all 240x8 output pixels, including transparent foreground pixels"
           },
           "qa_troop0_geometry": {
@@ -165,8 +210,23 @@
             "composite_tile_occurrences": 163,
             "distinct_composite_tile_patterns": 136,
             "distinct_new_patterns_vs_active_troop_bank": 79,
-            "safe_full_band_substitution_y_px": [40, 64, 72, 80, 88, 96, 104, 112],
-            "unsafe_full_band_substitution_y_px": [48, 56, 120, 128, 136],
+            "safe_full_band_substitution_y_px": [
+              40,
+              64,
+              72,
+              80,
+              88,
+              96,
+              104,
+              112
+            ],
+            "unsafe_full_band_substitution_y_px": [
+              48,
+              56,
+              120,
+              128,
+              136
+            ],
             "disposition": "Static initial-layout candidate only. Five bands increase minimum per-scanline width and must not be substituted wholesale. Does not prove global SAT/scanline/VRAM, dynamic states, runtime upload, or visual parity."
           },
           "next_action": "Integrate troop-specific composite rows with battle runtime, account for lunge/death state and active asset lifetime, then verify SAT/scanline/VRAM and full BlastEm timelines"

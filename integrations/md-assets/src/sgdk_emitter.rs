@@ -48,6 +48,285 @@ pub struct EncodedBattleCompositeBand {
     pub chunks: Vec<EncodedBattleSpriteChunk>,
 }
 
+#[derive(Debug, Clone)]
+pub struct EncodedBattleCompositeSprite {
+    pub tiles: Vec<[u8; 32]>,
+    pub chunks: Vec<EncodedBattleSpriteChunk>,
+}
+
+/// Composites ordered sprite layers into one exact indexed-pixel canvas and
+/// packs the occupied tile grid into hardware sprites no larger than 4x4 tiles.
+/// Color index zero remains transparent; nonzero pixels from later layers win.
+pub fn encode_battle_composite_sprite(
+    layers: &[BattleSpriteLayer<'_>],
+    screen_width_px: usize,
+    screen_height_px: usize,
+) -> Result<EncodedBattleCompositeSprite, String> {
+    if screen_width_px == 0
+        || screen_height_px == 0
+        || !screen_width_px.is_multiple_of(8)
+        || !screen_height_px.is_multiple_of(8)
+    {
+        return Err("battle composite sprite requires a non-zero tile-aligned canvas".into());
+    }
+    let mut pixels = vec![0u8; screen_width_px * screen_height_px];
+    for layer in layers {
+        if layer.width_px == 0
+            || layer.height_px == 0
+            || layer.pixels.len() != layer.width_px.saturating_mul(layer.height_px)
+            || layer.pixels.iter().any(|&pixel| pixel > 0x0f)
+        {
+            return Err("battle composite layer dimensions or 4bpp pixels are invalid".into());
+        }
+        let sx0 = (-layer.x_px).max(0) as usize;
+        let sy0 = (-layer.y_px).max(0) as usize;
+        let sx1 = layer.width_px.min(screen_width_px.saturating_sub(layer.x_px.max(0) as usize));
+        let sy1 = layer.height_px.min(screen_height_px.saturating_sub(layer.y_px.max(0) as usize));
+        for sy in sy0..sy1 {
+            let dy = (layer.y_px + sy as i32) as usize;
+            for sx in sx0..sx1 {
+                let color = layer.pixels[sy * layer.width_px + sx];
+                if color != 0 {
+                    let dx = (layer.x_px + sx as i32) as usize;
+                    pixels[dy * screen_width_px + dx] = color;
+                }
+            }
+        }
+    }
+
+    let tile_columns = screen_width_px / 8;
+    let tile_rows = screen_height_px / 8;
+    let mut occupied = vec![false; tile_columns * tile_rows];
+    for ty in 0..tile_rows {
+        for tx in 0..tile_columns {
+            occupied[ty * tile_columns + tx] = (0..8).any(|py| {
+                (0..8).any(|px| pixels[(ty * 8 + py) * screen_width_px + tx * 8 + px] != 0)
+            });
+        }
+    }
+    let mut packed = vec![false; occupied.len()];
+    let mut tiles = Vec::new();
+    let mut chunks = Vec::new();
+    for ty in 0..tile_rows {
+        for tx in 0..tile_columns {
+            let first = ty * tile_columns + tx;
+            if !occupied[first] || packed[first] {
+                continue;
+            }
+            let (mut best_w, mut best_h, mut best_area) = (1usize, 1usize, 1usize);
+            for height in 1..=tile_rows.saturating_sub(ty).min(4) {
+                for width in 1..=tile_columns.saturating_sub(tx).min(4) {
+                    let full_opaque_rectangle = (0..height).all(|dy| {
+                        (0..width).all(|dx| {
+                            let index = (ty + dy) * tile_columns + tx + dx;
+                            occupied[index] && !packed[index]
+                        })
+                    });
+                    if full_opaque_rectangle && width * height > best_area {
+                        (best_w, best_h, best_area) = (width, height, width * height);
+                    }
+                }
+            }
+            for dy in 0..best_h {
+                for dx in 0..best_w {
+                    let index = (ty + dy) * tile_columns + tx + dx;
+                    if occupied[index] {
+                        packed[index] = true;
+                    }
+                }
+            }
+            let tile_offset = tiles.len();
+            tiles.extend(encode_sprite_rect_column_major(
+                &pixels, screen_width_px, tx * 8, ty * 8, best_w, best_h,
+            ));
+            chunks.push(EncodedBattleSpriteChunk {
+                x_px: tx * 8,
+                y_px: ty * 8,
+                width_tiles: best_w,
+                height_tiles: best_h,
+                tile_offset,
+            });
+        }
+    }
+    Ok(EncodedBattleCompositeSprite { tiles, chunks })
+}
+
+#[derive(Debug, Clone)]
+pub struct EncodedBattleSpriteBand {
+    pub tiles: Vec<[u8; 32]>,
+    pub chunks: Vec<EncodedBattleSpriteChunk>,
+    pub width_px: usize,
+}
+
+pub fn encode_battle_sprite_band(
+    layer: BattleSpriteLayer<'_>,
+    screen_width_px: usize,
+    band_y_px: usize,
+) -> Result<Option<EncodedBattleSpriteBand>, String> {
+    if screen_width_px == 0
+        || !screen_width_px.is_multiple_of(8)
+        || !band_y_px.is_multiple_of(8)
+        || layer.width_px == 0
+        || layer.height_px == 0
+        || layer.pixels.len() != layer.width_px.saturating_mul(layer.height_px)
+        || layer.pixels.iter().any(|&pixel| pixel > 0x0f)
+    {
+        return Err(
+            "battle sprite band has invalid dimensions, alignment, or indexed pixels".into(),
+        );
+    }
+    let mut pixels = vec![0u8; screen_width_px * 8];
+    let src_x0 = (-layer.x_px).max(0) as usize;
+    let src_x1 = layer
+        .width_px
+        .min(screen_width_px.saturating_sub(layer.x_px.max(0) as usize));
+    if src_x0 < src_x1 {
+        let dst_x = (layer.x_px + src_x0 as i32) as usize;
+        for dy in 0..8 {
+            let sy = band_y_px as i32 + dy as i32 - layer.y_px;
+            if sy < 0 || sy >= layer.height_px as i32 {
+                continue;
+            }
+            let source = sy as usize * layer.width_px;
+            for sx in src_x0..src_x1 {
+                pixels[dy * screen_width_px + dst_x + sx - src_x0] = layer.pixels[source + sx];
+            }
+        }
+    }
+    let mut active = (0..screen_width_px / 8)
+        .filter(|&tx| {
+            (0..8).any(|y| (tx * 8..tx * 8 + 8).any(|x| pixels[y * screen_width_px + x] != 0))
+        })
+        .collect::<Vec<_>>();
+    if active.is_empty() {
+        return Ok(None);
+    }
+    let mut tiles = Vec::new();
+    let mut chunks = Vec::new();
+    while let Some(&start) = active.first() {
+        let mut end = start + 1;
+        for &tile_x in active.iter().skip(1) {
+            if tile_x >= start + 4 {
+                break;
+            }
+            end = tile_x + 1;
+        }
+        let width_tiles = end - start;
+        let tile_offset = tiles.len();
+        tiles.extend(encode_sprite_rect_column_major(
+            &pixels,
+            screen_width_px,
+            start * 8,
+            0,
+            width_tiles,
+            1,
+        ));
+        chunks.push(EncodedBattleSpriteChunk {
+            x_px: start * 8,
+            y_px: 0,
+            width_tiles,
+            height_tiles: 1,
+            tile_offset,
+        });
+        active.retain(|&tile_x| tile_x < start || tile_x >= end);
+    }
+    let width_px = chunks.iter().map(|chunk| chunk.width_tiles * 8).sum();
+    Ok(Some(EncodedBattleSpriteBand {
+        tiles,
+        chunks,
+        width_px,
+    }))
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct EncodedBattleCompositeRuntimeChunk {
+    pub x_px: i16,
+    pub y_px: u16,
+    pub tile_offset: usize,
+    pub width_tiles: usize,
+    pub height_tiles: usize,
+    /// `None` means the tile is in the separately loaded composite bank.
+    pub source_asset_index: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EncodedBattleCompositeRuntimeBand {
+    pub y_px: usize,
+    pub chunks: Vec<EncodedBattleCompositeRuntimeChunk>,
+    pub composed: bool,
+}
+
+pub fn write_battle_composite_runtime_tables_c(
+    out: &mut String,
+    troop_id: u32,
+    bands: &[EncodedBattleCompositeRuntimeBand],
+    composite_tile_count: usize,
+) -> Result<(), String> {
+    let chunk_count: usize = bands.iter().map(|band| band.chunks.len()).sum();
+    if bands.len() > u16::MAX as usize
+        || chunk_count > u16::MAX as usize
+        || composite_tile_count > u16::MAX as usize
+    {
+        return Err("battle composite runtime table exceeds its C ABI bounds".into());
+    }
+    out.push_str("typedef struct { u16 y_px; u16 first_chunk; u8 chunk_count; u8 composed; } Md08BattleCompositeBandSpec;\n");
+    out.push_str("typedef struct { s16 x_px; u16 y_px; u16 tile_offset; u8 width_tiles; u8 height_tiles; u8 source_asset_index; } Md08BattleCompositeChunkSpec;\n");
+    out.push_str(&format!(
+        "#define MD08_BATTLE_COMPOSITE_TROOP_ID {troop_id}u\n"
+    ));
+    out.push_str(&format!(
+        "#define MD08_BATTLE_COMPOSITE_BAND_COUNT {}\n",
+        bands.len()
+    ));
+    out.push_str(&format!(
+        "#define MD08_BATTLE_COMPOSITE_CHUNK_COUNT {chunk_count}\n"
+    ));
+    out.push_str(&format!(
+        "#define MD08_BATTLE_COMPOSITE_TILE_COUNT {composite_tile_count}\n"
+    ));
+    out.push_str("static const Md08BattleCompositeBandSpec md08_battle_composite_bands[MD08_BATTLE_COMPOSITE_BAND_COUNT ? MD08_BATTLE_COMPOSITE_BAND_COUNT : 1] = {\n");
+    let mut first_chunk = 0usize;
+    for band in bands {
+        out.push_str(&format!(
+            "    {{ {}, {}, {}, {} }},\n",
+            band.y_px,
+            first_chunk,
+            band.chunks.len(),
+            u8::from(band.composed)
+        ));
+        first_chunk += band.chunks.len();
+    }
+    if bands.is_empty() {
+        out.push_str("    { 0, 0, 0, 0 },\n");
+    }
+    out.push_str("};\n");
+    out.push_str("static const Md08BattleCompositeChunkSpec md08_battle_composite_chunks[MD08_BATTLE_COMPOSITE_CHUNK_COUNT ? MD08_BATTLE_COMPOSITE_CHUNK_COUNT : 1] = {\n");
+    for band in bands {
+        for chunk in &band.chunks {
+            let asset = chunk.source_asset_index.unwrap_or(u8::MAX as usize);
+            if asset > u8::MAX as usize
+                || chunk.tile_offset > u16::MAX as usize
+                || chunk.width_tiles == 0
+                || chunk.width_tiles > 4
+                || chunk.height_tiles == 0
+                || chunk.height_tiles > 4
+            {
+                return Err("battle composite chunk exceeds its C ABI bounds".into());
+            }
+            out.push_str(&format!(
+                "    {{ {}, {}, {}, {}, {}, {} }},\n",
+                chunk.x_px, chunk.y_px, chunk.tile_offset, chunk.width_tiles,
+                chunk.height_tiles, asset
+            ));
+        }
+    }
+    if chunk_count == 0 {
+        out.push_str("    { 0, 0, 0, 0, 0, 255 },\n");
+    }
+    out.push_str("};\n\n");
+    Ok(())
+}
+
 /// Composites same-palette sprite layers into one 8-pixel-high hardware-sprite band.
 /// Layers are applied in draw order; source palette index zero stays transparent.
 /// The result is diagnostic/build-time data until a runtime uploader consumes it.
@@ -632,6 +911,142 @@ pub fn write_battle_sprite_tables_c(
 mod tests {
     use super::*;
     use crate::resolver::{AssetCategory, AssetOrigin};
+
+    #[test]
+    fn composite_runtime_table_serializes_composed_and_source_fallback_rows() {
+        let bands = [
+            EncodedBattleCompositeRuntimeBand {
+                y_px: 80,
+                composed: true,
+                chunks: vec![EncodedBattleCompositeRuntimeChunk {
+                    x_px: 8,
+                    y_px: 4,
+                    tile_offset: 12,
+                    width_tiles: 4,
+                    height_tiles: 2,
+                    source_asset_index: None,
+                }],
+            },
+            EncodedBattleCompositeRuntimeBand {
+                y_px: 88,
+                composed: false,
+                chunks: vec![EncodedBattleCompositeRuntimeChunk {
+                    x_px: -8,
+                    y_px: 6,
+                    tile_offset: 3,
+                    width_tiles: 2,
+                    height_tiles: 1,
+                    source_asset_index: Some(7),
+                }],
+            },
+        ];
+        let mut out = String::new();
+        write_battle_composite_runtime_tables_c(&mut out, 42, &bands, 20).unwrap();
+        assert!(out.contains("#define MD08_BATTLE_COMPOSITE_TROOP_ID 42u"));
+        assert!(out.contains("{ 80, 0, 1, 1 }"));
+        assert!(out.contains("{ 88, 1, 1, 0 }"));
+        assert!(out.contains("{ 8, 4, 12, 4, 2, 255 }"));
+        assert!(out.contains("{ -8, 6, 3, 2, 1, 7 }"));
+    }
+
+    #[test]
+    fn battle_sprite_band_preserves_separated_runs_without_widening_the_row() {
+        let mut pixels = vec![0; 40 * 8];
+        pixels[0..8].fill(1);
+        pixels[32..40].fill(2);
+        let band = encode_battle_sprite_band(
+            BattleSpriteLayer {
+                x_px: 0,
+                y_px: 0,
+                width_px: 40,
+                height_px: 8,
+                pixels: &pixels,
+            },
+            320,
+            0,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(band.width_px, 16);
+        assert_eq!(band.chunks.len(), 2);
+        assert_eq!(band.chunks[0].x_px, 0);
+        assert_eq!(band.chunks[1].x_px, 32);
+    }
+
+    #[test]
+    fn battle_composite_sprite_round_trips_overlaps_with_vertical_rectangles() {
+        let lower = vec![1u8; 16 * 16];
+        let mut upper = vec![0u8; 8 * 8];
+        for y in 0..8 {
+            for x in 0..8 {
+                if (x + y) % 3 != 0 {
+                    upper[y * 8 + x] = 2;
+                }
+            }
+        }
+        let layers = [
+            BattleSpriteLayer {
+                x_px: 0,
+                y_px: 0,
+                width_px: 16,
+                height_px: 16,
+                pixels: &lower,
+            },
+            BattleSpriteLayer {
+                x_px: 8,
+                y_px: 8,
+                width_px: 8,
+                height_px: 8,
+                pixels: &upper,
+            },
+        ];
+        let encoded = encode_battle_composite_sprite(&layers, 24, 24).unwrap();
+        assert_eq!(encoded.chunks.len(), 1);
+        assert_eq!(
+            (encoded.chunks[0].width_tiles, encoded.chunks[0].height_tiles),
+            (2, 2)
+        );
+
+        let mut decoded = vec![0u8; 24 * 24];
+        for chunk in &encoded.chunks {
+            let mut tile_index = chunk.tile_offset;
+            for dx in 0..chunk.width_tiles {
+                for dy in 0..chunk.height_tiles {
+                    let tile = &encoded.tiles[tile_index];
+                    tile_index += 1;
+                    for py in 0..8 {
+                        for px in 0..8 {
+                            let pixel_index = py * 8 + px;
+                            let byte = tile[pixel_index / 2];
+                            let color = if pixel_index % 2 == 0 {
+                                byte >> 4
+                            } else {
+                                byte & 0x0f
+                            };
+                            decoded[(chunk.y_px + dy * 8 + py) * 24
+                                + chunk.x_px
+                                + dx * 8
+                                + px] = color;
+                        }
+                    }
+                }
+            }
+        }
+        let mut expected = vec![0u8; 24 * 24];
+        for y in 0..16 {
+            for x in 0..16 {
+                expected[y * 24 + x] = 1;
+            }
+        }
+        for y in 0..8 {
+            for x in 0..8 {
+                if upper[y * 8 + x] != 0 {
+                    expected[(y + 8) * 24 + x + 8] = 2;
+                }
+            }
+        }
+        assert_eq!(decoded, expected);
+    }
 
     #[test]
     fn sgdk_emitter_outputs_deterministic_c_palette_and_tiles() {

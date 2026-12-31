@@ -9,8 +9,10 @@ use crate::hardware_budget::{
     evaluate_project_battle_budget, layout_enemy_rectangles, project_battle_entity_rectangles,
 };
 use crate::sgdk_emitter::{
-    BattleSpriteLayer, EncodedBattleSprite, assert_non_trivial_tiles, encode_48x48_in_4_hw_sprites,
-    encode_battle_composite_band, encode_battle_sprite, validate_event_graphic_asset_ids,
+    BattleSpriteLayer, EncodedBattleCompositeRuntimeBand, EncodedBattleCompositeRuntimeChunk,
+    EncodedBattleSprite, assert_non_trivial_tiles, encode_48x48_in_4_hw_sprites,
+    encode_battle_composite_band, encode_battle_composite_sprite, encode_battle_sprite,
+    validate_event_graphic_asset_ids, write_battle_composite_runtime_tables_c,
     write_battle_sprite_tables_c, write_event_graphic_tiles_c, write_event_tile_graphic_tiles_c,
     write_map_c_animation_table_c, write_palette_c, write_tiles_c, write_u16_array_c,
 };
@@ -323,13 +325,19 @@ fn map_upper_layer_usage(
         .collect()
 }
 
+struct BattleCompositeCandidateBuild {
+    report: BattleCompositeCandidateBuildReport,
+    runtime_bands: Vec<EncodedBattleCompositeRuntimeBand>,
+    runtime_tiles: Vec<[u8; 32]>,
+}
+
 fn build_battle_composite_candidate_report(
     battle: &ProjectBattleData,
     enemy_assets: &[EncodedBattleSprite],
     enemy_asset_index_by_name: &BTreeMap<String, usize>,
     padded_enemy_pixels: &BTreeMap<String, (usize, usize, Vec<u8>)>,
     enemy_tile_bank: &[[u8; 32]],
-) -> Result<BattleCompositeCandidateBuildReport, String> {
+) -> Result<BattleCompositeCandidateBuild, String> {
     let troop = battle.document.troops.first().ok_or_else(|| {
         format!(
             "selected troop id={} is missing from the compiled document",
@@ -350,17 +358,26 @@ fn build_battle_composite_candidate_report(
         distinct_composite_tile_patterns: 0,
         distinct_new_patterns_vs_active_troop_bank: 0,
         runtime_integrated: false,
+        runtime_band_count: 0,
+        runtime_chunk_count: 0,
+        runtime_tile_count: 0,
         caveats: vec![
             "static initial troop layout only; excludes enemy lunge and death-state variants"
                 .into(),
+            "composed rows reverse troop order so pixel stacking matches highest-first VDP SAT priority".into(),
             "does not include party, target cursor, MD09 effects, or their global VDP interaction"
                 .into(),
-            "report output is not emitted as runtime assets or uploaded to VRAM".into(),
+            "runtime tables apply only to the selected troop with all members alive and no enemy lunge; other states fall back to original chunks".into(),
+            "runtime table generation is not ROM, BlastEm, visual-parity, or full VRAM proof".into(),
         ],
     };
     if troop.auto_alignment.unwrap_or(false) {
         report.status = "NOT_GENERATED_AUTO_ALIGNMENT_LAYOUT_NOT_MODELED".to_owned();
-        return Ok(report);
+        return Ok(BattleCompositeCandidateBuild {
+            report,
+            runtime_bands: Vec::new(),
+            runtime_tiles: Vec::new(),
+        });
     }
     if troop.members.len() != battle.enemy_asset_names.len() {
         return Err(format!(
@@ -420,7 +437,6 @@ fn build_battle_composite_candidate_report(
         });
         layer_assets.push((rect, asset_index));
     }
-
     let mut source_tiles = BTreeSet::new();
     for (_, asset_index) in &layer_assets {
         let asset = &enemy_assets[*asset_index];
@@ -431,8 +447,13 @@ fn build_battle_composite_candidate_report(
         );
     }
     let mut composite_tiles = BTreeSet::new();
+    let mut runtime_bands = Vec::new();
+    let mut runtime_tiles = Vec::new();
+    // The first SAT entry has highest priority; the pixel compositor lets later
+    // input layers cover earlier ones, so reverse the queue order here.
+    let composite_layers = layers.iter().rev().copied().collect::<Vec<_>>();
     for band_y in (0..144).step_by(8) {
-        let encoded = encode_battle_composite_band(&layers, 320, band_y)?;
+        let encoded = encode_battle_composite_band(&composite_layers, 320, band_y)?;
         let (mut input_sprites_at_band_start, mut input_width_at_band_start) = (0, 0);
         let (mut input_sprite_count_min, mut input_width_min) = (usize::MAX, usize::MAX);
         let mut input_sprite_count_max = 0;
@@ -459,6 +480,8 @@ fn build_battle_composite_candidate_report(
             }
         }
         if let Some(encoded) = encoded {
+            let safe_to_substitute = encoded.chunks.len() <= input_sprite_count_min
+                && encoded.width_px <= input_width_min;
             report.composite_tile_occurrences += encoded.tiles.len();
             composite_tiles.extend(encoded.tiles.iter().copied());
             report.bands.push(BattleCompositeBandBuildReport {
@@ -475,16 +498,68 @@ fn build_battle_composite_candidate_report(
                 output_tiles: encoded.tiles.len(),
                 width_saved_px_at_band_start: input_width_at_band_start as isize
                     - encoded.width_px as isize,
-                safe_to_substitute_entire_band: encoded.chunks.len() <= input_sprite_count_min
-                    && encoded.width_px <= input_width_min,
+                safe_to_substitute_entire_band: safe_to_substitute,
             });
         }
     }
     report.distinct_composite_tile_patterns = composite_tiles.len();
     report.distinct_new_patterns_vs_active_troop_bank =
         composite_tiles.difference(&source_tiles).count();
-    report.status = "STATIC_LAYOUT_CANDIDATE_GENERATED".to_owned();
-    Ok(report)
+    let composed = encode_battle_composite_sprite(&composite_layers, 320, 144)?;
+    let mut chunk_tile_offsets = BTreeMap::<(usize, usize, Vec<[u8; 32]>), usize>::new();
+    for chunk in &composed.chunks {
+        let area = chunk.width_tiles * chunk.height_tiles;
+        let end = chunk
+            .tile_offset
+            .checked_add(area)
+            .ok_or("runtime composite tile offset overflow")?;
+        let source = composed
+            .tiles
+            .get(chunk.tile_offset..end)
+            .ok_or("runtime composite chunk references missing tiles")?;
+        let key = (chunk.width_tiles, chunk.height_tiles, source.to_vec());
+        let tile_offset = if let Some(&offset) = chunk_tile_offsets.get(&key) {
+            offset
+        } else {
+            let offset = runtime_tiles.len();
+            runtime_tiles.extend(source.iter().copied());
+            chunk_tile_offsets.insert(key, offset);
+            offset
+        };
+        if runtime_bands.is_empty() {
+            runtime_bands.push(EncodedBattleCompositeRuntimeBand {
+                y_px: 0,
+                chunks: Vec::new(),
+                composed: true,
+            });
+        }
+        runtime_bands[0]
+            .chunks
+            .push(EncodedBattleCompositeRuntimeChunk {
+                x_px: i16::try_from(chunk.x_px)
+                    .map_err(|_| "composite chunk x exceeds signed runtime range")?,
+                y_px: u16::try_from(chunk.y_px)
+                    .map_err(|_| "composite chunk y exceeds unsigned runtime range")?,
+                tile_offset,
+                width_tiles: chunk.width_tiles,
+                height_tiles: chunk.height_tiles,
+                source_asset_index: None,
+            });
+    }
+    report.runtime_band_count = runtime_bands.len();
+    report.runtime_chunk_count = runtime_bands.iter().map(|band| band.chunks.len()).sum();
+    report.runtime_tile_count = runtime_tiles.len();
+    report.runtime_integrated = !runtime_bands.is_empty();
+    report.status = if report.runtime_integrated {
+        "RUNTIME_TABLES_GENERATED_NOT_BLASTEM_VALIDATED".to_owned()
+    } else {
+        "STATIC_LAYOUT_CANDIDATE_GENERATED".to_owned()
+    };
+    Ok(BattleCompositeCandidateBuild {
+        report,
+        runtime_bands,
+        runtime_tiles,
+    })
 }
 
 fn map_autotile_usage(lower_layer: &[u32], map_width: u32) -> Vec<MapAutotileUsage> {
@@ -548,6 +623,9 @@ struct BattleCompositeCandidateBuildReport {
     distinct_composite_tile_patterns: usize,
     distinct_new_patterns_vs_active_troop_bank: usize,
     runtime_integrated: bool,
+    runtime_band_count: usize,
+    runtime_chunk_count: usize,
+    runtime_tile_count: usize,
     caveats: Vec<String>,
 }
 
@@ -2568,6 +2646,9 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
                     sum += enemy_sprite_assets[idx].tile_count;
                 }
             }
+            if troop.id == project_battle.selected_troop_id {
+                sum += battle_composite_candidate.runtime_tiles.len();
+            }
             sum
         })
         .max()
@@ -2690,6 +2771,12 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
         &enemy_sprite_chunks,
         &enemy_asset_for_enemy,
     );
+    write_battle_composite_runtime_tables_c(
+        &mut out,
+        project_battle.selected_troop_id,
+        &battle_composite_candidate.runtime_bands,
+        battle_composite_candidate.runtime_tiles.len(),
+    )?;
     for p in &provenance {
         out.push_str(&format!(
             "/* ASSET {}: {} ({}) sha256={} */\n",
@@ -2966,6 +3053,15 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
         enemy_sprite_tiles.len()
     ));
     write_tiles_c(&mut out, "md08_enemy_tiles", &enemy_sprite_tiles);
+    if battle_composite_candidate.runtime_tiles.is_empty() {
+        write_tiles_c(&mut out, "md08_battle_composite_tiles", &[[0; 32]]);
+    } else {
+        write_tiles_c(
+            &mut out,
+            "md08_battle_composite_tiles",
+            &battle_composite_candidate.runtime_tiles,
+        );
+    }
 
     out.push_str(&format!(
         "#define MD08_BG_TILE_COUNT {}\n",
@@ -3336,7 +3432,7 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
         battle_sprite_tile_count: enemy_sprite_tiles.len(),
         battle_scene_upload_frames,
         battle_scene_upload_bytes,
-        battle_composite_candidate,
+        battle_composite_candidate: battle_composite_candidate.report,
         unsupported_skill_ids,
         unsupported_troop_event_ids,
         provenance,
