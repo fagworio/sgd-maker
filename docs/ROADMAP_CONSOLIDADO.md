@@ -14,6 +14,12 @@
 - O experimento de escrita direta no empacotador SAT foi rejeitado: perfil da função-frame não isolou o helper e as capturas t11/t26 não foram sincronizadas. Retomar A1 com instrumentação determinística antes de aceitar qualquer ganho.
 - Reavaliação posterior: helper de escrita direta, contrato `restrict` documentado, teste BlastEm de 100 frames medidos com queda total de 5.636% e captura Pollen indexada em passo 20 pixel a pixel idêntica. É evidência de um workload QA (`QA_PIXEL_PLANE=1`), não homologação de VDP físico; ROMs/hashes e capturas estão no DEVLOG e no `MD09_TEST_GATE_REPORT.json`.
 
+### MD09.02 — fast path de flips em célula vazia (2026-12-31)
+
+- O compositor agora insere tiles alinhados e sem sobreposição como um bloco, materializando flips H/V/ambos antes de gravar. Testes cobrem bytes, contadores e tile transparente.
+- No replay Pollen/slot 10 do BlastEm, dez amostras integradas caíram 3,10% em média; captura sincronizada no passo 20 é pixel a pixel idêntica ao baseline. O perfil específico do helper também reduz o custo das chamadas flip em célula vazia. Hashes, comandos e limites constam no DEVLOG.
+- A evidência é restrita ao workload Pollen/QA; não fecha Poison, Battle2, VDP físico, VBlank/DMA, RPG_RT ou homologação transacional dos adapters/LABs. MD09.02 continua `IN_PROGRESS`.
+
 ### MD09 — observações de HUD/menu para tarefa de paridade (2026-12-30)
 
 - **HUD/animação:** observação do usuário na captura BlastEm: magia parece desenhar/afetar a HUD. Comparação equivalente com RPG Maker 2003 ainda não foi feita; verificar alvo, frame, prioridade e recorte antes de classificar como bug.

@@ -839,11 +839,34 @@ static void test_battle_md09_pixel_compositor(void) {
     assert(plane.cell_tiles[42][0] != 0u && plane.cell_tiles[42][1] == 0u);
     assert(memcmp(composite_pixels, first, MD_VRAM_TILE_BYTES) == 0);
 
+    u8 flip_source[MD_VRAM_TILE_BYTES];
+    u8 flip_expected[MD_VRAM_TILE_BYTES];
+    memset(flip_source, 0, sizeof(flip_source));
+    for (u8 y = 0u; y < 8u; y++) {
+        for (u8 x = 0u; x < 8u; x++) {
+            u8 color = (u8)((x + y * 3u) & 0x0Fu);
+            u16 offset = (u16)y * 4u + x / 2u;
+            if (x & 1u) flip_source[offset] = (u8)((flip_source[offset] & 0xF0u) | color);
+            else flip_source[offset] = (u8)((flip_source[offset] & 0x0Fu) | (u8)(color << 4));
+        }
+    }
+    for (u8 flags = 1u; flags <= 3u; flags++) {
+        assert(resource_md09_transform_tile_4bpp(flip_source, flags, flip_expected));
+        assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4u));
+        assert(battle_scene_md09_composite_plane_add_tile(
+            &plane, 16, 8, flip_source, 1u, flags, 1u));
+        assert(plane.tile_count == 1u && plane.active_cell_count == 1u);
+        assert(plane.palette_tile_counts[1] == 1u);
+        assert(memcmp(composite_pixels, flip_expected, MD_VRAM_TILE_BYTES) == 0);
+    }
+
     u8 empty[MD_VRAM_TILE_BYTES] = { 0 };
     assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4));
     assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, empty, 2, 0, 1));
     assert(plane.tile_count == 0u && plane.active_cell_count == 0u);
     assert(plane.palette_tile_counts[2] == 0u);
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, empty, 2u, 3u, 1u));
+    assert(plane.tile_count == 0u && plane.active_cell_count == 0u);
 
     assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4));
     assert(battle_scene_md09_composite_plane_add_tile(&plane, 4, 5, first, 2, 0, 1));
