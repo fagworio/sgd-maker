@@ -21,6 +21,12 @@
 - Packing retangular exato reduziu padrões de 2.077 para 1.401, mas o snapshot Poison ainda viola o orçamento em y=80 (21 sprites / 336 px). É tentativa reprovada, não avanço de status; manter próximo passo em compositor híbrido com prova de transparência/prioridade e replay integral.
 - LAB-D agora tem adapter tipado `database.animation.frame.sequence.replace`, com testes estáticos em LCF, Project Core, Transaction Store e MCP. Mantém `LAB-D=NOT_RUN` até apply/readback/undo autorizado e teste RPG_RT/BlastEm; o QA host continua `process_count=0`/`HOST_APPROVAL_UNVERIFIED`.
 
+### MD09.02 — retomada de instrumentação (2026-12-31)
+
+- `QA_AUTODEMO_SKILL_SLOT` agora é parâmetro do `make`, permitindo reconstruir a sonda Poison (slot 8) sem alterar `main.c`. Build QA reproduziu o ROM conhecido `7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b02050e96ee`; captura válida anterior continua mostrando `FAIL Y104 B10/176 E9/160`, total 336 px contra teto 320.
+- Uma sonda temporária para expor x/largura por placement foi compilada, mas não produziu captura útil: o runner host abriu o BlastEm sob Xvfb e gravou tela preta. A sonda foi removida; causa do quadro preto não está isolada. Não usar essa tentativa como evidência de runtime nem atribuir causalidade ao compositor.
+- `make test` passa, mas compositor, replay completo, adapters/LABs e paridade com RPG_RT seguem sem gate de fechamento; MD09.02 continua `IN_PROGRESS`.
+
 ## Prioridades e estado verificável
 
 | Prioridade | Etapa | Estado auditado | Objetivo e gate de saída |

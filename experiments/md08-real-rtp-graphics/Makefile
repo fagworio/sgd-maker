@@ -2,9 +2,10 @@ SGDK_IMAGE := ghcr.io/stephane-d/sgdk@sha256:b0bb8a7171f8dcbf1625685b3a839d23c5c
 EMU_IMAGE  := md00-blastem-emu
 QA_AUTODEMO ?= 0
 QA_OVERLAY ?= 0
+QA_AUTODEMO_SKILL_SLOT ?= 10
 QA_SHOW_EXPLORE_HUD ?= 0
 TEST_OUT_DIR ?= out
-EXTRA_CFLAGS := $(strip $(if $(filter 1,$(QA_AUTODEMO)),-DQA_AUTODEMO,) $(if $(filter 1,$(QA_OVERLAY)),-DQA_OVERLAY,) $(if $(filter 1,$(QA_SHOW_EXPLORE_HUD)),-DQA_SHOW_EXPLORE_HUD,))
+EXTRA_CFLAGS := $(strip $(if $(filter 1,$(QA_AUTODEMO)),-DQA_AUTODEMO -DQA_AUTODEMO_SKILL_SLOT=$(QA_AUTODEMO_SKILL_SLOT),) $(if $(filter 1,$(QA_OVERLAY)),-DQA_OVERLAY,) $(if $(filter 1,$(QA_SHOW_EXPLORE_HUD)),-DQA_SHOW_EXPLORE_HUD,))
 MD08_SCENE_PALETTE_V2 ?= 1
 SCENE_PALETTE_FLAG := $(if $(filter 1,$(MD08_SCENE_PALETTE_V2)),--scene-palette-v2,)
 MD09_BATTLE_PALETTE_FLAG := $(if $(filter 1,$(MD08_SCENE_PALETTE_V2)),--battle-palette-report build/md06_budget_report.json,)
