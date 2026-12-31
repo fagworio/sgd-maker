@@ -240,6 +240,35 @@ u8 battle_scene_md09_composite_plane_add_tile(
         || plane->capacity == 0u || plane->capacity > MD09_COMPOSITE_PLANE_MAX_TILES) return 0;
     if (!visible) return 1;
 
+    /* An unflipped tile on an aligned, previously untouched cell can be copied
+     * as its packed 32-byte source. Avoid the per-pixel ownership path there. */
+    if (flip_flags == 0u && x >= 0 && y >= 0
+        && x + 8 <= (s16)MD_VIEW_W_PX && y + 8 <= (s16)MD_BATTLE_FIELD_H_PX
+        && (((u16)x | (u16)y) & 7u) == 0u) {
+        u8 has_opaque_pixel = 0u;
+        for (u8 byte = 0u; byte < MD_VRAM_TILE_BYTES; byte++) {
+            if (source_pixels[byte] != 0u) {
+                has_opaque_pixel = 1u;
+                break;
+            }
+        }
+        if (!has_opaque_pixel) return 1u;
+
+        u16 cell = (u16)(((u16)y >> 3) * MD09_COMPOSITE_PLANE_W_TILES + ((u16)x >> 3));
+        if (plane->cell_tiles[cell][0] == 0u && plane->cell_tiles[cell][1] == 0u) {
+            if (plane->tile_count >= plane->capacity
+                || plane->active_cell_count >= MD09_COMPOSITE_PLANE_CELLS) return 0u;
+            u16 tile_index = plane->tile_count++;
+            plane->active_cells[plane->active_cell_count++] = cell;
+            plane->cell_tiles[cell][0] = battle_scene_md09_plane_ref(tile_index, palette_index);
+            memcpy(
+                &plane->tile_pixels[(u32)tile_index * MD_VRAM_TILE_BYTES],
+                source_pixels,
+                MD_VRAM_TILE_BYTES);
+            return 1u;
+        }
+    }
+
     const s16 view_width = (s16)MD_VIEW_W_PX;
     const s16 field_height = (s16)MD_BATTLE_FIELD_H_PX;
     if (x <= -8 || x >= view_width || y <= -8 || y >= field_height) return 1u;

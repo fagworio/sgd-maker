@@ -1,7 +1,7 @@
 {
   "schema_version": "sgd.md09_lab_results.v1",
   "date": "2026-12-31",
-  "qa_host_status": "Dedicated QA config points to the marked md09-02-labs disposable fixture and its separate staging root. A local MCP stdio preflight initialized, listed 25 tools and confirmed the fixture snapshot. Latest 2026-12-31 doctor revalidation still finds process_count=0 and HOST_APPROVAL_UNVERIFIED; active catalog, host config and transport remain UNVERIFIED. Transaction tool modes are approve in config, but effective host approval is not proven. No proposal/stage/apply/readback/undo or LCF write was performed in this revalidation. Static policy check confirms LAB-A/B/C/D/H/I adapter operation types are all outside the current QA_AUTOMATIC allowlist; a live host alone cannot authorize automatic apply for these six cases.",
+  "qa_host_status": "Dedicated md09-02-labs fixture/staging remain correctly configured, but doctor mcp-qa finds process_count=0 and HOST_APPROVAL_UNVERIFIED; catalog, host config and transport are UNVERIFIED. The current thread does not expose the dedicated r03-qa connection. It exposes sgd-maker-r10-human-qa transaction tools with prompt-required approval, but those target the separate r03-dialogue fixture and r10-06 staging; preview scope does not include LAB adapters. LAB-A/B/C/D/H/I remain outside QA_AUTOMATIC. No transaction or LCF write was performed in this revalidation.",
   "qa_host_revalidation": {
     "date": "2026-12-31",
     "connection": "sgd-maker-r03-qa",
@@ -186,7 +186,7 @@
       "project_revision": "sha256:abc721f3bb66678c0aa2b372b5f418f1836e28f1b05a2e0f5700d66e0b3a031f",
       "snapshot_consistent": true,
       "write_gate": "READ_ONLY; distinct from dedicated md09-02-labs QA fixture",
-      "evidence": "Current thread exposed only the r10-human-qa project_inspect tool; its project identity differs from the configured r03-qa disposable fixture. This does not verify the dedicated QA host or its effective approval. MCP map_list returned the picture tutorial root and three non-battle maps; this fixture cannot provide the RPG_RT battle HUD comparison.",
+      "evidence": "Current tool inventory includes the r10-human-qa transactor (not just project_inspect); its server scope is the separate r03-dialogue disposable fixture with r10-06 staging. Its preview covers dialogue/NPC/actor rename/actor create/skill create and does not announce the MD09 adapter operations. Its transaction methods require a new per-call Codex prompt. This does not verify or authorize the configured md09-02-labs r03-qa host; doctor mcp-qa reports no matching process and effective host approval unverified. No preview/stage/apply/recovery/undo was called.",
       "maps": [
         {
           "id": 0,
