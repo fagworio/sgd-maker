@@ -53,7 +53,8 @@
     "md09_static_composite_eligibility_fallback": "PASS (host regression covers matching compiled troop, absent compositor, troop/count mismatch, invalid member count, inactive/dead enemy, enemy-attack lunge boundary at timer 30/31, and actor-attack/skill cases. Static enemy composite stays disabled for dead/inactive or lunging enemies.)",
     "md09_static_composite_sgdk_qa_build": "PASS (QA_AUTODEMO=1 QA_OVERLAY=1 QA_AUTODEMO_SKILL_SLOT=8 QA_PIXEL_PLANE=1; no warnings; QA ROM SHA-256 e97aef75c03b7ef309591c6cd9a737e706da3608e073d7b2249ee1b657b08920)",
     "md09_static_composite_production_build": "PASS (QA flags off; no warnings; production ROM SHA-256 5a47992704108502e84951abc9c574d938ffe873383a85a1512733159f489c34)",
-    "md09_static_composite_postchange_blastem_replay": "NOT_RUN (the extracted eligibility gate is behavior-preserving by code path and host tests, but no BlastEm capture was made after this change; current worktree out/rom.bin was restored to its previous QA hash 504cdc36d06892d084828e189b5b1ddba15fc5d4e21e3194e7d802b3e10ce738)"
+    "md09_static_composite_postchange_blastem_replay": "NOT_RUN (the extracted eligibility gate is behavior-preserving by code path and host tests, but no BlastEm capture was made after this change; current worktree out/rom.bin was restored to its previous QA hash 504cdc36d06892d084828e189b5b1ddba15fc5d4e21e3194e7d802b3e10ce738)",
+    "md09_sparse_clear_post_change_replay": "PASS (post-change BlastEm QA smoke: Poison ROM a76147cab3dea8134d16d474a61ea8c55ed2e49abb8a6a041532def14ce54f5e at t=8s AN24 F16 R1 E0 and t=26s AN:NONE R0 E0; Pollen ROM c34229efdc64b11cfb2d034265d4fccbdc6cef8a0792ab130286cd8cfe3b40d4 at t=8s AN26 F7 R1 E0 and t=26s AN:NONE R0 E0. Captures were visually inspected. This verifies active/terminal frames after redundant-clear removal, not every tick, pixel parity with RPG_RT, or physical 68000/VBlank cost.)"
   },
   "captures": {
     "md09-blastem-s33-timeline-board.png": "73843943146cb48a99d9c7cbeb0bf0db53defcfc119b5b65c06ca5d662d96579",
@@ -68,6 +69,10 @@
     "md09-flash-fixed-t8.png": "fe0332961399e9de0cb0e8245bd8407209a1e00696a9451b901019e711f16903 (QA ROM ec84ca5ca810c0586fe420ded6211c11eae80993f2108929eb7cb8914f7d1bb0; 1024x896; AN24 F6)",
     "md09-poison-end-t26.png": "77a297c40fa6bffac6c5a6c762d1095b973435f895fe78756d1309b01f418435 (latest sparse-compositor QA ROM ed3ca0a873db9a4bb5fdc3d570b97259f05969c9c102bd65091e5c2bf0457776; t=26s AN:NONE, no scanline budget failure)",
     "md09-pollen-full-t8.png": "83feea5bbf566e33145e35064edf74c6ad8a86f3352d17fd520ef84bbf77afa5 (sparse-compositor QA ROM 73839769bf238dafa10591a0f417e3f0a4c83e528d23d7cdd7eba4afd21d542d; AN26 F7, flash active)",
-    "md09-pollen-full-t26.png": "01bdbfdd6da9041d5d728eff37a40ff2ff265cce665b0bb6607e5fdfc4cc61fa (sparse-compositor QA ROM 73839769bf238dafa10591a0f417e3f0a4c83e528d23d7cdd7eba4afd21d542d; AN:NONE, no scanline budget failure)"
+    "md09-pollen-full-t26.png": "01bdbfdd6da9041d5d728eff37a40ff2ff265cce665b0bb6607e5fdfc4cc61fa (sparse-compositor QA ROM 73839769bf238dafa10591a0f417e3f0a4c83e528d23d7cdd7eba4afd21d542d; AN:NONE, no scanline budget failure)",
+    "md09-sparse-clear-poison-t8.png": "8c28ce048e700a5a2a531711e0798fa7ca3fa464e1c534a7cd6ec8475d06ede4",
+    "md09-sparse-clear-poison-t26.png": "0a0b36fb6c51c831f8d35d8f5b052e49eef96ec62ca62242e6e536b800305b1c",
+    "md09-sparse-clear-pollen-t8.png": "8fe8c10c562e8fa13a1661bee94519bac4462c53f422ae8c2756758100423858",
+    "md09-sparse-clear-pollen-t26.png": "c75f8e04c5561c522c41c761c5640046b320632060468061de04ac82dbf09462"
   }
 }
