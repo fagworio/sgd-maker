@@ -830,6 +830,7 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 ### Auditoria de HUD e menu de batalha (nova evidência, 2026-12-31)
 
 - A captura do usuário sugere possível sobreposição da animação na HUD e áreas pretas onde se espera ver backdrop; essas observações ainda precisam de referência pareada no RPG Maker 2003. O menu de batalha também permanece `MENU.09=PARTIAL`.
+- No perfil Poison baseline/candidata, as duas builds tinham 19 frames compostos e maior offset `0x12` no ponto de captura, mas diferiram em 84 pixels localizados nas partículas. Os contadores não identificam a fase temporal dessas partículas; isso não confirma regressão nem paridade visual.
 - A tentativa com o editor oficial abriu sem projeto. O fixture QA disponível é um tutorial por imagens e não ofereceu rota de batalha identificada; não foi executado Test Play de batalha nem escrita LCF.
 - Gate de saída: repetir mesmo estado/skill/alvo em RPG_RT/Test Play e BlastEm; comparar pixels/ordem da HUD, backdrop/viewport e menu. Só então classificar/corrigir bugs e atualizar o status do menu.
 

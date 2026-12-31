@@ -2757,6 +2757,13 @@ O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (P
 - Capturas baseline/candidata em t8 e t26 ficaram pixel a pixel idênticas. SHA t8 `7a297baf9653480f66dba4aaba87cf3bdea80be45c92fdf3a66d84e9edcace8d`; t26 `f042f88c9c3f117da40d98abb7289ed0559cdbb825c4a29efe1f87ae4dd5f6da`. O perfil mede o render integrado no BlastEm neste workload; não mede CPU física, VBlank/DMA, todo estado de batalha nem paridade RPG_RT. `QA_PIXEL_PLANE` segue opt-in.
 - Atualizei `MD09_TEST_GATE_REPORT.json`; `cargo test`/build não mudaram com esta entrada de evidência. A/HUD/menu e LABs mantêm os status anteriores.
 
+## 2026-12-31 — sincronização de contadores na comparação Poison
+
+- Na comparação baseline/candidata da build slot 8, interrompi ambas na entrada de `battle_scene_step_frame` (baseline `0x2210c`, candidata `0x21f34`) e li `md09_debug_max_frame`/`md09_debug_rendered_frames` em `0xe0ffd0e6`/`0xe0ffd0e8` pelo debugger BlastEm. No passo 20, ambas registram 19 frames compostos e maior offset `0x12`.
+- Apesar dos contadores alinhados, os PNGs 800×600 diferem em 84 pixels, todos dentro da região `(447,316)-(461,338)` das partículas. Baseline SHA-256 `5a413890e1bbca515481488f8efb645f847ea74e10886fb3ec5222ae9a66fbd7`; candidata `bb36e4b956e5f4956d12daaf1fbe6ccc51b6f04ce0210ae87704c18cca01c32f`; soma absoluta das diferenças RGB `11.536`.
+- Esse contador prova o mesmo número de frames compostos e offset máximo, não o mesmo estado temporal das partículas ou igualdade do framebuffer. Portanto não classificar a diferença como regressão nem como paridade; falta localizar a fase do efeito no estado determinístico do runtime e repetir a comparação. O perfil de performance e a validação Pollen anteriores não mudam.
+- A observação do proprietário segue registrada separadamente: comparar animação sobre/atrás da HUD, áreas pretas versus backdrop e acabamento do menu com o mesmo estado em RPG Maker 2003/Test Play; `MENU.09=PARTIAL`. A imagem isolada continua sem provar bug.
+
 ## 2026-12-31 — limite sintético do empacotamento SAT e observações de HUD
 
 - Em `runtime_modules_test.c`, acrescentei um caso sintético de célula 12×12 inteiramente opaca, PAL2, sem flips: o helper empacota nove blocos 4×4 cobrindo os 144 tiles. O teste prova a capacidade ideal do helper; não mede o agrupamento efetivo de Poison/Pollen nem o número final de entradas SAT.
