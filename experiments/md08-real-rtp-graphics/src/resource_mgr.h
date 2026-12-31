@@ -194,6 +194,10 @@ u8 resource_load_md09_frame_tiles(
     u16 animation_id,
     u16 frame_offset
 );
+#if !defined(MD08_RUNTIME_HOST_TEST) && defined(QA_PIXEL_PLANE)
+/* Scratch after the decompressed active atlas, safe until a different atlas is loaded. */
+u8 *resource_md09_atlas_composite_scratch(u16 *tile_capacity);
+#endif
 #ifdef QA_AUTODEMO
 u8 resource_md09_debug_stage(void);
 u16 resource_md09_debug_tile_count(void);

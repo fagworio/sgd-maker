@@ -1,6 +1,6 @@
 {
   "schema_version": "sgd.md09_test_gate_report.v1",
-  "date": "2026-12-30",
+  "date": "2026-12-31",
   "gates": {
     "cargo_fmt_workspace": "PASS",
     "cargo_clippy_workspace_deny_warnings": "PASS",
@@ -11,8 +11,8 @@
     "md09_transform_variant_clean_rom_build": "PASS (production ROM 3407872 bytes, SGDK sizebnd passed, repeat builds byte-identical, SHA-256 408e068cbf5116171f7127ae786403747a0ea151645e9222b5795fea91323d46; no QA_OVERLAY/QA_AUTODEMO strings)",
     "md09_transform_variant_physical_rom_budget": "Measured build passed; target hardware/mapper ceiling is not declared or physically validated.",
     "md09_transform_variant_high_index_blastem": "PASS (isolated QA harness, animation 140 Deep Freeze max referenced variant tile 13858; QA ROM SHA-256 bc97202e9ac44aa20aa083233973f90c3fe36f44d1b62d76cf0788ea83c68b5c; captures t0..t4 in docs/MD09_TRANSFORM_BUDGET_EVIDENCE.json)",
-    "md09_poison_breath_current_manifest": "FAIL (reproduced in BlastEm; animation 24 fails at frame 2 with E4=MD09_ERR_SAT_BUDGET across 3 target instances; evidence/capture hashes in MD09_TRANSFORM_BUDGET_EVIDENCE.json)",
-    "md09_live_qa_host": "BLOCKED (doctor mcp-qa: process_count=0, HOST_APPROVAL_UNVERIFIED; no writes attempted)",
+    "md09_poison_breath_current_manifest": "IN_PROGRESS (corrected QA candidate sampled through Animation 24 frame 27 and AN:NONE; overlay at t=26 s reports R0 E0 M29 N30 P2 and no scanline budget failure, with battlers/background visible. This does not establish pixel parity, every-frame scanline proof, VBlank/68000 cost, lunge/death, Pollen or Battle2.)",
+    "md09_live_qa_host": "BLOCKED (read-only doctor rerun 2026-12-31: process_count=0 / NO_MATCHING_PROCESS, HOST_APPROVAL_UNVERIFIED; active catalog, host config and transport UNVERIFIED; no LCF writes attempted)",
     "md_battle_clippy_and_tests": "PASS (10/10 + 3/3)",
     "md_ir_tests": "PASS (18/18 + 2/2 + 2/2)",
     "all_7_integration_crates_clippy_and_tests": "PASS (md-ir, md-gfx, md-map, md-event, md-battle, md-audio, md-assets)",
@@ -37,7 +37,18 @@
     },
     "remote_github_ci_389": "PASS (https://github.com/fagworio/sgd-maker/actions/runs/52770771993 — commit 20c3349)",
     "codex_local_mcp_qa_p0_and_labs_efgj": "PASS (tx-8ae02397 P0.3, tx-c3269108 LAB-E, tx-75b9789f/tx-12450fd3 LAB-F, tx-2ae2fa98 LAB-G, LAB-J fail-closed)",
-    "git_diff_check": "PASS"
+    "git_diff_check": "PASS",
+    "md09_vdp_composite_frame_reference_test": "PASS (make test TEST_OUT_DIR=/tmp/md09-vdp-r4-tests; independent host raster checks clipping, transparency, flips, overlap, palette split and compacted refs; Python 7+4+3 also passed)",
+    "md09_vdp_paired_blastem_capture": "PARTIAL (candidate before/after flash-palette fix captured at 8s, same AN24 F6 overlay and 1024x896 runner geometry: old PNG /tmp/md09-vdp-r4-candidate-t8.png sha256=d4ecc23a91ae9c991fbcc8597b2c5d1e022253a003869c83cfd14f2ea793d882; fixed PNG experiments/md08-real-rtp-graphics/out/captures/md09-flash-fixed-t8.png sha256=fe0332961399e9de0cb0e8245bd8407209a1e00696a9451b901019e711f16903. The fixed capture restores background color and keeps the target flash green. Not an RPG_RT comparison or full compositor parity proof.)",
+    "md09_poison_flash_timing": "PARTIAL (Animation 24 frame 1 screen white flash RGB 31/31/31 power 31; frame 5 target green/blue RGB 0/31/10 power 31. Rebuilt candidate at F6 restores palettes outside the target mask; duration/concurrent timing semantics still require RPG_RT comparison.)",
+    "md09_battle2_real_asset": "NOT_RUN (QA fixture and installed RTP Battle2 directories are present but empty; synthetic 640x640/5x5 compiler test covers geometry only)",
+    "md09_vdp_flash_palette_regression": "PASS (host regression for screen-to-target palette reset; make test passed, SGDK release and QA builds compiled; BlastEm capture at AN24 F6 visibly restores the unmasked background palette.)",
+    "md09_poison_full_candidate_replay": "PASS (BlastEm QA replay of Animation 24 reached AN:NONE after 30 recorded render calls, max frame offset 29; final t=26s screenshot shows battlers/background and FAIL Y0 B0/0 E0/0. Timeline captures are samples, not pixel-parity proof.)",
+    "md09_pollen_full_candidate_replay": "PASS (QA slot 10 / Animation 26; BlastEm at t=8s shows F6 R1 E0 M6 N7 P0 during screen flash; t=26s shows AN:NONE R0 E0 M22 N23 P0, battlers/background visible, no budget failure. Candidate replay only; not RPG_RT pixel parity.)",
+    "md09_rpg2003_hud_backdrop_menu_reference": "NOT_RUN (official editor opened without a project; available R03 QA fixture is picture-tutorial oriented and no battle route was identified. User screenshot records suspected HUD animation overlap, black bars/backdrop visibility and incomplete battle menu. Requires paired RPG_RT Test Play vs BlastEm captures; no LCF changes made.)",
+    "md09_vdp_sparse_hash_compaction": "PASS (host collision/dedupe/palette alias test; make test passed; SGDK QA build SHA-256 ed3ca0a873db9a4bb5fdc3d570b97259f05969c9c102bd65091e5c2bf0457776 and production build SHA-256 6272a90b29db24bfef1da47c471deb18191ceb551cb7138180e1c3f8d1891e24 passed without warnings; BlastEm AN24 F6 capture SHA-256 fe0332961399e9de0cb0e8245bd8407209a1e00696a9451b901019e711f16903 matches prior pixels. Runtime cycles/VBlank/DMA are not measured; QA_PIXEL_PLANE remains opt-in.)",
+    "md09_vdp_sparse_full_replays": "PASS (updated QA compositor build: Poison slot 8 ROM SHA-256 ed3ca0a873db9a4bb5fdc3d570b97259f05969c9c102bd65091e5c2bf0457776; t=26s AN:NONE image SHA-256 77a297c40fa6bffac6c5a6c762d1095b973435f895fe78756d1309b01f418435. Pollen slot 10 ROM SHA-256 73839769bf238dafa10591a0f417e3f0a4c83e528d23d7cdd7eba4afd21d542d; t=8s F7 image SHA-256 83feea5bbf566e33145e35064edf74c6ad8a86f3352d17fd520ef84bbf77afa5; t=26s AN:NONE image SHA-256 01bdbfdd6da9041d5d728eff37a40ff2ff265cce665b0bb6607e5fdfc4cc61fa. Candidate replay only; no RPG_RT parity or physical cycle proof.)",
+    "md09_dedicated_qa_stdio_preflight": "PASS (configured clean QA fixture accepted by local server; initialize, tools/list=25, and read-only project_inspect succeeded with snapshot_consistent=true; transaction tools advertised. This does not verify Codex App Server reload, active catalog/transport, or effective host approval; no mutation.)"
   },
   "captures": {
     "md09-blastem-s33-timeline-board.png": "73843943146cb48a99d9c7cbeb0bf0db53defcfc119b5b65c06ca5d662d96579",
@@ -48,6 +59,10 @@
     "md09-blastem-prod-full.png": "c478f744658638cf54b3032c1d64a0f00ff5063fe02ecb4be79627d6b317a319",
     "md09-blastem-battle-full.png": "81cde896fa865cff41724b0a2393125fd92f44e5e334c11fa4dae5b020b8e297",
     "MD09_BATTLE_UI_DIFF_BOARD.png": "b0fa1e5c6ca655dc11553aec6650bc7f78bedd86a1456ca2082ebf3b12ffa2a9",
-    "MD09_BATTLE_UI_MD.mp4": "1425ec805d7ce27f3a7a841753b79358a610995ef1b28b5a5bba75b40a4dafa5"
+    "MD09_BATTLE_UI_MD.mp4": "1425ec805d7ce27f3a7a841753b79358a610995ef1b28b5a5bba75b40a4dafa5",
+    "md09-flash-fixed-t8.png": "fe0332961399e9de0cb0e8245bd8407209a1e00696a9451b901019e711f16903 (QA ROM ec84ca5ca810c0586fe420ded6211c11eae80993f2108929eb7cb8914f7d1bb0; 1024x896; AN24 F6)",
+    "md09-poison-end-t26.png": "77a297c40fa6bffac6c5a6c762d1095b973435f895fe78756d1309b01f418435 (latest sparse-compositor QA ROM ed3ca0a873db9a4bb5fdc3d570b97259f05969c9c102bd65091e5c2bf0457776; t=26s AN:NONE, no scanline budget failure)",
+    "md09-pollen-full-t8.png": "83feea5bbf566e33145e35064edf74c6ad8a86f3352d17fd520ef84bbf77afa5 (sparse-compositor QA ROM 73839769bf238dafa10591a0f417e3f0a4c83e528d23d7cdd7eba4afd21d542d; AN26 F7, flash active)",
+    "md09-pollen-full-t26.png": "01bdbfdd6da9041d5d728eff37a40ff2ff265cce665b0bb6607e5fdfc4cc61fa (sparse-compositor QA ROM 73839769bf238dafa10591a0f417e3f0a4c83e528d23d7cdd7eba4afd21d542d; AN:NONE, no scanline budget failure)"
   }
 }

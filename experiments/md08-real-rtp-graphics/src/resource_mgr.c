@@ -906,6 +906,19 @@ u8 resource_load_md09_frame_tiles(
 #endif
 }
 
+#if !defined(MD08_RUNTIME_HOST_TEST) && defined(QA_PIXEL_PLANE)
+u8 *resource_md09_atlas_composite_scratch(u16 *tile_capacity) {
+    if (!tile_capacity || md09_cached_atlas_index >= MD09_ATLAS_COUNT) return NULL;
+    const Md09AtlasSpec *atlas = &md09_atlases[md09_cached_atlas_index];
+    if (atlas->tile_raw_bytes > sizeof(md09_cached_tiles)
+        || atlas->tile_raw_bytes % MD_VRAM_TILE_BYTES != 0u) return NULL;
+    u32 available_bytes = (u32)sizeof(md09_cached_tiles) - atlas->tile_raw_bytes;
+    *tile_capacity = (u16)(available_bytes / MD_VRAM_TILE_BYTES);
+    if (*tile_capacity == 0u) return NULL;
+    return &md09_cached_tiles[atlas->tile_raw_bytes];
+}
+#endif
+
 u8 resource_md09_uploaded_source_tile(
     u16 source_tile_index,
     u16 vram_base,

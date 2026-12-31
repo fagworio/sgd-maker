@@ -1,7 +1,7 @@
 {
   "schema_version": "sgd.md09_lab_results.v1",
   "date": "2026-12-30",
-  "qa_host_status": "CURRENT SESSION BLOCKED: cargo run -p sgd-maker -- doctor mcp-qa exited 1; mcp_processes.process_count=0, overall_status=HOST_APPROVAL_UNVERIFIED, and active catalog/host config/transport are UNVERIFIED. The config declares sgd-maker-r03-qa and qa_automatic flags, but this does not prove host policy approval or a connected server.",
+  "qa_host_status": "Dedicated QA config was repointed to the marked md09-02-labs disposable fixture and its separate staging root; stale R07 encoding-evidence argument removed. A direct local MCP stdio preflight initialized, listed 25 tools (all seven transaction tools present), and project_inspect confirmed project_id sha256:80cff76736814cc706a5c437752a3c6525efeadc35eb0817b572e1d20b719089, revision sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5, snapshot_consistent=true. This was not the Codex App Server: process_count remains 0, active catalog/transport/effective approval are UNVERIFIED. Tool approval_mode=approve remains configured. No proposal/stage/apply/readback/undo or LCF write was performed.",
   "qa_minimal_transaction": {
     "status": "PASS",
     "transaction_id": "tx-8ae02397f2d582f922af0605",

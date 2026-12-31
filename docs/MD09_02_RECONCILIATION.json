@@ -4,7 +4,7 @@
   "baseline_commit": "b9c6440852e33fea5fe1e44d73e02720b341c867",
   "branch": "feat/md09-vdp-resume",
   "worktree": "/home/joaofagner/workfolder/sgd-maker-md09-vdp-resume",
-  "qa_host_write_capability": "HOST_APPROVAL_UNVERIFIED (doctor mcp-qa: process_count=0; active catalog, host config, transport, and effective host policy remain UNVERIFIED)",
+  "qa_host_write_capability": "Direct local MCP stdio initialize/tools-list/project_inspect verified against the marked md09-02-labs fixture; Codex App Server connection still not reloaded/observed (process_count=0, active catalog/transport/effective approval UNVERIFIED). No transaction performed.",
   "tools_verified": {
     "wine": "/usr/bin/wine",
     "xdotool": "/usr/bin/xdotool",
@@ -132,11 +132,56 @@
           "capture": "experiments/md08-real-rtp-graphics/out/captures/md09-poison-anchor-palette-trace-20261231.png",
           "capture_sha256": "ed652cb9e5d708a87b0c12ae055604f811f3dd1f5526c322787e189afb2befb2",
           "scanline_y": 104,
-          "target_anchor_y_px_after_layout": [108, 108, 80],
-          "base_palette_indices_at_scanline": [2, 2, 2, 2, 2, 2, 2, 2, 1, 1],
-          "effect_palette_indices_at_scanline": [2, 2, 2, 2, 2, 2, 2, 2, 2],
-          "placement_x_px": [156, 164, 196, 68, 76, 108, 84, 100, 132],
-          "placement_width_tiles": [1, 4, 1, 1, 4, 1, 2, 4, 2],
+          "target_anchor_y_px_after_layout": [
+            108,
+            108,
+            80
+          ],
+          "base_palette_indices_at_scanline": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            1,
+            1
+          ],
+          "effect_palette_indices_at_scanline": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "placement_x_px": [
+            156,
+            164,
+            196,
+            68,
+            76,
+            108,
+            84,
+            100,
+            132
+          ],
+          "placement_width_tiles": [
+            1,
+            4,
+            1,
+            1,
+            4,
+            1,
+            2,
+            4,
+            2
+          ],
           "disposition": "The prior seven-placement static model omitted md08_layout_enemies vertical clamping. With the authored member at y=120 and its 72 px sprite constrained to a 144 px field, its effective center is y=108. The corrected block reconstruction matches the nine runtime placements and all are PAL2. Source instrumentation was reverted; a clean QA rebuild reproduced the baseline ROM sha256 7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b020e96ee. This proves placement/palette mapping, not pixel-exact composition."
         },
         "poison_x_position_trace": {
@@ -145,7 +190,17 @@
           "capture": "experiments/md08-real-rtp-graphics/out/captures/md09-poison-x-position-trace-20261231.png",
           "capture_sha256": "d94302175fcb4dbeb2a47f6916a06cce43abdeaea7ec6541af8dac927e23be5a",
           "x_encoding": "Each printed hexadecimal value is x_px / 4",
-          "placement_x_px": [156, 164, 196, 68, 76, 108, 84, 100, 132]
+          "placement_x_px": [
+            156,
+            164,
+            196,
+            68,
+            76,
+            108,
+            84,
+            100,
+            132
+          ]
         },
         "qa_placement_trace_attempt": {
           "status": "REJECTED_BLACK_CAPTURE",
@@ -260,7 +315,7 @@
       "id": "LAB-A..K",
       "component": "editor_lossless_roundtrip",
       "status": "PARTIAL",
-      "next_action": "E/F/G/J retain historical PASS receipts and K has compiler-negative evidence; A/B/C/D/H/I adapters are implemented but still need authorized live apply/readback/undo. LAB-D sequence adapter has static test evidence only. The dedicated QA MCP host is currently unavailable."
+      "next_action": "E/F/G/J retain historical PASS receipts and K has compiler-negative evidence; A/B/C/D/H/I adapters are implemented but still need authorized live apply/readback/undo. Dedicated QA config now points to the marked md09-02-labs fixture and local stdio initialize/tools/list succeeded, but App Server has not exposed the connection and effective approval is UNVERIFIED. LAB-D remains outside the QA_AUTOMATIC allowlist."
     },
     {
       "id": "LAB-D",

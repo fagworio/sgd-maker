@@ -744,3 +744,79 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - O modelo anterior de sete placements esqueceu o clamp do `md08_layout_enemies`: o membro do troop 2 em y=120, sprite de 72 px, campo de 144 px, vira anchor runtime y=108. Anchors medidos `(132,108),(44,108),(68,80)` fazem a reconstrução dos nove placements em y=104 coincidir com o trace BlastEm. Os nove placements de efeito e oito de inimigo na faixa são PAL2; dois placements do ator são PAL1. Capturas/hashes e as tuples estão em DEVLOG, handoff e `MD09_02_RECONCILIATION.json`.
 - A união PAL2 geométrica segue 188 px (192 tile-rounded), 240 px incluindo o ator, com candidato de 9 entries na linha. Não é compositor nem `PASS`: implementar pixel-a-pixel, verificar opacidade/ordem/flip, SAT/VRAM/DMA e replay Poison/Pollen/lunge/morte.
 - Adicionado teste de layout para os anchors `[108,108,80]`. Runtime C/Python passou; rebuild QA sem sonda voltou ao ROM conhecido. Host QA continua sem processo (`process_count=0`, `HOST_APPROVAL_UNVERIFIED`), sem transação LCF; LAB-A/B/C/D/H/I permanecem sem homologação. HUD/backdrop e `MENU.09=PARTIAL` aguardam referência pareada. MD09.02 segue `IN_PROGRESS`.
+
+### MD09.02 — núcleo pixel PAL2 atrás de flag QA (2026-12-31)
+
+- Implementado núcleo `Md09CompositePlane` com clipping, transparência, flips, prioridade da primeira entrada SAT, rejeição de paleta mista e limite explícito de saída; testes host passaram. Integração BG_A e scratch do atlas só entram com `QA_PIXEL_PLANE=1`.
+- As builds padrão/QA e experimental compilaram (`25d1596f722307e0db87cd0bb925d93356949479990600f5a9a85849203fb118`, `eb115172650aa9ba35d77cf5f7bdda652c4fde296bcf86d7845be45a09d6d7bb`). A captura do runner isolado não é utilizável: também deixou preta uma ROM de controle conhecida; portanto nenhum hash representa prova de pixels, ganho de SAT ou orçamento. Causa do runner pendente.
+- A1/A2 seguem `IN_PROGRESS`; Poison continua fail-closed. Bloqueiam homologação: runner/captura válida, igualdade pixel a pixel, ordem e paleta com fontes efetivas, SAT/scanline/VRAM/DMA e replay Poison/Pollen/lunge/morte. LABs e adapters sem nova homologação/transação LCF. HUD e `MENU.09=PARTIAL` seguem auditorias próprias.
+- Consulta ao manual RM2k3: há animação de batalha com alvo único/grupo e opção `Screen`; layout A mantém as janelas opacas. O texto consultado não esclarece a ordem da animação de skill interna contra a HUD. A comparação no editor/Test Play permanece gate; ver registro e referência no DEVLOG.
+- Auditoria de prioridade: a flag `QA_PIXEL_PLANE` pode retirar as células de animação da SAT, deixando na linha Poison só os sprites base; não é necessário misturar os pixels da base para aliviar o teto SAT. O código atual usa priority=1 para animação e BG_A e priority=0 para inimigos/atores; o manual VDP dá precedência a BG_A high sobre sprites low. Isso torna a hipótese plausível, mas não prova equivalência, interação com high-priority sprites/HUD, conflitos de paleta nem VRAM/DMA. Não avançar A1/A2 sem captura válida e replay.
+- Gate relido: fixture `r10-human-qa` está íntegra, mas sua ferramenta de preview não anuncia as operações MD09; `doctor mcp-qa` reporta `process_count=0` e `HOST_APPROVAL_UNVERIFIED`. Nenhum adapter/LAB foi promovido nesta rodada.
+
+### MD09.02 — captura de runner e diagnóstico PAL (2026-12-31)
+
+- Correção de status: o runner isolado foi recuperado. Controle conhecida e candidata geram quadros visíveis; não usar a nota anterior de captura preta como estado atual. Controle SHA `442ff0245ee2fda64cff5ab38f510b41e935ef01dc2b213c1408f889dc5c114f`; captura `/tmp/md09-vdp-control.png` SHA `d4ada4a2485cbad246b3a2ccb56030c701ec8cd5f687eeaa8d5b22713d1314fd`.
+- Candidata QA build SHA `bb986848b19321a393f2d933e3a71194ff0a6514022dde2ab977731c16054f92`, captura `/tmp/md09-vdp-candidate3.png` SHA `1aac7f06f7e4834837f808e6c3166bdfe33a6b095a352b5e7c6875cf22cff20f`. O compositor falhou fechado por conflito de paleta no tile 0, PAL0→PAL1 (`X2C0>1`), e o renderer de sprites antigo continuou; sem PASS de otimização.
+- Registrar a auditoria HUD/menu como escopo separado: comparar animação de skill sobre HUD, barras pretas/backdrop e conclusão do menu de batalha com o mesmo estado no RPG Maker 2003/Test Play. `MENU.09=PARTIAL`; sem comparação pareada, a imagem não confirma bug.
+- Continuação técnica: resolver representação mista de paletas com ordem e transparência exatas ou manter fallback; pixels contra controle, SAT/scanline, VRAM/DMA/VBlank, custo no 68000, replay completo. Gate de adapters/QA e estados LABs não muda.
+
+### MD09.02 — composição de duas paletas em runtime QA (2026-12-31)
+
+- O WIP agora preserva ownership de pixels de duas paletas por tile/célula, grava a paleta mais frequente em BG_A e desenha pixels disjuntos da segunda paleta como sprites; terceira paleta na mesma célula falha fechado. Tile patterns iguais são deduplicados antes do orçamento DMA/VRAM.
+- Testes C e Python 7+4+3 passaram (`/tmp/md09-multipalette-compositor-tests-final`). Build experimental SHA `504cdc36d06892d084828e189b5b1ddba15fc5d4e21e3194e7d802b3e10ce738`; baseline QA sem plano SHA `e51db392037057623e68ed40c9c12f5e9379b7db8966e54a356338d4c3608584`.
+- Evidência overlay: no F4, baseline tinha `B36 E27 T36 P0`, falha na linha y=104 (`B10/176 E9/160`) e rejeitou efeitos; candidato teve `B36 E17 T53 P82` sem erro. Em F17 candidato `B36 E1 T37 P12` e tela voltou à paleta normal. Capturas/hashes em DEVLOG e handoff.
+- F4 candidata mostra o flash/animação em cores muito claras/verde. Sem RPG_RT/Test Play pareado não declarar parity; o baseline estava fail-closed, portanto não é referência visual do efeito. Medir frames e ciclo 68000/VBlank com replay real.
+- Stack do linker nesta build: 10.702 bytes do fim BSS ao topo; baseline: 15.212 bytes. Monitorar o delta em target.
+- Workspace: fmt check, Clippy com warnings fatais e cargo tests passaram (436 passed, 7 ignored, 0 failed); `make test` C/runtime e Python 7+4+3 passou. Sem gate de editor, não homologar.
+- `make build` sem flags QA passou, SHA `91bfb61464f3a7800295bcb18cb45eff1eea46a53458d46b3c6731077d7625da`; a saída local ao fim da rodada foi restaurada para a ROM QA experimental do candidato.
+- Sem alteração de status LAB: adapters A/B/C/D/H/I sem apply/readback/undo; `doctor mcp-qa` segue sem processo e sem host policy/config/catalog/transport verificados. Não registrar PASS. HUD/backdrop e menu de batalha permanecem tarefa de comparação pareada.
+
+### MD09.02 — cobertura raster host do compositor (2026-12-31)
+
+- Teste de referência pixel a pixel ligado à suíte runtime: clipping, paletas, transparência, flip H/V, overlap e reconstrução dos refs compactados. `make test TEST_OUT_DIR=/tmp/md09-multipalette-reference-tests` passou, incluindo C e Python 7+4+3.
+- Gate permanece `IN_PROGRESS`: teste host não prova saída visual em RPG_RT/BlastEm nem orçamento temporal/VRAM/DMA. Adapters e LABs sem homologação transacional; comparação HUD/backdrop e conclusão do menu continuam abertas.
+
+### MD09.02 — controle temporal e estado do host QA (2026-12-31)
+
+- Par de capturas BlastEm a 8 s confirma baseline fail-closed (`B36 E27 T36 P0`, `S19/336`, `AN:NONE`) e execução da candidata (`AN24 F6`, `E0`, flash claro/esverdeado). Como não são o mesmo frame, não certifica paridade; falta referência RPG_RT/Test Play e medição integrada de CPU/VDP.
+- `doctor mcp-qa` read-only atual: `process_count=0` / `NO_MATCHING_PROCESS`, `HOST_APPROVAL_UNVERIFIED`, catálogo/configuração/transporte `UNVERIFIED`. Nenhuma transação LCF; LAB-A/B/C/D/H/I sem homologação. MD09.02 continua `IN_PROGRESS`.
+
+### MD09.02 — Poison flash sequence e fixture Battle2 (2026-12-31)
+
+- Animation 24 contém flash global branco no frame 1 seguido por flash verde/azulado de alvo no frame 5. A imagem candidata F6 pode refletir a troca de mask durante a janela anterior de 11 frames; sem referência RPG_RT, isso continua hipótese de prioridade/duração de flash. A paridade de composição permanece aberta.
+- As pastas Battle2 da fixture e do RTP estão vazias. O teste sintético valida a geometria/stride 640×640, mas nenhum Battle2 real passou por runtime. Manter `ANIM.07=PARTIAL` e MD09.02 `IN_PROGRESS`.
+### MD09.02 — correção candidata de flash screen→target (2026-12-31)
+
+- Runtime C recompõe as quatro paletas da base em cada tick e aplica somente o palette mask ativo. Evita paletas fora do escopo alvo manterem o flash global anterior. `make test` e build QA passaram. BlastEm, ROM `ec84ca5ca810c0586fe420ded6211c11eae80993f2108929eb7cb8914f7d1bb0`, captura `md09-flash-fixed-t8.png` SHA-256 `fe0332961399e9de0cb0e8245bd8407209a1e00696a9451b901019e711f16903`: no frame `AN24 F6`, fundo normal, flash de alvo verde nos inimigos. A candidata anterior no mesmo frame tinha fundo lavado.
+- Evidência restringe a correção ao vazamento de paleta no BlastEm; falta comparar temporização/concorrência com RPG Maker 2003 Test Play e aferir VBlank/DMA. Doctor QA continua sem processo/aprovação; não houve transação LCF. Manter A1/A2 e MD09.02 `IN_PROGRESS`; HUD/backdrop e `MENU.09=PARTIAL` seguem em aberto. `cargo fmt --all -- --check`, Clippy e testes do workspace passaram, com dois testes opcionais que requerem LDB externa ignorados.
+
+### MD09.02 — replay Poison candidato observado até AN:NONE (2026-12-31)
+
+- No QA BlastEm da ROM `ec84ca5ca810c0586fe420ded6211c11eae80993f2108929eb7cb8914f7d1bb0`, amostras chegam a `AN24 F27`; captura t=26 s encerra em `AN:NONE R0 E0 M29 N30 P2`, sem erro de orçamento, com battlefield/battlers visíveis. A HUD ficou sem pixels de animação nas amostras inspecionadas.
+- Isso fecha apenas o replay candidato registrado para Poison; `N30/M29` e amostras não comprovam igualdade de pixels, ciclo VDP/68000 ou comportamento idêntico ao RPG Maker 2003. A captura transitória escura se recuperou e continua sem causa comprovada. A1/A2 e MD09.02 ficam `IN_PROGRESS`; comparação RPG_RT, Pollen, Battle2 real, lunge/morte, LABs e `MENU.09=PARTIAL` permanecem abertos.
+
+### MD09.02 — Pollen replay candidato completo (2026-12-31)
+
+- Slot QA 10 (Animation 26): ROM `e66eb6935c4f8b5341eefc62b5b27f3514c354bc069380e2940f1edd8d1b576f`; t=8 s `AN26 F6 R1 E0 M6 N7 P0` durante flash global; t=26 s `AN:NONE R0 E0 M22 N23 P0`, fundo/battlers visíveis, sem falha de orçamento. Capturas: `md09-pollen-full-t8.png` (`ec90fe73a6f7b14d594fc1f0ebc4faec94ce801428d01184ff25c1afa2f301b7`) e `md09-pollen-full-t26.png` (`01bdbfdd6da9041d5d728eff37a40ff2ff265cce665b0bb6607e5fdfc4cc61fa`).
+- Com Poison, o replay BlastEm candidato dos dois casos principais do compositor chegou a `AN:NONE` sem erro de orçamento nos overlays observados. A homologação final segue bloqueada por RPG_RT/Test Play pareado, custos físicos/VDP, casos de lunge/morte/Battle2 e transações LAB-A/B/C/D/H/I no host QA.
+
+
+### Auditoria de HUD e menu de batalha (nova evidência, 2026-12-31)
+
+- A captura do usuário sugere possível sobreposição da animação na HUD e áreas pretas onde se espera ver backdrop; essas observações ainda precisam de referência pareada no RPG Maker 2003. O menu de batalha também permanece `MENU.09=PARTIAL`.
+- A tentativa com o editor oficial abriu sem projeto. O fixture QA disponível é um tutorial por imagens e não ofereceu rota de batalha identificada; não foi executado Test Play de batalha nem escrita LCF.
+- Gate de saída: repetir mesmo estado/skill/alvo em RPG_RT/Test Play e BlastEm; comparar pixels/ordem da HUD, backdrop/viewport e menu. Só então classificar/corrigir bugs e atualizar o status do menu.
+
+
+### MD09.02 — plano PAL2 com deduplicação hash e células ativas (2026-12-31)
+
+- Busca quadrática de padrões únicos substituída por tabela hash aberta com validação integral para colisões. A compactação host cobre 65 tiles de entrada, 64 padrões únicos e referências da mesma tile em paletas distintas.
+- Lista esparsa de células ativas evita percorrer o plano 40×18 inteiro durante compactação, limpeza e emissão; adiciona 1.440 bytes ao objeto experimental. `make test` passou; build SGDK QA e build produção passaram sem warnings. Capture BlastEm QA em `AN24 F6` mantém exatamente o hash visual anterior, indicando que esta mudança não alterou os pixels observados.
+- Falta perfil real de CPU/VBlank/DMA, comparação pareada RPG_RT e replay integral de lunge/morte. Não retirar a flag `QA_PIXEL_PLANE`, nem promover A1/A2 ou MD09.02; adaptadores e homologação LAB continuam gates separados.
+
+
+### MD09.02 — fixture QA dedicada e preflight MCP stdio (2026-12-31)
+
+- `sgd-maker-r03-qa` foi repontado para a cópia descartável `md09-02-labs` com staging próprio. A configuração anterior usava a cópia R03/R10 compartilhada, com `encoding_lineage_gap`; o argumento de evidência de encoding R07 da fixture anterior foi removido.
+- Preflight local sem mutação confirmou `initialize`, 25 tools (incluindo as sete ferramentas transacionais) e `project_inspect` da fixture correta com snapshot consistente. O Codex App Server ainda não carregou/exibiu a conexão; processo ativo, catálogo, transporte e aprovação efetiva seguem sem prova. Nenhum LAB muda de status; não executar write até o host validar.

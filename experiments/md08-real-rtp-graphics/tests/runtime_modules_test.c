@@ -622,6 +622,23 @@ static void test_battle_md09_anchor(void) {
     assert(battle_scene_md09_flash_power(0, 0) == 0);
     assert(battle_scene_md09_flash_color(0x0E00u, 31, 0, 0, 31) == 0x000Eu);
     assert(battle_scene_md09_flash_color(0x0E00u, 31, 0, 0, 0) == 0x0E00u);
+    u16 base_palettes[4][16] = {{0}};
+    u16 flashed_palettes[4][16] = {{0}};
+    base_palettes[0][1] = 0x0E00u;
+    base_palettes[1][1] = 0x0E00u;
+    base_palettes[2][1] = 0x0E00u;
+    base_palettes[3][1] = 0x0E00u;
+    const u16 *base_palette_refs[4] = {
+        base_palettes[0], base_palettes[1], base_palettes[2], base_palettes[3]
+    };
+    /* A target flash after a screen flash starts again from base on every palette. */
+    battle_scene_md09_flash_palettes(base_palette_refs, 0x0Fu, 31, 31, 31, 25, flashed_palettes);
+    assert(flashed_palettes[0][1] != base_palettes[0][1]);
+    battle_scene_md09_flash_palettes(base_palette_refs, (u8)(1u << 2u), 0, 31, 10, 31, flashed_palettes);
+    assert(flashed_palettes[0][1] == base_palettes[0][1]);
+    assert(flashed_palettes[1][1] == base_palettes[1][1]);
+    assert(flashed_palettes[2][1] != base_palettes[2][1]);
+    assert(flashed_palettes[3][1] == base_palettes[3][1]);
 }
 
 static void test_battle_md09_sprite_composition(void) {
@@ -759,6 +776,186 @@ static void test_battle_md09_sprite_composition(void) {
     assert(runtime_actor_db_for(&invalid_member) == NULL);
 }
 
+static void test_battle_md09_pixel_compositor(void) {
+    Md09CompositePlane plane;
+    u8 composite_pixels[4u * MD_VRAM_TILE_BYTES];
+    u8 first[MD_VRAM_TILE_BYTES] = { 0 };
+    u8 second[MD_VRAM_TILE_BYTES] = { 0 };
+    first[0] = 0x30;  /* pixel (0,0) = 3 */
+    second[0] = 0x57; /* pixel (0,0) = 5, pixel (1,0) = 7 */
+
+    assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 4, 5, first, 2, 0, 1));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 4, 5, second, 2, 0, 1));
+    assert(plane.tile_count == 1);
+    assert((composite_pixels[22] >> 4) == 3); /* earlier SAT entry wins */
+    assert((composite_pixels[22] & 0x0F) == 7); /* later opaque pixel fills transparency */
+
+    assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, first, 2, 1, 1));
+    assert((composite_pixels[0] >> 4) == 0); /* horizontal flip moves x=0 to x=7 */
+    assert((composite_pixels[3] & 0x0F) == 3);
+
+    assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, first, 2, 0, 1));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, second, 3, 0, 1));
+    assert(plane.tile_count == 2);
+    assert((plane.cell_tiles[0][0] & 0x03FFu) == 1u);
+    assert(((plane.cell_tiles[0][0] >> 10) & 3u) == 2u);
+    assert((plane.cell_tiles[0][1] & 0x03FFu) == 2u);
+    assert(((plane.cell_tiles[0][1] >> 10) & 3u) == 3u);
+    assert((composite_pixels[0] >> 4) == 3); /* earlier PAL2 owner stays opaque */
+    assert((composite_pixels[MD_VRAM_TILE_BYTES] >> 4) == 0); /* later PAL3 overlap masked */
+    assert((composite_pixels[MD_VRAM_TILE_BYTES] & 0x0F) == 7); /* disjoint PAL3 pixel retained */
+
+    u8 third[MD_VRAM_TILE_BYTES] = { 0 };
+    third[1] = 0x08; /* an unowned pixel with a third palette */
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, third, 1, 0, 1) == 0);
+
+    assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, first, 2, 0, 1));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 8, 0, first, 2, 0, 1));
+    assert(plane.tile_count == 2);
+    assert(battle_scene_md09_composite_plane_compact(&plane));
+    assert(plane.tile_count == 1);
+    assert(plane.cell_tiles[0][0] == plane.cell_tiles[1][0]);
+
+    assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 1));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, first, 2, 0, 0));
+    assert(plane.tile_count == 0); /* hidden transparency phase emits nothing */
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, first, 2, 0, 1));
+    assert(!battle_scene_md09_composite_plane_add_tile(&plane, 8, 0, first, 2, 0, 1));
+}
+
+typedef struct {
+    const u8 *pixels;
+    s16 x;
+    s16 y;
+    u8 palette;
+    u8 flip;
+} Md09TestSourceTile;
+
+static u8 test_md09_source_pixel(const u8 *pixels, u8 x, u8 y) {
+    u8 packed = pixels[(u16)y * 4u + (x >> 1)];
+    return (u8)((x & 1u) ? (packed & 0x0Fu) : (packed >> 4));
+}
+
+static void test_md09_source_set_pixel(u8 *pixels, u8 x, u8 y, u8 color) {
+    u16 offset = (u16)y * 4u + (x >> 1);
+    if (x & 1u) pixels[offset] = (u8)((pixels[offset] & 0xF0u) | color);
+    else pixels[offset] = (u8)((pixels[offset] & 0x0Fu) | (u8)(color << 4));
+}
+
+static void test_md09_reference_composite(
+    u8 *expected,
+    const Md09TestSourceTile *source
+) {
+    for (u8 sy = 0u; sy < 8u; sy++) {
+        for (u8 sx = 0u; sx < 8u; sx++) {
+            u8 src_x = (source->flip & 1u) ? (u8)(7u - sx) : sx;
+            u8 src_y = (source->flip & 2u) ? (u8)(7u - sy) : sy;
+            u8 color = test_md09_source_pixel(source->pixels, src_x, src_y);
+            s16 x = (s16)(source->x + sx);
+            s16 y = (s16)(source->y + sy);
+            if (color == 0u || x < 0 || x >= 16 || y < 0 || y >= 16) continue;
+            u16 offset = (u16)y * 16u + (u16)x;
+            if (expected[offset] == 0u) {
+                expected[offset] = (u8)(((source->palette + 1u) << 4) | color);
+            }
+        }
+    }
+}
+
+static void test_battle_md09_composite_frame_parity(void) {
+    Md09CompositePlane plane;
+    u8 composite_pixels[16u * MD_VRAM_TILE_BYTES];
+    u8 source_pixels[3][MD_VRAM_TILE_BYTES] = { { 0 } };
+    u8 expected[16u * 16u] = { 0 };
+    for (u8 source = 0u; source < 3u; source++) {
+        for (u8 y = 0u; y < 8u; y++) {
+            for (u8 x = 0u; x < 8u; x++) {
+                if (((x + y + source) % 4u) == 0u) continue;
+                u8 color = (u8)(((x * 3u + y * 5u + source) % 15u) + 1u);
+                test_md09_source_set_pixel(source_pixels[source], x, y, color);
+            }
+        }
+    }
+
+    const Md09TestSourceTile sources[3] = {
+        { source_pixels[0], -2, 0, 2, 1 },
+        { source_pixels[1], 3, 4, 3, 2 },
+        { source_pixels[2], 8, 7, 2, 3 }
+    };
+    assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 16u));
+    for (u8 i = 0u; i < 3u; i++) {
+        test_md09_reference_composite(expected, &sources[i]);
+        assert(battle_scene_md09_composite_plane_add_tile(
+            &plane, sources[i].x, sources[i].y, sources[i].pixels,
+            sources[i].palette, sources[i].flip, 1u));
+    }
+    assert(battle_scene_md09_composite_plane_compact(&plane));
+
+    for (u8 y = 0u; y < 16u; y++) {
+        for (u8 x = 0u; x < 16u; x++) {
+            u16 cell = (u16)((y >> 3) * MD09_COMPOSITE_PLANE_W_TILES + (x >> 3));
+            u8 actual = 0u;
+            for (u8 slot = 0u; slot < 2u; slot++) {
+                u16 ref = plane.cell_tiles[cell][slot];
+                if ((ref & 0x1000u) == 0u) continue;
+                u16 tile_index = (u16)((ref & 0x03FFu) - 1u);
+                u8 palette = (u8)((ref >> 10) & 3u);
+                const u8 *tile = &composite_pixels[(u32)tile_index * MD_VRAM_TILE_BYTES];
+                u8 color = test_md09_source_pixel(tile, (u8)(x & 7u), (u8)(y & 7u));
+                if (color != 0u) {
+                    assert(actual == 0u); /* Output palette tiles have disjoint ownership masks. */
+                    actual = (u8)(((palette + 1u) << 4) | color);
+                }
+            }
+            assert(actual == expected[(u16)y * 16u + x]);
+        }
+    }
+}
+
+static void test_battle_md09_composite_plane_compaction(void) {
+    Md09CompositePlane plane;
+    u8 composite_pixels[80u * MD_VRAM_TILE_BYTES];
+    u8 source_pixels[64u][MD_VRAM_TILE_BYTES];
+    memset(source_pixels, 0, sizeof(source_pixels));
+    for (u8 tile = 0u; tile < 64u; tile++) {
+        for (u8 byte = 0u; byte < MD_VRAM_TILE_BYTES; byte++) {
+            source_pixels[tile][byte] = (u8)((u16)tile * 37u + (u16)byte * 13u);
+        }
+    }
+
+    assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 80u));
+    for (u8 tile = 0u; tile < 64u; tile++) {
+        s16 x = (s16)((tile % 40u) * 8u);
+        s16 y = (s16)((tile / 40u) * 8u);
+        assert(battle_scene_md09_composite_plane_add_tile(
+            &plane, x, y, source_pixels[tile], (u8)(tile & 3u), 0u, 1u));
+    }
+    /* Same pixels under a different palette must share VRAM tile bytes, not palette refs. */
+    assert(battle_scene_md09_composite_plane_add_tile(
+        &plane, 0, 16, source_pixels[0], 3u, 0u, 1u));
+    assert(plane.tile_count == 65u);
+    assert(plane.active_cell_count == 65u);
+    assert(battle_scene_md09_composite_plane_compact(&plane));
+    assert(plane.tile_count == 64u);
+    assert(plane.active_cell_count == 65u);
+
+    u16 first_cell = 0u;
+    u16 alias_cell = (u16)(2u * MD09_COMPOSITE_PLANE_W_TILES);
+    u16 first_ref = plane.cell_tiles[first_cell][0];
+    u16 alias_ref = plane.cell_tiles[alias_cell][0];
+    assert((first_ref & 0x1000u) != 0u && (alias_ref & 0x1000u) != 0u);
+    u16 first_tile = (u16)((first_ref & 0x03FFu) - 1u);
+    u16 alias_tile = (u16)((alias_ref & 0x03FFu) - 1u);
+    u8 first_palette = (u8)((first_ref >> 10) & 3u);
+    u8 alias_palette = (u8)((alias_ref >> 10) & 3u);
+    assert(first_tile == alias_tile);
+    assert(first_palette == 0u && alias_palette == 3u);
+}
+
 static void test_resource_md09_sprite_block_packing(void) {
     Md09SpriteBlockTileRef row_major[16];
     Md09SpriteBlockTileRef column_major[16];
@@ -846,6 +1043,9 @@ int main(void) {
     test_battle_md09_skill_scope_targets();
     test_battle_md09_anchor();
     test_battle_md09_sprite_composition();
+    test_battle_md09_pixel_compositor();
+    test_battle_md09_composite_frame_parity();
+    test_battle_md09_composite_plane_compaction();
     test_resource_md09_sprite_block_packing();
     printf("runtime modules: state, resource_mgr, audio_mgr, persistence_mgr, ui_renderer, explore_scene and battle_scene passed\n");
     return 0;

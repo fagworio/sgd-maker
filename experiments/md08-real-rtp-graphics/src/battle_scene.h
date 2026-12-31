@@ -6,6 +6,10 @@
 #define MD09_SPRITE_TILE_LIMIT 80u
 #define MD09_SPRITES_PER_SCANLINE_LIMIT 20u
 #define MD09_SPRITE_PIXELS_PER_SCANLINE_LIMIT 320u
+#define MD09_COMPOSITE_PLANE_W_TILES 40u
+#define MD09_COMPOSITE_PLANE_H_TILES 18u
+#define MD09_COMPOSITE_PLANE_CELLS (MD09_COMPOSITE_PLANE_W_TILES * MD09_COMPOSITE_PLANE_H_TILES)
+#define MD09_COMPOSITE_PLANE_MAX_TILES 808u
 
 typedef enum {
     MD09_ERR_NONE = 0,
@@ -28,6 +32,35 @@ typedef struct {
     u8 transparency;
     u8 cell_phase;
 } Md09SpriteTile;
+
+/* Sparse PAL indexed 4bpp plane composition for one 320x144 battle frame. */
+typedef struct {
+    u16 capacity;
+    u16 tile_count;
+    u16 active_cell_count;
+    u8 *tile_pixels;
+    u16 active_cells[MD09_COMPOSITE_PLANE_CELLS];
+    /* Two disjoint palette tiles per screen cell. Each packed ref stores tile+1, palette, valid. */
+    u16 cell_tiles[MD09_COMPOSITE_PLANE_CELLS][2];
+} Md09CompositePlane;
+
+u8 battle_scene_md09_composite_plane_begin(
+    Md09CompositePlane *plane,
+    u8 *tile_pixels,
+    u16 capacity
+);
+/* Deduplicates identical 4bpp patterns and rewrites cell mappings in place. */
+u8 battle_scene_md09_composite_plane_compact(Md09CompositePlane *plane);
+/* Adds one source tile in SAT order; first opaque pixel wins across all output palettes. */
+u8 battle_scene_md09_composite_plane_add_tile(
+    Md09CompositePlane *plane,
+    s16 x,
+    s16 y,
+    const u8 *source_pixels,
+    u8 palette_index,
+    u8 flip_flags,
+    u8 visible
+);
 
 /* Resolves an authored LDB troop ID into its compiled index; returns 0 (fail-closed) when missing. */
 u8 battle_scene_resolve_troop_index(
@@ -97,6 +130,16 @@ u16 battle_scene_md09_flash_color(
     u8 flash_green,
     u8 flash_blue,
     u8 power
+);
+/* Builds one flash frame from immutable base palettes so previous masks cannot linger. */
+void battle_scene_md09_flash_palettes(
+    const u16 *const base_palettes[4],
+    u8 palette_mask,
+    u8 red,
+    u8 green,
+    u8 blue,
+    u8 power,
+    u16 out_palettes[4][16]
 );
 
 /* Pure composition budget validator (host-testable): enforces SAT 80 and scanline 20/320px even with 0 effects. */

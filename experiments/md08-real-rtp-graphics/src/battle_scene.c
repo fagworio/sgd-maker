@@ -3,6 +3,14 @@
 #include "battle_layout.h"
 #include "resource_mgr.h"
 #include "ui_renderer.h"
+#include <string.h>
+
+#if !defined(MD08_RUNTIME_HOST_TEST) && defined(QA_OVERLAY)
+static u8 md09_qa_plane_error;
+static u16 md09_qa_plane_error_cell;
+static u8 md09_qa_plane_error_palette;
+static u8 md09_qa_plane_error_old_palette;
+#endif
 
 #ifdef QA_OVERLAY
 static u8 md09_qa_failure_scanline_sprites;
@@ -45,6 +53,210 @@ u8 battle_scene_md09_transparency_visible(u8 transparency, u8 vblank_tick, u8 ce
     if (transparency <= 33u) return (u8)(phase != 0u);  /* ~75% visible (3 of 4 VBlanks) */
     if (transparency <= 66u) return (u8)((phase & 1u) != 0u); /* 50% visible (2 of 4 VBlanks) */
     return (u8)(phase == 0u); /* ~25% visible (1 of 4 VBlanks) */
+}
+
+static u8 battle_scene_md09_tile_pixel(const u8 *tile, u8 x, u8 y) {
+    u8 packed = tile[(u16)y * 4u + (x >> 1)];
+    return (u8)((x & 1u) ? (packed & 0x0Fu) : (packed >> 4));
+}
+
+static u8 battle_scene_md09_set_tile_pixel(u8 *tile, u8 x, u8 y, u8 color) {
+    u16 offset = (u16)y * 4u + (x >> 1);
+    u8 packed = tile[offset];
+    u8 old_color = (u8)((x & 1u) ? (packed & 0x0Fu) : (packed >> 4));
+    if (old_color != 0u) return old_color;
+    if (x & 1u) tile[offset] = (u8)((packed & 0xF0u) | color);
+    else tile[offset] = (u8)((packed & 0x0Fu) | (u8)(color << 4));
+    return 0u;
+}
+
+#define MD09_PLANE_TILE_INDEX_MASK 0x03FFu
+#define MD09_PLANE_TILE_PALETTE_SHIFT 10u
+#define MD09_PLANE_TILE_VALID 0x1000u
+
+static u16 battle_scene_md09_plane_ref(u16 tile_index, u8 palette_index) {
+    return (u16)(MD09_PLANE_TILE_VALID
+        | ((u16)palette_index << MD09_PLANE_TILE_PALETTE_SHIFT)
+        | (tile_index + 1u));
+}
+
+static u8 battle_scene_md09_plane_ref_read(
+    u16 ref,
+    u16 *tile_index,
+    u8 *palette_index
+) {
+    if ((ref & MD09_PLANE_TILE_VALID) == 0u) return 0u;
+    u16 encoded_index = (u16)(ref & MD09_PLANE_TILE_INDEX_MASK);
+    if (encoded_index == 0u || !tile_index || !palette_index) return 0u;
+    *tile_index = (u16)(encoded_index - 1u);
+    *palette_index = (u8)((ref >> MD09_PLANE_TILE_PALETTE_SHIFT) & 3u);
+    return 1u;
+}
+
+u8 battle_scene_md09_composite_plane_begin(
+    Md09CompositePlane *plane,
+    u8 *tile_pixels,
+    u16 capacity
+) {
+    if (!plane || !tile_pixels || capacity == 0u || capacity > MD09_COMPOSITE_PLANE_MAX_TILES) return 0;
+    plane->capacity = capacity;
+    plane->tile_count = 0u;
+    plane->active_cell_count = 0u;
+    plane->tile_pixels = tile_pixels;
+    memset(plane->cell_tiles, 0, sizeof(plane->cell_tiles));
+    return 1;
+}
+
+u8 battle_scene_md09_composite_plane_compact(Md09CompositePlane *plane) {
+    static u16 hash_slots[1024];
+    static u16 remap[MD09_COMPOSITE_PLANE_MAX_TILES];
+    if (!plane || !plane->tile_pixels || plane->capacity == 0u
+        || plane->capacity > MD09_COMPOSITE_PLANE_MAX_TILES
+        || plane->tile_count > plane->capacity) return 0u;
+
+    memset(hash_slots, 0, sizeof(hash_slots));
+    u16 unique_count = 0u;
+    for (u16 source = 0u; source < plane->tile_count; source++) {
+        const u8 *source_pixels = &plane->tile_pixels[(u32)source * MD_VRAM_TILE_BYTES];
+        u16 hash = 0x811Cu;
+        for (u8 byte = 0u; byte < MD_VRAM_TILE_BYTES; byte++) {
+            hash = (u16)((hash ^ source_pixels[byte]) * 0x0193u);
+        }
+        u16 slot = (u16)(hash & 0x03FFu);
+        u16 match = 0xFFFFu;
+        for (u16 probes = 0u; probes < 1024u; probes++) {
+            u16 encoded_candidate = hash_slots[slot];
+            if (encoded_candidate == 0u) break;
+            u16 candidate = (u16)(encoded_candidate - 1u);
+            const u8 *candidate_pixels = &plane->tile_pixels[(u32)candidate * MD_VRAM_TILE_BYTES];
+            u8 equal = 1u;
+            for (u8 byte = 0u; byte < MD_VRAM_TILE_BYTES; byte++) {
+                if (source_pixels[byte] != candidate_pixels[byte]) {
+                    equal = 0u;
+                    break;
+                }
+            }
+            if (equal) {
+                match = candidate;
+                break;
+            }
+            slot = (u16)((slot + 1u) & 0x03FFu);
+        }
+        if (match == 0xFFFFu) {
+            match = unique_count;
+            if (hash_slots[slot] != 0u) return 0u;
+            if (match != source) {
+                u8 *destination_pixels =
+                    &plane->tile_pixels[(u32)match * MD_VRAM_TILE_BYTES];
+                for (u8 byte = 0u; byte < MD_VRAM_TILE_BYTES; byte++) {
+                    destination_pixels[byte] = source_pixels[byte];
+                }
+            }
+            hash_slots[slot] = (u16)(match + 1u);
+            unique_count++;
+        }
+        remap[source] = match;
+    }
+
+    for (u16 active = 0u; active < plane->active_cell_count; active++) {
+        u16 cell = plane->active_cells[active];
+        for (u8 slot = 0u; slot < 2u; slot++) {
+            u16 source;
+            u8 palette;
+            if (battle_scene_md09_plane_ref_read(
+                    plane->cell_tiles[cell][slot], &source, &palette)) {
+                if (source >= plane->tile_count) return 0u;
+                plane->cell_tiles[cell][slot] = battle_scene_md09_plane_ref(remap[source], palette);
+            }
+        }
+    }
+    plane->tile_count = unique_count;
+    return 1u;
+}
+
+u8 battle_scene_md09_composite_plane_add_tile(
+    Md09CompositePlane *plane,
+    s16 x,
+    s16 y,
+    const u8 *source_pixels,
+    u8 palette_index,
+    u8 flip_flags,
+    u8 visible
+) {
+    if (!plane || !source_pixels || palette_index > 3u || flip_flags > 3u
+        || plane->capacity == 0u || plane->capacity > MD09_COMPOSITE_PLANE_MAX_TILES) return 0;
+    if (!visible) return 1;
+
+    for (u8 sy = 0; sy < 8u; sy++) {
+        for (u8 sx = 0; sx < 8u; sx++) {
+            u8 src_x = (flip_flags & 1u) ? (u8)(7u - sx) : sx;
+            u8 src_y = (flip_flags & 2u) ? (u8)(7u - sy) : sy;
+            u8 color = battle_scene_md09_tile_pixel(source_pixels, src_x, src_y);
+            if (color == 0u) continue;
+            s32 dst_x = (s32)x + sx;
+            s32 dst_y = (s32)y + sy;
+            if (dst_x < 0 || dst_x >= MD_VIEW_W_PX || dst_y < 0 || dst_y >= MD_BATTLE_FIELD_H_PX) continue;
+
+            u16 cell = (u16)((dst_y >> 3) * MD09_COMPOSITE_PLANE_W_TILES + (dst_x >> 3));
+            u8 owned = 0u;
+            u8 slot = 0xFFu;
+            for (u8 owner_slot = 0u; owner_slot < 2u; owner_slot++) {
+                u16 owner_tile;
+                u8 owner_palette;
+                if (!battle_scene_md09_plane_ref_read(
+                        plane->cell_tiles[cell][owner_slot], &owner_tile, &owner_palette)) {
+                    if (slot == 0xFFu) slot = owner_slot;
+                    continue;
+                }
+                if (owner_palette == palette_index) slot = owner_slot;
+                const u8 *owner_pixels = &plane->tile_pixels[(u32)owner_tile * MD_VRAM_TILE_BYTES];
+                if (battle_scene_md09_tile_pixel(owner_pixels, (u8)(dst_x & 7), (u8)(dst_y & 7)) != 0u) {
+                    owned = 1u;
+                    break;
+                }
+            }
+            if (owned) continue; /* First SAT entry owns opaque pixels, independent of palette. */
+
+            u16 tile_index = 0u;
+            u8 existing_palette = 0u;
+            if (slot == 0xFFu) {
+#if !defined(MD08_RUNTIME_HOST_TEST) && defined(QA_PIXEL_PLANE) && defined(QA_OVERLAY)
+                md09_qa_plane_error = 8u; /* More than two visible palettes in one screen cell. */
+                md09_qa_plane_error_cell = cell;
+                md09_qa_plane_error_palette = palette_index;
+#endif
+                return 0u;
+            }
+            u8 slot_has_tile = battle_scene_md09_plane_ref_read(
+                plane->cell_tiles[cell][slot], &tile_index, &existing_palette);
+            (void)existing_palette;
+            if (!slot_has_tile) {
+                if (plane->tile_count >= plane->capacity) {
+#if !defined(MD08_RUNTIME_HOST_TEST) && defined(QA_PIXEL_PLANE) && defined(QA_OVERLAY)
+                    md09_qa_plane_error = 1u;
+                    md09_qa_plane_error_cell = cell;
+#endif
+                    return 0;
+                }
+                if (plane->cell_tiles[cell][0] == 0u && plane->cell_tiles[cell][1] == 0u) {
+                    if (plane->active_cell_count >= MD09_COMPOSITE_PLANE_CELLS) return 0u;
+                    plane->active_cells[plane->active_cell_count++] = cell;
+                }
+                tile_index = plane->tile_count++;
+                plane->cell_tiles[cell][slot] = battle_scene_md09_plane_ref(tile_index, palette_index);
+                memset(
+                    &plane->tile_pixels[(u32)tile_index * MD_VRAM_TILE_BYTES],
+                    0,
+                    MD_VRAM_TILE_BYTES);
+            }
+            u8 local_x = (u8)(dst_x & 7);
+            u8 local_y = (u8)(dst_y & 7);
+            u8 *destination_tile = &plane->tile_pixels[(u32)tile_index * MD_VRAM_TILE_BYTES];
+            (void)battle_scene_md09_set_tile_pixel(
+                destination_tile, local_x, local_y, color);
+        }
+    }
+    return 1;
 }
 
 u8 battle_scene_select_hero_pose(const BattleContext *battle, u8 party_slot) {
@@ -358,12 +570,274 @@ u16 battle_scene_md09_flash_color(
     return (u16)(((u16)blue << 9) | ((u16)green << 5) | ((u16)red << 1));
 }
 
+void battle_scene_md09_flash_palettes(
+    const u16 *const base_palettes[4],
+    u8 palette_mask,
+    u8 red,
+    u8 green,
+    u8 blue,
+    u8 power,
+    u16 out_palettes[4][16]
+) {
+    if (!base_palettes || !out_palettes) return;
+    for (u8 palette = 0u; palette < 4u; palette++) {
+        for (u8 color = 0u; color < 16u; color++) {
+            out_palettes[palette][color] = base_palettes[palette][color];
+            if (color != 0u && (palette_mask & (u8)(1u << palette)) != 0u) {
+                out_palettes[palette][color] = battle_scene_md09_flash_color(
+                    base_palettes[palette][color], red, green, blue, power);
+            }
+        }
+    }
+}
+
 #if !defined(MD08_RUNTIME_HOST_TEST)
 static Md09SpriteTile md09_animation_sprite_tiles[MD09_SPRITE_TILE_LIMIT];
 static u8 md09_animation_sprite_count;
+#if defined(QA_PIXEL_PLANE)
+static Md09CompositePlane md09_animation_plane;
+#endif
+#if defined(QA_PIXEL_PLANE)
+static u8 battle_scene_queue_animation_sprite(RuntimeState *rt, const Md09SpriteTile *placement);
+#endif
 #ifdef QA_OVERLAY
 static u8 md09_qa_effect_sprite_count;
 static u8 md09_qa_composed_sprite_count;
+static u16 md09_qa_plane_tile_count;
+#endif
+
+#if defined(QA_PIXEL_PLANE)
+static void battle_scene_md09_clear_composite_plane(void) {
+    for (u16 active = 0u; active < md09_animation_plane.active_cell_count; active++) {
+        u16 cell = md09_animation_plane.active_cells[active];
+        VDP_setTileMapXY(BG_A, 0u,
+            (u8)(cell % MD09_COMPOSITE_PLANE_W_TILES),
+            (u8)(cell / MD09_COMPOSITE_PLANE_W_TILES));
+    }
+    memset(md09_animation_plane.cell_tiles, 0, sizeof(md09_animation_plane.cell_tiles));
+    md09_animation_plane.tile_count = 0u;
+    md09_animation_plane.active_cell_count = 0u;
+#ifdef QA_OVERLAY
+    md09_qa_plane_tile_count = 0u;
+#endif
+}
+
+static u8 battle_scene_md09_emit_composite_plane(
+    RuntimeState *rt,
+    u8 *pixels,
+    u16 tile_count
+) {
+    Md09CompositePlane *plane = &md09_animation_plane;
+    u16 palette_tiles[4] = {0u, 0u, 0u, 0u};
+    u8 primary_palette = 0u;
+    for (u16 active = 0u; active < plane->active_cell_count; active++) {
+        u16 cell = plane->active_cells[active];
+        for (u8 slot = 0u; slot < 2u; slot++) {
+            u16 tile;
+            u8 palette;
+            if (battle_scene_md09_plane_ref_read(
+                    plane->cell_tiles[cell][slot], &tile, &palette)) palette_tiles[palette]++;
+        }
+    }
+    for (u8 palette = 1u; palette < 4u; palette++) {
+        if (palette_tiles[palette] > palette_tiles[primary_palette]) primary_palette = palette;
+    }
+
+    /* Every output palette owns disjoint opaque pixels, so layer order cannot change ownership. */
+    md09_animation_sprite_count = 0u;
+    for (u16 active = 0u; active < plane->active_cell_count; active++) {
+        u16 cell = plane->active_cells[active];
+        for (u8 slot = 0u; slot < 2u; slot++) {
+            u16 tile;
+            u8 palette;
+            if (!battle_scene_md09_plane_ref_read(
+                    plane->cell_tiles[cell][slot], &tile, &palette)) continue;
+            if (tile == 0xFFFFu || palette == primary_palette) continue;
+            Md09SpriteTile split = {
+                .x = (s16)((cell % MD09_COMPOSITE_PLANE_W_TILES) * 8u),
+                .y = (s16)((cell / MD09_COMPOSITE_PLANE_W_TILES) * 8u),
+                .vram_tile = (u16)(rt->resources.md09_animation_vram_tile + tile),
+                .width_tiles = 1u,
+                .height_tiles = 1u,
+                .palette_index = palette,
+                .flip_flags = 0u,
+                .priority = 1u,
+                .transparency = 0u,
+                .cell_phase = 0u
+            };
+            if (!battle_scene_queue_animation_sprite(rt, &split)) return 0u;
+        }
+    }
+    md09_animation_sprite_count = battle_scene_md09_coalesce_sprites(
+        md09_animation_sprite_tiles, md09_animation_sprite_count);
+    if (!battle_scene_md09_scanline_budget_fits(
+            md09_animation_sprite_tiles, md09_animation_sprite_count,
+            MD09_SPRITES_PER_SCANLINE_LIMIT)) return 0u;
+
+    if (tile_count != 0u) {
+        VDP_loadTileData(
+            (const u32 *)pixels,
+            rt->resources.md09_animation_vram_tile,
+            tile_count,
+            DMA
+        );
+        resource_telemetry_record_dma(
+            &rt->resources.telemetry, (u16)(tile_count * MD_VRAM_TILE_BYTES));
+    }
+    for (u16 active = 0u; active < plane->active_cell_count; active++) {
+        u16 cell = plane->active_cells[active];
+        u16 tile = 0u;
+        u8 found_primary = 0u;
+        for (u8 slot = 0u; slot < 2u; slot++) {
+            u16 candidate_tile;
+            u8 candidate_palette;
+            if (battle_scene_md09_plane_ref_read(
+                    plane->cell_tiles[cell][slot], &candidate_tile, &candidate_palette)
+                && candidate_palette == primary_palette) {
+                tile = candidate_tile;
+                found_primary = 1u;
+                break;
+            }
+        }
+        if (!found_primary) continue;
+        VDP_setTileMapXY(
+            BG_A,
+            TILE_ATTR_FULL(
+                primary_palette, TRUE, FALSE, FALSE,
+                (u16)(rt->resources.md09_animation_vram_tile + tile)),
+            (u8)(cell % MD09_COMPOSITE_PLANE_W_TILES),
+            (u8)(cell / MD09_COMPOSITE_PLANE_W_TILES)
+        );
+    }
+    return 1u;
+}
+
+static u8 battle_scene_md09_compose_animation_plane(
+    RuntimeState *rt,
+    const Md09FrameInfo *frame,
+    const s16 *anchor_x,
+    const s16 *anchor_y,
+    u8 instance_count
+) {
+#ifdef QA_OVERLAY
+    md09_qa_plane_error = 3u;
+    md09_qa_plane_error_cell = 0u;
+    md09_qa_plane_error_palette = 0u;
+    md09_qa_plane_error_old_palette = 0u;
+#endif
+    u16 scratch_capacity = 0u;
+    u8 *scratch = resource_md09_atlas_composite_scratch(&scratch_capacity);
+    if (!scratch || scratch_capacity == 0u) {
+#ifdef QA_OVERLAY
+        md09_qa_plane_error = 4u;
+#endif
+        return 0;
+    }
+    u16 capacity = scratch_capacity;
+    if (capacity > MD09_COMPOSITE_PLANE_MAX_TILES) capacity = MD09_COMPOSITE_PLANE_MAX_TILES;
+    if (capacity == 0u) {
+#ifdef QA_OVERLAY
+        md09_qa_plane_error = 5u;
+#endif
+        return 0;
+    }
+    battle_scene_md09_clear_composite_plane();
+    if (!battle_scene_md09_composite_plane_begin(&md09_animation_plane, scratch, capacity)) {
+#ifdef QA_OVERLAY
+        md09_qa_plane_error = 6u;
+#endif
+        return 0;
+    }
+
+    for (u8 instance = 0; instance < instance_count; instance++) {
+        for (u16 i = 0; i < frame->cell_count; i++) {
+            Md09CellInfo cell;
+            u16 cell_index = (u16)(frame->first_cell + i);
+            if (!resource_md09_cell_info(cell_index, &cell)) return 0;
+            if (!cell.valid || cell.zoom <= 0 || cell.transparency >= 100) continue;
+            u8 cell_phase = (u8)(((instance & 0x0Fu) << 4) | (i & 0x0Fu));
+            if (!battle_scene_md09_transparency_visible(
+                    (u8)cell.transparency, rt->resources.md09_vblank_tick, cell_phase)) continue;
+
+            u8 cols = cell.tile_columns;
+            u8 rows = cell.rows;
+            u8 use_variant = (u8)(cell.variant_index != 0xFFFFu);
+            u32 variant_first_ref = 0u;
+            if (use_variant && !resource_md09_variant_info(
+                    cell.variant_index, &cols, &rows, &variant_first_ref)) return 0;
+            s16 cell_x = (s16)(anchor_x[instance] + cell.x);
+            s16 cell_y = (s16)(anchor_y[instance] + cell.y);
+            if (use_variant) {
+                cell_x = (s16)(cell_x + ((s16)cell.tile_columns - (s16)cols) * 4);
+                cell_y = (s16)(cell_y + ((s16)cell.rows - (s16)rows) * 4);
+            }
+            for (u8 y = 0; y < rows; y++) {
+                for (u8 x = 0; x < cols; x++) {
+                    u16 vram_tile = 0u;
+                    Md09TileRefInfo tile_ref;
+                    u8 resident;
+                    u16 source_tile = 0u;
+                    if (use_variant) {
+                        resident = resource_md09_uploaded_variant_tile(
+                            variant_first_ref + (u32)y * cols + x,
+                            rt->resources.md09_animation_vram_tile,
+                            &vram_tile,
+                            &tile_ref);
+                    } else {
+                        u16 source_index;
+                        if (!resource_md09_cell_source_tile(&cell, x, y, &source_index)) return 0;
+                        resident = resource_md09_uploaded_source_tile(
+                            source_index,
+                            rt->resources.md09_animation_vram_tile,
+                            &vram_tile,
+                            &tile_ref);
+                        source_tile = tile_ref.tile_index;
+                    }
+                    if (resident == 2u) continue;
+                    if (resident != 1u) return 0;
+                    if (use_variant) source_tile = (u16)(0x8000u | tile_ref.tile_index);
+                    const u8 *source_pixels = resource_md09_tile_data(source_tile);
+                    if (!source_pixels || !battle_scene_md09_composite_plane_add_tile(
+                            &md09_animation_plane,
+                            (s16)(cell_x + (s16)x * 8),
+                            (s16)(cell_y + (s16)y * 8),
+                            source_pixels,
+                            tile_ref.palette_index,
+                            tile_ref.flip_flags,
+                            1u)) return 0;
+                }
+            }
+        }
+    }
+
+    if (!battle_scene_md09_composite_plane_compact(&md09_animation_plane)) return 0u;
+    u16 dma_used = rt->resources.telemetry.dma_bytes_this_frame;
+    u16 dma_budget_tiles = 0u;
+    if (dma_used < MD_DMA_MAX_BYTES_PER_FRAME) {
+        u16 remaining = (u16)(MD_DMA_MAX_BYTES_PER_FRAME - dma_used);
+        /* Leave room for the SAT and routine battle UI/pose DMA later this frame. */
+        if (remaining > 1024u) dma_budget_tiles = (u16)((remaining - 1024u) / MD_VRAM_TILE_BYTES);
+    }
+    if (md09_animation_plane.tile_count > rt->resources.md09_animation_vram_capacity
+        || md09_animation_plane.tile_count > dma_budget_tiles) {
+#ifdef QA_OVERLAY
+        md09_qa_plane_error = 1u;
+#endif
+        return 0u;
+    }
+
+    if (!battle_scene_md09_emit_composite_plane(rt, scratch, md09_animation_plane.tile_count)) {
+#ifdef QA_OVERLAY
+        md09_qa_plane_error = 7u;
+#endif
+        return 0;
+    }
+#ifdef QA_OVERLAY
+    md09_qa_plane_tile_count = md09_animation_plane.tile_count;
+    md09_qa_plane_error = 0u;
+#endif
+    return 1;
+}
 #endif
 
 static u8 battle_scene_animation_target_rect(
@@ -526,6 +1000,20 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
         }
     }
 
+#if defined(QA_PIXEL_PLANE)
+    if (battle_scene_md09_compose_animation_plane(rt, &frame, anchor_x, anchor_y, instance_count)) {
+#ifdef QA_OVERLAY
+        md09_qa_effect_sprite_count = md09_animation_sprite_count;
+        md09_qa_composed_sprite_count = md09_animation_sprite_count;
+#endif
+        return 1;
+    }
+    battle_scene_md09_clear_composite_plane();
+#ifdef QA_OVERLAY
+    md09_qa_plane_tile_count = 0u;
+#endif
+#endif
+
     md09_animation_sprite_count = 0;
 #ifdef QA_OVERLAY
     md09_qa_failure_scanline_sprites = 0;
@@ -657,7 +1145,9 @@ static u8 battle_scene_render_md09_frame(RuntimeState *rt, u16 animation_id, u16
 
 static void battle_scene_stop_md09_animation(RuntimeState *rt) {
     md09_animation_sprite_count = 0;
-    if (rt->resources.md09_frame_rendered) VDP_clearPlane(BG_A, TRUE);
+#if defined(QA_PIXEL_PLANE)
+    if (rt->resources.md09_frame_rendered) battle_scene_md09_clear_composite_plane();
+#endif
     rt->resources.md09_frame_rendered = 0;
     rt->resources.md09_rendered_animation_id = 0xFFFFu;
     rt->resources.md09_rendered_frame_offset = 0xFFFFu;
@@ -685,25 +1175,21 @@ static void battle_scene_update_md09_screen_flash(RuntimeState *rt) {
     const u16 *source[4] = {
         md08_battle_pal0, md08_battle_pal1, md08_battle_pal2, md08_system_palette
     };
-    u16 flashed[16];
+    static u16 flashed[4][16];
     u8 pal_mask = rt->resources.md09_screen_flash_pal_mask ? rt->resources.md09_screen_flash_pal_mask : 0x0Fu;
-    u8 dma_pals = 0;
+    battle_scene_md09_flash_palettes(
+        source,
+        pal_mask,
+        (u8)rt->resources.md09_screen_flash_red,
+        (u8)rt->resources.md09_screen_flash_green,
+        (u8)rt->resources.md09_screen_flash_blue,
+        power,
+        flashed
+    );
     for (u8 palette = 0; palette < 4u; palette++) {
-        if ((pal_mask & (u8)(1u << palette)) == 0u) continue;
-        flashed[0] = source[palette][0];
-        for (u8 color = 1; color < 16u; color++) {
-            flashed[color] = battle_scene_md09_flash_color(
-                source[palette][color],
-                (u8)rt->resources.md09_screen_flash_red,
-                (u8)rt->resources.md09_screen_flash_green,
-                (u8)rt->resources.md09_screen_flash_blue,
-                power
-            );
-        }
-        PAL_setPalette(palette, flashed, DMA);
-        dma_pals++;
+        PAL_setPalette(palette, flashed[palette], DMA);
     }
-    resource_telemetry_record_dma(&rt->resources.telemetry, (u16)dma_pals * MD_CRAM_PALETTE_BYTES);
+    resource_telemetry_record_dma(&rt->resources.telemetry, 4u * MD_CRAM_PALETTE_BYTES);
     rt->resources.md09_screen_flash_age++;
 }
 
@@ -937,6 +1423,9 @@ static void render_battle_sprites(RuntimeState *rt) {
             rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
             rt->resources.telemetry.md09_last_error = comp_err;
             rt->resources.md09_animation_finished = 1;
+#if defined(QA_PIXEL_PLANE)
+            if (rt->resources.md09_frame_rendered) battle_scene_md09_clear_composite_plane();
+#endif
             rt->resources.md09_frame_rendered = 0;
             md09_animation_sprite_count = 0;
         }
@@ -950,6 +1439,11 @@ static void render_battle_sprites(RuntimeState *rt) {
                 vdp_list, vdp_count, base_overflow, &emit_count, &base_err)) {
             rt->resources.telemetry.md09_sprite_budget_exceeded = 1;
             rt->resources.telemetry.md09_last_error = base_err;
+#if defined(QA_PIXEL_PLANE)
+            if (rt->resources.md09_frame_rendered) battle_scene_md09_clear_composite_plane();
+#endif
+            rt->resources.md09_frame_rendered = 0;
+            md09_animation_sprite_count = 0u;
             VDP_clearSprites();
             resource_telemetry_record_sprites(&rt->resources.telemetry, 0);
             VDP_updateSprites(0, DMA);
@@ -1350,7 +1844,9 @@ u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
                 rt->resources.md09_playing_animation_id = animation_id;
                 rt->resources.md09_animation_finished = 1;
             } else if (finished) {
-                if (rt->resources.md09_frame_rendered) VDP_clearPlane(BG_A, TRUE);
+#if defined(QA_PIXEL_PLANE)
+                if (rt->resources.md09_frame_rendered) battle_scene_md09_clear_composite_plane();
+#endif
                 rt->resources.md09_frame_rendered = 0;
                 rt->resources.md09_rendered_animation_id = 0xFFFFu;
                 rt->resources.md09_rendered_frame_offset = 0xFFFFu;
@@ -1456,8 +1952,10 @@ u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
         resource_md09_debug_layout_limit(), resource_md09_debug_layout_fits(),
         rt->resources.md09_animation_vram_capacity);
     VDP_drawTextBG(WINDOW, md09_qa_failure_widths[0] ? md09_qa_failure_widths : qa_frame, 1, 21);
-    sprintf(qa_budget, "VDP B%u E%u T%u", md09_qa_base_sprite_count,
-        md09_qa_effect_sprite_count, md09_qa_composed_sprite_count);
+    sprintf(qa_budget, "VDP B%u E%u T%u P%u X%uC%u%u>%u", md09_qa_base_sprite_count,
+        md09_qa_effect_sprite_count, md09_qa_composed_sprite_count, md09_qa_plane_tile_count,
+        md09_qa_plane_error, md09_qa_plane_error_cell, md09_qa_plane_error_old_palette,
+        md09_qa_plane_error_palette);
     VDP_drawTextBG(WINDOW, qa_budget, 1, 22);
     sprintf(qa_budget, "FAIL Y%u B%u/%u E%u/%u", md09_qa_failure_scanline_y,
         md09_qa_failure_scanline_base, md09_qa_failure_scanline_base_pixels,
