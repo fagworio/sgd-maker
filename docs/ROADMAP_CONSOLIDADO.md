@@ -6,6 +6,12 @@
 **Baseline da trilha AI Studio:** `main@644ca10`
 **Baseline da trilha Mega Drive:** `feat/md08-real-rtp-graphics@0a2b0e2` (worktree ativa, lock `megadrive` ocupado durante a auditoria).
 
+### MD09.02 — revalidação do checkout e do host QA (2026-12-31)
+
+- A revalidação foi feita em `feat/md09-vdp-resume@5e70418df4de65f7b5a743afb462fe15fb1e277f` e o checkpoint documental está na `main` local. O push falhou por falta de credenciais Git HTTPS (`could not read Username`), então `origin/main` permanece em `5e70418`. A CLI `gh` não está instalada.
+- Testes C/Python da experimentação e `verify_matrix_coherence.py` passaram; isso mantém os gates estruturais, sem provar VDP físico, replay integral ou paridade RPG_RT.
+- Nova leitura `doctor mcp-qa`: zero processos, `HOST_APPROVAL_UNVERIFIED` e catálogo/configuração/transporte `UNVERIFIED`. A sessão não montou o servidor dedicado MD09.02 e não expõe ferramentas de transação para a fixture; nenhuma escrita LCF foi tentada. A1/A2, LAB-A/B/C/D/H/I e MENU.09 permanecem sem fechamento.
+
 ### MD09 — observações de HUD/menu para tarefa de paridade (2026-12-30)
 
 - **HUD/animação:** observação do usuário na captura BlastEm: magia parece desenhar/afetar a HUD. Comparação equivalente com RPG Maker 2003 ainda não foi feita; verificar alvo, frame, prioridade e recorte antes de classificar como bug.

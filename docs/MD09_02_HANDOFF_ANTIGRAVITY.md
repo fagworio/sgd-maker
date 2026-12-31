@@ -1,11 +1,18 @@
 # MD09.02 handoff — estado atual para Antigravity (2026-12-30)
 
-## Publicação do checkpoint local — 2026-12-31
+## Histórico de publicação e estado atual — 2026-12-31
 
-- O checkpoint de otimização esparsa e reconciliação foi commitado localmente como `5c9c12ffbd43fd9ad85a21a1688ab111303aafd1` (`feat(md09): optimize sparse VDP composition`) e fast-forward integrado na branch local `main`.
-- O push ficou pendente por falta de credenciais Git HTTPS no ambiente (`could not read Username`). A tentativa de publicação pelo conector GitHub também foi negada com `403 Resource not accessible by integration` ao criar blobs. Não repetir nem contornar por outra rota sem uma credencial/método autorizado.
-- O estado de publicação também foi registrado em `DEVLOG.md` e `ROADMAP_CONSOLIDADO.md`. O arquivo `md08-Map0002.emu` não rastreado na worktree principal foi preservado.
+- O checkpoint `5c9c12ffbd43fd9ad85a21a1688ab111303aafd1` (`feat(md09): optimize sparse VDP composition`) foi seguido pelos commits de clipping, perfis de ciclo, paridade de borda e cópia alinhada, publicados até `5e70418df4de65f7b5a743afb462fe15fb1e277f`.
+- O checkpoint documental de revalidação está na `main` local. O push falhou: Git HTTPS não encontrou credenciais (`could not read Username`); `origin/main` continua em `5e70418`. `gh` CLI não está instalado. Não houve tentativa por outro método.
+- Na worktree principal permanecem preservados `md08-Map0002.emu` e `md09-poison-qa.edb`, ambos não rastreados.
 - O trabalho funcional continua parcial: homologação dos LABs e paridade RPG_RT/BlastEm não foram concluídas. Ver os gates e próximos passos abaixo.
+
+## Revalidação desta continuação — 2026-12-31
+
+- `make test TEST_OUT_DIR=/tmp/md09-current-goal-turn-tests` passou: layout, FSM, event VM, runtime modules, sete testes do linker, quatro do emitter MD09 e três de SFX. `python3 scripts/verify_matrix_coherence.py` passou estruturalmente e preservou `MD09.02=IN_PROGRESS`, `MENU.09=PARTIAL` e `LAB-L=PASS`; JSONs de gate/reconciliação/LAB e `git diff --check` também passaram.
+- `cargo run -q -p sgd-maker -- doctor mcp-qa` foi repetido em modo somente leitura: exit 1, `process_count=0`, `NO_MATCHING_PROCESS`, `HOST_APPROVAL_UNVERIFIED`; catálogo ativo, configuração efetiva e transporte seguem `UNVERIFIED`. Snapshot da fixture MD09-02 consistente (`project_id=sha256:80cff767…`, revisão `sha256:0a691095…`). O inventário manteve sete bundles e nenhum apply/recovery/undo foi tentado.
+- A lista de ferramentas da sessão atual expõe apenas o MCP normal read-only para este projeto; a conexão `sgd-maker-r03-qa` dedicada não está montada. O transactor `r10-human-qa` continua em outra fixture e fora do escopo MD09. LAB-A/B/C/D/H/I permanecem sem homologação live; não expandir o allowlist.
+- Esta revalidação não altera resultados de ROM/captura nem fornece ciclos físicos. As medições BlastEm seguem indicativas do workload medido; `QA_PIXEL_PLANE` permanece opt-in. Não declarar `MD09.02 DONE`.
 
 ## Retomada do objetivo pelos anexos — 2026-12-31
 
