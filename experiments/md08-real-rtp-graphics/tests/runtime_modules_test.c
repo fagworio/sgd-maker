@@ -856,6 +856,18 @@ static void test_battle_md09_pixel_compositor(void) {
     assert((composite_pixels[MD_VRAM_TILE_BYTES] >> 4) == 0); /* later PAL3 overlap masked */
     assert((composite_pixels[MD_VRAM_TILE_BYTES] & 0x0F) == 7); /* disjoint PAL3 pixel retained */
 
+    /* Reusing the first palette must not overwrite an opaque pixel owned by slot 1. */
+    u8 later_first_palette[MD_VRAM_TILE_BYTES] = { 0 };
+    later_first_palette[0] = 0x09; /* pixel (0,0) transparent, pixel (1,0) = 9 */
+    assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, first, 2, 0, 1));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, second, 3, 0, 1));
+    assert(battle_scene_md09_composite_plane_add_tile(
+        &plane, 0, 0, later_first_palette, 2, 0, 1));
+    assert((composite_pixels[0] >> 4) == 3); /* PAL2's original pixel remains */
+    assert((composite_pixels[0] & 0x0F) == 0); /* PAL2 cannot replace slot 1's owner */
+    assert((composite_pixels[MD_VRAM_TILE_BYTES] & 0x0F) == 7); /* PAL3 retains pixel (1,0) */
+
     u8 third[MD_VRAM_TILE_BYTES] = { 0 };
     third[1] = 0x08; /* an unowned pixel with a third palette */
     assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, third, 1, 0, 1) == 0);
