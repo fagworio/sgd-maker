@@ -954,3 +954,9 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - No baseline `e2e5319e471b887967598ec25e395a806333839e`, fmt, Clippy (`-D warnings`) e `cargo test --workspace` passaram; os testes incluem LCF/CAS, Project Core, Transaction Store e MCP para os seis adapters A/B/C/D/H/I. Esses testes são estáticos e não homologam editor/runtime.
 - `verify_matrix_coherence.py --verify-local-artifacts` passou com 71/71 ROMs/capturas após restaurar quatro PNGs alinhados do checkpoint temporário e confirmar seus hashes. LAB-A/B/C/D/H/I seguem `NOT_RUN`; E/F/G/J/L `PASS`; K `COMPILER_NEGATIVE_PASS`. MD09.02 continua `IN_PROGRESS` e `MENU.09=PARTIAL`.
 - A nova leitura `doctor mcp-qa` repetiu `process_count=0`/`NO_MATCHING_PROCESS` e `HOST_APPROVAL_UNVERIFIED`; catálogo ativo, configuração do host e transporte permanecem `UNVERIFIED`. Não houve transação nem escrita LCF. Manter operações fora do allowlist automático até haver fluxo de aprovação suportado e efetivamente conectado para a fixture MD09.02.
+
+### MD09 VDP — perfil PAL2 no workload Poison (2026-12-31)
+
+- Baseline `3853baf` e candidata `e2e5319` foram compilados com Poison/Animation 24 slot 8 e manifesto comum `c25f42dde7fdc68c2fed350a569a419469934830dfc738001cedc35fbe29923a`. ROMs: `e3390e07ac91a15ef9e21ebaa6b72c88dd859bb917487ffc9adc9cfb57ce17f7` → `38864c468a6d17ae3d14be62152f4203a68cd608b3f935a9d215ffd003ad6877`.
+- Oito chamadas integradas no BlastEm reduziram `0.448%` no total ponderado, com delta menor na candidata em todos os pares. Capturas t8/t26 são pixel a pixel iguais. Evidência apenas de emulador/workload; VDP físico, CPU, VBlank/DMA e RPG_RT continuam sem prova. `QA_PIXEL_PLANE` permanece opt-in.
+- Este resultado fortalece o perfil em dois workloads (Pollen e Poison), sem fechar orçamento físico nem outros estados; MD09.02 segue `IN_PROGRESS`.
