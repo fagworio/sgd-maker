@@ -844,6 +844,11 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - Isso comprova comportamento idêntico nos pontos capturados e menos bytes zerados em chamadas comuns. O teste não prova melhora líquida de ciclos porque cada probe ganhou checagem de geração. Aferir 68000/VBlank e repetir os estados completos antes de promover; `QA_PIXEL_PLANE` mantém-se opt-in.
 - A/B estático vs `6182ee7`: text +768 bytes, BSS sem alteração e função render/compositor +`0x6c` bytes. O ganho líquido de ciclos é desconhecido; exige perfil 68000 reproduzível e medição VBlank/DMA.
 
+### MD09.02 — correção de allowlist QA_AUTOMATIC (2026-12-31)
+
+- Retirados do allowlist automático quatro tipos LDB de animação/battler que não constam na autorização permanente atual; o caminho de apply também revalida o tipo para rejeitar recibos antigos fora da política. O teste MCP verifica as recusas.
+- Inventário read-only apontou `tx-010e0ae9f6e42faf25118f20` em `approved`, operação de célula de animação, sem revisão aplicada. Preservado sem alteração. Host permanece `HOST_APPROVAL_UNVERIFIED`; não aplicar, undo/recover ou limpar sem processo QA dedicado efetivamente carregado. LABs e MD09.02 seguem sem promoção.
+
 
 ### MD09.02 — fixture QA dedicada e preflight MCP stdio (2026-12-31)
 

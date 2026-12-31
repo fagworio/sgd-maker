@@ -5407,7 +5407,7 @@ mod tests {
         assert!(operation_requires_disposable_write_root(
             &timing_changeset["operations"][0]
         ));
-        assert!(operation_allows_qa_automatic_approval(
+        assert!(!operation_allows_qa_automatic_approval(
             &timing_changeset["operations"][0]
         ));
 
@@ -5666,8 +5666,11 @@ mod tests {
         assert!(operation_requires_disposable_write_root(&json!({
             "operation": "database.animation.cell.scalar.replace"
         })));
-        assert!(operation_allows_qa_automatic_approval(&json!({
+        assert!(!operation_allows_qa_automatic_approval(&json!({
             "operation": "database.animation.cell.scalar.replace"
+        })));
+        assert!(!operation_allows_qa_automatic_approval(&json!({
+            "operation": "database.animation.timing.scalar.replace"
         })));
         let enemy_hue = json!({
             "operation": "database.enemy.battler_hue.replace",
@@ -5679,7 +5682,7 @@ mod tests {
         });
         assert!(operation_supported_for_staging(&enemy_hue));
         assert!(operation_requires_disposable_write_root(&enemy_hue));
-        assert!(operation_allows_qa_automatic_approval(&enemy_hue));
+        assert!(!operation_allows_qa_automatic_approval(&enemy_hue));
         let battler_animation_speed = json!({
             "operation": "database.battler_animation.speed.replace",
             "battler_animation_id": 1,
@@ -5692,7 +5695,7 @@ mod tests {
         assert!(operation_requires_disposable_write_root(
             &battler_animation_speed
         ));
-        assert!(operation_allows_qa_automatic_approval(
+        assert!(!operation_allows_qa_automatic_approval(
             &battler_animation_speed
         ));
         assert!(operation_supported_for_staging(&json!({

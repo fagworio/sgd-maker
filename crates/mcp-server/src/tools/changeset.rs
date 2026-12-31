@@ -376,11 +376,7 @@ pub(crate) fn operation_allows_qa_automatic_approval(operation: &Value) -> bool 
     matches!(
         operation.get("operation").and_then(Value::as_str),
         Some(
-            "database.animation.cell.scalar.replace"
-                | "database.animation.timing.scalar.replace"
-                | "database.enemy.battler_hue.replace"
-                | "database.battler_animation.speed.replace"
-                | "event.message_line.replace"
+            "event.message_line.replace"
                 | "event.npc.create"
                 | "database.actor_name.replace"
                 | "database.actor.create"
@@ -723,6 +719,12 @@ pub(crate) fn apply_change_set(
         return error_result(
             "confirmation_target_mismatch",
             "O confirmation_context não corresponde ao plano recalculado, à conexão ou à raiz canônica.",
+        );
+    }
+    if qa_automatic && !operation_allows_qa_automatic_approval(&expected_receipt.operation) {
+        return error_result(
+            "qa_automatic_operation_not_authorized",
+            "A operação não pertence ao allowlist QA_AUTOMATIC deste servidor.",
         );
     }
     let applied_result = if qa_automatic {
