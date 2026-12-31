@@ -835,6 +835,8 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 
 - ROM QA no-overlay, Poison slot 8, `QA_PIXEL_PLANE=1`, SHA-256 `ddae666dae39d649f5d10c9c68799cee415b18be8544235e82df184fc9e9bf53`. Capturas BlastEm em t≈8s e t≈26s mostram a animação na arena e retorno ao menu de comandos, respectivamente; hashes estão no relatório de gates.
 - O enquadramento mostra uma região preta grande à esquerda do painel de status; a animação não cobre visivelmente a janela inferior nos dois quadros. Sem RPG_RT pareado isso não fecha a auditoria HUD/backdrop nem confirma bug. `MENU.09` permanece `PARTIAL`; requerem-se Pollen, lunge/morte, todos os ticks e orçamento VDP físico.
+- Pollen slot 10 também foi amostrada sem overlay em t≈8s: flash/orbes aparecem na arena e o status inferior não mostra pixels do efeito. A área preta à esquerda permanece, enquanto a imagem do usuário contém um retrato. A discrepância é registrada para o pareamento RPG_RT, sem inferir bug. O verificador local confirmou 64 artefatos.
+- Revalidação dos adapters: `cargo fmt`, Clippy sem warnings e `cargo test --workspace` passaram; o doctor ainda retorna `process_count=0` / `HOST_APPROVAL_UNVERIFIED` e catálogo/configuração/transporte do host `UNVERIFIED`. A/B/C/H/I permanecem `NOT_RUN`; D é `NOT_RUN` e explicitamente fora do allowlist `QA_AUTOMATIC`. Não houve transação LCF; seguir apenas após prova efetiva do App Server e sem ampliar o allowlist.
 
 
 ### MD09.02 — fixture QA dedicada e preflight MCP stdio (2026-12-31)

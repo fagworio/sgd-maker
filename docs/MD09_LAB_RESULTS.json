@@ -1,7 +1,31 @@
 {
   "schema_version": "sgd.md09_lab_results.v1",
-  "date": "2026-12-30",
-  "qa_host_status": "Dedicated QA config was repointed to the marked md09-02-labs disposable fixture and its separate staging root; stale R07 encoding-evidence argument removed. A direct local MCP stdio preflight initialized, listed 25 tools (all seven transaction tools present), and project_inspect confirmed project_id sha256:80cff76736814cc706a5c437752a3c6525efeadc35eb0817b572e1d20b719089, revision sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5, snapshot_consistent=true. This was not the Codex App Server: process_count remains 0, active catalog/transport/effective approval are UNVERIFIED. Tool approval_mode=approve remains configured. No proposal/stage/apply/readback/undo or LCF write was performed.",
+  "date": "2026-12-31",
+  "qa_host_status": "Dedicated QA config points to the marked md09-02-labs disposable fixture and its separate staging root. A local MCP stdio preflight initialized, listed 25 tools and confirmed the fixture snapshot. Latest 2026-12-31 doctor revalidation still finds process_count=0 and HOST_APPROVAL_UNVERIFIED; active catalog, host config and transport remain UNVERIFIED. Transaction tool modes are approve in config, but effective host approval is not proven. No proposal/stage/apply/readback/undo or LCF write was performed in this revalidation.",
+  "qa_host_revalidation": {
+    "date": "2026-12-31",
+    "connection": "sgd-maker-r03-qa",
+    "status": "HOST_APPROVAL_UNVERIFIED",
+    "project_id": "sha256:80cff76736814cc706a5c437752a3c6525efeadc35eb0817b572e1d20b719089",
+    "project_revision": "sha256:0a691095ab63ce0432b1162161f709ec29454a8b21f558d87f74609817f48fa5",
+    "snapshot_consistent": true,
+    "configured_enabled": true,
+    "qa_automatic_launch_flag": true,
+    "effective_host_approval": "HOST_APPROVAL_UNVERIFIED",
+    "mcp_process_count": 0,
+    "active_catalog": "UNVERIFIED",
+    "host_config": "UNVERIFIED",
+    "transport": "UNVERIFIED",
+    "transaction_tool_modes": {
+      "change_set_apply": "approve",
+      "change_set_approve": "approve",
+      "change_set_recover": "approve",
+      "change_set_undo": "approve"
+    },
+    "staging_incomplete_count": 0,
+    "mutations_attempted": false,
+    "evidence": "cargo run -p sgd-maker -- doctor mcp-qa on 2026-12-31; local config and fixture are valid, but this process cannot query the Desktop App Server policy."
+  },
   "qa_minimal_transaction": {
     "status": "PASS",
     "transaction_id": "tx-8ae02397f2d582f922af0605",
