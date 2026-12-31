@@ -1260,6 +1260,30 @@ static void test_resource_md09_sprite_block_packing(void) {
     assert(resource_md09_append_sprite_block(column_major, width_tiles, height_tiles,
         tile_indices, &tile_count, 2u) == 1);
     assert(tile_count == 2u && tile_indices[0] == 501u && tile_indices[1] == 502u);
+
+    /* A fully opaque, single-palette 12x12 cell can be represented by nine 4x4 blocks.
+     * This proves packer capacity only; it does not claim that a runtime animation uses
+     * this shape or that the SAT reaches the same entry count. */
+    u16 packed_cells = 0u;
+    u16 packed_tiles = 0u;
+    for (u8 block_y = 0; block_y < 3u; block_y++) {
+        for (u8 block_x = 0; block_x < 3u; block_x++) {
+            for (u8 y = 0; y < 4u; y++) {
+                for (u8 x = 0; x < 4u; x++) {
+                    row_major[(u16)y * 4u + x] = (Md09SpriteBlockTileRef){
+                        (u16)(block_y * 48u + block_x * 4u + y * 12u + x), 2, 0, 1
+                    };
+                }
+            }
+            assert(resource_md09_pack_sprite_block(row_major, column_major, &offset_x, &offset_y,
+                &width_tiles, &height_tiles, &palette) == 1);
+            assert(offset_x == 0u && offset_y == 0u
+                && width_tiles == 4u && height_tiles == 4u && palette == 2u);
+            packed_cells++;
+            packed_tiles = (u16)(packed_tiles + width_tiles * height_tiles);
+        }
+    }
+    assert(packed_cells == 9u && packed_tiles == 144u);
 }
 
 int main(void) {

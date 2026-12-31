@@ -960,3 +960,9 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - Baseline `3853baf` e candidata `e2e5319` foram compilados com Poison/Animation 24 slot 8 e manifesto comum `c25f42dde7fdc68c2fed350a569a419469934830dfc738001cedc35fbe29923a`. ROMs: `e3390e07ac91a15ef9e21ebaa6b72c88dd859bb917487ffc9adc9cfb57ce17f7` → `38864c468a6d17ae3d14be62152f4203a68cd608b3f935a9d215ffd003ad6877`.
 - Oito chamadas integradas no BlastEm reduziram `0.448%` no total ponderado, com delta menor na candidata em todos os pares. Capturas t8/t26 são pixel a pixel iguais. Evidência apenas de emulador/workload; VDP físico, CPU, VBlank/DMA e RPG_RT continuam sem prova. `QA_PIXEL_PLANE` permanece opt-in.
 - Este resultado fortalece o perfil em dois workloads (Pollen e Poison), sem fechar orçamento físico nem outros estados; MD09.02 segue `IN_PROGRESS`.
+
+### MD09 VDP — limite demonstrável do empacotador SAT (2026-12-31)
+
+- Adicionado teste sintético de uma célula 12×12 opaca, PAL2 e sem flips: nove blocos 4×4 são aceitos pelo packer e representam os 144 tiles de origem. Isso prova capacidade do helper em cenário ideal; não demonstra que Poison/Pollen atinjam 9 entradas SAT por alvo nem que três alvos resultem em 27 entradas no runtime.
+- O overlay QA `VDP E` e `AN P` não devem ser lidos como a mesma métrica: no caminho `QA_PIXEL_PLANE`, `E` recebe `md09_animation_sprite_count` e `P` vem do contador de blocos packáveis. Uma captura com `P8` indica oito blocos empacotáveis naquele estado, sem provar a contagem SAT final. A captura candidata produzida nesta continuação ficou preta e foi descartada como evidência.
+- As observações de HUD continuam registradas como uma tarefa de paridade: animação sobre/atrás da HUD, barras pretas versus backdrop e checklist do menu. A comparação precisa usar a mesma skill, alvo e frame em RPG_RT e BlastEm; `MENU.09=PARTIAL`, sem classificar ainda as barras como bug confirmado.
