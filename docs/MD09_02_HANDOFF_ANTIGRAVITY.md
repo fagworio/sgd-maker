@@ -1,5 +1,14 @@
 # MD09.02 handoff — estado atual para Antigravity (2026-12-30)
 
+## Checkpoint posterior — união de sprites PAL2 ainda não implementada (2026-12-31)
+
+- Baseline `d612d0c8cc6ccd79d0ce5afcf0e00b81092b017c`, branch isolada `feat/md09-vdp-resume`. A captura BlastEm `experiments/md08-real-rtp-graphics/out/captures/md09-2d-composite-poison-qa.png` (ROM SHA `7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b02050e96ee`, PNG SHA `c31ff3d2436f1a547e069577090d97937bdf7ff8fbcfc556cbd2e30e1d774df5`) mostra `FAIL Y104 B10/176 E9/160`, `S19/336`, `E5`.
+- A inspeção confirmou a causa arquitetural: o runtime usa a composição AOT de inimigos, mas acrescenta os sprites da magia como camada independente. Somente reempacotar os inimigos não reduz a soma dos retângulos dos efeitos. Implementar composição PAL2 enemy+animation por banda/frame em ordem visual, com saída de sprites equivalente pixel a pixel. Preservar transformações/transparência e fallback para morte/lunge; ator PAL1, cursor e HUD devem seguir sem alteração de ordem. Os 16 px excedentes são a meta mínima deste quadro, não autorização para elevar o limite.
+- Antes de implementar, provar a projeção de memória/ROM/VRAM e limites para todas as bandas do frame, depois validar BlastEm com timeline integral de Poison e Pollen e cenários com morte/lunge. Sem esses gates A1/A2 continuam `IN_PROGRESS`.
+- Host QA revalidado read-only em 2026-12-31: `process_count=0`, `HOST_APPROVAL_UNVERIFIED`; catálogo, transporte e configuração ativa seguem `UNVERIFIED`. Sem apply/readback/undo de LABs nesta continuação. O estado individual permanece em `docs/MD09_LAB_RESULTS.json`.
+- Gates repetidos: fmt, Clippy e testes do workspace passaram; `md-assets` passou 94 testes de lib + 4 CLI + 6 integração; `make ... test` passou (layout, FSM, event VM, runtime modules e testes Python 7+4+3); os JSON MD09 analisados são válidos. `verify_matrix_coherence.py --verify-local-artifacts` saiu 1 porque faltam ROMs/capturas locais exigidas pelo relatório (dois ROMs verificados, boards de timeline/produto/UI); não interpretar testes de unidade como homologação funcional completa.
+- A auditoria pareada da HUD (magia sobre a HUD e barras pretas/backdrop) e a finalização de `MENU.09` continuam na lista de paridade com RPG Maker 2003; não classificar as observações da captura como bugs confirmados.
+
 ## Checkpoint posterior — packer de sprites inimigos e orçamento de scanline (2026-12-30)
 
 - Estado Git ao retomar: branch `feat/md09-vdp-resume`, baseline `9f7ba1b9bc68d2b943eb031dd469b2780154a47f`; único diff de código antes deste registro em `integrations/md-assets/src/sgdk_emitter.rs`. `src/main.c` e `src/battle_scene.c` estão restaurados. Preservar o arquivo não rastreado `md08-Map0002.emu` na worktree principal.

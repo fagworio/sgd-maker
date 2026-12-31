@@ -712,3 +712,9 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - A1 avançou de estimate estático para runtime: composição PAL2 da tropa selecionada, 32 chunks/161 tiles, captura Pollen visível sem erro naquele quadro (`E0`). VRAM medida/modelada cabe (`57.856 B`, `FIT1`).
 - Poison falha em y=104 com 19 sprites/336 px (`B10/176 + E9/160`, `E5`): precisa reduzir 16 px preservando pixels e limite de 20 sprites. A1/A2 continuam `IN_PROGRESS`.
 - LAB-A..K aguardam host QA efetivo (`process_count=0`, `HOST_APPROVAL_UNVERIFIED`); não houve novo apply/readback/undo. Auditoria HUD × RPG Maker 2003 e menu `MENU.09=PARTIAL` seguem abertas. MD09.02 continua `IN_PROGRESS`.
+
+### MD09.02 — próxima fatia: união PAL2 de inimigos e magia (2026-12-31)
+
+- Poison Breath/Animation 24 falha no runtime em `y=104`: `B10/176 + E9/160 = S19/336`; o teto é 320 px e o renderer rejeita a composição (`E5`).
+- O compositor integrado cobre a camada dos inimigos; a animação ainda é inserida por sprites independentes. A otimização seguinte precisa compor pixels PAL2 das duas camadas em ordem e emitir bandas com igualdade exata, incluindo opacidade/transparência, flips, priority e transform variants. Atores PAL1, cursor e HUD permanecem separados. Não avançar A1/A2 sem orçamento global e replay integral de Poison/Pollen, incluindo lunge e morte.
+- `doctor mcp-qa` em 2026-12-31 retornou `process_count=0` e `HOST_APPROVAL_UNVERIFIED`; LAB-A/B/C/D/H/I continuam sem apply/readback/undo. Auditoria HUD × RPG Maker 2003 (animação sobre a HUD, barras pretas e backdrop) e acabamento de `MENU.09` permanecem abertos, sem bugs visuais confirmados.
