@@ -1001,3 +1001,9 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 ### MD09 VDP — flip 4bpp sem ganho em BlastEm (2026-12-31)
 
 - Duas variantes que substituem o espelhamento por pixel passaram o teste C de pixels, mas não reduziram o render Pollen integrado: médias em dez chamadas subiram `0.018%` e `0.022%` frente ao baseline. A primeira variante preservou o PNG step 20 byte a byte; ambas foram descartadas e `resource_mgr.c` voltou ao commit anterior. Manter a otimização publicada do packer direto; não inferir custo físico/VBlank/DMA a partir deste perfil.
+
+### Atualização 2026-12-31 — fast path de tile alinhado, Poison
+
+- Pollen/slot 10 manteve o perfil integrado BlastEm de −3,10% em dez amostras e igualdade byte a byte no step 20, sob animation manifest `b352fc21…` e build-manifest comum `ff498177…`. Para Poison/slot 8, uma medição diagnóstica `-fno-inline` de 100 corpos do helper caiu só 0,00739%, com candidata menor em 49 e maior em 51 pares: não há ganho repetível demonstrado nesse perfil.
+- O build normal de Poison baseline/candidata teve igualdade PNG no step lógico 20 (SHA `4d4f4be2…`); é apenas um estado e não fecha a timeline, paridade RPG_RT ou comportamento do hardware. Consultar `MD09_TEST_GATE_REPORT.json` para hashes/configuração completos.
+- Permanecem abertos a comparação pareada de magia/HUD/backdrop, barras pretas e acabamento do menu (`MENU.09=PARTIAL`), Battle2, orçamento físico VDP/68000/VBlank/DMA, conexão host QA e homologação dos adapters/LABs. MD09.02 continua `IN_PROGRESS`.
