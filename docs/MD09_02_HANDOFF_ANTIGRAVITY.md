@@ -629,8 +629,34 @@ Esta seção substitui os resultados de captura acima quando eles conflitam: o r
 - Preflight direto local sem mutação passou `initialize`, `tools/list` com 25 tools e os sete métodos transacionais, e `project_inspect` com snapshot consistente (project ID `sha256:80cff767...b719089`, revision `sha256:0a691095...f48fa5`).
 - **Ainda não é gate de escrita:** Codex App Server não expôs/recarregou a conexão nesta sessão; `doctor mcp-qa` permanece com processo ausente e catálogo, transporte e approval efetivo UNVERIFIED. Os modos `approve` foram preservados. Não chamar apply/readback/undo até o host confirmar a configuração; não ampliar allowlist QA_AUTOMATIC. Nenhuma transação ou escrita LCF foi executada.
 
+## Continuação — replay pós-gate e observações HUD/menu (2026-12-31)
+
+- Baseline: `main@c5ba3b2fd868189ccc40225ac3a63a0900ab82e0`. O replay no runner isolado BlastEm/Xvfb terminou para Poison (slot 8) e Pollen (slot 10), com capturas ativas em t=8s e concluídas em t=26s; hashes e estados completos estão em `docs/MD09_TEST_GATE_REPORT.json` e `docs/DEVLOG.md`. Os quatro quadros mostram `E0`; t=26 retorna `AN:NONE`.
+- Registro documental commitado em `2bbc352` (`docs(md09): record post-gate BlastEm replay`). O push para `origin/main` falhou por falta de credencial HTTPS; `main` local está 6 commits à frente e o arquivo preexistente `md08-Map0002.emu` permanece não rastreado/preservado.
+- O resultado fecha apenas o gate de replay amostrado depois da extração de `battle_scene_md09_static_composite_eligible`. Não fecha orçamento em todos os frames, lunge/morte, paridade com RPG_RT, custo físico do VDP, asset Battle2, adapters/LABs ou MD09.02.
+- A solicitação do usuário para observar magia/HUD, barras pretas/backdrop e menu permanece registrada no roadmap e DEVLOG. BlastEm não mostra sobreposição da animação à HUD nos pontos inspecionados, mas não existe batalha pareada em RPG_RT; não inferir paridade. `MENU.09=PARTIAL` permanece.
+- Ao retomar: consultar `doctor mcp-qa` antes de qualquer transação. O estado anterior era processo ausente e aprovação/catálogo/transporte ativos não verificados; não tentar escrita sem a conexão QA dedicada efetivamente carregada. Seguir com prova de todos os frames/lunge/morte, referência pareada de RPG_RT, Battle2 licenciado e fechamento dos gates LAB pendentes.
+
+## Auditoria do verificador de artefatos (2026-12-31)
+
+- Corrigi `scripts/verify_matrix_coherence.py` para aceitar notas após o SHA-256 de captura no relatório, sem relaxar a comparação do hash. `python3 scripts/test_verify_matrix_coherence.py` passou com 8 testes; a verificação estrutural também passou.
+- Os artefatos estavam distribuídos em dois worktrees. Restaurei somente arquivos ausentes cujo SHA conferia no `out` do worktree MD09. O runner capturou 19 pontos por segundo para Poison e Pollen (t=8..26): as 38 imagens mostram `E0` e retorno `AN:NONE` em t=26. Como os indicadores de erro são sticky até começar uma nova animação, esse E0 terminal cobre as falhas de orçamento instrumentadas no replay; não cobre cada pixel/tick, lunge/morte, paridade nem custo físico. Ver hashes em `MD09_TEST_GATE_REPORT.json`. O verificador local passou com `verified_local=57`; nenhum ROM/captura foi versionado.
+
+## Continuação — deduplicação de reset PAL2 e preflight do App Server (2026-12-31)
+
+- Commit local integrado à `main`: `7de00a5 perf(md09): skip duplicate composite plane reset`. Remove uma escrita completa redundante de 2.880 bytes em `battle_scene_md09_clear_composite_plane()`; `composite_plane_begin()` preserva o reset integral antes de consumir refs. `make test` e build SGDK QA passaram; o hash da ROM candidata e a restauração estão no DEVLOG. Não houve replay BlastEm nem medição de ciclos após essa edição.
+- Revalidação estrutural: `python3 scripts/verify_matrix_coherence.py` passou com `MD09.02=IN_PROGRESS`, `MENU.09=PARTIAL`, LAB-L PASS e 7 animações listadas.
+- `codex app-server daemon version` reporta daemon ativo 0.180.0. A configuração `sgd-maker-r03-qa --qa-automatic` existe, mas não aparece no catálogo MCP do thread atual. O schema local contém `mcpServerStatus/list` e `config/mcpServer/reload`; `app-server proxy` no socket de controle não respondeu com CLI 0.175.0 nem com o binário gerenciado 0.180.0. Não houve reload/restart, aprovação ou transação LCF.
+- **Próximo gate:** usar o cliente integrado ao App Server para consultar o status no thread e carregar a conexão QA dedicada sem alterar modos de aprovação. Só após status conectado/efetivo executar os ciclos dos LABs autorizados. Continuam faltando A1/A2/A3/A4 e LAB-A/B/C/D/H/I; E/F/G/J/L constam PASS e K como `COMPILER_NEGATIVE_PASS` na matriz local.
+
 ## Continuação — smoke BlastEm após reset PAL2 (2026-12-31)
 
 - A edição `7de00a5` remove uma limpeza completa duplicada de `cell_tiles`. Rebuild QA atuais: Poison slot 8 ROM `a76147cab3dea8134d16d474a61ea8c55ed2e49abb8a6a041532def14ce54f5e`; Pollen slot 10 ROM `c34229efdc64b11cfb2d034265d4fccbdc6cef8a0792ab130286cd8cfe3b40d4`.
-- Runner BlastEm isolado/Xvfb produziu captura ativa e final de cada animação. Os hashes e overlays estão em `docs/MD09_TEST_GATE_REPORT.json`; verificação local atual passou com 19 artefatos (2 ROMs + 17 capturas). `QA_PIXEL_PLANE` continua opt-in.
+- Runner BlastEm isolado/Xvfb produziu captura ativa e final de cada animação. Os hashes e overlays estão em `docs/MD09_TEST_GATE_REPORT.json`. A verificação inicial na worktree MD09 passou com 19 artefatos (2 ROMs + 17 capturas); após integrar os registros à `main`, restaurei e validei 61 artefatos locais (2 ROMs + 59 capturas). `QA_PIXEL_PLANE` continua opt-in.
 - Este smoke não mede ciclos nem verifica todos os ticks; não fecha A1/A2. Continuam pendentes lunge/morte e replay completo, comparação pareada RPG_RT, Battle2 com asset autorizado, orçamento físico e LAB-A/B/C/D/H/I. A4 de HUD/menu permanece sem referência RPG_RT e `MENU.09=PARTIAL`.
+
+## Continuação — reset esparso de células PAL2 (2026-12-31)
+
+- Novo commit candidato `cecfab8 perf(md09): reset only active composite cells`. Mantém `begin()` integral para inicialização de structs não inicializadas e usa `begin_sparse()` somente no plano estático inicializado do runtime. Teste host valida que duas células ativas são limpas ao reusar o plano.
+- Testes C/Python passaram em `/tmp/md09-resume-sparse-active-cell-tests`; build QA SGDK Poison slot 8 passou com ROM SHA-256 `83b66c78fcfba3747a44301b8c27ad98e3c2507466fee4fa0f058e4fa79954c1`. A contagem de escrita fica em 4 bytes/célula ativa (8 bytes no teste) versus 2.880 bytes da matriz cheia; não é medição de ciclos.
+- Ainda não houve replay BlastEm deste commit. Antes de promover, validar replay e custo em runtime. Permanecem os gates RPG_RT/Test Play pareado, lunge/morte, Battle2 licenciado, QA host e LABs; HUD/backdrop e `MENU.09=PARTIAL` continuam registrados para auditoria própria.

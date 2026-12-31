@@ -826,6 +826,11 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - Lista esparsa de células ativas evita percorrer o plano 40×18 inteiro durante compactação, limpeza e emissão; adiciona 1.440 bytes ao objeto experimental. `make test` passou; build SGDK QA e build produção passaram sem warnings. Capture BlastEm QA em `AN24 F6` mantém exatamente o hash visual anterior, indicando que esta mudança não alterou os pixels observados.
 - Falta perfil real de CPU/VBlank/DMA, comparação pareada RPG_RT e replay integral de lunge/morte. Não retirar a flag `QA_PIXEL_PLANE`, nem promover A1/A2 ou MD09.02; adaptadores e homologação LAB continuam gates separados.
 
+### MD09.02 — reset esparso de referências PAL2 (2026-12-31)
+
+- O runtime passou a zerar apenas as células anteriormente ativas ao reutilizar o plano PAL2; `begin()` mantém a inicialização segura para structs não inicializadas e `begin_sparse()` é usado pela instância estática do runtime. Para 2 células ativas, o reset cobre 8 bytes frente a 2.880 bytes da matriz completa. Build QA e testes host passaram.
+- A redução depende da ocupação de cada frame e não mede CPU, VBlank ou DMA. Requer replay em BlastEm e medição física antes de alegar ganho temporal. Manter `QA_PIXEL_PLANE` opt-in e MD09.02 `IN_PROGRESS`.
+
 
 ### MD09.02 — fixture QA dedicada e preflight MCP stdio (2026-12-31)
 

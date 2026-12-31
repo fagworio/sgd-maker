@@ -26,6 +26,14 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def parse_reported_sha256(value: object) -> str | None:
+    """Read a SHA-256 at the start of a report value, allowing trailing evidence notes."""
+    if not isinstance(value, str):
+        return None
+    match = re.match(r"^([0-9a-f]{64})(?=$|[\s(])", value)
+    return match.group(1) if match else None
+
+
 def parse_active_md09_02_status(roadmap_text: str) -> str | None:
     """Parse the active MD09.02 status from the roadmap status table row (not historical prose)."""
     m = re.search(r"^\|\s*MD09\.02\s*\(`([A-Z_]+)`\)\s*\|", roadmap_text, re.MULTILINE)
@@ -154,14 +162,18 @@ def check_coherence(
                     else:
                         verified_local += 1
             for cap_name, expected_sha in gate_report.get("captures", {}).items():
+                parsed_sha = parse_reported_sha256(expected_sha)
+                if parsed_sha is None:
+                    errors.append(f"MD09_TEST_GATE_REPORT.json captures.{cap_name} has invalid SHA-256: {expected_sha!r}")
+                    continue
                 cap_path = out_dir / "captures" / cap_name
                 if not cap_path.is_file():
                     errors.append(f"Missing local capture artifact: {cap_path}")
                 else:
                     actual_sha = sha256_file(cap_path)
-                    if actual_sha != expected_sha:
+                    if actual_sha != parsed_sha:
                         errors.append(
-                            f"Capture hash mismatch for {cap_name}: report={expected_sha} actual={actual_sha}"
+                            f"Capture hash mismatch for {cap_name}: report={parsed_sha} actual={actual_sha}"
                         )
                     else:
                         verified_local += 1
