@@ -636,7 +636,6 @@ static void battle_scene_md09_clear_composite_plane(void) {
             (u8)(cell % MD09_COMPOSITE_PLANE_W_TILES),
             (u8)(cell / MD09_COMPOSITE_PLANE_W_TILES));
     }
-    memset(md09_animation_plane.cell_tiles, 0, sizeof(md09_animation_plane.cell_tiles));
     md09_animation_plane.tile_count = 0u;
     md09_animation_plane.active_cell_count = 0u;
 #ifdef QA_OVERLAY

@@ -13,6 +13,12 @@
 - **Menu de batalha:** `MENU.09=PARTIAL` permanece como registrado no handoff; auditar requisitos pendentes e planejar fechamento em item próprio.
 - Manter os três pontos como gates/tarefa de paridade visual; não promover estados sem captura reproduzível. Detalhes em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`.
 
+### MD09.02 — eliminar limpeza redundante do plano PAL2 (2026-12-31)
+
+- `battle_scene_md09_clear_composite_plane()` continua apagando no BG_A as células ativas e zerando os contadores. Removi dela a limpeza integral de `cell_tiles`, pois `battle_scene_md09_composite_plane_begin()` zera a tabela logo em seguida antes de reutilizá-la. O caminho reduz duas escritas completas de 2.880 bytes para uma por frame composto; as células inativas não são consultadas antes do próximo `begin`.
+- `make test TEST_OUT_DIR=/tmp/md09-resume-sparse-clear-tests` passou (C runtime/layout/FSM/event VM; Python 7+4+3). Build SGDK com Poison, overlay e `QA_PIXEL_PLANE=1` passou; ROM candidata SHA-256 `a76147cab3dea8134d16d474a61ea8c55ed2e49abb8a6a041532def14ce54f5e`. A ROM ignorada anterior foi restaurada a `504cdc36d06892d084828e189b5b1ddba15fc5d4e21e3194e7d802b3e10ce738`.
+- É redução de escrita na rotina, sem medição de ciclos 68000/VBlank e sem replay visual após esta linha. Não altera gate de A1/A2; manter `QA_PIXEL_PLANE` opt-in e MD09.02 `IN_PROGRESS`.
+
 ### MD09.02 — retomada VDP e scanline (2026-12-30)
 
 - Scratch temporário foi reduzido por união entre bitmap de tiles vistos e tabela de blocos (80 entradas; máximo geométrico atual 72). A captura Pollen voltou a renderizar; a pegada de memória é a regressão reproduzida, sem mecanismo interno confirmado.
