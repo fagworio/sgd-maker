@@ -2647,6 +2647,12 @@ O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (P
 - Todas as sete amostras caíram; reduções `1,220,009; 1,206,387; 996,240; 996,177; 876,428; 877,282; 880,229` ciclos, de `4.843%` a `7.088%`; média ponderada `5.683%` (média 17,729,054 → 16,721,518 ciclos). Isso mede o corpo integrado de render/composição no BlastEm, neste workload. Não mede custo em hardware, VBlank ou DMA e não substitui outros estados/ocupações. `QA_PIXEL_PLANE` continua opt-in.
 - Revalidação Rust da trilha: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace` passaram; os testes cobrem contratos estáticos e recomputação sintética, não transação live nem editor. `doctor mcp-qa` nesta continuação ainda mostrou `process_count=0`/`HOST_APPROVAL_UNVERIFIED`; não executei operação LCF ou alterei status de LAB.
 
+## 2026-12-31 — perfil Poison do recorte VDP
+
+- Build baseline no commit `1bed307` e candidata integrada `8e73eee`, ambas com `QA_AUTODEMO=1 QA_AUTODEMO_SKILL_SLOT=8 QA_PIXEL_PLANE=1`, sem overlay e mesmo manifesto `c25f42dde7fdc68c2fed350a569a419469934830dfc738001cedc35fbe29923a`. ROM baseline SHA-256 `7ea6c1a3a55fb3090dcbc575f8e5f7ea7509752ecf65871e99c4b7e2f4e8d925`; candidata `3c5cea16a7e804942c80ddf1fe9503060c51ed5cc3143927b0931f9534e4fce4`.
+- BlastEm 0.6.3.4 `di cycle`, entrada/retorno do render de frame 68000 baseline `0x18018`/`0x19FCE`, candidata `0x180E8`/`0x19F16`. Sete deltas consecutivos baseline `10,181,339; 10,126,921; 25,440,891; 25,859,519; 58,821,490; 58,967,881; 60,601,870`; candidata `9,814,672; 9,750,461; 24,253,789; 24,494,799; 55,237,098; 55,383,839; 57,045,807` ciclos.
+- As reduções foram `366,667; 376,460; 1,187,102; 1,364,720; 3,584,392; 3,584,042; 3,556,063`, de `3.601%` a `6.094%`; redução ponderada `5.608%` (média 35,714,273 → 33,711,495 ciclos). Junto ao perfil Pollen slot 10 (`5.683%` ponderado), o recorte reduz o custo medido nos dois workloads emulados. Não é medição física nem cobre VBlank/DMA ou todos os estados. `QA_PIXEL_PLANE` permanece opt-in.
+
 ## 2026-12-31 — recorte antecipado de tiles no compositor VDP
 
 - `battle_scene_md09_composite_plane_add_tile()` passa a retornar cedo para tile totalmente fora do viewport e limita `sx/sy` ao intervalo visível antes de iterar pixels. Isso remove os cálculos de coordenadas `s32` e quatro testes de borda por pixel do percurso comum; os flips preservam o mapeamento local. A regressão adicionada cobre o pixel final `(319,143)` e tiles fora das quatro bordas.
