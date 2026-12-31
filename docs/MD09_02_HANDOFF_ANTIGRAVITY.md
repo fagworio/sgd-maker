@@ -7,6 +7,14 @@
 - O estado de publicação também foi registrado em `DEVLOG.md` e `ROADMAP_CONSOLIDADO.md`. O arquivo `md08-Map0002.emu` não rastreado na worktree principal foi preservado.
 - O trabalho funcional continua parcial: homologação dos LABs e paridade RPG_RT/BlastEm não foram concluídas. Ver os gates e próximos passos abaixo.
 
+## Retomada do objetivo pelos anexos — 2026-12-31
+
+- Imagem de orçamento: 144 tiles 8×8 versus 9 agrupamentos 32×32 por alvo é um cenário teórico; para três alvos a arte mostra 432→27 entradas (93,75%) e declara que isso não mede a implementação. A tabela runtime atual no relatório tem 32 chunks/161 tiles. A próxima prova precisa medir entradas SAT reais, VRAM e pixels na ROM/runtime.
+- Imagem de ordem de trabalho: A1 compositor SAT/VRAM, A2 Poison/Pollen, A3 Battle2/orçamento físico, A4 LAB-L/interface e trilha B de adaptadores/host/LABs. Os boxes são contexto do plano; a divisão em trilhas não altera os locks nem os gates canônicos.
+- Revalidação: `cargo fmt --all -- --check`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` e `make test TEST_OUT_DIR=/tmp/md09-current-goal-tests` passaram. Preflight atual segue sem processo MCP (`0`), aprovação efetiva não verificada, catálogo/transporte/configuração ativos `UNVERIFIED`; staging lista sete transações somente leitura.
+- A1 foi reconciliado: falha histórica de Poison y=104/16 px veio do candidato anterior. O replay QA atual de Poison/Pollen termina sem falha de orçamento nos quadros amostrados; não comprova todos os frames nem morte/lunge. A2 ainda não tem Battle2 real (pastas vazias). LAB-A/B/C/D/H/I aguardam host QA efetivamente disponível; LAB-D não está em `QA_AUTOMATIC`.
+- Pendências de interface/HUD permanecem sem classificação de bug: comparação RPG_RT Test Play × BlastEm no mesmo estado, inclusive magia sobre HUD, barras pretas/backdrop e menu de batalha (`MENU.09=PARTIAL`). Nenhum LCF foi alterado nesta revalidação.
+
 ## Checkpoint posterior — união de sprites PAL2 ainda não implementada (2026-12-31)
 
 - Baseline `d612d0c8cc6ccd79d0ce5afcf0e00b81092b017c`, branch isolada `feat/md09-vdp-resume`. A captura BlastEm `experiments/md08-real-rtp-graphics/out/captures/md09-2d-composite-poison-qa.png` (ROM SHA `7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b02050e96ee`, PNG SHA `c31ff3d2436f1a547e069577090d97937bdf7ff8fbcfc556cbd2e30e1d774df5`) mostra `FAIL Y104 B10/176 E9/160`, `S19/336`, `E5`.

@@ -46,7 +46,16 @@
         "poison_capture_sha256": "c31ff3d2436f1a547e069577090d97937bdf7ff8fbcfc556cbd2e30e1d774df5",
         "pollen_rom_sha256": "cacc9ff57a3b2472a3c98aff47c51dad297335f0bf40508e8f5aaf0177479831",
         "pollen_capture_sha256": "8ec3a7af5d86c3708fc2087083b17b805e719e90d480f63eda408d9d79c045a2",
-        "disposition": "Pollen single capture passes the current frame gate; Poison still fails closed at y=104 by 16 px. No final compositor PASS."
+        "latest_candidate_replay": {
+          "evidence": "docs/MD09_TEST_GATE_REPORT.json:md09_vdp_sparse_full_replays",
+          "poison_rom_sha256": "ed3ca0a873db9a4bb5fdc3d570b97259f05969c9c102bd65091e5c2bf0457776",
+          "poison_end_t26_png_sha256": "77a297c40fa6bffac6c5a6c762d1095b973435f895fe78756d1309b01f418435",
+          "poison_end_state": "AN:NONE; no budget failure reported in sampled final frame",
+          "pollen_rom_sha256": "73839769bf238dafa10591a0f417e3f0a4c83e528d23d7cdd7eba4afd21d542d",
+          "pollen_t8_state": "F7; no budget failure reported in sampled frame",
+          "pollen_end_t26_state": "AN:NONE; no budget failure reported in sampled final frame"
+        },
+        "disposition": "The y=104 16px failure belongs to the earlier sprite-only/row-packing candidate. Latest QA_PIXEL_PLANE Poison/Pollen replays complete in BlastEm with no budget failure reported at the sampled frames, but do not prove every-frame global budgets, dynamic lunge/death fallback, pixel parity with RPG_RT, or physical 68000/VBlank/DMA cost. Keep A1/A2 IN_PROGRESS; no final compositor PASS."
       }
     },
     {

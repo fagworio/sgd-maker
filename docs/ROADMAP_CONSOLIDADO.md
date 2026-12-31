@@ -825,3 +825,9 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 
 - `5c9c12ffbd43fd9ad85a21a1688ab111303aafd1` está commitado na branch e integrado por fast-forward à `main` local. O push HTTPS falhou sem credenciais; o conector GitHub negou gravação de blobs com 403 `Resource not accessible by integration`.
 - Manter a homologação como `IN_PROGRESS`. A otimização esparsa e os testes locais passaram, mas QA host, LABs pendentes, RPG_RT/Test Play pareado, VDP físico e menu/HUD ainda não fecharam seus gates. Preservar `md08-Map0002.emu` não rastreado na worktree principal.
+
+### MD09.02 — revalidação dos anexos e reconciliação A1 (2026-12-31)
+
+- A arte de empacotamento 144→9 por alvo (432→27 em três alvos; 93,75%) é um cálculo teórico. Não é medição de runtime; a tabela existente registra 32 chunks/161 tiles. Medir SAT/VRAM e verificar pixels antes de reivindicar essa redução.
+- A antiga falha Poison y=104/16 px é evidência de um candidato anterior. O último replay QA (`QA_PIXEL_PLANE=1`) chegou a `AN:NONE` para Poison/Pollen nos quadros finais amostrados; não há prova de todos os frames, casos lunge/morte, comparação RPG_RT ou custo físico. A1/A2 continuam `IN_PROGRESS`.
+- `cargo fmt`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` e suíte `make test` passaram na worktree atual. Novo `doctor mcp-qa` continua com `process_count=0`, `HOST_APPROVAL_UNVERIFIED`, catálogo/transporte/configuração ativos `UNVERIFIED`; sem transações LCF. Battle2 real segue sem asset, HUD/menu aguardam Test Play pareado.
