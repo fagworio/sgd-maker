@@ -632,7 +632,12 @@ Esta seção substitui os resultados de captura acima quando eles conflitam: o r
 ## Continuação — replay pós-gate e observações HUD/menu (2026-12-31)
 
 - Baseline: `main@c5ba3b2fd868189ccc40225ac3a63a0900ab82e0`. O replay no runner isolado BlastEm/Xvfb terminou para Poison (slot 8) e Pollen (slot 10), com capturas ativas em t=8s e concluídas em t=26s; hashes e estados completos estão em `docs/MD09_TEST_GATE_REPORT.json` e `docs/DEVLOG.md`. Os quatro quadros mostram `E0`; t=26 retorna `AN:NONE`.
-- Registro documental commitado em `2bbc352` (`docs(md09): record post-gate BlastEm replay`). O push para `origin/main` falhou por falta de credencial HTTPS; `main` local está 5 commits à frente e o arquivo preexistente `md08-Map0002.emu` permanece não rastreado/preservado.
+- Registro documental commitado em `2bbc352` (`docs(md09): record post-gate BlastEm replay`). O push para `origin/main` falhou por falta de credencial HTTPS; `main` local está 6 commits à frente e o arquivo preexistente `md08-Map0002.emu` permanece não rastreado/preservado.
 - O resultado fecha apenas o gate de replay amostrado depois da extração de `battle_scene_md09_static_composite_eligible`. Não fecha orçamento em todos os frames, lunge/morte, paridade com RPG_RT, custo físico do VDP, asset Battle2, adapters/LABs ou MD09.02.
 - A solicitação do usuário para observar magia/HUD, barras pretas/backdrop e menu permanece registrada no roadmap e DEVLOG. BlastEm não mostra sobreposição da animação à HUD nos pontos inspecionados, mas não existe batalha pareada em RPG_RT; não inferir paridade. `MENU.09=PARTIAL` permanece.
 - Ao retomar: consultar `doctor mcp-qa` antes de qualquer transação. O estado anterior era processo ausente e aprovação/catálogo/transporte ativos não verificados; não tentar escrita sem a conexão QA dedicada efetivamente carregada. Seguir com prova de todos os frames/lunge/morte, referência pareada de RPG_RT, Battle2 licenciado e fechamento dos gates LAB pendentes.
+
+## Auditoria do verificador de artefatos (2026-12-31)
+
+- Corrigi `scripts/verify_matrix_coherence.py` para aceitar notas após o SHA-256 de captura no relatório, sem relaxar a comparação do hash. `python3 scripts/test_verify_matrix_coherence.py` passou com 8 testes; a verificação estrutural também passou.
+- Os artefatos estavam distribuídos em dois worktrees. Restaurei somente arquivos ausentes cujo SHA conferia no `out` do worktree MD09. O runner capturou mais 19 pontos por segundo para Poison e Pollen (t=8..26): as 38 imagens indicam `E0` em todos os samples e retorno `AN:NONE` em t=26. O verificador local passou com `verified_local=57`; isso não prova todos os ticks. Nenhum ROM/captura foi versionado.

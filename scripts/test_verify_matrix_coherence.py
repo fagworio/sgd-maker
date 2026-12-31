@@ -97,6 +97,19 @@ class VerifyMatrixCoherenceTests(unittest.TestCase):
             errors_local, _ = check_coherence(docs, exp, verify_local_artifacts=True)
             self.assertTrue(any("Hash mismatch for deterministic_prod_builds_x2" in e for e in errors_local))
 
+    def test_annotated_capture_hash_is_verified_by_sha_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            docs, exp = make_fixture(Path(td))
+            report_path = docs / "MD09_TEST_GATE_REPORT.json"
+            report = json.loads(report_path.read_text())
+            cap_sha = report["captures"]["cap.png"]
+            report["captures"]["cap.png"] = f"{cap_sha} (QA ROM and frame note)"
+            report_path.write_text(json.dumps(report))
+
+            errors, summary = check_coherence(docs, exp, verify_local_artifacts=True)
+            self.assertEqual(errors, [])
+            self.assertEqual(summary["verified_local_artifacts"], 3)
+
     def test_missing_lab_fails(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             docs, exp = make_fixture(Path(td))
