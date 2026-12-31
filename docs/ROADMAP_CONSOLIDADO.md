@@ -27,6 +27,7 @@
 - Uma sonda temporária para expor x/largura por placement foi compilada, mas não produziu captura útil: o runner host abriu o BlastEm sob Xvfb e gravou tela preta. A sonda foi removida; causa do quadro preto não está isolada. Não usar essa tentativa como evidência de runtime nem atribuir causalidade ao compositor.
 - `make test` passa, mas compositor, replay completo, adapters/LABs e paridade com RPG_RT seguem sem gate de fechamento; MD09.02 continua `IN_PROGRESS`.
 - Leitura atual da conexão `sgd-maker-r10-human-qa` encontrou a fixture consistente, mas o canal exige prompt transacional e o preview não declara os adapters MD09. Ele não satisfaz o gate `mcp-qa --qa-automatic`; LAB-A/B/C/D/H/I seguem sem homologação.
+- Replay isolado repetiu ROM Poison `7d5de0dd…50e96ee` e captura `c31ff3d2…774df5` byte a byte; y=104 continua `B10/176 + E9/160 = 336 px`, `E5`. Os testes C/Python passam, mas não validam a correção. Uma sonda x foi descartada por múltiplas instâncias no mesmo display; nenhum código de runtime ficou alterado.
 
 ## Prioridades e estado verificável
 
