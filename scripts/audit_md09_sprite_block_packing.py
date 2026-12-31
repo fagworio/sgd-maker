@@ -162,6 +162,31 @@ def build_report(manifest_path: Path, animation_ids: list[int]) -> dict:
     manifest_path = manifest_path.resolve(strict=True)
     manifest_bytes = manifest_path.read_bytes()
     manifest = json.loads(manifest_bytes)
+    max_atlas_tile_bytes = max(
+        (atlas["tile_blob"]["raw_bytes"] for atlas in manifest.get("atlases", [])),
+        default=0,
+    )
+    scratch_bytes = max_atlas_tile_bytes // TILE_BYTES
+    frame_tile_capacity = manifest.get("memory", {}).get("peak_frame_unique_tile_count", 0)
+    block_record_bytes = 10  # Md09UploadedSpriteBlock: one u16 and eight u8 fields.
+    scratch_block_capacity = max(
+        0, (scratch_bytes - frame_tile_capacity) // block_record_bytes,
+    )
+    atlas_pairs = {
+        (atlas.get("family"), atlas.get("asset_name"))
+        for atlas in manifest.get("atlases", [])
+    }
+    max_normalizable_blocks = 0
+    atlas_backed_animation_count = 0
+    for animation in manifest.get("compiled", {}).get("animations", []):
+        if (animation.get("asset_family"), animation.get("asset_name")) not in atlas_pairs:
+            continue
+        detail = analyze_animation(manifest_path, manifest, animation["id"])
+        atlas_backed_animation_count += 1
+        max_normalizable_blocks = max(
+            max_normalizable_blocks,
+            detail["max_flip_normalizable_blocks_per_frame"],
+        )
     return {
         "schema_version": "sgd.md09_sprite_block_audit.v1",
         "manifest_sha256": sha256(manifest_bytes),
@@ -176,6 +201,15 @@ def build_report(manifest_path: Path, animation_ids: list[int]) -> dict:
             "tile_opacity_rule": "any nonzero byte in 32-byte 4bpp tile",
         },
         "scope_note": "Static manifest eligibility and normalized tile-slot projection; host pixel tests cover tile transforms, but runtime SAT, BlastEm replay, clipping, and RPG_RT parity remain unverified.",
+        "packed_block_scratch_budget": {
+            "scratch_bytes": scratch_bytes,
+            "frame_tile_flip_flag_bytes": frame_tile_capacity,
+            "sprite_block_record_bytes": block_record_bytes,
+            "sprite_block_capacity": scratch_block_capacity,
+            "max_normalizable_blocks_per_frame": max_normalizable_blocks,
+            "atlas_backed_animation_count": atlas_backed_animation_count,
+            "capacity_covers_manifest": max_normalizable_blocks <= scratch_block_capacity,
+        },
         "animations": [analyze_animation(manifest_path, manifest, aid) for aid in animation_ids],
     }
 

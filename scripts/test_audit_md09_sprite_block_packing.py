@@ -102,6 +102,8 @@ class AuditMd09SpriteBlockPackingTests(unittest.TestCase):
             self.assertEqual(frame["rejected_blocks"], {
                 "empty": 0, "mixed_palette": 0, "flip_flags": 0,
             })
+            self.assertEqual(report["packed_block_scratch_budget"]["sprite_block_capacity"], 1)
+            self.assertTrue(report["packed_block_scratch_budget"]["capacity_covers_manifest"])
 
     def test_rejects_corrupt_blob(self) -> None:
         with tempfile.TemporaryDirectory(prefix="md09-block-audit-corrupt-") as temp:

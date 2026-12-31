@@ -54,11 +54,17 @@ typedef struct {
 } Md09UploadedSpriteBlock;
 
 #define MD09_FRAME_UPLOAD_BLOCK_CAPACITY \
-    (MD09_FRAME_UPLOAD_SCRATCH_BYTES / sizeof(Md09UploadedSpriteBlock))
+    ((MD09_FRAME_UPLOAD_SCRATCH_BYTES - MD09_FRAME_UPLOAD_CAPACITY) \
+        / sizeof(Md09UploadedSpriteBlock))
+
+typedef struct {
+    u8 tile_flip_flags[MD09_FRAME_UPLOAD_CAPACITY];
+    Md09UploadedSpriteBlock sprite_blocks[MD09_FRAME_UPLOAD_BLOCK_CAPACITY];
+} Md09FrameUploadPackedScratch;
 
 typedef union {
     u8 tile_seen[MD09_FRAME_UPLOAD_SCRATCH_BYTES];
-    Md09UploadedSpriteBlock sprite_blocks[MD09_FRAME_UPLOAD_BLOCK_CAPACITY];
+    Md09FrameUploadPackedScratch packed;
 } Md09FrameUploadScratch;
 
 static u8 md09_cached_tiles[MD09_MAX_ATLAS_TILE_BYTES];
@@ -112,7 +118,6 @@ static struct {
     u16 tile_count;
     u16 upload_cursor;
     u16 tile_indices[MD09_FRAME_UPLOAD_CAPACITY];
-    u8 tile_flip_flags[MD09_FRAME_UPLOAD_CAPACITY];
     u8 sprite_block_count;
     u8 valid;
 } md09_frame_upload;
@@ -726,14 +731,14 @@ static u8 resource_md09_pack_frame_sprite_blocks(
                         width_tiles,
                         height_tiles,
                         md09_frame_upload.tile_indices,
-                        md09_frame_upload.tile_flip_flags,
+                        md09_frame_upload_scratch.packed.tile_flip_flags,
                         &md09_frame_upload.tile_count,
                         capacity)) {
                     md09_frame_upload.tile_count = base_tile_count;
                     md09_frame_upload.sprite_block_count = 0;
                     return 1;
                 }
-                Md09UploadedSpriteBlock *block = &md09_frame_upload_scratch.sprite_blocks[
+                Md09UploadedSpriteBlock *block = &md09_frame_upload_scratch.packed.sprite_blocks[
                     md09_frame_upload.sprite_block_count++];
                 block->cell_index = cell_index;
                 block->tile_offset = (u8)tile_offset;
@@ -791,7 +796,6 @@ u8 resource_load_md09_frame_tiles(
         md09_frame_upload.tile_count = 0;
         md09_frame_upload.upload_cursor = 0;
         md09_frame_upload.sprite_block_count = 0;
-        memset(md09_frame_upload.tile_flip_flags, 0, sizeof(md09_frame_upload.tile_flip_flags));
         memset(md09_frame_upload_scratch.tile_seen, 0, sizeof(md09_frame_upload_scratch.tile_seen));
         for (u16 i = 0; i < frame.cell_count; i++) {
             Md09CellInfo cell;
@@ -891,6 +895,9 @@ u8 resource_load_md09_frame_tiles(
                 }
             }
         }
+        /* tile_seen is dead after the base tile scan; reuse its scratch for packed flags/blocks. */
+        memset(md09_frame_upload_scratch.packed.tile_flip_flags, 0,
+            sizeof(md09_frame_upload_scratch.packed.tile_flip_flags));
         if (!resource_md09_pack_frame_sprite_blocks(res, &frame)) {
             res->telemetry.md09_atlas_load_failed = 1;
             md09_frame_upload.sprite_block_count = 0;
@@ -920,7 +927,7 @@ u8 resource_load_md09_frame_tiles(
             }
             if (!resource_md09_transform_tile_4bpp(
                     tile,
-                    md09_frame_upload.tile_flip_flags[upload_index],
+                    md09_frame_upload_scratch.packed.tile_flip_flags[upload_index],
                     (u8 *)md09_frame_upload_staging[i])) {
                 md09_frame_upload.valid = 0;
                 res->telemetry.md09_atlas_load_failed = 1;
@@ -1044,7 +1051,7 @@ u8 resource_md09_uploaded_sprite_block(
         || !md09_frame_upload.valid
         || md09_frame_upload.upload_cursor != md09_frame_upload.tile_count) return 0;
     for (u8 i = 0; i < md09_frame_upload.sprite_block_count; i++) {
-        const Md09UploadedSpriteBlock *block = &md09_frame_upload_scratch.sprite_blocks[i];
+        const Md09UploadedSpriteBlock *block = &md09_frame_upload_scratch.packed.sprite_blocks[i];
         if (block->cell_index != cell_index || block->block_x != block_x || block->block_y != block_y) continue;
         u32 destination = (u32)vram_base + block->tile_offset;
         if (destination > 0xFFFFu) return 0;

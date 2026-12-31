@@ -12,6 +12,15 @@
     "tile_opacity_rule": "any nonzero byte in 32-byte 4bpp tile"
   },
   "scope_note": "Static manifest eligibility and normalized tile-slot projection; host pixel tests cover tile transforms, but runtime SAT, BlastEm replay, clipping, and RPG_RT parity remain unverified.",
+  "packed_block_scratch_budget": {
+    "scratch_bytes": 808,
+    "frame_tile_flip_flag_bytes": 253,
+    "sprite_block_record_bytes": 10,
+    "sprite_block_capacity": 55,
+    "max_normalizable_blocks_per_frame": 47,
+    "atlas_backed_animation_count": 131,
+    "capacity_covers_manifest": true
+  },
   "animations": [
     {
       "animation_id": 24,
