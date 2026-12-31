@@ -11,6 +11,7 @@
 - A revalidação foi feita em `feat/md09-vdp-resume@5e70418df4de65f7b5a743afb462fe15fb1e277f`; o checkpoint documental foi publicado após trocar do HTTPS sem credencial para a sessão SSH já autenticada. `main` e `origin/main` apontam para `efcee38b44ae5418990d7d0b09560bbbd379b4ce`.
 - Testes C/Python da experimentação e `verify_matrix_coherence.py` passaram; isso mantém os gates estruturais, sem provar VDP físico, replay integral ou paridade RPG_RT.
 - Nova leitura `doctor mcp-qa`: zero processos, `HOST_APPROVAL_UNVERIFIED` e catálogo/configuração/transporte `UNVERIFIED`. A sessão não montou o servidor dedicado MD09.02 e não expõe ferramentas de transação para a fixture; nenhuma escrita LCF foi tentada. A1/A2, LAB-A/B/C/D/H/I e MENU.09 permanecem sem fechamento.
+- O experimento de escrita direta no empacotador SAT foi rejeitado: perfil da função-frame não isolou o helper e as capturas t11/t26 não foram sincronizadas. Retomar A1 com instrumentação determinística antes de aceitar qualquer ganho.
 
 ### MD09 — observações de HUD/menu para tarefa de paridade (2026-12-30)
 

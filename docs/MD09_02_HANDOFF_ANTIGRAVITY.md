@@ -14,6 +14,11 @@
 - A lista de ferramentas da sessão atual expõe apenas o MCP normal read-only para este projeto; a conexão `sgd-maker-r03-qa` dedicada não está montada. O transactor `r10-human-qa` continua em outra fixture e fora do escopo MD09. LAB-A/B/C/D/H/I permanecem sem homologação live; não expandir o allowlist.
 - Esta revalidação não altera resultados de ROM/captura nem fornece ciclos físicos. As medições BlastEm seguem indicativas do workload medido; `QA_PIXEL_PLANE` permanece opt-in. Não declarar `MD09.02 DONE`.
 
+## Experimento de empacotamento encerrado sem promoção
+
+- Worktree `feat/md09-vdp-pal-counter`, baseline `005890904164b1b06779f1aa86c0d428c5f78b81`. A tentativa de remover buffer temporário/`memset`/`memcpy` de `resource_md09_pack_sprite_block()` passou `make test`, mas foi revertida na worktree: perfil de `battle_scene_step_frame` misturou frames/workloads e as capturas t11/t26 não alinharam a animação. ROMs e os limites numéricos estão no DEVLOG. Não contar isso como ganho ou como paridade.
+- A worktree isolada não deve ser confundida com uma mudança publicada. Próximo passo de VDP: criar marcador de profiling na entrada/saída do helper ou harness determinístico por estado, coletar pares repetidos no mesmo fixture e só então julgar uma mudança.
+
 ## Retomada do objetivo pelos anexos — 2026-12-31
 
 - Imagem de orçamento: 144 tiles 8×8 versus 9 agrupamentos 32×32 por alvo é um cenário teórico; para três alvos a arte mostra 432→27 entradas (93,75%) e declara que isso não mede a implementação. A tabela runtime atual no relatório tem 32 chunks/161 tiles. A próxima prova precisa medir entradas SAT reais, VRAM e pixels na ROM/runtime.
