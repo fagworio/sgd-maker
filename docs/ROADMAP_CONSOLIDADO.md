@@ -842,6 +842,7 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 
 - Os 1.024 slots da deduplicação agora usam geração de 6 bits embutida no `u16`; a limpeza completa de 2.048 bytes ocorre apenas a cada 63 compactações válidas, sem novo uso de BSS. Teste host percorreu 130 reutilizações e dois wraps. Builds Poison/Pollen QA passaram e três captures BlastEm mantiveram exatamente os hashes visuais anteriores.
 - Isso comprova comportamento idêntico nos pontos capturados e menos bytes zerados em chamadas comuns. O teste não prova melhora líquida de ciclos porque cada probe ganhou checagem de geração. Aferir 68000/VBlank e repetir os estados completos antes de promover; `QA_PIXEL_PLANE` mantém-se opt-in.
+- A/B estático vs `6182ee7`: text +768 bytes, BSS sem alteração e função render/compositor +`0x6c` bytes. O ganho líquido de ciclos é desconhecido; exige perfil 68000 reproduzível e medição VBlank/DMA.
 
 
 ### MD09.02 — fixture QA dedicada e preflight MCP stdio (2026-12-31)

@@ -667,6 +667,12 @@ Esta seção substitui os resultados de captura acima quando eles conflitam: o r
 - Build QA sem overlay, `QA_PIXEL_PLANE=1`: Poison slot 8 ROM `7ea6c1a3a55fb3090dcbc575f8e5f7ea7509752ecf65871e99c4b7e2f4e8d925`; Pollen slot 10 ROM `dd6519866b5468afcb77354b4c7cfd4c7ebeeb5ae218c2d3b86dec5bf8ddaa0a`. BlastEm reproduziu exatamente os hashes anteriores para Poison t=8/t=26 e Pollen t=8. Isso verifica apenas pixels amostrados; a checagem extra por probe ainda precisa ser comparada em ciclos no 68000.
 - Não retirar `QA_PIXEL_PLANE`, não marcar A1/A2/MD09.02 PASS. Faltam runtime completo, custo físico, Battle2 licenciado, par RPG_RT/HUD/menu e host QA/LABs transacionais.
 
+### Comparação de desempenho pendente
+
+- A/B estático contra `6182ee7`, mesma build Pollen slot 10 sem overlay: text 3.325.952 → 3.326.720 bytes (+768); data 72 → 72; BSS 58.322 → 58.322; função render/compositor `0x2614` → `0x2680`. ROM baseline SHA `2e95b4d5977fe609993793c436ac042205e0b02784ff39ad1a4d2ee4aa0c56c3`; candidata `dd6519866b5468afcb77354b4c7cfd4c7ebeeb5ae218c2d3b86dec5bf8ddaa0a`.
+- O reset de 1.024 slots cai de 2.048 bytes por compactação para uma limpeza a cada 63 gerações, porém cada slot visitado agora requer validação da geração. O código maior e a falta de perfilador impedem concluir ganho líquido. BlastEm `-l` registra endereços, não ciclos.
+- Próximo passo: medir ciclos 68000 A/B em workload determinístico de ocupação baixa/alta e colisões, e medir VBlank/DMA separadamente. Até lá, manter o compositor opt-in e não promover A1/A2/MD09.02.
+
 ## Continuação — replay Poison com a HUD desobstruída pelo overlay (2026-12-31)
 
 - Build QA sem `QA_OVERLAY`, com Poison slot 8 e `QA_PIXEL_PLANE=1`, ROM SHA-256 `ddae666dae39d649f5d10c9c68799cee415b18be8544235e82df184fc9e9bf53`. BlastEm 800×600: t≈8s animação ativa na arena, PNG `md09-sparse-active-no-overlay-poison-t8.png` SHA-256 `7a297baf965348a7960ccc0bc334d050a0f0decd7afc038efbc37256a55b79b8`; t≈26s menu de comandos restaurado, PNG `md09-sparse-active-no-overlay-poison-t26.png` SHA-256 `f042f88c9c3f117da40d98abb7289ed0559cdbb825c4a29efe1f87ae4dd5f6da`.
