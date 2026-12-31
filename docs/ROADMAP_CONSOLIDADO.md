@@ -12,6 +12,7 @@
 - Testes C/Python da experimentação e `verify_matrix_coherence.py` passaram; isso mantém os gates estruturais, sem provar VDP físico, replay integral ou paridade RPG_RT.
 - Nova leitura `doctor mcp-qa`: zero processos, `HOST_APPROVAL_UNVERIFIED` e catálogo/configuração/transporte `UNVERIFIED`. A sessão não montou o servidor dedicado MD09.02 e não expõe ferramentas de transação para a fixture; nenhuma escrita LCF foi tentada. A1/A2, LAB-A/B/C/D/H/I e MENU.09 permanecem sem fechamento.
 - O experimento de escrita direta no empacotador SAT foi rejeitado: perfil da função-frame não isolou o helper e as capturas t11/t26 não foram sincronizadas. Retomar A1 com instrumentação determinística antes de aceitar qualquer ganho.
+- Reavaliação posterior: helper de escrita direta, contrato `restrict` documentado, teste BlastEm de 100 frames medidos com queda total de 5.636% e captura Pollen indexada em passo 20 pixel a pixel idêntica. É evidência de um workload QA (`QA_PIXEL_PLANE=1`), não homologação de VDP físico; ROMs/hashes e capturas estão no DEVLOG e no `MD09_TEST_GATE_REPORT.json`.
 
 ### MD09 — observações de HUD/menu para tarefa de paridade (2026-12-30)
 

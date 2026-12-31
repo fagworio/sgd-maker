@@ -19,6 +19,14 @@
 - Worktree `feat/md09-vdp-pal-counter`, baseline `005890904164b1b06779f1aa86c0d428c5f78b81`. A tentativa de remover buffer temporário/`memset`/`memcpy` de `resource_md09_pack_sprite_block()` passou `make test`, mas foi revertida na worktree: perfil de `battle_scene_step_frame` misturou frames/workloads e as capturas t11/t26 não alinharam a animação. ROMs e os limites numéricos estão no DEVLOG. Não contar isso como ganho ou como paridade.
 - A worktree isolada não deve ser confundida com uma mudança publicada. Próximo passo de VDP: criar marcador de profiling na entrada/saída do helper ou harness determinístico por estado, coletar pares repetidos no mesmo fixture e só então julgar uma mudança.
 
+## Reavaliação do fast path com evidência sincronizada
+
+- A entrada anterior descreve corretamente a primeira tentativa, cuja medida era inválida. Em seguida, o helper LTO foi exposto em builds temporários com `noinline` igual para ambos os lados; os builds finais foram recompilados sem instrumentação. A candidata atual no branch `feat/md09-vdp-pal-counter` escreve direto no destino e declara `restrict` porque o contrato interno exige buffers sem sobreposição; o runtime tem um único callsite com arrays locais distintos.
+- Manifesto comum `c25f42dde7fdc68c2fed350a569a419469934830dfc738001cedc35fbe29923a`. ROM final baseline `b39ae1871ea75830dc405dfb026048975b38335c244a3def5d531b49643b53e2`; candidata `57750c78d64bd5fcedd5e67c2e5dc19eab6a5e9be0b08c431a5d2f129192734f`. BlastEm 1.0.0 mediu 100 chamadas de `battle_scene_step_frame`: média `16,574,002.90` → `15,639,835.05`; total `-5.636%`. Nos primeiros 22 frames do início da sequência a redução total foi `6.090%`; nas próximas 78 foi `0.0097%`. Não extrapolar para VBlank/DMA/68000 físico.
+- Capturas indexadas em frame lógico 20 (Pollen/Poison ativo) e 200 (battle UI) são byte idênticas. PNGs locais ignorados: `out/captures/md09-pack-baseline-pollen-step20.png`, `md09-pack-candidate-pollen-step20.png`, `md09-pack-baseline-step200.png`, `md09-pack-candidate-step200.png`; hashes estão no `MD09_TEST_GATE_REPORT.json` e DEVLOG.
+- `make test` C/Python e build QA passaram. O estado final de LABs, menu, Battle2, QA host e gates físicos não mudou: MD09.02 segue `IN_PROGRESS`; LAB-A/B/C/D/H/I sem homologação live; MENU.09 `PARTIAL`; `QA_PIXEL_PLANE` opt-in.
+- Implementação commitada na trilha `feat/md09-vdp-pal-counter`: `5afa8c1223e039297a8ec6877d5b01ffc0174615`. O checkout principal ainda precisa receber o fast-forward/publicação do checkpoint documental subsequente.
+
 ## Retomada do objetivo pelos anexos — 2026-12-31
 
 - Imagem de orçamento: 144 tiles 8×8 versus 9 agrupamentos 32×32 por alvo é um cenário teórico; para três alvos a arte mostra 432→27 entradas (93,75%) e declara que isso não mede a implementação. A tabela runtime atual no relatório tem 32 chunks/161 tiles. A próxima prova precisa medir entradas SAT reais, VRAM e pixels na ROM/runtime.
