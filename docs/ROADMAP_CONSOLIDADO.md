@@ -849,6 +849,12 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - Retirados do allowlist automático quatro tipos LDB de animação/battler que não constam na autorização permanente atual; o caminho de apply também revalida o tipo para rejeitar recibos antigos fora da política. O teste MCP verifica as recusas.
 - Inventário read-only apontou `tx-010e0ae9f6e42faf25118f20` em `approved`, operação de célula de animação, sem revisão aplicada. Preservado sem alteração. Host permanece `HOST_APPROVAL_UNVERIFIED`; não aplicar, undo/recover ou limpar sem processo QA dedicado efetivamente carregado. LABs e MD09.02 seguem sem promoção.
 
+### MD09.02 — medição inicial A/B de ciclos do compositor (2026-12-31)
+
+- BlastEm debugger `di cycle`, Pollen QA slot 10, baseline ROM `2e95b4d5977fe609993793c436ac042205e0b02784ff39ad1a4d2ee4aa0c56c3` e candidata `dd6519866b5468afcb77354b4c7cfd4c7ebeeb5ae218c2d3b86dec5bf8ddaa0a`. Três chamadas alinhadas de `battle_scene_render_md09_frame`: reduções de 51.331, 49.539 e 57.519 contagens de ciclo (0,2967%, 0,2902%, 0,3230%).
+- Medição cobre render frame inteira no emulador, não hardware, VBlank ou DMA. Redução média 0,304% nesse workload; ampliar cenários e manter flag opt-in até os gates físicos.
+- A4 segue aberto: conferir magia sobre HUD, barras pretas/backdrop e terminar menu em comparação RPG_RT pareada. `MENU.09=PARTIAL`; LABs/MD09.02 não promovidos.
+
 
 ### MD09.02 — fixture QA dedicada e preflight MCP stdio (2026-12-31)
 
