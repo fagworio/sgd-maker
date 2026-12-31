@@ -13,6 +13,12 @@
 - **Menu de batalha:** `MENU.09=PARTIAL` permanece como registrado no handoff; auditar requisitos pendentes e planejar fechamento em item próprio.
 - Manter os três pontos como gates/tarefa de paridade visual; não promover estados sem captura reproduzível. Detalhes em `docs/MD09_02_HANDOFF_ANTIGRAVITY.md`.
 
+#### Incidente de setup do Test Play (2026-12-31)
+
+- Uma cópia descartável nova validou marcador/manifesto, mas Battle Test do editor apontou para `T:\r10-12-poison-curves4-editor\SGD Maker QA Fixture\RPG_RT.exe`, não para a cópia nova. O processo foi encerrado antes da magia; sem referência RPG_RT válida ainda.
+- Bug aberto: confirmar vínculo entre projeto aberto no editor e runtime iniciado. No próximo ensaio, conferir a linha de comando/caminho completo de `RPG_RT.exe` antes de executar a batalha. Detalhes, hashes e incertezas no handoff.
+- Preservar a origem com manifesto inválido e o novo arquivo não versionado `md09-poison-qa.edb` até esclarecer procedência. Não usar o LMT divergente como evidência de alteração causada pelo ensaio.
+
 ### MD09.02 — eliminar limpeza redundante do plano PAL2 (2026-12-31)
 
 - `battle_scene_md09_clear_composite_plane()` continua apagando no BG_A as células ativas e zerando os contadores. Removi dela a limpeza integral de `cell_tiles`, pois `battle_scene_md09_composite_plane_begin()` zera a tabela logo em seguida antes de reutilizá-la. O caminho reduz duas escritas completas de 2.880 bytes para uma por frame composto; as células inativas não são consultadas antes do próximo `begin`.
