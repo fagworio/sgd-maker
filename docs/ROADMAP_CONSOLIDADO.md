@@ -26,6 +26,7 @@
 - `QA_AUTODEMO_SKILL_SLOT` agora é parâmetro do `make`, permitindo reconstruir a sonda Poison (slot 8) sem alterar `main.c`. Build QA reproduziu o ROM conhecido `7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b02050e96ee`; captura válida anterior continua mostrando `FAIL Y104 B10/176 E9/160`, total 336 px contra teto 320.
 - Uma sonda temporária para expor x/largura por placement foi compilada, mas não produziu captura útil: o runner host abriu o BlastEm sob Xvfb e gravou tela preta. A sonda foi removida; causa do quadro preto não está isolada. Não usar essa tentativa como evidência de runtime nem atribuir causalidade ao compositor.
 - `make test` passa, mas compositor, replay completo, adapters/LABs e paridade com RPG_RT seguem sem gate de fechamento; MD09.02 continua `IN_PROGRESS`.
+- Leitura atual da conexão `sgd-maker-r10-human-qa` encontrou a fixture consistente, mas o canal exige prompt transacional e o preview não declara os adapters MD09. Ele não satisfaz o gate `mcp-qa --qa-automatic`; LAB-A/B/C/D/H/I seguem sem homologação.
 
 ## Prioridades e estado verificável
 

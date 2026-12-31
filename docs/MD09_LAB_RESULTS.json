@@ -109,5 +109,16 @@
       "md09_manifest_sha256": "27deac1dcc6f5d7f434b71411caa5c6d9c3b6ab9cc83e537a705f50ac8089049",
       "evidence": "Full md06_compile + md09_compile_animations (140 animations, 26 atlases, 384 poses, 256 weapons, 115 monsters, 93600 pal02 tiles) with 0 C edits"
     }
+  },
+  "qa_read_only_probe": {
+    "date": "2026-12-31",
+    "connection": "sgd-maker-r10-human-qa",
+    "status": "READ_ONLY_SNAPSHOT_OK",
+    "project_id": "sha256:0b136ce92e288791b2cf543bd1e1f1b31022f863085f93a4a934d0d60fa3fdab",
+    "project_revision": "sha256:abc721f3bb66678c0aa2b372b5f418f1836e28f1b05a2e0f5700d66e0b3a031f",
+    "snapshot_consistent": true,
+    "write_gate": "PROMPT_REQUIRED_NOT_QA_AUTOMATIC",
+    "md09_adapter_preview": "NOT_ANNOUNCED_BY_CONNECTED_PREVIEW_TOOL",
+    "evidence": "project_inspect returned status=ok for the disposable QA fixture; connected MCP tool metadata requires per-transaction approval_mode=prompt and its preview description does not list MD09 adapter operations. No preview, stage, apply, undo or LCF mutation was run."
   }
 }
