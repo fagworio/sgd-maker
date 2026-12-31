@@ -1023,6 +1023,88 @@ static void test_battle_md09_composite_plane_compaction(void) {
     assert(first_palette == 0u && alias_palette == 3u);
 }
 
+static u8 test_md09_composite_plane_pixel(
+    const Md09CompositePlane *plane,
+    const u8 *composite_pixels,
+    u16 x,
+    u16 y
+) {
+    u16 cell = (u16)((y >> 3) * MD09_COMPOSITE_PLANE_W_TILES + (x >> 3));
+    for (u8 slot = 0u; slot < 2u; slot++) {
+        u16 ref = plane->cell_tiles[cell][slot];
+        if ((ref & 0x1000u) == 0u) continue;
+        u16 tile_index = (u16)((ref & 0x03FFu) - 1u);
+        u8 palette = (u8)((ref >> 10) & 3u);
+        const u8 *tile = &composite_pixels[(u32)tile_index * MD_VRAM_TILE_BYTES];
+        u8 color = test_md09_source_pixel(tile, (u8)(x & 7u), (u8)(y & 7u));
+        if (color != 0u) return (u8)(((palette + 1u) << 4) | color);
+    }
+    return 0u;
+}
+
+static void test_battle_md09_composite_plane_clipped_edges_match_reference(void) {
+    static const s16 positions[][2] = {
+        { -7, 32 }, { -1, 32 }, { 312, 32 }, { 319, 32 },
+        { 32, -7 }, { 32, -1 }, { 32, 136 }, { 32, 143 },
+        { -7, -7 }, { 319, -7 }, { -7, 143 }, { 319, 143 }
+    };
+    Md09CompositePlane plane = { 0 };
+    u8 composite_pixels[4u * MD_VRAM_TILE_BYTES];
+    u8 source[MD_VRAM_TILE_BYTES] = { 0 };
+
+    for (u8 y = 0u; y < 8u; y++) {
+        for (u8 x = 0u; x < 8u; x++) {
+            u8 color = ((x * 3u + y * 5u) % 4u) == 0u
+                ? 0u
+                : (u8)(((x + y * 2u) % 15u) + 1u);
+            test_md09_source_set_pixel(source, x, y, color);
+        }
+    }
+
+    for (u8 pos = 0u; pos < sizeof(positions) / sizeof(positions[0]); pos++) {
+        s16 x = positions[pos][0];
+        s16 y = positions[pos][1];
+        s16 visible_x0 = x < 0 ? 0 : x;
+        s16 visible_y0 = y < 0 ? 0 : y;
+        s16 visible_x1 = (s16)(x + 8) > (s16)MD_VIEW_W_PX
+            ? (s16)MD_VIEW_W_PX : (s16)(x + 8);
+        s16 visible_y1 = (s16)(y + 8) > (s16)MD_BATTLE_FIELD_H_PX
+            ? (s16)MD_BATTLE_FIELD_H_PX : (s16)(y + 8);
+
+        for (u8 flip = 0u; flip < 4u; flip++) {
+            u8 expected[64] = { 0 };
+            assert(battle_scene_md09_composite_plane_begin(&plane, composite_pixels, 4u));
+
+            for (u8 sy = 0u; sy < 8u; sy++) {
+                for (u8 sx = 0u; sx < 8u; sx++) {
+                    u8 src_x = (flip & 1u) ? (u8)(7u - sx) : sx;
+                    u8 src_y = (flip & 2u) ? (u8)(7u - sy) : sy;
+                    u8 color = test_md09_source_pixel(source, src_x, src_y);
+                    s16 dst_x = (s16)(x + sx);
+                    s16 dst_y = (s16)(y + sy);
+                    if (color == 0u || dst_x < visible_x0 || dst_x >= visible_x1
+                        || dst_y < visible_y0 || dst_y >= visible_y1) continue;
+                    u16 expected_index = (u16)(dst_y - visible_y0) * 8u
+                        + (u16)(dst_x - visible_x0);
+                    expected[expected_index] = (u8)((3u << 4) | color);
+                }
+            }
+
+            assert(battle_scene_md09_composite_plane_add_tile(
+                &plane, x, y, source, 2u, flip, 1u));
+            for (s16 dst_y = visible_y0; dst_y < visible_y1; dst_y++) {
+                for (s16 dst_x = visible_x0; dst_x < visible_x1; dst_x++) {
+                    u16 expected_index = (u16)(dst_y - visible_y0) * 8u
+                        + (u16)(dst_x - visible_x0);
+                    assert(test_md09_composite_plane_pixel(
+                        &plane, composite_pixels, (u16)dst_x, (u16)dst_y)
+                        == expected[expected_index]);
+                }
+            }
+        }
+    }
+}
+
 static void test_battle_md09_composite_plane_clipped_edges(void) {
     Md09CompositePlane plane = { 0 };
     u8 composite_pixels[4u * MD_VRAM_TILE_BYTES];
@@ -1166,6 +1248,7 @@ int main(void) {
     test_battle_md09_pixel_compositor();
     test_battle_md09_composite_frame_parity();
     test_battle_md09_composite_plane_compaction();
+    test_battle_md09_composite_plane_clipped_edges_match_reference();
     test_battle_md09_composite_plane_clipped_edges();
     test_battle_md09_compactor_hash_generation_wrap();
     test_battle_md09_sparse_plane_reset();
