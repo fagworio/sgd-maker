@@ -875,6 +875,25 @@ static void test_battle_md09_pixel_compositor(void) {
     assert(!battle_scene_md09_composite_plane_add_tile(&plane, 8, 0, first, 2, 0, 1));
 }
 
+static void test_battle_md09_sparse_plane_reset(void) {
+    Md09CompositePlane plane = { 0 };
+    u8 composite_pixels[4u * MD_VRAM_TILE_BYTES];
+    u8 source[MD_VRAM_TILE_BYTES] = { 0x30u };
+
+    assert(battle_scene_md09_composite_plane_begin_sparse(&plane, composite_pixels, 4u));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, source, 2u, 0u, 1u));
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 8, 0, source, 2u, 0u, 1u));
+    assert(plane.active_cell_count == 2u);
+    assert(battle_scene_md09_composite_plane_begin_sparse(&plane, composite_pixels, 4u));
+    assert(plane.active_cell_count == 0u);
+    assert(plane.cell_tiles[0][0] == 0u && plane.cell_tiles[1][0] == 0u);
+
+    assert(battle_scene_md09_composite_plane_add_tile(&plane, 0, 0, source, 3u, 0u, 1u));
+    assert(plane.active_cell_count == 1u);
+    assert(battle_scene_md09_composite_plane_begin_sparse(&plane, composite_pixels, 4u));
+    assert(plane.active_cell_count == 0u && plane.cell_tiles[0][0] == 0u);
+}
+
 typedef struct {
     const u8 *pixels;
     s16 x;
@@ -1095,6 +1114,7 @@ int main(void) {
     test_battle_md09_pixel_compositor();
     test_battle_md09_composite_frame_parity();
     test_battle_md09_composite_plane_compaction();
+    test_battle_md09_sparse_plane_reset();
     test_resource_md09_sprite_block_packing();
     printf("runtime modules: state, resource_mgr, audio_mgr, persistence_mgr, ui_renderer, explore_scene and battle_scene passed\n");
     return 0;

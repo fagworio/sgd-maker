@@ -49,6 +49,12 @@ u8 battle_scene_md09_composite_plane_begin(
     u8 *tile_pixels,
     u16 capacity
 );
+/* Reuses an initialized or zero-initialized plane and clears only its active cells. */
+u8 battle_scene_md09_composite_plane_begin_sparse(
+    Md09CompositePlane *plane,
+    u8 *tile_pixels,
+    u16 capacity
+);
 /* Deduplicates identical 4bpp patterns and rewrites cell mappings in place. */
 u8 battle_scene_md09_composite_plane_compact(Md09CompositePlane *plane);
 /* Adds one source tile in SAT order; first opaque pixel wins across all output palettes. */

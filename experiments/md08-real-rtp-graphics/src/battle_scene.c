@@ -115,6 +115,14 @@ static u8 battle_scene_md09_plane_ref_read(
     return 1u;
 }
 
+static void battle_scene_md09_reset_active_cells(Md09CompositePlane *plane) {
+    for (u16 active = 0u; active < plane->active_cell_count; active++) {
+        u16 cell = plane->active_cells[active];
+        memset(plane->cell_tiles[cell], 0, sizeof(plane->cell_tiles[cell]));
+    }
+    plane->active_cell_count = 0u;
+}
+
 u8 battle_scene_md09_composite_plane_begin(
     Md09CompositePlane *plane,
     u8 *tile_pixels,
@@ -126,6 +134,19 @@ u8 battle_scene_md09_composite_plane_begin(
     plane->active_cell_count = 0u;
     plane->tile_pixels = tile_pixels;
     memset(plane->cell_tiles, 0, sizeof(plane->cell_tiles));
+    return 1;
+}
+
+u8 battle_scene_md09_composite_plane_begin_sparse(
+    Md09CompositePlane *plane,
+    u8 *tile_pixels,
+    u16 capacity
+) {
+    if (!plane || !tile_pixels || capacity == 0u || capacity > MD09_COMPOSITE_PLANE_MAX_TILES) return 0;
+    battle_scene_md09_reset_active_cells(plane);
+    plane->capacity = capacity;
+    plane->tile_count = 0u;
+    plane->tile_pixels = tile_pixels;
     return 1;
 }
 
@@ -636,8 +657,8 @@ static void battle_scene_md09_clear_composite_plane(void) {
             (u8)(cell % MD09_COMPOSITE_PLANE_W_TILES),
             (u8)(cell / MD09_COMPOSITE_PLANE_W_TILES));
     }
+    battle_scene_md09_reset_active_cells(&md09_animation_plane);
     md09_animation_plane.tile_count = 0u;
-    md09_animation_plane.active_cell_count = 0u;
 #ifdef QA_OVERLAY
     md09_qa_plane_tile_count = 0u;
 #endif
@@ -763,7 +784,7 @@ static u8 battle_scene_md09_compose_animation_plane(
         return 0;
     }
     battle_scene_md09_clear_composite_plane();
-    if (!battle_scene_md09_composite_plane_begin(&md09_animation_plane, scratch, capacity)) {
+    if (!battle_scene_md09_composite_plane_begin_sparse(&md09_animation_plane, scratch, capacity)) {
 #ifdef QA_OVERLAY
         md09_qa_plane_error = 6u;
 #endif
