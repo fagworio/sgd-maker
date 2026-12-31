@@ -838,3 +838,11 @@ Esta seção substitui os resultados de captura acima quando eles conflitam: o r
 - Em build diagnóstico `-fno-inline`, os 100 corpos do helper somaram `39.779.936` ciclos baseline e `39.776.996` candidata (−0,00739066046%); 49 pares favoreceram a candidata e 51 não. Classificar como sem melhoria repetível, não como ganho de Poison.
 - O resultado anterior de Pollen permanece limitado ao workload: média integrada BlastEm −3,10% em dez amostras e step 20 idêntico. Nenhum desses perfis mede 68000 físico, VBlank ou DMA. A falha de compilação temporária por quota de disco ocorreu apenas no scratch descartável e foi resolvida removendo essa cópia; não alterou artefatos rastreados.
 - Nada foi alterado em LCF. `doctor mcp-qa` ainda bloqueia homologação transacional; adapters/LABs e Battle2 seguem abertos. Manter `MENU.09=PARTIAL`, HUD/backdrop como comparação pendente e MD09.02 `IN_PROGRESS`.
+
+## Revisão final e parada para decisão do proprietário (2026-12-31)
+
+- Consulte `docs/MD09_FINAL_REVIEW.md` para resumo da performance, estados dos LABs e backlog priorizado. Esta é a parada solicitada antes de selecionar correções individualmente.
+- A revisão read-only de `doctor mcp-qa` nesta sessão saiu 1: `process_count=0`, `NO_MATCHING_PROCESS`, `HOST_APPROVAL_UNVERIFIED`; catálogo/configuração/transporte `UNVERIFIED`. A fixture MD09 e staging estão identificadas, mas sem host transacional efetivo. Nenhuma operação de escrita/recovery/undo ocorreu.
+- Pollen fast path: −3,10% em dez amostras integradas BlastEm; Poison: step 20 idêntico, perfil diagnóstico sem ganho repetível. Nenhuma medida física 68000/VBlank/DMA ou timeline completa de Poison foi estabelecida por esta rodada.
+- Bugs a avaliar individualmente: overlay QA com Address Error/tela preta em combinações anteriores e telemetria ainda limitada; orçamento Poison histórico sem fechamento completo da candidata atual. HUD/animação, barras pretas/backdrop e menu são observações/gates ainda sem bug visual confirmado em par RPG_RT equivalente.
+- Status: LAB-A/B/C/D/H/I `NOT_RUN`; E/F/G/J/L `PASS`; K `COMPILER_NEGATIVE_PASS`; `MENU.09=PARTIAL`; MD09.02 `IN_PROGRESS`. Nenhum LCF foi alterado.

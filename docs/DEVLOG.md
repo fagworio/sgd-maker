@@ -2826,3 +2826,10 @@ O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (P
 - Captura sincronizada no `battle_scene_step_frame` lógico 20: PNGs 800×600 byte idênticos, SHA-256 `4d4f4be2a859a658564de1030089495aad1660a3d2c8548e839bdc89059311cd`. É um estado, não o replay inteiro de Poison nem paridade com RPG_RT.
 - Perfil diagnóstico separado com `-fno-inline`, 100 corpos de chamada do helper: baseline `39.779.936` ciclos, candidata `39.776.996` (−0,00739066046%); candidata menor em 49/100 pares e maior em 51/100 (deltas −1.106…+896). Isso não demonstra ganho repetível e não representa build normal ou hardware. O resultado Pollen anterior permanece: −3,10% em dez amostras integradas BlastEm e step 20 idêntico.
 - Atualizei `MD09_TEST_GATE_REPORT.json` com hashes/configuração e limites de cada evidência. Sem promoção de gate físico, Poison completo, HUD/menu, Battle2, adapters/LABs ou MD09.02; `QA_PIXEL_PLANE` segue opt-in.
+
+## 2026-12-31 — revisão final MD09.02 antes da pausa
+
+- Consolidei em `docs/MD09_FINAL_REVIEW.md` a evidência de performance, os estados A–L e o backlog separado entre defeitos confirmados, falha histórica ainda sem fechamento, observações visuais sem par RPG_RT e bloqueio de host QA.
+- Resultado medido do fast path: Pollen −3,10% em 10 amostras integradas BlastEm e PNG step 20 idêntico; Poison step 20 idêntico, perfil diagnóstico do helper −0,00739% com 49/100 pares melhores, portanto sem melhoria repetível. Nada mede hardware/VBlank/DMA.
+- `doctor mcp-qa` read-only nesta sessão: exit 1, `process_count=0`, `NO_MATCHING_PROCESS`, `HOST_APPROVAL_UNVERIFIED`; projeto QA consistente. Sem mutação LCF ou transação.
+- Registro da pausa para revisão do proprietário: não iniciar nova evolução até a escolha de uma correção individual. MD09.02 permanece `IN_PROGRESS`; LAB-A/B/C/D/H/I `NOT_RUN`, E/F/G/J/L `PASS`, K `COMPILER_NEGATIVE_PASS`, `MENU.09=PARTIAL`.
