@@ -831,3 +831,8 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - A arte de empacotamento 144→9 por alvo (432→27 em três alvos; 93,75%) é um cálculo teórico. Não é medição de runtime; a tabela existente registra 32 chunks/161 tiles. Medir SAT/VRAM e verificar pixels antes de reivindicar essa redução.
 - A antiga falha Poison y=104/16 px é evidência de um candidato anterior. O último replay QA (`QA_PIXEL_PLANE=1`) chegou a `AN:NONE` para Poison/Pollen nos quadros finais amostrados; não há prova de todos os frames, casos lunge/morte, comparação RPG_RT ou custo físico. A1/A2 continuam `IN_PROGRESS`.
 - `cargo fmt`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` e suíte `make test` passaram na worktree atual. Novo `doctor mcp-qa` continua com `process_count=0`, `HOST_APPROVAL_UNVERIFIED`, catálogo/transporte/configuração ativos `UNVERIFIED`; sem transações LCF. Battle2 real segue sem asset, HUD/menu aguardam Test Play pareado.
+
+### MD09.02 — gate do fallback do packer estático (2026-12-31)
+
+- A seleção da tabela estática foi extraída para um helper puro, agora usado pelo renderer. Testes cobrem identidade e contagem exatas, compositor ausente, inimigos mortos/inativos e a fronteira de investida de inimigo em 30/31 ticks; ataque do jogador e skill continuam na rota estática porque não movem inimigos.
+- Suíte C/Python passou. SGDK QA com Poison/QA_PIXEL_PLANE compilou sem warnings (`e97aef75…`); build produção sem flags QA também compilou (`5a479927…`). O ROM ignorado da worktree foi restaurado ao hash conhecido. Nenhum BlastEm replay pós-alteração foi realizado, portanto A1/A2 continuam `IN_PROGRESS`.

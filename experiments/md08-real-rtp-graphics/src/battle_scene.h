@@ -69,6 +69,15 @@ u8 battle_scene_resolve_troop_index(
     u8 troop_count,
     u8 *out_index
 );
+/* Static initial-layout enemy bands are valid only for the compiled live troop, with all members alive and no enemy attack lunge. */
+u8 battle_scene_md09_static_composite_eligible(
+    const BattleContext *battle,
+    u16 troop_ldb_id,
+    u16 compiled_troop_ldb_id,
+    u8 composite_available,
+    u8 live_enemy_count,
+    u8 troop_member_count
+);
 /* Physical 60Hz VBlank proportional visibility for RM2K3 cell transparency (0..100). */
 u8 battle_scene_md09_transparency_visible(u8 transparency, u8 vblank_tick, u8 cell_idx);
 

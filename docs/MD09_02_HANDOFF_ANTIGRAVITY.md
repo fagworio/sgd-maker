@@ -15,6 +15,12 @@
 - A1 foi reconciliado: falha histórica de Poison y=104/16 px veio do candidato anterior. O replay QA atual de Poison/Pollen termina sem falha de orçamento nos quadros amostrados; não comprova todos os frames nem morte/lunge. A2 ainda não tem Battle2 real (pastas vazias). LAB-A/B/C/D/H/I aguardam host QA efetivamente disponível; LAB-D não está em `QA_AUTOMATIC`.
 - Pendências de interface/HUD permanecem sem classificação de bug: comparação RPG_RT Test Play × BlastEm no mesmo estado, inclusive magia sobre HUD, barras pretas/backdrop e menu de batalha (`MENU.09=PARTIAL`). Nenhum LCF foi alterado nesta revalidação.
 
+## Fallback do compositor estático testado — 2026-12-31
+
+- `battle_scene_md09_static_composite_eligible` agora concentra e testa o gate já usado no renderer. Só habilita as bandas estáticas da tropa compilada com IDs/contagens exatos e todos os inimigos ativos/vivos; desabilita a tabela na investida de ataque inimiga após o limiar de 30 ticks. Ataques da party/skills preservam a rota estática.
+- `make test TEST_OUT_DIR=/tmp/md09-static-composite-gate-tests` passou. SGDK QA build sem warnings: ROM `e97aef75c03b7ef309591c6cd9a737e706da3608e073d7b2249ee1b657b08920`. Build produção sem flags QA: `5a47992704108502e84951abc9c574d938ffe873383a85a1512733159f489c34`. `out/rom.bin` foi restaurado ao hash `504cdc36d06892d084828e189b5b1ddba15fc5d4e21e3194e7d802b3e10ce738`.
+- Não foi feito replay/captura BlastEm após essa extração. Próximo gate: executar Poison e Pollen nessa ROM QA; gerar cenários de inimigo atacando e alvo morto; conferir fallback, pixels e orçamento em cada frame. Não promover A1/A2 com build e teste host isolados.
+
 ## Checkpoint posterior — união de sprites PAL2 ainda não implementada (2026-12-31)
 
 - Baseline `d612d0c8cc6ccd79d0ce5afcf0e00b81092b017c`, branch isolada `feat/md09-vdp-resume`. A captura BlastEm `experiments/md08-real-rtp-graphics/out/captures/md09-2d-composite-poison-qa.png` (ROM SHA `7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b02050e96ee`, PNG SHA `c31ff3d2436f1a547e069577090d97937bdf7ff8fbcfc556cbd2e30e1d774df5`) mostra `FAIL Y104 B10/176 E9/160`, `S19/336`, `E5`.

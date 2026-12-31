@@ -44,6 +44,28 @@ u8 battle_scene_resolve_troop_index(
     return 0;
 }
 
+u8 battle_scene_md09_static_composite_eligible(
+    const BattleContext *battle,
+    u16 troop_ldb_id,
+    u16 compiled_troop_ldb_id,
+    u8 composite_available,
+    u8 live_enemy_count,
+    u8 troop_member_count
+) {
+    if (!battle || !composite_available || troop_ldb_id == 0u
+        || troop_ldb_id != compiled_troop_ldb_id
+        || troop_member_count == 0u || troop_member_count > MD05_MAX_ENEMIES
+        || live_enemy_count != troop_member_count) return 0u;
+    for (u8 i = 0u; i < troop_member_count; i++) {
+        if (!battle->enemies[i].active || battle->enemies[i].dead) return 0u;
+    }
+    if (battle->state == BATTLE_EXECUTE_ACTION
+        && battle->active_slot >= MD05_MAX_PARTY
+        && battle->chosen_action == ACT_ATTACK
+        && battle->timer_frames > 30u) return 0u;
+    return 1u;
+}
+
 u8 battle_scene_md09_transparency_visible(u8 transparency, u8 vblank_tick, u8 cell_idx) {
     if (transparency == 0u) return 1;
     if (transparency >= 100u) return 0;
@@ -1277,16 +1299,14 @@ static void render_battle_sprites(RuntimeState *rt) {
     u8 vdp_count = 0;
     u8 base_overflow = 0;
 
-    u8 use_static_composite = (u8)(MD08_BATTLE_COMPOSITE_BAND_COUNT > 0
-        && tr->ldb_id == MD08_BATTLE_COMPOSITE_TROOP_ID && enemy_count == tr->member_count);
-    for (u8 i = 0; use_static_composite && i < tr->member_count; i++) {
-        if (!battle->enemies[i].active || battle->enemies[i].dead) use_static_composite = 0;
-    }
-    if (use_static_composite && battle->state == BATTLE_EXECUTE_ACTION
-        && battle->active_slot >= MD05_MAX_PARTY && battle->chosen_action == ACT_ATTACK
-        && battle->timer_frames > 30) {
-        use_static_composite = 0;
-    }
+    u8 use_static_composite = battle_scene_md09_static_composite_eligible(
+        battle,
+        tr->ldb_id,
+        MD08_BATTLE_COMPOSITE_TROOP_ID,
+        (u8)(MD08_BATTLE_COMPOSITE_BAND_COUNT > 0),
+        enemy_count,
+        tr->member_count
+    );
     if (use_static_composite) {
         for (u8 b = 0; b < MD08_BATTLE_COMPOSITE_BAND_COUNT; b++) {
             const Md08BattleCompositeBandSpec *band = &md08_battle_composite_bands[b];

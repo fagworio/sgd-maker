@@ -641,6 +641,54 @@ static void test_battle_md09_anchor(void) {
     assert(flashed_palettes[3][1] == base_palettes[3][1]);
 }
 
+static void test_battle_md09_static_composite_eligibility(void) {
+    BattleContext battle;
+    memset(&battle, 0, sizeof(battle));
+    battle.enemies[0].active = 1u;
+    battle.enemies[1].active = 1u;
+
+    assert(battle_scene_md09_static_composite_eligible(
+        &battle, 12u, 12u, 1u, 2u, 2u));
+    assert(!battle_scene_md09_static_composite_eligible(
+        NULL, 12u, 12u, 1u, 2u, 2u));
+    assert(!battle_scene_md09_static_composite_eligible(
+        &battle, 12u, 12u, 0u, 2u, 2u));
+    assert(!battle_scene_md09_static_composite_eligible(
+        &battle, 0u, 12u, 1u, 2u, 2u));
+    assert(!battle_scene_md09_static_composite_eligible(
+        &battle, 13u, 12u, 1u, 2u, 2u));
+    assert(!battle_scene_md09_static_composite_eligible(
+        &battle, 12u, 12u, 1u, 1u, 2u));
+    assert(!battle_scene_md09_static_composite_eligible(
+        &battle, 12u, 12u, 1u, 2u, (u8)(MD05_MAX_ENEMIES + 1u)));
+
+    battle.enemies[1].dead = 1u;
+    assert(!battle_scene_md09_static_composite_eligible(
+        &battle, 12u, 12u, 1u, 2u, 2u));
+    battle.enemies[1].dead = 0u;
+    battle.enemies[1].active = 0u;
+    assert(!battle_scene_md09_static_composite_eligible(
+        &battle, 12u, 12u, 1u, 2u, 2u));
+    battle.enemies[1].active = 1u;
+
+    battle.state = BATTLE_EXECUTE_ACTION;
+    battle.active_slot = MD05_MAX_PARTY;
+    battle.chosen_action = ACT_ATTACK;
+    battle.timer_frames = 30u;
+    assert(battle_scene_md09_static_composite_eligible(
+        &battle, 12u, 12u, 1u, 2u, 2u));
+    battle.timer_frames = 31u;
+    assert(!battle_scene_md09_static_composite_eligible(
+        &battle, 12u, 12u, 1u, 2u, 2u));
+    battle.active_slot = 0u; /* Party attack lunge does not move the enemy composite. */
+    assert(battle_scene_md09_static_composite_eligible(
+        &battle, 12u, 12u, 1u, 2u, 2u));
+    battle.active_slot = MD05_MAX_PARTY;
+    battle.chosen_action = ACT_SKILL;
+    assert(battle_scene_md09_static_composite_eligible(
+        &battle, 12u, 12u, 1u, 2u, 2u));
+}
+
 static void test_battle_md09_sprite_composition(void) {
     Md09SpriteTile placements[MD09_SPRITE_TILE_LIMIT];
     u8 count = 0;
@@ -1042,6 +1090,7 @@ int main(void) {
     test_battle_md09_animation_request();
     test_battle_md09_skill_scope_targets();
     test_battle_md09_anchor();
+    test_battle_md09_static_composite_eligibility();
     test_battle_md09_sprite_composition();
     test_battle_md09_pixel_compositor();
     test_battle_md09_composite_frame_parity();

@@ -39,7 +39,7 @@
       "id": "A1",
       "component": "vdp_global_composition_budget",
       "status": "IN_PROGRESS",
-      "next_action": "Reduce the combined enemy/effect y=104 width by at least 16 px without exceeding 20 sprites, preserving pixels; replay full Poison and Pollen timelines and check attack/death fallbacks.",
+      "next_action": "Replay the latest candidate after the static-composite eligibility extraction; inspect global SAT/scanline budgets across full Poison/Pollen timelines and enemy lunge/death fallback, then compare pixels with RPG_RT/Test Play.",
       "current_evidence": {
         "runtime_table": "one selected-troop 2D composite table; 32 chunks, 161 tiles; sprite rectangles up to 4x4 tiles and no empty tile columns bridged",
         "poison_rom_sha256": "7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b020e96ee",
@@ -55,6 +55,13 @@
           "pollen_t8_state": "F7; no budget failure reported in sampled frame",
           "pollen_end_t26_state": "AN:NONE; no budget failure reported in sampled final frame"
         },
+        "static_composite_eligibility_gate": {
+          "status": "HOST_TEST_AND_SGDK_BUILDS_PASS; BLASTEM_POSTCHANGE_NOT_RUN",
+          "host_test": "make test TEST_OUT_DIR=/tmp/md09-static-composite-gate-tests",
+          "qa_rom_sha256": "e97aef75c03b7ef309591c6cd9a737e706da3608e073d7b2249ee1b657b08920",
+          "production_rom_sha256": "5a47992704108502e84951abc9c574d938ffe873383a85a1512733159f489c34",
+          "covered_cases": "compiled troop identity/count, compositor unavailable, invalid member count, inactive/dead enemy, enemy attack lunge timer boundary, party attack and enemy skill"
+        },
         "disposition": "The y=104 16px failure belongs to the earlier sprite-only/row-packing candidate. Latest QA_PIXEL_PLANE Poison/Pollen replays complete in BlastEm with no budget failure reported at the sampled frames, but do not prove every-frame global budgets, dynamic lunge/death fallback, pixel parity with RPG_RT, or physical 68000/VBlank/DMA cost. Keep A1/A2 IN_PROGRESS; no final compositor PASS."
       }
     },
@@ -62,7 +69,7 @@
       "id": "A2",
       "component": "transforms_timings_and_battle2",
       "status": "IN_PROGRESS",
-      "next_action": "Investigate same-palette overlap between Poison effect cells and enemy rectangles at y=104; then replay full Poison/Pollen timelines, validate a real Battle2 runtime case, and compare with RPG_RT/Test Play.",
+      "next_action": "Replay the latest candidate after the eligibility gate, verify the Poison/Pollen animation and flash behavior, locate a licensed real Battle2 asset, and compare same-state frames with RPG_RT/Test Play.",
       "current_evidence": {
         "manifest_sha256": "e85ee2c13b6fe662bf9fe038fc1822b815c52619404eb873135130901682ece5",
         "unique_transform_tiles": 13859,
