@@ -831,6 +831,11 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - O runtime passou a zerar apenas as células anteriormente ativas ao reutilizar o plano PAL2; `begin()` mantém a inicialização segura para structs não inicializadas e `begin_sparse()` é usado pela instância estática do runtime. Para 2 células ativas, o reset cobre 8 bytes frente a 2.880 bytes da matriz completa. Build QA e testes host passaram.
 - A redução depende da ocupação de cada frame e não mede CPU, VBlank ou DMA. Requer replay em BlastEm e medição física antes de alegar ganho temporal. Manter `QA_PIXEL_PLANE` opt-in e MD09.02 `IN_PROGRESS`.
 
+### MD09.02 — replay Poison no-overlay após reset esparso (2026-12-31)
+
+- ROM QA no-overlay, Poison slot 8, `QA_PIXEL_PLANE=1`, SHA-256 `ddae666dae39d649f5d10c9c68799cee415b18be8544235e82df184fc9e9bf53`. Capturas BlastEm em t≈8s e t≈26s mostram a animação na arena e retorno ao menu de comandos, respectivamente; hashes estão no relatório de gates.
+- O enquadramento mostra uma região preta grande à esquerda do painel de status; a animação não cobre visivelmente a janela inferior nos dois quadros. Sem RPG_RT pareado isso não fecha a auditoria HUD/backdrop nem confirma bug. `MENU.09` permanece `PARTIAL`; requerem-se Pollen, lunge/morte, todos os ticks e orçamento VDP físico.
+
 
 ### MD09.02 — fixture QA dedicada e preflight MCP stdio (2026-12-31)
 
