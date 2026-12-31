@@ -134,7 +134,7 @@
           "next_action": "Compose overlapping PAL2 enemy pixel spans in runtime draw order, compare output pixels and tile patterns, then verify VRAM budget and full Pollen/Poison timelines"
         },
         "cross_enemy_band_compositor_primitive": {
-          "status": "UNIT_TESTED_NOT_INTEGRATED",
+          "status": "PIPELINE_REPORTED_NOT_RUNTIME_INTEGRATED",
           "source": "integrations/md-assets/src/sgdk_emitter.rs::encode_battle_composite_band",
           "contract": "Composite one 8px-high same-palette layer band in input draw order; preserve palette-index-zero transparency; emit tile-column chunks no wider than four tiles",
           "unit_test": "battle_composite_band_preserves_pixels_and_reduces_overlapping_width",
@@ -156,11 +156,18 @@
             "total_with_actor_and_poison_effect_px": 272,
             "line_limit_px": 320
           },
-          "all_band_offline_estimate": {
-            "row_bands": 18,
-            "enemy_chunk_entries_if_all_bands_are_replaced": 53,
-            "distinct_composite_tiles_not_in_enemy_tile_bank": 78,
-            "disposition": "estimation from generated QA md06_assets.h, not a runtime build or VDP/VRAM proof"
+          "pipeline_report": {
+            "artifact": "docs/MD09_COMPOSITION_BUDGET_REPORT.json",
+            "artifact_sha256": "fe45c9e1a00d03256ca5182116698d400c42cee1e96cee134e87b85b299d84ca",
+            "generated_md06_budget_report_sha256": "30924f8c16f2db01ec3c383b19fb42e6021901dc45de16d995c416639341b85c",
+            "non_empty_bands": 13,
+            "enemy_chunk_entries_across_candidate_bands": 48,
+            "composite_tile_occurrences": 163,
+            "distinct_composite_tile_patterns": 136,
+            "distinct_new_patterns_vs_active_troop_bank": 79,
+            "safe_full_band_substitution_y_px": [40, 64, 72, 80, 88, 96, 104, 112],
+            "unsafe_full_band_substitution_y_px": [48, 56, 120, 128, 136],
+            "disposition": "Static initial-layout candidate only. Five bands increase minimum per-scanline width and must not be substituted wholesale. Does not prove global SAT/scanline/VRAM, dynamic states, runtime upload, or visual parity."
           },
           "next_action": "Integrate troop-specific composite rows with battle runtime, account for lunge/death state and active asset lifetime, then verify SAT/scanline/VRAM and full BlastEm timelines"
         },

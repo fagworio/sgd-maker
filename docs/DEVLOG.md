@@ -2329,8 +2329,16 @@ O painel inferior inclui o RPG_RT estável existente da mesma fixture/Map0002 (P
 ## 2026-12-30 — primitiva de composição de bandas de inimigos (não integrada)
 
 - `encode_battle_composite_band` compõe uma faixa de 8 px em ordem de desenho, preservando índice 0 transparente e limitando chunks a 4 tiles. Teste redecodifica exatamente 240×8 pixels. No probe sintético, duas camadas que somam 144 px viram span de 88 px em chunks `[4,4,3]`.
-- Medição offline do header QA: em `Grassland 2`, y=80..87, sprites inimigos somam 224 px; a união ocupa 160 px/20 tiles e cabe em 5 chunks. Com ator e Poison, estimativa da linha é 272 px. As 18 bandas estimam 53 entries e 78 patterns novos comparados ao bank de inimigos; não é alocação real/VRAM provada.
+- Medição offline do header QA: em `Grassland 2`, y=80..87, sprites inimigos somam 224 px; a união ocupa 160 px/20 tiles e cabe em 5 chunks. Com ator e Poison, estimativa da linha é 272 px. O relatório atualizado mede 13 bandas ocupadas, 48 chunks, 163 ocorrências, 136 padrões únicos e 79 padrões novos contra o bank ativo da tropa; não é alocação real/VRAM provada.
 - O helper ainda não é chamado pelo pipeline/runtime, não possui uploader e não foi capturado em ROM. Não fecha A1/A2. Faltam seleção por troop, lunge/morte, custo real, limites completos e replay BlastEm. LABs continuam pendentes do host QA efetivo.
+
+## 2026-12-30 — relatório estático por faixa do compositor
+
+- `integrations/md-assets/src/pipeline.rs` agora gera uma análise por faixa de 8 px para a tropa selecionada, usando pixels quantizados e anchors do IR. O relatório gera candidato de diagnóstico, não artefato de runtime.
+- Artifact `docs/MD09_COMPOSITION_BUDGET_REPORT.json` SHA-256 `fe45c9e1a00d03256ca5182116698d400c42cee1e96cee134e87b85b299d84ca`; fontes: header `e7872c0480dcc73b7b55c9f0b9a9bbcd9b59a337734037ac544e887f3cb59b12`, MD06 `30924f8c16f2db01ec3c383b19fb42e6021901dc45de16d995c416639341b85c`, manifesto MD09 `8deff4f1c5aeb6abef2e3ba701bf38e05c8e31a171f5ec7e65fcf22c73350343`.
+- Resultado: 13 bandas não vazias, 48 chunks, 163 ocorrências e 136 padrões compostos distintos; 79 não existem no bank ativo da tropa. Substituição integral é segura, apenas por limites inimigo-only, em y=40,64,72,80,88,96,104,112. y=48,56,120,128,136 são inseguras por ampliar a largura mínima.
+- Em y=80, o candidato estima 5 chunks/160 px de inimigos, total 10 sprites/272 px com ator e Poison, comparado ao baseline 15/336. Runtime, ROM, interação global, estados dinâmicos e VRAM seguem sem validação; MD09.02/A1/A2 continuam `IN_PROGRESS`.
+- `cargo fmt` do pacote `md-assets`, Clippy `-D warnings` e testes passaram (91 lib, 4 CLI, 6 integração). `make assets` passou na fixture QA/RTP em leitura; header e manifesto mantiveram hashes registrados. `doctor mcp-qa` continua sem processo (`process_count=0`) e com host approval não verificada; nenhuma mutação LCF foi feita.
 
 ## 2026-12-30 — inspeção da ocupação de Poison no compositor VDP
 

@@ -6,13 +6,13 @@ use crate::compiler_contract::{
 use crate::hardware_budget::{
     MD08_ASSET_DMA_TILES_PER_FRAME, MD08_BATTLE_BACKDROP_HEIGHT, MD08_BATTLE_BACKDROP_MAP_HEIGHT,
     MD08_BATTLE_BACKDROP_MAP_WIDTH, MD08_BATTLE_BACKDROP_WIDTH, MD08_TILE_USER_INDEX,
-    evaluate_project_battle_budget, project_battle_entity_rectangles,
+    evaluate_project_battle_budget, layout_enemy_rectangles, project_battle_entity_rectangles,
 };
 use crate::sgdk_emitter::{
-    assert_non_trivial_tiles, encode_48x48_in_4_hw_sprites, encode_battle_sprite,
-    validate_event_graphic_asset_ids, write_battle_sprite_tables_c, write_event_graphic_tiles_c,
-    write_event_tile_graphic_tiles_c, write_map_c_animation_table_c, write_palette_c,
-    write_tiles_c, write_u16_array_c,
+    BattleSpriteLayer, EncodedBattleSprite, assert_non_trivial_tiles, encode_48x48_in_4_hw_sprites,
+    encode_battle_composite_band, encode_battle_sprite, validate_event_graphic_asset_ids,
+    write_battle_sprite_tables_c, write_event_graphic_tiles_c, write_event_tile_graphic_tiles_c,
+    write_map_c_animation_table_c, write_palette_c, write_tiles_c, write_u16_array_c,
 };
 use crate::{
     AssetCategory, DecodedAssetImage, MapTileTraceInput, MapTileTraceReport, ResourceResolver,
@@ -23,9 +23,10 @@ use crate::{
     encode_event_character_frames, encode_sprite_rect_column_major, evaluate_scene_budget,
     extract_battlecharset_pose_48x48, extract_charset_frames_24x32, extract_chipset_sheets,
     extract_system_ui_slices, find_project_ir_map, pad_center_image,
-    project_battle::select_project_battle_data, quantize_to_md_palette15,
-    quantize_to_md_palette15_local_contrast, render_scene_palette_preview_rgb,
-    resolve_project_exploration_character, select_event_map_for_asset_mode,
+    project_battle::{ProjectBattleData, select_project_battle_data},
+    quantize_to_md_palette15, quantize_to_md_palette15_local_contrast,
+    render_scene_palette_preview_rgb, resolve_project_exploration_character,
+    select_event_map_for_asset_mode,
 };
 use serde::Serialize;
 use sgd_maker_md_battle::{
@@ -322,6 +323,170 @@ fn map_upper_layer_usage(
         .collect()
 }
 
+fn build_battle_composite_candidate_report(
+    battle: &ProjectBattleData,
+    enemy_assets: &[EncodedBattleSprite],
+    enemy_asset_index_by_name: &BTreeMap<String, usize>,
+    padded_enemy_pixels: &BTreeMap<String, (usize, usize, Vec<u8>)>,
+    enemy_tile_bank: &[[u8; 32]],
+) -> Result<BattleCompositeCandidateBuildReport, String> {
+    let troop = battle.document.troops.first().ok_or_else(|| {
+        format!(
+            "selected troop id={} is missing from the compiled document",
+            battle.selected_troop_id
+        )
+    })?;
+    let mut report = BattleCompositeCandidateBuildReport {
+        troop_id: troop.id,
+        troop_name: troop.name.clone(),
+        layout_mode: if troop.auto_alignment.unwrap_or(false) {
+            "auto_alignment".to_owned()
+        } else {
+            "authored_member_anchors".to_owned()
+        },
+        status: "NOT_GENERATED".to_owned(),
+        bands: Vec::new(),
+        composite_tile_occurrences: 0,
+        distinct_composite_tile_patterns: 0,
+        distinct_new_patterns_vs_active_troop_bank: 0,
+        runtime_integrated: false,
+        caveats: vec![
+            "static initial troop layout only; excludes enemy lunge and death-state variants"
+                .into(),
+            "does not include party, target cursor, MD09 effects, or their global VDP interaction"
+                .into(),
+            "report output is not emitted as runtime assets or uploaded to VRAM".into(),
+        ],
+    };
+    if troop.auto_alignment.unwrap_or(false) {
+        report.status = "NOT_GENERATED_AUTO_ALIGNMENT_LAYOUT_NOT_MODELED".to_owned();
+        return Ok(report);
+    }
+    if troop.members.len() != battle.enemy_asset_names.len() {
+        return Err(format!(
+            "selected troop id={} has {} members but {} asset names",
+            troop.id,
+            troop.members.len(),
+            battle.enemy_asset_names.len()
+        ));
+    }
+
+    let mut authored = Vec::with_capacity(troop.members.len());
+    let mut asset_names = Vec::with_capacity(troop.members.len());
+    for (member, name) in troop.members.iter().zip(&battle.enemy_asset_names) {
+        let name = name.as_deref().ok_or_else(|| {
+            format!(
+                "selected troop id={} member id={} has no enemy asset",
+                troop.id, member.id
+            )
+        })?;
+        let asset_index = *enemy_asset_index_by_name.get(name).ok_or_else(|| {
+            format!(
+                "selected troop id={} asset '{}' is not encoded",
+                troop.id, name
+            )
+        })?;
+        let asset = enemy_assets.get(asset_index).ok_or_else(|| {
+            format!(
+                "selected troop id={} asset '{}' has invalid encoded index",
+                troop.id, name
+            )
+        })?;
+        authored.push(SpriteRectSpec {
+            x: member.x,
+            y: member.y,
+            width_px: asset.width as i32,
+            height_px: asset.height as i32,
+        });
+        asset_names.push(name.to_owned());
+    }
+    let rects = layout_enemy_rectangles(&authored)?;
+    let mut layers = Vec::with_capacity(troop.members.len());
+    let mut layer_assets = Vec::with_capacity(troop.members.len());
+    for (name, rect) in asset_names.iter().zip(rects) {
+        let asset_index = enemy_asset_index_by_name[name];
+        let (width_px, height_px, pixels) = padded_enemy_pixels.get(name).ok_or_else(|| {
+            format!(
+                "selected troop id={} padded pixels for '{}' are missing",
+                troop.id, name
+            )
+        })?;
+        layers.push(BattleSpriteLayer {
+            x_px: rect.x,
+            y_px: rect.y,
+            width_px: *width_px,
+            height_px: *height_px,
+            pixels,
+        });
+        layer_assets.push((rect, asset_index));
+    }
+
+    let mut source_tiles = BTreeSet::new();
+    for (_, asset_index) in &layer_assets {
+        let asset = &enemy_assets[*asset_index];
+        source_tiles.extend(
+            enemy_tile_bank[asset.first_tile..asset.first_tile + asset.tile_count]
+                .iter()
+                .copied(),
+        );
+    }
+    let mut composite_tiles = BTreeSet::new();
+    for band_y in (0..144).step_by(8) {
+        let encoded = encode_battle_composite_band(&layers, 320, band_y)?;
+        let (mut input_sprites_at_band_start, mut input_width_at_band_start) = (0, 0);
+        let (mut input_sprite_count_min, mut input_width_min) = (usize::MAX, usize::MAX);
+        let mut input_sprite_count_max = 0;
+        for y in band_y..band_y + 8 {
+            let mut line_count = 0;
+            let mut line_width = 0;
+            for (rect, asset_index) in &layer_assets {
+                let asset = &enemy_assets[*asset_index];
+                for chunk in &asset.chunks {
+                    let top = rect.y as usize + chunk.y_px;
+                    let bottom = top + chunk.height_tiles * 8;
+                    if top <= y && y < bottom {
+                        line_count += 1;
+                        line_width += chunk.width_tiles * 8;
+                    }
+                }
+            }
+            input_sprite_count_min = input_sprite_count_min.min(line_count);
+            input_sprite_count_max = input_sprite_count_max.max(line_count);
+            input_width_min = input_width_min.min(line_width);
+            if y == band_y {
+                input_sprites_at_band_start = line_count;
+                input_width_at_band_start = line_width;
+            }
+        }
+        if let Some(encoded) = encoded {
+            report.composite_tile_occurrences += encoded.tiles.len();
+            composite_tiles.extend(encoded.tiles.iter().copied());
+            report.bands.push(BattleCompositeBandBuildReport {
+                y_px: band_y,
+                input_sprites_at_band_start,
+                input_sprite_width_px_at_band_start: input_width_at_band_start,
+                input_sprite_count_min_in_band: input_sprite_count_min,
+                input_sprite_count_max_in_band: input_sprite_count_max,
+                input_sprite_width_px_min_in_band: input_width_min,
+                minimum_width_saved_px_in_band: input_width_min as isize
+                    - encoded.width_px as isize,
+                output_sprites: encoded.chunks.len(),
+                output_width_px: encoded.width_px,
+                output_tiles: encoded.tiles.len(),
+                width_saved_px_at_band_start: input_width_at_band_start as isize
+                    - encoded.width_px as isize,
+                safe_to_substitute_entire_band: encoded.chunks.len() <= input_sprite_count_min
+                    && encoded.width_px <= input_width_min,
+            });
+        }
+    }
+    report.distinct_composite_tile_patterns = composite_tiles.len();
+    report.distinct_new_patterns_vs_active_troop_bank =
+        composite_tiles.difference(&source_tiles).count();
+    report.status = "STATIC_LAYOUT_CANDIDATE_GENERATED".to_owned();
+    Ok(report)
+}
+
 fn map_autotile_usage(lower_layer: &[u32], map_width: u32) -> Vec<MapAutotileUsage> {
     let mut coordinates = BTreeMap::<(u8, u8), Vec<[u32; 2]>>::new();
     for (index, raw) in lower_layer.iter().enumerate() {
@@ -354,6 +519,36 @@ struct EventGraphicAssetBuildReport {
     frame_count: usize,
     tiles_per_frame: usize,
     rom_bytes: usize,
+}
+
+#[derive(Serialize)]
+struct BattleCompositeBandBuildReport {
+    y_px: usize,
+    input_sprites_at_band_start: usize,
+    input_sprite_width_px_at_band_start: usize,
+    input_sprite_count_min_in_band: usize,
+    input_sprite_count_max_in_band: usize,
+    input_sprite_width_px_min_in_band: usize,
+    minimum_width_saved_px_in_band: isize,
+    output_sprites: usize,
+    output_width_px: usize,
+    output_tiles: usize,
+    width_saved_px_at_band_start: isize,
+    safe_to_substitute_entire_band: bool,
+}
+
+#[derive(Serialize)]
+struct BattleCompositeCandidateBuildReport {
+    troop_id: u32,
+    troop_name: String,
+    layout_mode: String,
+    status: String,
+    bands: Vec<BattleCompositeBandBuildReport>,
+    composite_tile_occurrences: usize,
+    distinct_composite_tile_patterns: usize,
+    distinct_new_patterns_vs_active_troop_bank: usize,
+    runtime_integrated: bool,
+    caveats: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -451,6 +646,7 @@ struct Md08AssetBuildReport {
     battle_sprite_tile_count: usize,
     battle_scene_upload_frames: usize,
     battle_scene_upload_bytes: usize,
+    battle_composite_candidate: BattleCompositeCandidateBuildReport,
     unsupported_skill_ids: Vec<u32>,
     unsupported_troop_event_ids: Vec<u32>,
     provenance: Vec<AssetSourceProvenance>,
@@ -1877,7 +2073,22 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
     let mut enemy_sprite_chunks = Vec::new();
     let mut enemy_sprite_assets = Vec::new();
     let mut enemy_asset_index_by_name = BTreeMap::new();
+    let mut padded_enemy_pixels_by_name = BTreeMap::new();
     for ((asset_name, image), remapped) in enemy_images.iter().zip(enemy_remapped) {
+        let padded_width = image.width.div_ceil(8) * 8;
+        let padded_height = image.height.div_ceil(8) * 8;
+        let quantized_image = DecodedAssetImage {
+            indices: remapped.clone(),
+            ..image.clone()
+        };
+        padded_enemy_pixels_by_name.insert(
+            asset_name.clone(),
+            (
+                padded_width,
+                padded_height,
+                pad_center_image(&quantized_image, padded_width, padded_height),
+            ),
+        );
         let mut encoded = encode_battle_sprite(
             image,
             &remapped,
@@ -1888,6 +2099,13 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
         enemy_asset_index_by_name.insert(asset_name.clone(), enemy_sprite_assets.len());
         enemy_sprite_assets.push(encoded);
     }
+    let battle_composite_candidate = build_battle_composite_candidate_report(
+        &project_battle,
+        &enemy_sprite_assets,
+        &enemy_asset_index_by_name,
+        &padded_enemy_pixels_by_name,
+        &enemy_sprite_tiles,
+    )?;
 
     // 5. Backdrop (Grassland 320x240 -> faithful 320x160 viewport) -> Battle PAL0 + deduplicated tiles
     let (mut bat_pal0, mut bg_remapped) =
@@ -3118,6 +3336,7 @@ pub fn run_compile(cfg: &CliConfig) -> Result<BackendBuildManifest, String> {
         battle_sprite_tile_count: enemy_sprite_tiles.len(),
         battle_scene_upload_frames,
         battle_scene_upload_bytes,
+        battle_composite_candidate,
         unsupported_skill_ids,
         unsupported_troop_event_ids,
         provenance,

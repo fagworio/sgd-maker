@@ -1,51 +1,271 @@
 {
-  "schema_version": "sgd.md09_composition_budget_report.v1",
+  "schema_version": "sgd.md09_composition_budget.v1",
   "date": "2026-12-30",
-  "hardware_limits_h40": {
-    "sat_entries_max": 80,
-    "sprites_per_scanline_max": 20,
-    "sprite_pixels_per_scanline_max": 320,
-    "vram_bytes_max": 65536,
-    "dma_per_frame_budget_bytes": 2048
+  "sources": {
+    "generated_md06_assets_header_sha256": "e7872c0480dcc73b7b55c9f0b9a9bbcd9b59a337734037ac544e887f3cb59b12",
+    "generated_md06_budget_report_sha256": "30924f8c16f2db01ec3b383b19fb42e6021901dc45de16d995c416639341b85c",
+    "generated_md09_animation_manifest_sha256": "8deff4f1c5aeb6abef2e3ba701bf38e05c8e31a171f5ec7e65fcf22c73350343",
+    "qa_project_revision": "abc721f3bb66678c0aa2b372b5f418f1836e28f1b05a2e0f5700d66e0b3a031f"
   },
-  "runtime_enforcement": {
-    "composed_global_scanline_gate": "battle_scene_md09_global_scanline_budget_fits (heroes + monsters + effect sprites)",
-    "vertical_coalescing": "battle_scene_md09_coalesce_sprites (1x1..1x4 column-major without VRAM copy)",
-    "error_codes": {
-      "0": "MD09_ERR_NONE",
-      "1": "MD09_ERR_METADATA",
-      "2": "MD09_ERR_TRANSFORM",
-      "3": "MD09_ERR_ATLAS_VRAM",
-      "4": "MD09_ERR_SAT_BUDGET",
-      "5": "MD09_ERR_SCANLINE"
-    },
-    "host_c_unit_tests": [
-      "20/21 sprites per scanline",
-      "320/328 sprite pixels per scanline",
-      "80/81 SAT entries",
-      "1x1..1x4 column-major coalescing with vflip/palette guards"
+  "candidate": {
+    "troop_id": 2,
+    "troop_name": "Grassland 2",
+    "layout_mode": "authored_member_anchors",
+    "status": "STATIC_LAYOUT_CANDIDATE_GENERATED",
+    "bands": [
+      {
+        "y_px": 40,
+        "input_sprites_at_band_start": 1,
+        "input_sprite_width_px_at_band_start": 32,
+        "input_sprite_count_min_in_band": 1,
+        "input_sprite_count_max_in_band": 1,
+        "input_sprite_width_px_min_in_band": 32,
+        "minimum_width_saved_px_in_band": 0,
+        "output_sprites": 1,
+        "output_width_px": 32,
+        "output_tiles": 4,
+        "width_saved_px_at_band_start": 0,
+        "safe_to_substitute_entire_band": true
+      },
+      {
+        "y_px": 48,
+        "input_sprites_at_band_start": 1,
+        "input_sprite_width_px_at_band_start": 32,
+        "input_sprite_count_min_in_band": 1,
+        "input_sprite_count_max_in_band": 4,
+        "input_sprite_width_px_min_in_band": 32,
+        "minimum_width_saved_px_in_band": -16,
+        "output_sprites": 2,
+        "output_width_px": 48,
+        "output_tiles": 6,
+        "width_saved_px_at_band_start": -16,
+        "safe_to_substitute_entire_band": false
+      },
+      {
+        "y_px": 56,
+        "input_sprites_at_band_start": 4,
+        "input_sprite_width_px_at_band_start": 80,
+        "input_sprite_count_min_in_band": 4,
+        "input_sprite_count_max_in_band": 5,
+        "input_sprite_width_px_min_in_band": 80,
+        "minimum_width_saved_px_in_band": -8,
+        "output_sprites": 3,
+        "output_width_px": 88,
+        "output_tiles": 10,
+        "width_saved_px_at_band_start": -8,
+        "safe_to_substitute_entire_band": false
+      },
+      {
+        "y_px": 64,
+        "input_sprites_at_band_start": 5,
+        "input_sprite_width_px_at_band_start": 88,
+        "input_sprite_count_min_in_band": 5,
+        "input_sprite_count_max_in_band": 5,
+        "input_sprite_width_px_min_in_band": 88,
+        "minimum_width_saved_px_in_band": 0,
+        "output_sprites": 3,
+        "output_width_px": 88,
+        "output_tiles": 11,
+        "width_saved_px_at_band_start": 0,
+        "safe_to_substitute_entire_band": true
+      },
+      {
+        "y_px": 72,
+        "input_sprites_at_band_start": 7,
+        "input_sprite_width_px_at_band_start": 152,
+        "input_sprite_count_min_in_band": 6,
+        "input_sprite_count_max_in_band": 7,
+        "input_sprite_width_px_min_in_band": 144,
+        "minimum_width_saved_px_in_band": 8,
+        "output_sprites": 4,
+        "output_width_px": 136,
+        "output_tiles": 13,
+        "width_saved_px_at_band_start": 16,
+        "safe_to_substitute_entire_band": true
+      },
+      {
+        "y_px": 80,
+        "input_sprites_at_band_start": 10,
+        "input_sprite_width_px_at_band_start": 224,
+        "input_sprite_count_min_in_band": 10,
+        "input_sprite_count_max_in_band": 10,
+        "input_sprite_width_px_min_in_band": 224,
+        "minimum_width_saved_px_in_band": 64,
+        "output_sprites": 5,
+        "output_width_px": 160,
+        "output_tiles": 20,
+        "width_saved_px_at_band_start": 64,
+        "safe_to_substitute_entire_band": true
+      },
+      {
+        "y_px": 88,
+        "input_sprites_at_band_start": 10,
+        "input_sprite_width_px_at_band_start": 224,
+        "input_sprite_count_min_in_band": 10,
+        "input_sprite_count_max_in_band": 10,
+        "input_sprite_width_px_min_in_band": 224,
+        "minimum_width_saved_px_in_band": 72,
+        "output_sprites": 5,
+        "output_width_px": 152,
+        "output_tiles": 19,
+        "width_saved_px_at_band_start": 72,
+        "safe_to_substitute_entire_band": true
+      },
+      {
+        "y_px": 96,
+        "input_sprites_at_band_start": 10,
+        "input_sprite_width_px_at_band_start": 224,
+        "input_sprite_count_min_in_band": 9,
+        "input_sprite_count_max_in_band": 10,
+        "input_sprite_width_px_min_in_band": 208,
+        "minimum_width_saved_px_in_band": 56,
+        "output_sprites": 5,
+        "output_width_px": 152,
+        "output_tiles": 18,
+        "width_saved_px_at_band_start": 72,
+        "safe_to_substitute_entire_band": true
+      },
+      {
+        "y_px": 104,
+        "input_sprites_at_band_start": 9,
+        "input_sprite_width_px_at_band_start": 208,
+        "input_sprite_count_min_in_band": 9,
+        "input_sprite_count_max_in_band": 9,
+        "input_sprite_width_px_min_in_band": 208,
+        "minimum_width_saved_px_in_band": 64,
+        "output_sprites": 5,
+        "output_width_px": 144,
+        "output_tiles": 16,
+        "width_saved_px_at_band_start": 64,
+        "safe_to_substitute_entire_band": true
+      },
+      {
+        "y_px": 112,
+        "input_sprites_at_band_start": 7,
+        "input_sprite_width_px_at_band_start": 192,
+        "input_sprite_count_min_in_band": 6,
+        "input_sprite_count_max_in_band": 7,
+        "input_sprite_width_px_min_in_band": 168,
+        "minimum_width_saved_px_in_band": 24,
+        "output_sprites": 5,
+        "output_width_px": 144,
+        "output_tiles": 16,
+        "width_saved_px_at_band_start": 48,
+        "safe_to_substitute_entire_band": true
+      },
+      {
+        "y_px": 120,
+        "input_sprites_at_band_start": 6,
+        "input_sprite_width_px_at_band_start": 168,
+        "input_sprite_count_min_in_band": 4,
+        "input_sprite_count_max_in_band": 6,
+        "input_sprite_width_px_min_in_band": 128,
+        "minimum_width_saved_px_in_band": -24,
+        "output_sprites": 4,
+        "output_width_px": 152,
+        "output_tiles": 14,
+        "width_saved_px_at_band_start": 16,
+        "safe_to_substitute_entire_band": false
+      },
+      {
+        "y_px": 128,
+        "input_sprites_at_band_start": 6,
+        "input_sprite_width_px_at_band_start": 144,
+        "input_sprite_count_min_in_band": 6,
+        "input_sprite_count_max_in_band": 6,
+        "input_sprite_width_px_min_in_band": 144,
+        "minimum_width_saved_px_in_band": -16,
+        "output_sprites": 4,
+        "output_width_px": 160,
+        "output_tiles": 12,
+        "width_saved_px_at_band_start": -16,
+        "safe_to_substitute_entire_band": false
+      },
+      {
+        "y_px": 136,
+        "input_sprites_at_band_start": 2,
+        "input_sprite_width_px_at_band_start": 32,
+        "input_sprite_count_min_in_band": 2,
+        "input_sprite_count_max_in_band": 2,
+        "input_sprite_width_px_min_in_band": 32,
+        "minimum_width_saved_px_in_band": -72,
+        "output_sprites": 2,
+        "output_width_px": 104,
+        "output_tiles": 4,
+        "width_saved_px_at_band_start": -72,
+        "safe_to_substitute_entire_band": false
+      }
+    ],
+    "composite_tile_occurrences": 163,
+    "distinct_composite_tile_patterns": 136,
+    "distinct_new_patterns_vs_active_troop_bank": 79,
+    "runtime_integrated": false,
+    "caveats": [
+      "static initial troop layout only; excludes enemy lunge and death-state variants",
+      "does not include party, target cursor, MD09 effects, or their global VDP interaction",
+      "report output is not emitted as runtime assets or uploaded to VRAM"
     ]
   },
-  "fixtures_measured": {
-    "sgd_maker_qa_fixture": {
-      "animations": 140,
-      "atlases": 26,
-      "poses": 384,
-      "weapons": 256,
-      "monsters": 115,
-      "pal02_tiles": 93600,
-      "sfx_variants": 120,
-      "timing_events": 215
+  "poison_y80_comparison": {
+    "baseline_after_asset_packer": {
+      "enemy_sprites": 10,
+      "enemy_width_px": 224,
+      "actor_sprites": 2,
+      "actor_width_px": 48,
+      "effect_sprites": 3,
+      "effect_width_px": 64,
+      "total_sprites": 15,
+      "total_width_px": 336
     },
-    "sgd_maker_qa_menu_laboratory_p2_15": {
-      "animations": 140,
-      "atlases": 26,
-      "poses": 384,
-      "weapons": 256,
-      "monsters": 115,
-      "pal02_tiles": 93600,
-      "md06_assets_sha256": "897a908441c60075edd655a5d8f71bd51cafd2b9864df81a8b59170527937365",
-      "md09_manifest_sha256": "27deac1dcc6f5d7f434b71411caa5c6d9c3b6ab9cc83e537a705f50ac8089049"
-    }
-  }
+    "static_composite_estimate": {
+      "enemy_sprites": 5,
+      "enemy_width_px": 160,
+      "actor_sprites": 2,
+      "actor_width_px": 48,
+      "effect_sprites": 3,
+      "effect_width_px": 64,
+      "total_sprites": 10,
+      "total_width_px": 272
+    },
+    "hardware_limits": {
+      "sprites_per_scanline": 20,
+      "pixels_per_scanline": 320
+    },
+    "expected_reduction": {
+      "sprites": 5,
+      "pixels": 64
+    },
+    "status": "STATIC_ESTIMATE_ONLY_RUNTIME_NOT_INTEGRATED"
+  },
+  "band_safety": {
+    "safe_to_substitute_entire_band_y_px": [
+      40,
+      64,
+      72,
+      80,
+      88,
+      96,
+      104,
+      112
+    ],
+    "unsafe_bands_y_px": [
+      48,
+      56,
+      120,
+      128,
+      136
+    ],
+    "meaning": "Safe means the composite row has no more sprite entries and no more width than the minimum original enemy-only measure across all 8 scanlines. It does not prove global composition with actor/cursor/effects."
+  },
+  "vram_status": {
+    "distinct_new_patterns_vs_active_troop_bank": 79,
+    "verified_fit": false,
+    "reason": "These generated composite patterns are not uploaded by runtime. The existing md06 battle budget and Pollen L1352/1441 snapshot do not include a validated Poison composite working set."
+  },
+  "limitations": [
+    "The table is generated for the selected authored troop layout only.",
+    "Enemy lunge and death-state variants are excluded.",
+    "Party, target cursor, MD09 cell placements, full-frame SAT and scanline interaction are excluded from the per-band safety flag.",
+    "No ROM was built with the composite table and no BlastEm/Test Play result is claimed."
+  ]
 }

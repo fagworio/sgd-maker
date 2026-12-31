@@ -698,7 +698,7 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 ### MD09.02 — compositor de banda PAL2 em prova (2026-12-30)
 
 - O emitter tem uma primitiva/teste que prova composição de pixels em ordem e preserva transparência em banda de 8 px. No grupo QA `Grassland 2`, y=80..87, a união dos inimigos é 160 px frente a 224 px de largura somada; estimativa com ator e Poison passa de 336 para 272 px.
-- A estimativa do campo completo é 53 entries de inimigo e 78 patterns compostos adicionais sobre o bank inimigo; não prova orçamento global, upload ou ROM. O helper não está integrado no runtime. A1/A2 seguem `IN_PROGRESS`.
+- O relatório estático `docs/MD09_COMPOSITION_BUDGET_REPORT.json` mede 13 bandas ocupadas, 48 chunks, 163 ocorrências, 136 padrões únicos e 79 padrões novos contra o bank ativo da tropa. Oito bandas passam o gate inimigo-only de substituição integral; cinco ampliam a largura mínima. Isso não prova orçamento global, upload ou ROM; o helper não está integrado no runtime. A1/A2 seguem `IN_PROGRESS`.
 - Próxima ação: emitir/usar bandas por troop, provar troca em situações de lunge e morte, calcular e validar working set/VRAM e SAT global, depois replay integral Pollen/Poison. LABs continuam sem homologação devido à ausência da sessão QA aprovada.
 
 ### MD09.02 — packer reduz entries SAT, pixel budget ainda excede (2026-12-30)
