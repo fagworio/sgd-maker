@@ -820,3 +820,8 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 
 - `sgd-maker-r03-qa` foi repontado para a cópia descartável `md09-02-labs` com staging próprio. A configuração anterior usava a cópia R03/R10 compartilhada, com `encoding_lineage_gap`; o argumento de evidência de encoding R07 da fixture anterior foi removido.
 - Preflight local sem mutação confirmou `initialize`, 25 tools (incluindo as sete ferramentas transacionais) e `project_inspect` da fixture correta com snapshot consistente. O Codex App Server ainda não carregou/exibiu a conexão; processo ativo, catálogo, transporte e aprovação efetiva seguem sem prova. Nenhum LAB muda de status; não executar write até o host validar.
+
+### MD09.02 — checkpoint local integrado; push remoto pendente (2026-12-31)
+
+- `5c9c12ffbd43fd9ad85a21a1688ab111303aafd1` está commitado na branch e integrado por fast-forward à `main` local. O push HTTPS falhou sem credenciais; o conector GitHub negou gravação de blobs com 403 `Resource not accessible by integration`.
+- Manter a homologação como `IN_PROGRESS`. A otimização esparsa e os testes locais passaram, mas QA host, LABs pendentes, RPG_RT/Test Play pareado, VDP físico e menu/HUD ainda não fecharam seus gates. Preservar `md08-Map0002.emu` não rastreado na worktree principal.

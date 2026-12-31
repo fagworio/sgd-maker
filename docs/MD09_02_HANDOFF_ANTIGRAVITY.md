@@ -1,5 +1,12 @@
 # MD09.02 handoff — estado atual para Antigravity (2026-12-30)
 
+## Publicação do checkpoint local — 2026-12-31
+
+- O checkpoint de otimização esparsa e reconciliação foi commitado localmente como `5c9c12ffbd43fd9ad85a21a1688ab111303aafd1` (`feat(md09): optimize sparse VDP composition`) e fast-forward integrado na branch local `main`.
+- O push ficou pendente por falta de credenciais Git HTTPS no ambiente (`could not read Username`). A tentativa de publicação pelo conector GitHub também foi negada com `403 Resource not accessible by integration` ao criar blobs. Não repetir nem contornar por outra rota sem uma credencial/método autorizado.
+- O estado de publicação também foi registrado em `DEVLOG.md` e `ROADMAP_CONSOLIDADO.md`. O arquivo `md08-Map0002.emu` não rastreado na worktree principal foi preservado.
+- O trabalho funcional continua parcial: homologação dos LABs e paridade RPG_RT/BlastEm não foram concluídas. Ver os gates e próximos passos abaixo.
+
 ## Checkpoint posterior — união de sprites PAL2 ainda não implementada (2026-12-31)
 
 - Baseline `d612d0c8cc6ccd79d0ce5afcf0e00b81092b017c`, branch isolada `feat/md09-vdp-resume`. A captura BlastEm `experiments/md08-real-rtp-graphics/out/captures/md09-2d-composite-poison-qa.png` (ROM SHA `7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b02050e96ee`, PNG SHA `c31ff3d2436f1a547e069577090d97937bdf7ff8fbcfc556cbd2e30e1d774df5`) mostra `FAIL Y104 B10/176 E9/160`, `S19/336`, `E5`.
