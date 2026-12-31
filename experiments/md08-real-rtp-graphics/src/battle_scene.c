@@ -22,6 +22,28 @@ static u16 md09_qa_failure_scanline_base_pixels;
 static u16 md09_qa_failure_scanline_effect_pixels;
 static u8 md09_qa_base_sprite_count;
 static char md09_qa_failure_widths[32];
+
+static u8 md09_qa_append_text(char *out, u8 at, u8 capacity, const char *text) {
+    if (!out || capacity == 0u) return 0u;
+    if (at >= capacity) at = (u8)(capacity - 1u);
+    while (*text && (u16)at + 1u < capacity) out[at++] = *text++;
+    out[at] = '\0';
+    return at;
+}
+
+static u8 md09_qa_append_u16(char *out, u8 at, u8 capacity, u16 value) {
+    char digits[5];
+    u8 count = 0u;
+    do {
+        digits[count++] = (char)('0' + (value % 10u));
+        value = (u16)(value / 10u);
+    } while (value != 0u && count < sizeof(digits));
+    if (!out || capacity == 0u) return 0u;
+    if (at >= capacity) at = (u8)(capacity - 1u);
+    while (count > 0u && (u16)at + 1u < capacity) out[at++] = digits[--count];
+    out[at] = '\0';
+    return at;
+}
 #endif
 
 u8 battle_scene_resolve_troop_index(
@@ -2033,40 +2055,22 @@ u8 battle_scene_step_frame(RuntimeState *rt, u16 joy) {
     }
     render_battle_ui(rt);
 #ifdef QA_OVERLAY
-    char qa_frame[48];
-    char qa_budget[40];
-    sprintf(qa_frame, "QA L%u/%u FIT%u C%u", resource_md09_debug_layout_end(),
-        resource_md09_debug_layout_limit(), resource_md09_debug_layout_fits(),
-        rt->resources.md09_animation_vram_capacity);
-    VDP_drawTextBG(WINDOW, md09_qa_failure_widths[0] ? md09_qa_failure_widths : qa_frame, 1, 21);
-    sprintf(qa_budget, "VDP B%u E%u T%u P%u X%uC%u%u>%u", md09_qa_base_sprite_count,
-        md09_qa_effect_sprite_count, md09_qa_composed_sprite_count, md09_qa_plane_tile_count,
-        md09_qa_plane_error, md09_qa_plane_error_cell, md09_qa_plane_error_old_palette,
-        md09_qa_plane_error_palette);
-    VDP_drawTextBG(WINDOW, qa_budget, 1, 22);
-    sprintf(qa_budget, "FAIL Y%u B%u/%u E%u/%u", md09_qa_failure_scanline_y,
-        md09_qa_failure_scanline_base, md09_qa_failure_scanline_base_pixels,
-        md09_qa_failure_scanline_effect, md09_qa_failure_scanline_effect_pixels);
-    VDP_drawTextBG(WINDOW, qa_budget, 1, 26);
-    u8 qa_error = rt->resources.telemetry.md09_last_error;
-    if (qa_error == MD09_ERR_NONE) {
-        if (rt->resources.telemetry.md09_atlas_load_failed) qa_error = MD09_ERR_ATLAS_VRAM;
-        else if (rt->resources.telemetry.md09_sprite_budget_exceeded) qa_error = MD09_ERR_SAT_BUDGET;
-    }
-    if (rt->resources.md09_playing_animation_id == 0xFFFFu) {
-        sprintf(qa_frame, "AN:NONE F:NONE R%u E%u M%u N%u P%u S%u/%u",
-            rt->resources.md09_frame_rendered, qa_error,
-            resource_md09_debug_max_frame(), resource_md09_debug_rendered_frames(),
-            resource_md09_debug_packed_block_count(), md09_qa_failure_scanline_sprites,
-            md09_qa_failure_scanline_pixels);
-    } else {
-        sprintf(qa_frame, "AN%u F%u R%u E%u M%u N%u P%u S%u/%u", rt->resources.md09_playing_animation_id,
-            rt->resources.md09_rendered_frame_offset, rt->resources.md09_frame_rendered,
-            qa_error, resource_md09_debug_max_frame(),
-            resource_md09_debug_rendered_frames(), resource_md09_debug_packed_block_count(),
-            md09_qa_failure_scanline_sprites, md09_qa_failure_scanline_pixels);
-    }
-    VDP_drawTextBG(WINDOW, qa_frame, 1, 27);
+    char qa_probe[40];
+    u8 qa_probe_len = md09_qa_append_text(qa_probe, 0u, sizeof(qa_probe), "QA L");
+    qa_probe_len = md09_qa_append_u16(qa_probe, qa_probe_len, sizeof(qa_probe), resource_md09_debug_layout_end());
+    qa_probe_len = md09_qa_append_text(qa_probe, qa_probe_len, sizeof(qa_probe), "/");
+    qa_probe_len = md09_qa_append_u16(qa_probe, qa_probe_len, sizeof(qa_probe), resource_md09_debug_layout_limit());
+    qa_probe_len = md09_qa_append_text(qa_probe, qa_probe_len, sizeof(qa_probe), " FIT");
+    qa_probe_len = md09_qa_append_u16(qa_probe, qa_probe_len, sizeof(qa_probe), resource_md09_debug_layout_fits());
+    qa_probe_len = md09_qa_append_text(qa_probe, qa_probe_len, sizeof(qa_probe), " C");
+    (void)md09_qa_append_u16(qa_probe, qa_probe_len, sizeof(qa_probe), rt->resources.md09_animation_vram_capacity);
+    VDP_drawTextBG(WINDOW, qa_probe, 1, 21);
+    char qa_budget_probe[40];
+    u8 qa_budget_len = md09_qa_append_text(qa_budget_probe, 0u, sizeof(qa_budget_probe), "VDP B");
+    qa_budget_len = md09_qa_append_u16(qa_budget_probe, qa_budget_len, sizeof(qa_budget_probe), md09_qa_base_sprite_count);
+    qa_budget_len = md09_qa_append_text(qa_budget_probe, qa_budget_len, sizeof(qa_budget_probe), " E");
+    (void)md09_qa_append_u16(qa_budget_probe, qa_budget_len, sizeof(qa_budget_probe), md09_qa_effect_sprite_count);
+    VDP_drawTextBG(WINDOW, qa_budget_probe, 1, 22);
 #endif
     return 0;
 }
