@@ -991,3 +991,7 @@ Após `MD13`, validar separadamente `RPG_RT.exe` (referência), `EasyRPG` (apoio
 - Suíte `make test TEST_OUT_DIR=/tmp/md09-overlay-minimal-test` e build QA passaram. Não é um gate SAT ou performance. Manter como bug técnico do overlay de diagnóstico, completar isolamento e evitar ler seus campos removidos como dados do compositor.
 - Pendências do proprietário: comparar magia atravessando/atrás da HUD e backdrop/barras no mesmo skill/alvo/frame em RPG_RT; finalizar e parear o menu de batalha. Sem equivalência visual, essas observações não são classificadas como bugs confirmados. `MENU.09=PARTIAL`.
 - LAB-A/B/C/D/H/I não executados; aguardam processo e aprovação host efetivos no contexto MD09 QA, adapters autorizados, transação fixture/readback/undo. Nenhum LCF mudou. MD09.02 segue `IN_PROGRESS`.
+
+### MD09 VDP — flip 4bpp sem ganho em BlastEm (2026-12-31)
+
+- Duas variantes que substituem o espelhamento por pixel passaram o teste C de pixels, mas não reduziram o render Pollen integrado: médias em dez chamadas subiram `0.018%` e `0.022%` frente ao baseline. A primeira variante preservou o PNG step 20 byte a byte; ambas foram descartadas e `resource_mgr.c` voltou ao commit anterior. Manter a otimização publicada do packer direto; não inferir custo físico/VBlank/DMA a partir deste perfil.
