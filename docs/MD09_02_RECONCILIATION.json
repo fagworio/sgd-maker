@@ -42,7 +42,7 @@
       "next_action": "Reduce the combined enemy/effect y=104 width by at least 16 px without exceeding 20 sprites, preserving pixels; replay full Poison and Pollen timelines and check attack/death fallbacks.",
       "current_evidence": {
         "runtime_table": "one selected-troop 2D composite table; 32 chunks, 161 tiles; sprite rectangles up to 4x4 tiles and no empty tile columns bridged",
-        "poison_rom_sha256": "7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b02050e96ee",
+        "poison_rom_sha256": "7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b020e96ee",
         "poison_capture_sha256": "c31ff3d2436f1a547e069577090d97937bdf7ff8fbcfc556cbd2e30e1d774df5",
         "pollen_rom_sha256": "cacc9ff57a3b2472a3c98aff47c51dad297335f0bf40508e8f5aaf0177479831",
         "pollen_capture_sha256": "8ec3a7af5d86c3708fc2087083b17b805e719e90d480f63eda408d9d79c045a2",
@@ -125,6 +125,27 @@
           "capture": "experiments/md08-real-rtp-graphics/out/captures/md09-poison-width-trace-20261230.png",
           "capture_sha256": "6768ba5372f69a114dda142f6fec0897ff408a384cb2cd948f6d429158162643",
           "overlay": "FAIL Y80 B18/272 E3/64; existing QA overlay prints the per-placement width sequence"
+        },
+        "poison_anchor_palette_trace": {
+          "status": "REPRODUCED_ON_ISOLATED_BLASTEM_DISPLAY",
+          "instrumented_rom_sha256": "610ccacc6e073c3ff33757d1ab1cad742c94fcd0ea775d0df99c7cb50c9ea914",
+          "capture": "experiments/md08-real-rtp-graphics/out/captures/md09-poison-anchor-palette-trace-20261231.png",
+          "capture_sha256": "ed652cb9e5d708a87b0c12ae055604f811f3dd1f5526c322787e189afb2befb2",
+          "scanline_y": 104,
+          "target_anchor_y_px_after_layout": [108, 108, 80],
+          "base_palette_indices_at_scanline": [2, 2, 2, 2, 2, 2, 2, 2, 1, 1],
+          "effect_palette_indices_at_scanline": [2, 2, 2, 2, 2, 2, 2, 2, 2],
+          "placement_x_px": [156, 164, 196, 68, 76, 108, 84, 100, 132],
+          "placement_width_tiles": [1, 4, 1, 1, 4, 1, 2, 4, 2],
+          "disposition": "The prior seven-placement static model omitted md08_layout_enemies vertical clamping. With the authored member at y=120 and its 72 px sprite constrained to a 144 px field, its effective center is y=108. The corrected block reconstruction matches the nine runtime placements and all are PAL2. Source instrumentation was reverted; a clean QA rebuild reproduced the baseline ROM sha256 7d5de0ddca12347c1e0c3905d89c48f7e9492a7e2a8c98b9e98d9b020e96ee. This proves placement/palette mapping, not pixel-exact composition."
+        },
+        "poison_x_position_trace": {
+          "status": "REPRODUCED_ON_ISOLATED_BLASTEM_DISPLAY",
+          "instrumented_rom_sha256": "dd27c0d7bd7e99e209158e6afa84447cfe3632f91a8d9ffc4b6745b8fc5f615a",
+          "capture": "experiments/md08-real-rtp-graphics/out/captures/md09-poison-x-position-trace-20261231.png",
+          "capture_sha256": "d94302175fcb4dbeb2a47f6916a06cce43abdeaea7ec6541af8dac927e23be5a",
+          "x_encoding": "Each printed hexadecimal value is x_px / 4",
+          "placement_x_px": [156, 164, 196, 68, 76, 108, 84, 100, 132]
         },
         "qa_placement_trace_attempt": {
           "status": "REJECTED_BLACK_CAPTURE",

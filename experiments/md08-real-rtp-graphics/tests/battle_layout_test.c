@@ -218,6 +218,11 @@ static void test_4v3_real_enemy_dimensions_fit_vdp_scanline_budget(void) {
         assert(enemies[i].x + enemies[i].width <= 168);
         assert(enemies[i].y + enemies[i].height <= 144);
     }
+    /* The second Mantis is authored at center y=120, but the 144 px battle
+     * field clamps its 72 px sprite to y=72..144, so the runtime center is 108. */
+    assert(enemies[0].y + enemies[0].height / 2 == 108);
+    assert(enemies[1].y + enemies[1].height / 2 == 108);
+    assert(enemies[2].y + enemies[2].height / 2 == 80);
 
     unsigned max_pixels = 0;
     for (unsigned target = 0; target < 3; target++) {
