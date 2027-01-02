@@ -387,6 +387,12 @@ pub(crate) fn operation_allows_qa_automatic_approval(operation: &Value) -> bool 
                 | "database.class.create"
                 | "database.enemy.create"
                 | "database.troop.create"
+                | "database.actor.battler_animation.replace"
+                | "database.battler_animation.pose.graphic.replace"
+                | "database.item.weapon_animation.replace"
+                | "database.animation.frame.sequence.replace"
+                | "database.enemy.battler_hue.replace"
+                | "database.battler_animation.speed.replace"
         )
     )
 }
